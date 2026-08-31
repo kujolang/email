@@ -119,6 +119,6 @@
       "max_depth": 128,
       "max_files": 100000
     },
-    "strategy": "git-worktree"
+    "strategy": "isolated-clone"
   }
 }

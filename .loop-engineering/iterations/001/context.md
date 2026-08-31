@@ -1,7 +1,7 @@
 # Context
 
-- objective: Implement and evidence the Kujo Email v1 mandate through bounded local slices, with honest incomplete/blocker classification.
-- git_head: 5203407
+- objective: Verify and evidence the bounded inbound SMTP session policy and open-relay release gate.
+- git_head: 190f03f
 - changed_files:
   - none
 - checklist_classification: checklist.tsv

@@ -2,21 +2,21 @@
 
 ## Verdict
 
-blocked
+failed
 
 ## Completed
 
-- configured loop run completed through iteration 3
+- configured loop run completed through iteration 2
 
 ## Verification
 
-- passed: kujo_check, kujo_tests, packwrite_validate, kujo_check, kujo_tests, packwrite_validate, kujo_check, kujo_tests, packwrite_validate
+- passed: kujo_check, kujo_tests, packwrite_validate
 - blocked: none
-- failed: diff_check, diff_check, diff_check
+- failed: diff_check
 
 ## Commits
 
-- Loop engineering: Implement and evidence the Kujo Email v1 mandate through bounded local slices, with honest incomplete/blocker classification.
+- Loop engineering: Verify and evidence the bounded inbound SMTP session policy and open-relay release gate.
 
 ## Remaining
 
@@ -29,8 +29,8 @@ blocked
 
 ## External Blockers
 
-- remote-ssh-unavailable: Restore SSH/Git remote access.
+- remote-ssh-unavailable: None; origin is configured and commit 85d745d was pushed successfully.
 
 ## Next Start
 
-- repeated-failure: required gate failed 3 times
+- required gate failed

@@ -1,13 +1,32 @@
 diff --git a/.loop-engineering/iterations/001/context.md b/.loop-engineering/iterations/001/context.md
-index 0cac69b..f31fdff 100644
+index f31fdff..7af591b 100644
 --- a/.loop-engineering/iterations/001/context.md
 +++ b/.loop-engineering/iterations/001/context.md
 @@ -1,7 +1,7 @@
  # Context
-
- - objective: Implement and evidence the Kujo Email v1 mandate through bounded local slices, with honest incomplete/blocker classification.
--- git_head: unknown
-+- git_head: 5203407
+ 
+-- objective: Implement and evidence the Kujo Email v1 mandate through bounded local slices, with honest incomplete/blocker classification.
+-- git_head: 5203407
++- objective: Verify and evidence the bounded inbound SMTP session policy and open-relay release gate.
++- git_head: 190f03f
  - changed_files:
    - none
  - checklist_classification: checklist.tsv
+diff --git a/.loop-engineering/iterations/001/diff.patch b/.loop-engineering/iterations/001/diff.patch
+index de5c8cf..e69de29 100644
+--- a/.loop-engineering/iterations/001/diff.patch
++++ b/.loop-engineering/iterations/001/diff.patch
+@@ -1,13 +0,0 @@
+-diff --git a/.loop-engineering/iterations/001/context.md b/.loop-engineering/iterations/001/context.md
+-index 0cac69b..f31fdff 100644
+---- a/.loop-engineering/iterations/001/context.md
+-+++ b/.loop-engineering/iterations/001/context.md
+-@@ -1,7 +1,7 @@
+- # Context
+-
+- - objective: Implement and evidence the Kujo Email v1 mandate through bounded local slices, with honest incomplete/blocker classification.
+--- git_head: unknown
+-+- git_head: 5203407
+- - changed_files:
+-   - none
+- - checklist_classification: checklist.tsv

@@ -1,20 +1,51 @@
 
 ## gate: kujo_check
-$ make check
-/Users/robertdevore/.local/bin/kujo check src/core.kujo
+$ make check KUJO=../kujo/target/debug/kujo
+../kujo/target/debug/kujo check src/core.kujo
+Compiler optimization: 0 constants folded, 104 dead instructions removed, 0 peephole optimizations
 check passed: src/core.kujo
-/Users/robertdevore/.local/bin/kujo check src/main.kujo
+../kujo/target/debug/kujo check src/smtp.kujo
+Compiler optimization: 0 constants folded, 112 dead instructions removed, 0 peephole optimizations
+check passed: src/smtp.kujo
+../kujo/target/debug/kujo check src/inbound_smtp.kujo
+Compiler optimization: 0 constants folded, 86 dead instructions removed, 0 peephole optimizations
+check passed: src/inbound_smtp.kujo
+../kujo/target/debug/kujo check src/dkim.kujo
+Compiler optimization: 0 constants folded, 44 dead instructions removed, 0 peephole optimizations
+check passed: src/dkim.kujo
+../kujo/target/debug/kujo check src/main.kujo
 check passed: src/main.kujo
-/Users/robertdevore/.local/bin/kujo check tests/core_test.kujo
+../kujo/target/debug/kujo check tests/core_test.kujo
 check passed: tests/core_test.kujo
+../kujo/target/debug/kujo check tests/smtp_test.kujo
+check passed: tests/smtp_test.kujo
+../kujo/target/debug/kujo check tests/dkim_test.kujo
+check passed: tests/dkim_test.kujo
+../kujo/target/debug/kujo check tests/inbound_smtp_test.kujo
+check passed: tests/inbound_smtp_test.kujo
+../kujo/target/debug/kujo check tests/open_relay_test.kujo
+check passed: tests/open_relay_test.kujo
 gate kujo_check: pass
 
 ## gate: kujo_tests
-$ make test
-/Users/robertdevore/.local/bin/kujo run tests/core_test.kujo
-core tests: 12 passed
-KUJO_BIN=/Users/robertdevore/.local/bin/kujo bash tests/integration.sh
-integration tests: 9 passed
+$ make test KUJO=../kujo/target/debug/kujo
+../kujo/target/debug/kujo run tests/core_test.kujo
+core tests: 17 passed
+../kujo/target/debug/kujo run tests/smtp_test.kujo
+smtp tests: 18 passed
+KUJO_BIN=../kujo/target/debug/kujo bash tests/dkim_test.sh
+dkim tests: 16 passed
+dkim interoperability tests: 3 passed
+KUJO_BIN=../kujo/target/debug/kujo bash tests/integration.sh
+integration tests: 45 passed
+KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_interop.sh
+smtp interoperability tests: 19 passed
+KUJO_BIN=../kujo/target/debug/kujo bash tests/api_integration.sh
+api integration tests: 22 passed
+../kujo/target/debug/kujo run tests/inbound_smtp_test.kujo
+inbound smtp tests: 25 passed
+../kujo/target/debug/kujo run tests/open_relay_test.kujo
+open relay tests: 9 passed
 gate kujo_tests: pass
 
 ## gate: packwrite_validate
@@ -23,6 +54,6 @@ Validation passed (0 warnings) for agent/
 gate packwrite_validate: pass
 
 ## gate: diff_check
-$ git diff --check
-.loop-engineering/iterations/001/diff.patch:7: trailing whitespace.
-+
+$ git diff --check -- . ':(exclude).loop-engineering
+bash: -c: line 0: unexpected EOF while looking for matching `''
+bash: -c: line 1: syntax error: unexpected end of file

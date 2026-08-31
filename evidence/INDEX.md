@@ -11,8 +11,7 @@
 | Eval | 9/9 pass for foundation suite | `.eval-results/summary.json` |
 | Muzzle verification | success | `.muzzle/reports/verify-1788150083282-6c99bcbeb21a4202947cec3d7ace9f49.md` (local generated evidence) |
 | Fence | pass, 0 violations | `fence.toml`; command evidence in session/RunLedger note |
-| Workcell | definition validates; isolated run pending clean commit | `workcell.json` |
+| Workcell | isolated, no-network hostile-policy fixture pass; manifest verified | local run `wc-ab175451594d4352a859ce7a92661dee` and `workcell.json` |
 | RunLedger | in progress | `2026-08-31-codex-kujo-email-v1-foundation-001` |
 
-Production SMTP/TLS/DNS, fuzzing, live deliverability, interoperability, crash recovery, hostile MIME and performance evidence do not exist and are explicitly blocked/incomplete in `docs/PRODUCTION_READINESS.md`.
-
+The Workcell fixture validates bounded security-policy inputs and path-traversal fixture recognition; it is not a MIME/SMTP parser fuzz result. Production SMTP/TLS/DNS, fuzzing, live deliverability, interoperability, crash recovery, hostile MIME and performance evidence do not exist and are explicitly blocked/incomplete in `docs/PRODUCTION_READINESS.md`.

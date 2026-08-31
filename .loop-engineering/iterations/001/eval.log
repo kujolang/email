@@ -25,4 +25,4 @@ gate packwrite_validate: pass
 ## gate: diff_check
 $ git diff --check
 .loop-engineering/iterations/001/diff.patch:7: trailing whitespace.
-+ 
++

@@ -11,5 +11,5 @@ blockers:
  create mode 100644 .loop-engineering/checklist.tsv
  create mode 100644 .loop-engineering/iterations/001/action.md
  create mode 100644 .loop-engineering/iterat"
-    status: external-blocked
-    next_action: "Restore SSH/Git remote access."
+    status: resolved
+    next_action: "None; origin is configured and commit 85d745d was pushed successfully."

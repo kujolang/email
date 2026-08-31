@@ -4,7 +4,7 @@ index 0cac69b..f31fdff 100644
 +++ b/.loop-engineering/iterations/001/context.md
 @@ -1,7 +1,7 @@
  # Context
- 
+
  - objective: Implement and evidence the Kujo Email v1 mandate through bounded local slices, with honest incomplete/blocker classification.
 -- git_head: unknown
 +- git_head: 5203407

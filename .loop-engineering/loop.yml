@@ -1,4 +1,4 @@
-objective: "Implement and evidence bounded RFC 8460 TLS report normalization, tenant-bound persistence, and private raw evidence."
+objective: "Implement and evidence canonical Kujo, Python, and TypeScript SDK clients for submission and body-free trace contracts."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2

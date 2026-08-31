@@ -39,6 +39,9 @@ Compiler optimization: 0 constants folded, 44 dead instructions removed, 0 peeph
 check passed: src/dkim.kujo
 ../kujo/target/debug/kujo check src/main.kujo
 check passed: src/main.kujo
+../kujo/target/debug/kujo check sdk/kujo/email.kujo
+Compiler optimization: 0 constants folded, 51 dead instructions removed, 0 peephole optimizations
+check passed: sdk/kujo/email.kujo
 ../kujo/target/debug/kujo check tests/core_test.kujo
 check passed: tests/core_test.kujo
 ../kujo/target/debug/kujo check tests/smtp_test.kujo
@@ -63,6 +66,10 @@ check passed: tests/unsubscribe_test.kujo
 check passed: tests/reputation_test.kujo
 ../kujo/target/debug/kujo check tests/tls_report_test.kujo
 check passed: tests/tls_report_test.kujo
+../kujo/target/debug/kujo check tests/sdk_kujo_test.kujo
+check passed: tests/sdk_kujo_test.kujo
+../kujo/target/debug/kujo check tests/sdk_kujo_live.kujo
+check passed: tests/sdk_kujo_live.kujo
 gate kujo_check: pass
 
 ## gate: kujo_tests
@@ -104,6 +111,12 @@ reputation tests: 31 passed
 TLS report tests: 20 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/tls_report_integration.sh
 TLS report integration tests: 19 passed
+KUJO_BIN=../kujo/target/debug/kujo bash tests/sdk_clients_test.sh
+Python SDK tests: 10 passed
+TypeScript SDK tests: 10 passed
+Kujo SDK tests: 15 passed
+Kujo SDK live VM tests: 6 passed
+SDK client contract tests: 41 passed
 gate kujo_tests: pass
 
 ## gate: packwrite_validate

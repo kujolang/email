@@ -16,6 +16,7 @@ check:
 	$(KUJO) check src/reputation.kujo
 	$(KUJO) check src/dkim.kujo
 	$(KUJO) check src/main.kujo
+	$(KUJO) check sdk/kujo/email.kujo
 	$(KUJO) check tests/core_test.kujo
 	$(KUJO) check tests/smtp_test.kujo
 	$(KUJO) check tests/dkim_test.kujo
@@ -28,6 +29,8 @@ check:
 	$(KUJO) check tests/unsubscribe_test.kujo
 	$(KUJO) check tests/reputation_test.kujo
 	$(KUJO) check tests/tls_report_test.kujo
+	$(KUJO) check tests/sdk_kujo_test.kujo
+	$(KUJO) check tests/sdk_kujo_live.kujo
 
 test:
 	$(KUJO) run tests/core_test.kujo
@@ -48,6 +51,7 @@ test:
 	$(KUJO) run tests/reputation_test.kujo
 	$(KUJO) run tests/tls_report_test.kujo
 	KUJO_BIN=$(KUJO) bash tests/tls_report_integration.sh
+	KUJO_BIN=$(KUJO) bash tests/sdk_clients_test.sh
 
 smoke:
 	KUJO_EMAIL_STATE_DIR=.email-test KUJO_EMAIL_NOW=2026-08-31T00:00:00Z $(KUJO) run src/main.kujo -- init example.com

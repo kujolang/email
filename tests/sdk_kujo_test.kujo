@@ -1,0 +1,28 @@
+from sdk.kujo.email import email_message, email_client, email_send_request, email_send_with_transport, email_trace_with_transport
+
+let transactional := email_message("Billing@Example.com","Customer@Example.net","transactional","Receipt","Thanks","")
+assert(transactional["ok"] && transactional["value"]["from"] == "billing@example.com", "message canonicalized")
+assert(email_message("bad","customer@example.net","transactional","Receipt","","")["code"] == "EMAIL_SDK_ADDRESS_INVALID", "address rejected")
+assert(email_message("a@example.com","b@example.net","marketing","Offer","Body","")["code"] == "EMAIL_POLICY_CONSENT_REQUIRED", "marketing consent enforced")
+let marketing := email_message("a@example.com","b@example.net","marketing","Offer","Body","list-1")
+assert(marketing["ok"] && marketing["value"]["consent_ref"] == "list-1", "marketing contract valid")
+
+let send_transport := func(url, options) { return {"_status":202,"_body":"{\"schema\":\"dev.kujolang.email.api.v1\",\"ok\":true,\"command\":\"api.messages.submit\",\"data\":{\"result\":{\"message_id\":\"em_msg_fixture\"}}}"} }
+let trace_transport := func(url, options) { return {"_status":200,"_body":"{\"schema\":\"dev.kujolang.email.api.v1\",\"ok\":true,\"command\":\"api.messages.trace\",\"data\":{\"result\":{\"body_included\":false}}}"} }
+let client := email_client("https://email.example.test/","fixture-secret")
+assert(client["ok"] && client["base_url"] == "https://email.example.test", "client normalized")
+let request := email_send_request(client,transactional,"order-123")
+assert(request["url"] == "https://email.example.test/v1/messages", "send URL stable")
+assert(request["options"]["_headers"]["Idempotency-Key"] == "order-123", "idempotency header stable")
+assert(request["options"]["_headers"]["Authorization"] == "Bearer fixture-secret", "bearer applied")
+assert(parse_json(request["options"]["_body"])["to"][0] == "customer@example.net", "canonical body stable")
+let sent := email_send_with_transport(client,transactional,"order-123",send_transport)
+assert(sent["ok"] && sent["status"] == 202, "send normalized")
+let traced := email_trace_with_transport(client,"em_msg_fixture",trace_transport)
+assert(traced["ok"], "trace normalized")
+assert(email_send_with_transport(client,transactional,"bad\nkey",send_transport)["code"] == "EMAIL_SDK_IDEMPOTENCY_KEY_INVALID", "header injection rejected")
+assert(email_trace_with_transport(client,"bad",trace_transport)["code"] == "EMAIL_SDK_MESSAGE_ID_INVALID", "message id checked")
+let invalid_response_client := email_client("https://email.example.test","secret")
+assert(email_send_with_transport(invalid_response_client,transactional,"key",func(url,options){ return {"_status":200,"_body":"{}"} })["code"] == "EMAIL_SDK_RESPONSE_SCHEMA_INVALID", "response schema checked")
+
+print("Kujo SDK tests: 15 passed")

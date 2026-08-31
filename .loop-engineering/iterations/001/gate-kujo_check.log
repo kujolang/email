@@ -36,6 +36,9 @@ Compiler optimization: 0 constants folded, 44 dead instructions removed, 0 peeph
 check passed: src/dkim.kujo
 ../kujo/target/debug/kujo check src/main.kujo
 check passed: src/main.kujo
+../kujo/target/debug/kujo check sdk/kujo/email.kujo
+Compiler optimization: 0 constants folded, 51 dead instructions removed, 0 peephole optimizations
+check passed: sdk/kujo/email.kujo
 ../kujo/target/debug/kujo check tests/core_test.kujo
 check passed: tests/core_test.kujo
 ../kujo/target/debug/kujo check tests/smtp_test.kujo
@@ -60,3 +63,7 @@ check passed: tests/unsubscribe_test.kujo
 check passed: tests/reputation_test.kujo
 ../kujo/target/debug/kujo check tests/tls_report_test.kujo
 check passed: tests/tls_report_test.kujo
+../kujo/target/debug/kujo check tests/sdk_kujo_test.kujo
+check passed: tests/sdk_kujo_test.kujo
+../kujo/target/debug/kujo check tests/sdk_kujo_live.kujo
+check passed: tests/sdk_kujo_live.kujo

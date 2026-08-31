@@ -28,4 +28,4 @@ The fixture-gated `server smtp-submission` profile provides real STARTTLS plus A
 
 Live DNS, TLS, bounded HTTP handling, socket metadata/timeouts and strict base64-to-UTF-8 credential decoding require Kujo core commits `5d9fdc2`, `32df023`, `7e3cd9d`, `bd1fdd0` and `d7c7db2`, or a later release containing them. DKIM rotation creates a 2048-bit RSA key in a mode-0600 private file and returns only its public DNS plan/fingerprint; verification must pass before activation, prior active selectors enter a grace state, and retirement requires an audit reason. DNS verification is read-only. Host checking performs a verified implicit-TLS handshake and records only public negotiation metadata and certificate fingerprints.
 
-See [production readiness](docs/PRODUCTION_READINESS.md), [architecture](docs/ARCHITECTURE.md), [security](docs/SECURITY.md), and [traceability](docs/TRACEABILITY.md).
+See [production readiness](docs/PRODUCTION_READINESS.md), [architecture](docs/ARCHITECTURE.md), [security](docs/SECURITY.md), [SDK reference](docs/SDK.md), and [traceability](docs/TRACEABILITY.md).

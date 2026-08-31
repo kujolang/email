@@ -25,7 +25,7 @@ Core implementation is Kujo (`src/core.kujo`, `src/main.kujo`). Bash is limited 
 
 ## Surfaces
 
-CLI, authenticated loopback HTTP API, fixture-gated serial loopback STARTTLS inbound and authenticated SMTP submission listeners and schemas are implemented for the local foundation. The submission listener interoperates with PLAIN/LOGIN clients over TLS, reuses scoped credentials, enforces tenant sender identity and suppression, and queues bounded one-recipient transactional text messages. OpenAPI and MCP contracts are present. Public concurrent SMTP/HTTPS operation, complete SMTP submission shapes, canonical Kujo builder SDK, TypeScript/Python generated clients and running MCP server are incomplete.
+CLI, authenticated loopback HTTP API, fixture-gated serial loopback STARTTLS inbound and authenticated SMTP submission listeners and schemas are implemented for the local foundation. The submission listener interoperates with PLAIN/LOGIN clients over TLS, reuses scoped credentials, enforces tenant sender identity and suppression, and queues bounded one-recipient transactional text messages. OpenAPI and MCP contracts are present. A canonical Kujo SDK plus maintained zero-dependency Python and TypeScript clients share the v1 submission/trace contract and pass 41 checks, including a real Kujo VM loopback call. Public concurrent SMTP/HTTPS operation, complete SMTP submission shapes, generated client packaging and a running MCP server are incomplete.
 
 Canonical diagnostics remain `kujo doctor email`; project-local `kujo-email doctor` currently exercises the same readiness model pending Kujo Doctor framework integration.
 
@@ -81,7 +81,7 @@ Threat/abuse models, relay-negative logic, fail-closed policy, hashed/tenant-bou
 
 ## Known limitations and deferred items
 
-All production-critical limitations are listed in `docs/PRODUCTION_READINESS.md` and mapped in `docs/TRACEABILITY.md`. Reusable Kujo TLS/STARTTLS/certificate, DNS, TCP peer/timeout and bounded HTTP primitives plus the first durable queue, DKIM signing/lifecycle, scoped API, static SPF/DMARC, one-click and loopback inbound-listener slices are resolved. The most important remaining blockers are public concurrent SMTP/submission and scheduling, DKIM inbound/live lifecycle proof, recursive SPF/live authentication, PSL-backed DMARC discovery and content/report parsing, process-kill/ambiguous-outbound recovery, provider integrations, fuzz/load evidence, public concurrent HTTPS and SDK completion.
+All production-critical limitations are listed in `docs/PRODUCTION_READINESS.md` and mapped in `docs/TRACEABILITY.md`. Reusable Kujo TLS/STARTTLS/certificate, DNS, TCP peer/timeout and bounded HTTP primitives plus the first durable queue, DKIM signing/lifecycle, scoped API/SDK clients, static SPF/DMARC, one-click and loopback inbound-listener slices are resolved. The most important remaining blockers are public concurrent SMTP/submission and scheduling, DKIM inbound/live lifecycle proof, recursive SPF/live authentication, PSL-backed DMARC discovery and content/report parsing, process-kill/ambiguous-outbound recovery, provider integrations, fuzz/load evidence, public concurrent HTTPS and SDK packaging.
 
 ## Evidence index
 

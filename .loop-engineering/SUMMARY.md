@@ -16,7 +16,7 @@ partial
 
 ## Commits
 
-- Loop engineering: Implement and evidence bounded RFC 8460 TLS report normalization, tenant-bound persistence, and private raw evidence.
+- Loop engineering: Implement and evidence canonical Kujo, Python, and TypeScript SDK clients for submission and body-free trace contracts.
 
 ## Remaining
 

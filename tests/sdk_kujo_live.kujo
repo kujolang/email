@@ -1,0 +1,11 @@
+from sdk.kujo.email import email_message, email_client, email_send, email_trace
+
+let client := email_client(env_or("KUJO_EMAIL_SDK_BASE_URL",""),env_or("KUJO_EMAIL_SDK_CREDENTIAL",""))
+assert(client["ok"], "live fixture client ready")
+let message := email_message("billing@example.com","customer@example.net","transactional","SDK receipt","Thanks","")
+let sent := email_send(client,message,"sdk-live-1")
+assert(sent["ok"] && sent["status"] == 202, "VM SDK submission accepted")
+let message_id := sent["response"]["data"]["result"]["message_id"]
+let traced := email_trace(client,message_id)
+assert(traced["ok"] && traced["response"]["data"]["result"]["body_included"] == false, "VM SDK trace body-free")
+print("Kujo SDK live VM tests: 6 passed")

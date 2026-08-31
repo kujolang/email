@@ -35,3 +35,9 @@ reputation tests: 31 passed
 TLS report tests: 20 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/tls_report_integration.sh
 TLS report integration tests: 19 passed
+KUJO_BIN=../kujo/target/debug/kujo bash tests/sdk_clients_test.sh
+Python SDK tests: 10 passed
+TypeScript SDK tests: 10 passed
+Kujo SDK tests: 15 passed
+Kujo SDK live VM tests: 6 passed
+SDK client contract tests: 41 passed

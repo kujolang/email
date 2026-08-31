@@ -1,0 +1,101 @@
+from src.core import canonical_address, message_policy
+
+export func email_message(sender, recipient, kind, subject, text, consent_ref) {
+    let from_address := canonical_address(sender)
+    let to_address := canonical_address(recipient)
+    if from_address == "" { return {"ok":false,"code":"EMAIL_SDK_ADDRESS_INVALID"} }
+    if index_of(from_address,"@") < 1 { return {"ok":false,"code":"EMAIL_SDK_ADDRESS_INVALID"} }
+    if to_address == "" { return {"ok":false,"code":"EMAIL_SDK_ADDRESS_INVALID"} }
+    if index_of(to_address,"@") < 1 { return {"ok":false,"code":"EMAIL_SDK_ADDRESS_INVALID"} }
+    if subject == "" || len(subject) > 998 || contains(subject,"\r") || contains(subject,"\n") || len(text) > 7340032 {
+        return {"ok":false,"code":"EMAIL_SDK_MESSAGE_LIMIT_INVALID"}
+    }
+    let bulk := kind == "marketing" || kind == "subscription"
+    let policy := message_policy(kind,bulk,consent_ref != "")
+    if policy["allowed"] == false { return {"ok":false,"code":policy["code"]} }
+    mut value := {"kind":policy["kind"],"from":from_address,"to":[to_address],"subject":subject,"text":text}
+    if consent_ref != "" { value["consent_ref"] := consent_ref }
+    return {"ok":true,"code":"EMAIL_SDK_MESSAGE_VALID","value":value}
+}
+
+export func email_client(base_url, credential) {
+    let base := trim(base_url)
+    if credential == "" { return {"ok":false,"code":"EMAIL_SDK_CLIENT_INVALID"} }
+    let secure := starts_with(base,"https://")
+    let loopback_ipv4 := starts_with(base,"http://127.0.0.1:")
+    let loopback_name := starts_with(base,"http://localhost:")
+    if secure == false && loopback_ipv4 == false && loopback_name == false { return {"ok":false,"code":"EMAIL_SDK_CLIENT_INVALID"} }
+    mut normalized_base := base
+    if ends_with(normalized_base,"/") { normalized_base = substring(normalized_base,0,len(normalized_base) - 1) }
+    return {"ok":true,"code":"EMAIL_SDK_CLIENT_READY","base_url":normalized_base,"credential":credential}
+}
+
+func email_sdk_response(result) {
+    mut response := null
+    mut request_error := ""
+    if type(result) == "dict" { response = result }
+    else {
+        match result {
+            case Ok(value): { response = value }
+            case Err(error): { request_error = redact(error) }
+        }
+    }
+    if request_error != "" { return {"ok":false,"status":0,"code":"EMAIL_SDK_TRANSPORT_ERROR","error":request_error} }
+    let status := response["_status"]
+    mut payload := null
+    try { payload = parse_json(response["_body"]) }
+    except error { return {"ok":false,"status":status,"code":"EMAIL_SDK_RESPONSE_INVALID"} }
+    if type(payload) != "dict" { return {"ok":false,"status":status,"code":"EMAIL_SDK_RESPONSE_SCHEMA_INVALID"} }
+    if contains(keys(payload),"schema") == false || payload["schema"] != "dev.kujolang.email.api.v1" {
+        return {"ok":false,"status":status,"code":"EMAIL_SDK_RESPONSE_SCHEMA_INVALID"}
+    }
+    let successful := status >= 200 && status < 300 && payload["ok"]
+    return {"ok":successful,"status":status,"code":"EMAIL_SDK_RESPONSE","response":payload}
+}
+
+export func email_send_request(client, message, idempotency_key) {
+    if client["ok"] == false { return client }
+    if message["ok"] == false { return message }
+    if idempotency_key == "" || len(idempotency_key) > 200 || contains(idempotency_key,"\r") || contains(idempotency_key,"\n") {
+        return {"ok":false,"code":"EMAIL_SDK_IDEMPOTENCY_KEY_INVALID"}
+    }
+    return {"ok":true,"url":client["base_url"] + "/v1/messages","options":{
+        "method":"POST","timeout":30,
+        "_headers":{"Authorization":"Bearer " + client["credential"],"Content-Type":"application/json","Idempotency-Key":idempotency_key},
+        "_body":to_json(message["value"])
+    }}
+}
+
+export func email_send_with_transport(client, message, idempotency_key, transport) {
+    let request := email_send_request(client,message,idempotency_key)
+    if request["ok"] == false { return request }
+    mut request_transport := transport
+    if type(request_transport) == "null" { request_transport = func(url,options) { return http_request(url,options) } }
+    let result := request_transport(request["url"],request["options"])
+    return email_sdk_response(result)
+}
+
+export func email_send(client, message, idempotency_key) {
+    let request := email_send_request(client,message,idempotency_key)
+    if request["ok"] == false { return request }
+    return email_sdk_response(http_request(request["url"],request["options"]))
+}
+
+export func email_trace_with_transport(client, message_id, transport) {
+    if client["ok"] == false { return client }
+    if starts_with(message_id,"em_msg_") == false { return {"ok":false,"code":"EMAIL_SDK_MESSAGE_ID_INVALID"} }
+    mut request_transport := transport
+    if type(request_transport) == "null" { request_transport = func(url,options) { return http_request(url,options) } }
+    let result := request_transport(client["base_url"] + "/v1/messages/" + message_id + "/trace",{
+        "method":"GET","timeout":30,"_headers":{"Authorization":"Bearer " + client["credential"]}
+    })
+    return email_sdk_response(result)
+}
+
+export func email_trace(client, message_id) {
+    if client["ok"] == false { return client }
+    if starts_with(message_id,"em_msg_") == false { return {"ok":false,"code":"EMAIL_SDK_MESSAGE_ID_INVALID"} }
+    return email_sdk_response(http_request(client["base_url"] + "/v1/messages/" + message_id + "/trace",{
+        "method":"GET","timeout":30,"_headers":{"Authorization":"Bearer " + client["credential"]}
+    }))
+}

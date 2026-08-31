@@ -1,15 +1,13 @@
 # Context
 
-- objective: Implement and evidence bounded RFC 8460 TLS report normalization, tenant-bound persistence, and private raw evidence.
-- git_head: a304d91
+- objective: Implement and evidence canonical Kujo, Python, and TypeScript SDK clients for submission and body-free trace contracts.
+- git_head: efad7e2
 - changed_files:
   - .loop-engineering/loop.yml
   - Makefile
-  - docs/ARCHITECTURE.md
+  - README.md
   - docs/IMPLEMENTATION_REPORT.md
-  - docs/RFC_MATRIX.md
-  - docs/SECURITY.md
+  - docs/PRODUCTION_READINESS.md
   - docs/TRACEABILITY.md
   - eval.json
-  - src/main.kujo
 - checklist_classification: checklist.tsv

@@ -16,6 +16,8 @@ Migration 16, `ip-pool-source-verification`, records a local bind proof plus fai
 
 Migration 17, `fail-closed-open-relay-readiness`, resets legacy optimistic open-relay flags once and makes new domains unsafe until a future production listener's independent negative-relay check records evidence.
 
+Migration 18, `dmarc-aggregate-reports`, adds immutable tenant-bound report summaries and normalized per-source records. Raw XML is stored separately as mode-0600 evidence; ordinary list and ingestion receipts remain raw-content-free.
+
 Migration 9, `normalized-feedback-ingestion`, adds immutable normalized Bounce and Complaint rows. Complaint rows retain the recipient hash rather than a plaintext address; suppression resolves the address only through the tenant-bound original message.
 
 Before schema v1 is declared stable, replace the remaining opportunistic `CREATE TABLE IF NOT EXISTS` bootstrap with a fully ordered migration runner. Interrupted-migration tests must preserve queued messages, suppressions and reputation. Rolling upgrades require mixed-version read compatibility and node drain semantics. These gates are incomplete.

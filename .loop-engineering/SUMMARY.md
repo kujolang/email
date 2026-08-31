@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_check, delivery_crash_recovery, packwrite_validate, diff_check
+- passed: kujo_check, dmarc_aggregate_reports, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Prove fail-closed process-kill recovery independently for direct-to-MX and authenticated-relay delivery executions.
+- Loop engineering: Implement and evidence bounded entity-safe DMARC aggregate normalization and tenant-bound raw-free persistence.
 
 ## Remaining
 

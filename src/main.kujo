@@ -11,6 +11,7 @@ from src.mta_sts import mta_sts_policy
 from src.webhook import webhook_destination, webhook_event_types, webhook_delivery_artifact, webhook_retry_decision, webhook_transport_classify
 from src.routing import delivery_route_plan, route_fallback_decision, route_delivery_outcome
 from src.relay import relay_definition, relay_credentials_load
+from src.dmarc_report import dmarc_aggregate_parse
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -64,6 +65,8 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_submissions (message_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, credential_id TEXT NOT NULL, peer_address TEXT NOT NULL, message_sha256 TEXT NOT NULL, message_size INTEGER NOT NULL, raw_path TEXT NOT NULL, received_at TEXT NOT NULL, FOREIGN KEY(message_id) REFERENCES messages(id), FOREIGN KEY(credential_id) REFERENCES api_credentials(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS tls_reports (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, external_report_id TEXT NOT NULL, organization_name TEXT NOT NULL, contact_info TEXT NOT NULL, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL, successful_sessions INTEGER NOT NULL, failed_sessions INTEGER NOT NULL, raw_evidence_ref TEXT NOT NULL, raw_path TEXT NOT NULL, parsed_json TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,external_report_id,starts_at,ends_at))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS tls_report_failures (id TEXT PRIMARY KEY, report_id TEXT NOT NULL, policy_index INTEGER NOT NULL, policy_type TEXT NOT NULL, policy_domain TEXT NOT NULL, result_type TEXT NOT NULL, raw_result_type TEXT NOT NULL, failed_sessions INTEGER NOT NULL, normalized_json TEXT NOT NULL, raw_evidence_ref TEXT NOT NULL, FOREIGN KEY(report_id) REFERENCES tls_reports(id))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS dmarc_reports (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, external_report_id TEXT NOT NULL, organization_name TEXT NOT NULL, contact_email TEXT NOT NULL, domain TEXT NOT NULL, begin_at INTEGER NOT NULL, end_at INTEGER NOT NULL, policy_json TEXT NOT NULL, summary_json TEXT NOT NULL, raw_sha256 TEXT NOT NULL, raw_evidence_ref TEXT NOT NULL, raw_path TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,external_report_id,domain,begin_at,end_at))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS dmarc_report_records (id TEXT PRIMARY KEY, report_id TEXT NOT NULL, record_index INTEGER NOT NULL, source_ip TEXT NOT NULL, source_scope TEXT NOT NULL, message_count INTEGER NOT NULL, header_from TEXT NOT NULL, disposition TEXT NOT NULL, dkim_result TEXT NOT NULL, spf_result TEXT NOT NULL, normalized_json TEXT NOT NULL, raw_evidence_ref TEXT NOT NULL, UNIQUE(report_id,record_index), FOREIGN KEY(report_id) REFERENCES dmarc_reports(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS audit_records (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, actor_credential_id TEXT NOT NULL, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, reason TEXT NOT NULL, evidence_ref TEXT NOT NULL, occurred_at TEXT NOT NULL, FOREIGN KEY(actor_credential_id) REFERENCES api_credentials(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS webhooks (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, url TEXT NOT NULL, event_types_json TEXT NOT NULL, secret_path TEXT NOT NULL, fingerprint TEXT NOT NULL, state TEXT NOT NULL, fixture_loopback INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(tenant_id,name))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS webhook_deliveries (id TEXT PRIMARY KEY, webhook_id TEXT NOT NULL, event_id TEXT NOT NULL, tenant_id TEXT NOT NULL, state TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, lease_owner TEXT, lease_until INTEGER, next_attempt_at INTEGER NOT NULL DEFAULT 0, last_status INTEGER NOT NULL DEFAULT 0, last_reason_code TEXT, last_evidence_ref TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(webhook_id,event_id), FOREIGN KEY(webhook_id) REFERENCES webhooks(id), FOREIGN KEY(event_id) REFERENCES events(id))", [])
@@ -131,6 +134,7 @@ func open_db() {
         db_execute(db,"UPDATE domains SET open_relay_safe=0",[])
         db_execute(db, "INSERT INTO schema_migrations (version,name,applied_at) VALUES (17,'fail-closed-open-relay-readiness','1970-01-01T00:00:00Z')", [])
     }
+    db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (18,'dmarc-aggregate-reports','1970-01-01T00:00:00Z')", [])
     return db
 }
 
@@ -944,7 +948,45 @@ func cmd_feedback(db, argv) {
         let complaints := db_query(db,"SELECT id,message_id,source,feedback_type,recipient_hash,sending_domain,sender_ip,provider,raw_evidence_ref,suppression_action,created_at FROM complaints WHERE tenant_id=? ORDER BY created_at,id",[tenant_arg])
         let tls_reports := db_query(db,"SELECT id,external_report_id,organization_name,contact_info,starts_at,ends_at,successful_sessions,failed_sessions,raw_evidence_ref,created_at FROM tls_reports WHERE tenant_id=? ORDER BY starts_at,id",[tenant_arg])
         let tls_failures := db_query(db,"SELECT f.id,f.report_id,f.policy_index,f.policy_type,f.policy_domain,f.result_type,f.raw_result_type,f.failed_sessions,f.raw_evidence_ref FROM tls_report_failures f JOIN tls_reports r ON r.id=f.report_id WHERE r.tenant_id=? ORDER BY f.report_id,f.policy_index,f.id",[tenant_arg])
-        emit(true,"feedback.list",{"bounces":bounces,"complaints":complaints,"tls_reports":tls_reports,"tls_failures":tls_failures,"raw_included":false}); return
+        let dmarc_reports := db_query(db,"SELECT id,external_report_id,organization_name,contact_email,domain,begin_at,end_at,policy_json,summary_json,raw_evidence_ref,created_at FROM dmarc_reports WHERE tenant_id=? ORDER BY begin_at,id",[tenant_arg])
+        emit(true,"feedback.list",{"bounces":bounces,"complaints":complaints,"tls_reports":tls_reports,"tls_failures":tls_failures,"dmarc_reports":dmarc_reports,"raw_included":false}); return
+    }
+    if len(argv) >= 2 && argv[1] == "ingest-dmarc" {
+        let path := arg_value(argv,"--file","")
+        if path == "" { emit(false,"feedback.ingest-dmarc",{"code":"EMAIL_FEEDBACK_FILE_REQUIRED"}); return }
+        if path_exists(path) == false || path_is_symlink(path) || file_size(path) > 4194304 { emit(false,"feedback.ingest-dmarc",{"code":"EMAIL_DMARC_REPORT_FILE_UNSAFE"}); return }
+        let raw := read_file(path)
+        if type(raw) == "error" { emit(false,"feedback.ingest-dmarc",{"code":"EMAIL_FEEDBACK_FILE_UNREADABLE"}); return }
+        let parsed := dmarc_aggregate_parse(raw)
+        if parsed["ok"] == false { emit(false,"feedback.ingest-dmarc",parsed); return }
+        let domains := db_query(db,"SELECT domain FROM domains WHERE tenant_id=? AND domain=?",[tenant_arg,parsed["domain"]])
+        if len(domains) != 1 { emit(false,"feedback.ingest-dmarc",{"code":"EMAIL_DMARC_REPORT_DOMAIN_BINDING_INVALID","domain":parsed["domain"],"raw_included":false}); return }
+        let existing := db_query(db,"SELECT id,raw_sha256 FROM dmarc_reports WHERE id=?",[parsed["report_id"]])
+        mut report_summary := {"report_id":parsed["report_id"],"external_report_id":parsed["external_report_id"],"organization_name":parsed["organization_name"],"contact_email":parsed["contact_email"],"domain":parsed["domain"],"begin":parsed["begin"],"end":parsed["end"],"policy":parsed["policy"],"summary":parsed["summary"],"raw_evidence_ref":parsed["raw_evidence_ref"],"raw_content_included":false}
+        if len(existing) == 1 {
+            if existing[0]["raw_sha256"] != parsed["raw_sha256"] { emit(false,"feedback.ingest-dmarc",{"code":"EMAIL_DMARC_REPORT_IDENTITY_CONFLICT","report_id":parsed["report_id"],"raw_included":false}); return }
+            emit(true,"feedback.ingest-dmarc",{"report":report_summary,"inserted":0,"records_inserted":0,"idempotent_replay":true,"raw_included":false,"evidence_ref":parsed["raw_evidence_ref"]}); return
+        }
+        let evidence_dir := env_or("KUJO_EMAIL_STATE_DIR",".email") + "/evidence"
+        if path_exists(evidence_dir) == false { create_dir(evidence_dir) }
+        let dmarc_evidence_dir := evidence_dir + "/dmarc"
+        if path_exists(dmarc_evidence_dir) == false { create_dir(dmarc_evidence_dir) }
+        let raw_path := dmarc_evidence_dir + "/" + parsed["raw_sha256"] + ".xml"
+        let receipt := io_write_private_file(raw_path,raw,384)
+        if type(receipt) == "error" { emit(false,"feedback.ingest-dmarc",{"code":"EMAIL_DMARC_REPORT_EVIDENCE_WRITE_FAILED"}); return }
+        let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+        mut records_inserted := 0
+        mut record_id := ""
+        db_begin(db)
+        db_execute(db,"INSERT INTO dmarc_reports (id,tenant_id,external_report_id,organization_name,contact_email,domain,begin_at,end_at,policy_json,summary_json,raw_sha256,raw_evidence_ref,raw_path,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",[parsed["report_id"],tenant_arg,parsed["external_report_id"],parsed["organization_name"],parsed["contact_email"],parsed["domain"],parsed["begin"],parsed["end"],to_json(parsed["policy"]),to_json(parsed["summary"]),parsed["raw_sha256"],parsed["raw_evidence_ref"],raw_path,at])
+        for record in parsed["records"] {
+            record_id = stable_id("dmarc_record",parsed["report_id"] + ":" + to_string(record["index"]))
+            db_execute(db,"INSERT INTO dmarc_report_records (id,report_id,record_index,source_ip,source_scope,message_count,header_from,disposition,dkim_result,spf_result,normalized_json,raw_evidence_ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[record_id,parsed["report_id"],record["index"],record["source_ip"],record["source_scope"],record["count"],record["header_from"],record["disposition"],record["dkim"],record["spf"],to_json(record),parsed["raw_evidence_ref"]])
+            records_inserted += 1
+        }
+        add_event(db,parsed["report_id"],tenant_arg,"email.dmarc_report_received","EMAIL_DMARC_AGGREGATE_NORMALIZED",at)
+        db_commit(db)
+        emit(true,"feedback.ingest-dmarc",{"report":report_summary,"inserted":1,"records_inserted":records_inserted,"idempotent_replay":false,"raw_included":false,"evidence_ref":parsed["raw_evidence_ref"]}); return
     }
     if len(argv) >= 2 && argv[1] == "ingest-tls-rpt" {
         let path := arg_value(argv,"--file","")
@@ -1648,7 +1690,7 @@ func cmd_server(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-tls-rpt","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server smtp-inbound|smtp-submission (fixture only)","reputation [evaluate]","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-tls-rpt|ingest-dmarc","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server smtp-inbound|smtp-submission (fixture only)","reputation [evaluate]","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
 }
 
 let argv := args()

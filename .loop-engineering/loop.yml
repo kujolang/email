@@ -1,4 +1,4 @@
-objective: "Prove fail-closed process-kill recovery independently for direct-to-MX and authenticated-relay delivery executions."
+objective: "Implement and evidence bounded entity-safe DMARC aggregate normalization and tenant-bound raw-free persistence."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -21,8 +21,8 @@ eval_gates:
     command: "make check KUJO=../kujo/target/release/kujo"
     required: true
 
-  - id: delivery_crash_recovery
-    command: "KUJO_BIN=../kujo/target/release/kujo bash tests/delivery_crash_recovery.sh"
+  - id: dmarc_aggregate_reports
+    command: "../kujo/target/release/kujo run tests/dmarc_report_test.kujo && KUJO_BIN=../kujo/target/release/kujo bash tests/dmarc_report_integration.sh"
     required: true
 
   - id: packwrite_validate

@@ -44,6 +44,20 @@ statuses enter `DEAD_LETTER`. Redirects are never followed. Production
 destinations must be HTTPS and cannot resolve to private/link-local addresses.
 The `KUJO_EMAIL_ALLOW_INSECURE_WEBHOOK_FIXTURE=1` loopback mode is test-only.
 
+Ingest an uncompressed DMARC aggregate XML report through the bounded local
+evidence path:
+
+```bash
+./bin/kujo-email feedback ingest-dmarc --tenant default --file report.xml
+./bin/kujo-email feedback list --tenant default
+```
+
+The report domain must belong to the tenant. Input is capped at 4 MiB and
+10,000 records; DTDs, entity declarations, CDATA and unknown/numeric entities
+are rejected rather than expanded. Raw XML is copied to a mode-0600 evidence
+file and is never returned in normal machine output. Gzip/ZIP extraction and
+authenticated mailbox/provider ingestion remain adapter work.
+
 Inspect transport selection without sending:
 
 ```bash

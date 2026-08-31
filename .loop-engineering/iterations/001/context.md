@@ -1,13 +1,17 @@
 # Context
 
-- objective: Prove fail-closed process-kill recovery independently for direct-to-MX and authenticated-relay delivery executions.
-- git_head: e800ddd
+- objective: Implement and evidence bounded entity-safe DMARC aggregate normalization and tenant-bound raw-free persistence.
+- git_head: 3c6f3f2
 - changed_files:
   - .loop-engineering/loop.yml
-  - docs/ARCHITECTURE.md
+  - Makefile
   - docs/IMPLEMENTATION_REPORT.md
-  - docs/SECURITY.md
+  - docs/MIGRATIONS.md
+  - docs/OPERATIONS.md
+  - docs/PRODUCTION_READINESS.md
+  - docs/RFC_MATRIX.md
   - docs/TRACEABILITY.md
+  - eval.json
   - evidence/INDEX.md
-  - tests/delivery_crash_recovery.sh
+  - src/main.kujo
 - checklist_classification: checklist.tsv

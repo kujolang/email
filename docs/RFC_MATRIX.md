@@ -12,7 +12,7 @@ Status is evidence-bounded as of 2026-08-31. `partial` means only the listed beh
 | RFC 3461/3463 DSN/enhanced codes | required | partial | deterministic reply/enhanced-code classes and retry classes; DSN body parser incomplete |
 | RFC 3207 / RFC 8314 TLS | required | partial | verified TLS/STARTTLS Kujo primitives and deterministic SMTP STARTTLS plan; protocol worker/listener incomplete |
 | RFC 7208 SPF | required | partial | conservative desired record; resolver/evaluator incomplete |
-| RFC 6376 DKIM | required | blocked | crypto exists; canonical signer/verifier incomplete |
+| RFC 6376 + RFC 8301 DKIM | required | partial | relaxed header/body canonicalization, RSA-SHA256 signing, From coverage, empty-body vector, internal verification and independent OpenSSL verification pass; inbound parsing/DNS verification, key lifecycle and wire integration incomplete |
 | RFC 7489 DMARC | required | partial | desired record and readiness model; evaluator/report parser incomplete |
 | RFC 8617 ARC | optional | deferred | not implemented |
 | RFC 8461 MTA-STS | required | partial | desired DNS; HTTPS policy service incomplete |

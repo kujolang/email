@@ -10,7 +10,7 @@ The full requirement text is in `MEGA_PROMPT.md`. This matrix records honest imp
 | R17–R21 typing/API/SDK/MCP/schemas | partial | message policy, OpenAPI, JSON schemas, MCP manifest | schema files; Eval presence gates; SDKs deferred |
 | R22–R26 SMTP/TLS/DNS/host/routes | partial | SMTP state/reply parser/serializer/delivery plan and loopback-only STARTTLS client, DNS desired/verify, TLS host readiness; Kujo core commits `5d9fdc2` and `32df023` | relay/state, 18 SMTP assertions, 17 independent interoperability/downgrade checks, DNS-auth/TLS fixtures; Kujo TLS round-trip/capability tests |
 | R27–R31 queue/retry/Guard/warmup/feedback | partial | WAL schema, atomic leases, immutable attempts, expired-lease recovery, deterministic retry/Guard states | 17 core assertions; 21 integration checks; network worker/warmup/provider feedback deferred |
-| R32–R38 complaint/suppression/unsubscribe/auth | partial | suppression gate, consent/unsubscribe policy, DNS plan | core/CLI tests; parsers/signing/endpoints deferred |
+| R32–R38 complaint/suppression/unsubscribe/auth | partial | suppression gate, consent/unsubscribe policy, DNS plan, relaxed RSA-SHA256 DKIM signer/artifact verifier | core/CLI/DKIM tests; key lifecycle, inbound verifier, report parsers and endpoints deferred |
 | R39–R44 hostile inbound/MIME/webhook/bounce/pools | deferred | threat model and adapter boundary only | no production claim |
 | R45–R51 tenancy/auth/models/events/trace/config | partial | tenant fields, events, trace, scopes | CLI smoke and schemas; auth middleware incomplete |
 | R52–R61 mutation/research/security/scale/lifecycle | partial | plan-only DNS, dated matrices, threat model | docs/Eval; fuzz/load/multi-node deferred |

@@ -1,0 +1,41 @@
+from src.dkim import dkim_relaxed_body, dkim_relaxed_header, dkim_sign, dkim_signing_input, dkim_verify_artifact
+
+assert(dkim_relaxed_body("") == "", "empty relaxed body canonicalizes to null input")
+assert(dkim_relaxed_body(" C  \r\nD \t E \r\n\r\n") == " C\r\nD E\r\n", "relaxed body whitespace and trailing lines")
+assert(dkim_relaxed_header("Subject", "  A \t B  ") == "subject:A B\r\n", "relaxed header canonicalization")
+
+let private_key := read_file(env_or("KUJO_EMAIL_DKIM_TEST_PRIVATE_KEY", ""))
+let public_key := read_file(env_or("KUJO_EMAIL_DKIM_TEST_PUBLIC_KEY", ""))
+let headers := [
+    {"name":"Date","value":"Mon, 31 Aug 2026 00:00:00 +0000"},
+    {"name":"From","value":"<billing@example.com>"},
+    {"name":"To","value":"<customer@example.net>"},
+    {"name":"Subject","value":"Receipt"},
+    {"name":"Message-ID","value":"<fixture@example.com>"},
+    {"name":"MIME-Version","value":"1.0"},
+    {"name":"Content-Type","value":"text/plain; charset=UTF-8"},
+    {"name":"Content-Transfer-Encoding","value":"8bit"}
+]
+let signed := dkim_sign(headers, "Thanks for your order\r\n", "example.com", "k1", 1788134400, private_key)
+assert(signed["ok"], "DKIM signs with RSA-SHA256")
+assert(signed["algorithm"] == "rsa-sha256", "SHA-256 algorithm is fixed")
+assert(signed["canonicalization"] == "relaxed/relaxed", "relaxed canonicalization is explicit")
+assert(starts_with(signed["header"], "DKIM-Signature: v=1; a=rsa-sha256;"), "signature header emitted")
+assert(dkim_verify_artifact(headers, "Thanks for your order\r\n", signed, public_key), "signature verifies")
+assert(dkim_verify_artifact(headers, "tampered\r\n", signed, public_key) == false, "tampered body fails")
+let signed_empty := dkim_sign(headers, "", "example.com", "k1", 1788134400, private_key)
+assert(signed_empty["body_hash"] == "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=", "RFC relaxed empty-body SHA-256")
+
+let missing_from := dkim_sign([{"name":"Subject","value":"No sender"}], "body", "example.com", "k1", 1788134400, private_key)
+assert(missing_from["code"] == "DKIM_FROM_HEADER_REQUIRED", "From header mandatory")
+let injected := dkim_sign([{"name":"From","value":"a@example.com\r\nBcc: x@example.net"}], "body", "example.com", "k1", 1788134400, private_key)
+assert(injected["code"] == "DKIM_HEADER_INVALID", "header injection rejected")
+
+let signing_input_path := env_or("KUJO_EMAIL_DKIM_SIGNING_INPUT", "")
+if signing_input_path != "" {
+    write_file(signing_input_path, dkim_signing_input(headers, signed["unsigned_value"]))
+    write_file(env_or("KUJO_EMAIL_DKIM_SIGNATURE_B64", ""), signed["signature"])
+    write_file(env_or("KUJO_EMAIL_DKIM_BODY_HASH", ""), signed["body_hash"])
+}
+
+print("dkim tests: 12 passed")

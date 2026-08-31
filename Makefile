@@ -5,13 +5,16 @@ EVAL_REPO ?= /Users/robertdevore/2026/Kujolang/kujo-repos/eval
 check:
 	$(KUJO) check src/core.kujo
 	$(KUJO) check src/smtp.kujo
+	$(KUJO) check src/dkim.kujo
 	$(KUJO) check src/main.kujo
 	$(KUJO) check tests/core_test.kujo
 	$(KUJO) check tests/smtp_test.kujo
+	$(KUJO) check tests/dkim_test.kujo
 
 test:
 	$(KUJO) run tests/core_test.kujo
 	$(KUJO) run tests/smtp_test.kujo
+	KUJO_BIN=$(KUJO) bash tests/dkim_test.sh
 	KUJO_BIN=$(KUJO) bash tests/integration.sh
 	KUJO_BIN=$(KUJO) bash tests/smtp_interop.sh
 

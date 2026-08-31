@@ -12,7 +12,7 @@ Verified against the current local `kujolang/kujo` source, tests and standard-li
 | DNS MX/TXT/PTR/TLSA lookup | `dns_lookup_*`; Kujo commit `5d9fdc2` | available generic primitive | integrated into Email DNS verification with bounded deterministic envelopes |
 | DNSSEC validation awareness | per-record proof plus envelope status in `kujo.dns.lookup.v1` | available generic primitive | DANE callers must fail closed unless status is `SECURE` |
 | SQLite/WAL and transactions | unified `db_*` builtins and examples | available generic primitive | used by local queue foundation |
-| RSA/HMAC/SHA and private-file write | standard library and crypto tests | available generic primitives | DKIM-specific canonicalization/encoding still required |
+| RSA/HMAC/SHA and private-file write | standard library and crypto tests | available generic primitives | DKIM relaxed canonicalization and RSA-SHA256 signing implemented in Email; lifecycle/DNS/wire integration remains |
 | Precise per-socket timeout configuration | bounded runtime TCP/TLS policy applies connect/read/write timeouts; DNS exposes bounded options | partial generic primitive | Email still needs a narrowly scoped programmable socket-timeout surface for destination policy tuning |
 
-No generic gap has been hidden behind a large Rust Email implementation. Reusable DNS and TLS primitives were added to Kujo core and pushed before Email integration. Production SMTP remains incomplete because Email's protocol workers, DKIM and durable delivery engine are not yet implemented, not because TLS/DNS were replaced by an external MTA.
+No generic gap has been hidden behind a large Rust Email implementation. Reusable DNS and TLS primitives were added to Kujo core and pushed before Email integration. Production SMTP remains incomplete because Email's listener/scheduler, DKIM key lifecycle/wire integration and remaining delivery controls are not yet complete, not because TLS/DNS were replaced by an external MTA.

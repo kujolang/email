@@ -1,0 +1,121 @@
+from src.core import canonical_domain
+from src.smtp import smtp_header_safe
+
+const DKIM_MAX_HEADERS := 64
+
+func dkim_hex_value(character) {
+    return index_of("0123456789abcdef", to_lower(character))
+}
+
+func dkim_sha256_base64(value) {
+    let digest := sha256(value)
+    mut octets := []
+    mut index := 0
+    while index < len(digest) {
+        let high := dkim_hex_value(substring(digest, index, index + 1))
+        let low := dkim_hex_value(substring(digest, index + 1, index + 2))
+        octets = push(octets, high * 16 + low)
+        index += 2
+    }
+    return encode_base64(bytes(octets))
+}
+
+func dkim_relaxed_whitespace(value, preserve_leading) {
+    mut result := ""
+    mut whitespace := false
+    mut index := 0
+    while index < len(value) {
+        let character := substring(value, index, index + 1)
+        if character == " " || character == "\t" {
+            whitespace = true
+        } else {
+            if whitespace && (preserve_leading || result != "") { result = result + " " }
+            result = result + character
+            whitespace = false
+        }
+        index += 1
+    }
+    return result
+}
+
+export func dkim_relaxed_body(body) {
+    let normalized := replace(replace(body, "\r\n", "\n"), "\r", "\n")
+    let raw_lines := split(normalized, "\n")
+    mut lines := []
+    for line in raw_lines { lines = push(lines, dkim_relaxed_whitespace(line, true)) }
+    while len(lines) > 0 && lines[len(lines) - 1] == "" { lines = pop(lines)[0] }
+    if len(lines) == 0 { return "" }
+    return join(lines, "\r\n") + "\r\n"
+}
+
+func dkim_header_name_safe(name) {
+    if name == "" { return false }
+    mut index := 0
+    while index < len(name) {
+        let character := substring(to_lower(name), index, index + 1)
+        if index_of("abcdefghijklmnopqrstuvwxyz0123456789-", character) < 0 { return false }
+        index += 1
+    }
+    return true
+}
+
+export func dkim_relaxed_header(name, value) {
+    if dkim_header_name_safe(name) == false || smtp_header_safe(value) == false { return "" }
+    return to_lower(name) + ":" + dkim_relaxed_whitespace(trim(value), false) + "\r\n"
+}
+
+export func dkim_signing_input(headers, unsigned_value) {
+    mut data := ""
+    for header in headers { data = data + dkim_relaxed_header(header["name"], header["value"]) }
+    let signature_header := dkim_relaxed_header("DKIM-Signature", unsigned_value)
+    return data + substring(signature_header, 0, len(signature_header) - 2)
+}
+
+export func dkim_sign(headers, body, domain, selector, timestamp, private_key) {
+    let signing_domain := canonical_domain(domain)
+    let signing_selector := to_lower(trim(selector))
+    if signing_domain == "" || dkim_header_name_safe(signing_selector) == false || len(headers) == 0 || len(headers) > DKIM_MAX_HEADERS || type(private_key) != "string" {
+        return {"ok":false,"code":"DKIM_SIGN_INPUT_INVALID"}
+    }
+    mut from_count := 0
+    mut names := []
+    for header in headers {
+        if dkim_header_name_safe(header["name"]) == false || smtp_header_safe(header["value"]) == false {
+            return {"ok":false,"code":"DKIM_HEADER_INVALID"}
+        }
+        let name := to_lower(header["name"])
+        if name == "from" { from_count += 1 }
+        names = push(names, name)
+    }
+    if from_count != 1 { return {"ok":false,"code":"DKIM_FROM_HEADER_REQUIRED"} }
+    let canonical_body := dkim_relaxed_body(body)
+    let body_hash := dkim_sha256_base64(canonical_body)
+    let unsigned_value := "v=1; a=rsa-sha256; c=relaxed/relaxed; d=" + signing_domain + "; s=" + signing_selector + "; t=" + to_string(timestamp) + "; h=" + join(names, ":") + "; bh=" + body_hash + "; b="
+    let signing_data := dkim_signing_input(headers, unsigned_value)
+    let signature := rsa_sign(signing_data, private_key)
+    if type(signature) == "error" { return {"ok":false,"code":"DKIM_PRIVATE_KEY_INVALID"} }
+    return {
+        "ok":true,
+        "code":"DKIM_SIGNED",
+        "algorithm":"rsa-sha256",
+        "canonicalization":"relaxed/relaxed",
+        "domain":signing_domain,
+        "selector":signing_selector,
+        "timestamp":timestamp,
+        "signed_headers":names,
+        "body_hash":body_hash,
+        "unsigned_value":unsigned_value,
+        "signature":signature,
+        "header":"DKIM-Signature: " + unsigned_value + signature
+    }
+}
+
+export func dkim_verify_artifact(headers, body, artifact, public_key) {
+    if artifact["ok"] == false || type(public_key) != "string" { return false }
+    let canonical_body := dkim_relaxed_body(body)
+    if dkim_sha256_base64(canonical_body) != artifact["body_hash"] { return false }
+    let signing_data := dkim_signing_input(headers, artifact["unsigned_value"])
+    let verified := rsa_verify(signing_data, artifact["signature"], public_key)
+    if type(verified) == "error" { return false }
+    return verified
+}

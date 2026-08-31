@@ -1,9 +1,9 @@
 #!/bin/sh
 set -eu
 
-grep -q '"max_command_line_bytes":1000' config/security-limits.json
-grep -q '"max_header_count":1000' config/security-limits.json
-grep -q '"max_nesting":30' config/security-limits.json
+grep -q '"max_command_line_bytes":512' config/security-limits.json
+grep -q '"max_header_count":200' config/security-limits.json
+grep -q '"max_nesting":10' config/security-limits.json
 grep -q '"deny_private_networks":true' config/security-limits.json
 
 line=""
@@ -20,4 +20,5 @@ case '../../etc/passwd' in
 esac
 
 echo "hostile fixture policy checks: 6 passed"
-
+kujo run tests/open_relay_test.kujo
+kujo run tests/mime_test.kujo

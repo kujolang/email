@@ -97,7 +97,7 @@
     "backend": "docker",
     "build_context": "",
     "engine_runtime": "",
-    "image": "kujolang/workcell-base:local",
+    "image": "kujolang/workcell-kujo:local",
     "image_digest": "",
     "registry_allowlist": [],
     "require_digest": false,

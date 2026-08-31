@@ -6,6 +6,57 @@ func reputation_nonnegative(value) {
     return type(value) == "int" && value >= 0
 }
 
+func reputation_ascii_digits(value) {
+    if value == "" { return false }
+    mut i := 0
+    while i < len(value) {
+        if index_of("0123456789",substring(value,i,i + 1)) < 0 { return false }
+        i += 1
+    }
+    return true
+}
+
+export func ip_address_valid(value) {
+    if type(value) != "string" || value == "" || len(value) > 45 { return false }
+    if contains(value,".") {
+        let octets := split(value,".")
+        if len(octets) != 4 { return false }
+        for octet in octets {
+            if reputation_ascii_digits(octet) == false || len(octet) > 3 || parse_int(octet) > 255 { return false }
+        }
+        return true
+    }
+    if contains(value,":") == false { return false }
+    let compressed := index_of(value,"::")
+    if compressed >= 0 && index_of(substring(value,compressed + 2,len(value)),"::") >= 0 { return false }
+    let groups := split(value,":")
+    mut populated := 0
+    for group in groups {
+        if group != "" {
+            if len(group) > 4 { return false }
+            mut i := 0
+            while i < len(group) {
+                if index_of("0123456789abcdefABCDEF",substring(group,i,i + 1)) < 0 { return false }
+                i += 1
+            }
+            populated += 1
+        }
+    }
+    if compressed >= 0 { return populated < 8 }
+    return populated == 8
+}
+
+export func ip_pool_definition(name, address, tenant, domain, kind, criticality, priority) {
+    if type(name) != "string" || name == "" || len(name) > 64 { return reputation_error("IP_POOL_NAME_INVALID") }
+    if ip_address_valid(address) == false { return reputation_error("IP_POOL_ADDRESS_INVALID") }
+    if priority < 0 || priority > 100000 { return reputation_error("IP_POOL_PRIORITY_INVALID") }
+    let kinds := ["*","transactional","notification","subscription","marketing","security","critical_transactional"]
+    if contains(kinds,kind) == false { return reputation_error("IP_POOL_KIND_INVALID") }
+    let criticalities := ["*","normal","critical"]
+    if contains(criticalities,criticality) == false { return reputation_error("IP_POOL_CRITICALITY_INVALID") }
+    return {"ok":true,"code":"IP_POOL_DEFINITION_VALID","schema":"dev.kujolang.email.ip-pool.v1","name":name,"address":address,"tenant":tenant,"domain":domain,"kind":kind,"criticality":criticality,"priority":priority,"state":"ACTIVE"}
+}
+
 func reputation_ppm(count, denominator) {
     if denominator <= 0 { return 0 }
     return (count * 1000000) / denominator

@@ -8,4 +8,6 @@ Migration 2, `dkim-key-lifecycle`, adds selector state, public material/fingerpr
 
 Migration 3, `scoped-api-credentials`, adds tenant-bound credential identifiers, bcrypt hashes, scopes, non-secret fingerprints, expiry/revocation metadata and last-used timestamps. Plaintext credentials are never stored in SQLite.
 
+Migration 7, `ip-pools-and-policy-assignment`, adds stable tenant-scoped pool identities and separate validated address rows. Pool assignment updates selectors in place and preserves the pool identity and evidence history.
+
 Before schema v1 is declared stable, replace the remaining opportunistic `CREATE TABLE IF NOT EXISTS` bootstrap with a fully ordered migration runner. Interrupted-migration tests must preserve queued messages, suppressions and reputation. Rolling upgrades require mixed-version read compatibility and node drain semantics. These gates are incomplete.

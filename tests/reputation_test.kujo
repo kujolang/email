@@ -1,4 +1,10 @@
-from src.reputation import reputation_evaluate, warmup_evaluate, ip_pool_select, delivery_guard
+from src.reputation import reputation_evaluate, warmup_evaluate, ip_pool_select, delivery_guard, ip_address_valid, ip_pool_definition
+
+assert(ip_address_valid("192.0.2.10"), "IPv4 address accepted")
+assert(ip_address_valid("2001:db8::10"), "IPv6 address accepted")
+assert(ip_address_valid("999.0.2.10") == false, "invalid IPv4 rejected")
+assert(ip_pool_definition("critical","192.0.2.10","tenant-a","example.com","critical_transactional","critical",1)["code"] == "IP_POOL_DEFINITION_VALID", "pool definition validated")
+assert(ip_pool_definition("bad","not-an-ip","tenant-a","*","*","*",1)["code"] == "IP_POOL_ADDRESS_INVALID", "pool address rejected")
 
 let policy := {"baseline_rate_per_hour":1000,"baseline_concurrency":20}
 let healthy_signals := {"attempted":1000,"accepted":990,"deferred":5,"hard_bounces":5,"complaints":0,"auth_failures":0,"prior_baseline_attempted":900,"healthy_windows":3,"freshness":"2026-08-31T00:00:00Z"}
@@ -52,4 +58,4 @@ assert(delivery_guard(auth,warm_guard,0,0,false,true)["code"] == "DELIVERY_REPUT
 assert(delivery_guard(healthy,warm_guard,0,0,true,true)["code"] == "DELIVERY_SUPPRESSED", "suppression first")
 assert(delivery_guard(healthy,warm_guard,0,0,false,false)["code"] == "DELIVERY_AUTH_NOT_READY", "authentication first")
 
-print("reputation tests: 26 passed")
+print("reputation tests: 31 passed")

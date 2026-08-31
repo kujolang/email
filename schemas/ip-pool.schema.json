@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/ip-pool.schema.json",
+  "title": "Kujo Email IP pool definition",
+  "type": "object",
+  "required": ["ok", "code", "schema", "name", "address", "tenant", "domain", "kind", "criticality", "priority", "state"],
+  "properties": {
+    "ok": {"const": true},
+    "code": {"const": "IP_POOL_DEFINITION_VALID"},
+    "schema": {"const": "dev.kujolang.email.ip-pool.v1"},
+    "name": {"type": "string", "minLength": 1, "maxLength": 64},
+    "address": {"type": "string", "minLength": 2, "maxLength": 45},
+    "tenant": {"type": "string", "minLength": 1},
+    "domain": {"type": "string", "minLength": 1},
+    "kind": {"enum": ["*", "transactional", "notification", "subscription", "marketing", "security", "critical_transactional"]},
+    "criticality": {"enum": ["*", "normal", "critical"]},
+    "priority": {"type": "integer", "minimum": 0, "maximum": 100000},
+    "state": {"enum": ["ACTIVE", "QUARANTINED"]}
+  },
+  "additionalProperties": false
+}

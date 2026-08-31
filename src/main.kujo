@@ -3,7 +3,7 @@ from src.smtp import smtp_header_safe, smtp_message_headers, smtp_serialize_mess
 from src.dkim import dkim_identifier_safe, dkim_domain_safe, dkim_public_key_value, dkim_dns_key_matches, dkim_sign
 from src.unsubscribe import unsubscribe_artifact, unsubscribe_request_validate
 from src.smtp_server import smtp_server_run
-from src.reputation import reputation_evaluate, warmup_evaluate
+from src.reputation import reputation_evaluate, warmup_evaluate, ip_pool_definition
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -50,6 +50,8 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS inbound_messages (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, mail_from TEXT NOT NULL, recipients_json TEXT NOT NULL, peer_address TEXT NOT NULL, message_sha256 TEXT NOT NULL, message_size INTEGER NOT NULL, raw_path TEXT NOT NULL, mime_json TEXT NOT NULL, state TEXT NOT NULL, received_at TEXT NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS reputation_snapshots (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, destination TEXT NOT NULL, message_kind TEXT NOT NULL, prior_state TEXT NOT NULL, state TEXT NOT NULL, metrics_json TEXT NOT NULL, reason_codes_json TEXT NOT NULL, limits_json TEXT NOT NULL, manual_release_required INTEGER NOT NULL, created_at TEXT NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS warmup_states (tenant_id TEXT NOT NULL, domain TEXT NOT NULL, state TEXT NOT NULL, ceiling_per_hour INTEGER NOT NULL, policy_ceiling INTEGER NOT NULL, healthy_windows INTEGER NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(tenant_id,domain))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS ip_pools (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, domain TEXT NOT NULL, message_kind TEXT NOT NULL, criticality TEXT NOT NULL, priority INTEGER NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(tenant_id,name))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS ip_pool_addresses (pool_id TEXT NOT NULL, address TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(pool_id,address), FOREIGN KEY(pool_id) REFERENCES ip_pools(id))", [])
     let message_columns := db_query(db, "PRAGMA table_info(messages)", [])
     mut has_text_body := false
     mut has_wire_hash := false
@@ -78,6 +80,7 @@ func open_db() {
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (4,'one-click-unsubscribe','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (5,'bounded-inbound-smtp-fixture','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (6,'reputation-and-warmup-snapshots','1970-01-01T00:00:00Z')", [])
+    db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (7,'ip-pools-and-policy-assignment','1970-01-01T00:00:00Z')", [])
     return db
 }
 
@@ -462,6 +465,74 @@ func cmd_warmup(db, argv) {
     emit(true,"warmup.evaluate",{"domain":domain,"result":result,"applied":true})
 }
 
+func ip_pool_row(db, tenant, identity) {
+    return db_query(db,"SELECT id,tenant_id,name,domain,message_kind,criticality,priority,state,created_at,updated_at FROM ip_pools WHERE tenant_id=? AND (id=? OR name=?) ORDER BY id",[tenant,identity,identity])
+}
+
+func cmd_ip_pool(db, argv) {
+    let tenant := arg_value(argv,"--tenant","default")
+    if len(argv) < 2 || argv[1] == "list" {
+        let pools := db_query(db,"SELECT id,name,domain,message_kind,criticality,priority,state,created_at,updated_at FROM ip_pools WHERE tenant_id=? ORDER BY priority,id",[tenant])
+        let addresses := db_query(db,"SELECT a.pool_id,a.address,a.state FROM ip_pool_addresses a JOIN ip_pools p ON p.id=a.pool_id WHERE p.tenant_id=? ORDER BY a.pool_id,a.address",[tenant])
+        emit(true,"ip-pool.list",{"pools":pools,"addresses":addresses}); return
+    }
+    let action := argv[1]
+    if action == "create" {
+        let name := arg_value(argv,"--name","")
+        let address := arg_value(argv,"--ip","")
+        mut domain := arg_value(argv,"--domain","*")
+        if domain != "*" { domain = canonical_domain(domain) }
+        if domain == "" { emit(false,"ip-pool.create",{"code":"IP_POOL_DOMAIN_INVALID"}); return }
+        let definition := ip_pool_definition(name,address,tenant,domain,arg_value(argv,"--kind","*"),arg_value(argv,"--criticality","*"),parse_int(arg_value(argv,"--priority","100")))
+        if definition["ok"] == false { emit(false,"ip-pool.create",definition); return }
+        let pool_id := stable_id("pool",tenant + ":" + name)
+        let existing := ip_pool_row(db,tenant,name)
+        if len(existing) > 0 {
+            let existing_addresses := db_query(db,"SELECT address,state FROM ip_pool_addresses WHERE pool_id=? ORDER BY address",[existing[0]["id"]])
+            let exact := len(existing_addresses) == 1 && existing_addresses[0]["address"] == address && existing[0]["domain"] == domain && existing[0]["message_kind"] == definition["kind"] && existing[0]["criticality"] == definition["criticality"] && existing[0]["priority"] == definition["priority"]
+            if exact { emit(true,"ip-pool.create",{"pool":existing[0],"addresses":existing_addresses,"idempotent_replay":true,"applied":true}); return }
+            emit(false,"ip-pool.create",{"code":"EMAIL_IP_POOL_CONFLICT","pool_id":existing[0]["id"]}); return
+        }
+        if has_arg(argv,"--apply") == false { emit(true,"ip-pool.create.plan",{"pool_id":pool_id,"definition":definition,"mutation_required":true}); return }
+        let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+        db_begin(db)
+        db_execute(db,"INSERT INTO ip_pools (id,tenant_id,name,domain,message_kind,criticality,priority,state,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",[pool_id,tenant,name,domain,definition["kind"],definition["criticality"],definition["priority"],definition["state"],at,at])
+        db_execute(db,"INSERT INTO ip_pool_addresses (pool_id,address,state,created_at) VALUES (?,?,?,?)",[pool_id,address,"ACTIVE",at])
+        add_event(db,pool_id,tenant,"email.ip_pool_changed","IP_POOL_CREATED",at)
+        db_commit(db)
+        emit(true,"ip-pool.create",{"pool_id":pool_id,"definition":definition,"applied":true,"evidence_ref":"evidence:ip-pool:" + pool_id}); return
+    }
+    let identity := arg_value(argv,"--pool","")
+    let rows := ip_pool_row(db,tenant,identity)
+    if len(rows) != 1 { emit(false,"ip-pool." + action,{"code":"EMAIL_IP_POOL_UNKNOWN"}); return }
+    if action == "inspect" {
+        let addresses := db_query(db,"SELECT address,state,created_at FROM ip_pool_addresses WHERE pool_id=? ORDER BY address",[rows[0]["id"]])
+        emit(true,"ip-pool.inspect",{"pool":rows[0],"addresses":addresses}); return
+    }
+    if action == "assign" {
+        mut domain := arg_value(argv,"--domain",rows[0]["domain"])
+        if domain != "*" { domain = canonical_domain(domain) }
+        let kind := arg_value(argv,"--kind",rows[0]["message_kind"])
+        let criticality := arg_value(argv,"--criticality",rows[0]["criticality"])
+        let address_rows := db_query(db,"SELECT address FROM ip_pool_addresses WHERE pool_id=? ORDER BY address LIMIT 1",[rows[0]["id"]])
+        let validation := ip_pool_definition(rows[0]["name"],address_rows[0]["address"],tenant,domain,kind,criticality,rows[0]["priority"])
+        if validation["ok"] == false { emit(false,"ip-pool.assign",validation); return }
+        let mutation_required := domain != rows[0]["domain"] || kind != rows[0]["message_kind"] || criticality != rows[0]["criticality"]
+        mut plan := {"pool_id":rows[0]["id"],"before":{"domain":rows[0]["domain"],"kind":rows[0]["message_kind"],"criticality":rows[0]["criticality"]},"after":{"domain":domain,"kind":kind,"criticality":criticality},"mutation_required":mutation_required}
+        if has_arg(argv,"--apply") == false { emit(true,"ip-pool.assign.plan",plan); return }
+        if mutation_required == false { plan["applied"] := true; plan["idempotent_replay"] := true; emit(true,"ip-pool.assign",plan); return }
+        let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+        db_begin(db)
+        db_execute(db,"UPDATE ip_pools SET domain=?,message_kind=?,criticality=?,updated_at=? WHERE id=? AND tenant_id=?",[domain,kind,criticality,at,rows[0]["id"],tenant])
+        add_event(db,rows[0]["id"],tenant,"email.ip_pool_changed","IP_POOL_ASSIGNMENT_CHANGED",at)
+        db_commit(db)
+        plan["applied"] := true
+        plan["evidence_ref"] := "evidence:ip-pool:" + rows[0]["id"]
+        emit(true,"ip-pool.assign",plan); return
+    }
+    emit(false,"ip-pool",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND"})
+}
+
 func cmd_inbound(db, argv) {
     if len(argv) < 2 { emit(false,"inbound",{"code":"EMAIL_USAGE_INBOUND_ACTION_REQUIRED"}); return }
     let action := argv[1]
@@ -622,7 +693,7 @@ func cmd_key(db, argv) {
 func credential_scope_allowed(scope) {
     let allowed := [
         "email:send:transactional","email:send:marketing","email:message:read-own","email:domain:read",
-        "email:reputation:read","email:queue:read","email:suppression:check","email:suppression:remove",
+        "email:reputation:read","email:ip-pool:read","email:ip-pool:write","email:queue:read","email:suppression:check","email:suppression:remove",
         "email:dns:read","email:dns:write","email:key:rotate","email:doctor:read","email:tenant:admin"
     ]
     return contains(allowed,scope)
@@ -832,7 +903,7 @@ func cmd_server(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback bounce|complaint <message-id>","queue status|lease|recover|apply-result|deliver-fixture","key list|rotate|verify|activate|retire","credential create|list|revoke","server start","server smtp-inbound (fixture only)","reputation [evaluate]","warmup status|evaluate"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback bounce|complaint <message-id>","queue status|lease|recover|apply-result|deliver-fixture","key list|rotate|verify|activate|retire","credential create|list|revoke","server start","server smtp-inbound (fixture only)","reputation [evaluate]","warmup status|evaluate","ip-pool list|create|inspect|assign"]})
 }
 
 let argv := args()
@@ -853,6 +924,7 @@ if len(argv) == 0 { print_help() } else {
     else if command == "unsubscribe" { cmd_unsubscribe(db,argv) }
     else if command == "inbound" { cmd_inbound(db,argv) }
     else if command == "warmup" { cmd_warmup(db,argv) }
+    else if command == "ip-pool" { cmd_ip_pool(db,argv) }
     else if command == "key" { cmd_key(db,argv) }
     else if command == "credential" { cmd_credential(db,argv) }
     else if command == "server" { cmd_server(db,argv) }

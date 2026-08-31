@@ -7,6 +7,6 @@
 | Message kinds | Policy is centralized | Validated enum/schema | Marketing receives stricter consent/unsubscribe policy |
 | Deterministic retry | Reproducible incidents | Stable deadlines/reasons | Avoids retry storms |
 | Reputation Guard states | Explainable throttle posture | Machine reason codes | Reduces abusive/degraded traffic |
+| Tenant-scoped IP pools | Separates critical and bulk reputation | Deterministic plan/apply and policy matching | Limits reputation spillover across traffic classes |
 | DNS plan-only default | Review before mutation | Structured action classes | Fewer auth/routing outages |
 | Body-free trace | Useful lifecycle without content spill | Compact evidence refs | Better recipient privacy |
-

@@ -14,7 +14,7 @@ export KUJO_EMAIL_NOW=2026-08-31T00:00:00Z
 ./bin/kujo-email server start --host 127.0.0.1 --port 8080
 ```
 
-`dns verify` performs bounded MX/SPF/DKIM/DMARC/MTA-STS/TLS-RPT lookups and only promotes the stored gates when the required records match the configured host. `host check` performs mandatory hostname/certificate verification and only promotes TLS readiness after a TLS 1.2+ handshake with a certificate fingerprint. Doctor remains DNS_PENDING/SECURITY_FAILED/AUTH_INCOMPLETE while any required observation is missing. `queue deliver-fixture` is denied unless `KUJO_EMAIL_ALLOW_FIXTURE_DELIVERY=1` and the destination is loopback; it exists only for deterministic interoperability evidence. No current transport sends Internet mail.
+`dns verify` performs bounded MX/SPF/DKIM/DMARC/MTA-STS/TLS-RPT lookups and only promotes the stored gates when the required records match the configured host. `host check` performs mandatory hostname/certificate verification and only promotes TLS readiness after a TLS 1.2+ handshake with a certificate fingerprint. Doctor remains DNS_PENDING/SECURITY_FAILED/AUTH_INCOMPLETE while any required observation is missing. `queue deliver-fixture` is denied unless `KUJO_EMAIL_ALLOW_FIXTURE_DELIVERY=1` and the destination is loopback; it exists only for deterministic interoperability evidence. Live direct and relay workers exist but are disabled by default and cannot pass readiness until independent public-listener/open-relay evidence is implemented.
 
 DKIM rotation is `key rotate` -> publish returned TXT plan -> `key verify` -> `key activate` -> grace window -> `key retire --audit-reason ...`. Never remove the old DNS selector before the grace key is explicitly retired. `--fixture-record` is rejected unless `KUJO_EMAIL_ALLOW_DNS_FIXTURE=1`; never set that variable in production.
 
@@ -57,9 +57,7 @@ Inspect transport selection without sending:
 
 The plan orders MX targets deterministically and hashes every route choice.
 Null MX terminates the route. Relay fallback is never authorized after an
-ambiguous DATA outcome. This command is read-only; live direct/relay delivery
-remains disabled until the production worker and relay configuration are
-complete. The underlying relay client requires verified STARTTLS and scoped
+ambiguous DATA outcome. This command is read-only. The underlying relay client requires verified STARTTLS and scoped
 credentials, authenticates before the envelope transaction, and will not
 downgrade to unauthenticated relay.
 
@@ -103,5 +101,36 @@ cannot coexist with live mode. If a worker dies after recording network
 execution, `queue recover` quarantines the message rather than risking a
 duplicate. Operators must inspect trace/execution evidence before any manual
 resolution.
+
+Direct delivery requires explicit source ownership. Create the pool, prove
+that its address is locally bindable, and inspect its scope classification:
+
+```bash
+PUBLIC_IP=your-assigned-public-ip
+./bin/kujo-email ip-pool create --name transactional --ip "$PUBLIC_IP" \
+  --domain example.com --kind transactional --criticality normal --apply
+./bin/kujo-email ip-pool verify --pool transactional
+./bin/kujo-email ip-pool verify --pool transactional --apply
+./bin/kujo-email ip-pool inspect --pool transactional
+```
+
+Documentation/test ranges, loopback, private, link-local, shared, benchmark,
+mapped and reserved addresses never satisfy the live public-source gate even
+if locally bindable. After leasing, `queue deliver-direct` emits a non-sending
+plan unless `--apply` is present. Add `--relay primary` to authorize fallback
+only after safe pre-DATA direct exhaustion:
+
+```bash
+KUJO_EMAIL_ENABLE_LIVE_DELIVERY=1 ./bin/kujo-email queue deliver-direct \
+  --message-id em_msg_... --worker worker-1 --now-epoch 1788180000
+KUJO_EMAIL_ENABLE_LIVE_DELIVERY=1 ./bin/kujo-email queue deliver-direct \
+  --message-id em_msg_... --worker worker-1 --now-epoch 1788180000 \
+  --relay primary --apply
+```
+
+The live gate additionally requires DNS, DKIM, TLS, independent open-relay and
+reputation readiness. Custom CA material is fixture-only. A 5xx reply never
+falls back, and an unknown response after message DATA is quarantined to avoid
+duplicate delivery.
 
 Back up the SQLite database with a SQLite-consistent snapshot, not a raw copy during writes. Body/blob storage, restore drills, migrations, retention and node draining remain incomplete.

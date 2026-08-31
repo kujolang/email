@@ -344,11 +344,11 @@ func smtp_relay_credentials_valid(auth) {
 
 func smtp_client_deliver_source(host, port, server_name, message, require_starttls, ca_pem, source_ip, auth) {
     mut plain := null
-    if source_ip == "" { plain = tcp_connect(host, port) }
-    else { plain = tcp_connect_bound(host, port, source_ip) }
-    if type(plain) == "error" {
-        return {"ok":false,"stage":"CONNECT","code":0,"enhanced_code":"","reason_code":"SMTP_CONNECT_FAILED","tls":false,"source_ip":source_ip}
+    try {
+        if source_ip == "" { plain = tcp_connect(host, port) }
+        else { plain = tcp_connect_bound(host, port, source_ip) }
     }
+    except error { return {"ok":false,"stage":"CONNECT","code":0,"enhanced_code":"","reason_code":"SMTP_CONNECT_FAILED","tls":false,"source_ip":source_ip} }
     let greeting := smtp_expect(smtp_receive_reply(plain, false), 220, "GREETING")
     if greeting["ok"] == false { tcp_close(plain); return greeting }
     let ehlo_reply := smtp_send_command(plain, false, "EHLO kujo-email.local")

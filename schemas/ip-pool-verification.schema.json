@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/ip-pool-verification.schema.json",
+  "title": "Kujo Email IP pool source verification",
+  "type": "object",
+  "required": ["pool_id", "address", "classification", "bind_probe", "bind_verified", "mutation_required", "network_attempted", "evidence_ref"],
+  "properties": {
+    "pool_id": {"type": "string", "pattern": "^em_pool_[a-f0-9]+$"},
+    "address": {"type": "string", "minLength": 2, "maxLength": 45},
+    "classification": {
+      "type": "object",
+      "required": ["schema_version", "address", "family", "scope", "publicly_routable"],
+      "properties": {
+        "schema_version": {"const": "kujo.net.ip-classification.v1"},
+        "address": {"type": "string"},
+        "family": {"enum": ["ipv4", "ipv6"]},
+        "scope": {"enum": ["global", "unspecified", "loopback", "private", "link_local", "multicast", "broadcast", "documentation", "shared", "benchmark", "ipv4_mapped", "reserved"]},
+        "publicly_routable": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    },
+    "bind_probe": {
+      "type": "object",
+      "required": ["schema_version", "address", "scope", "publicly_routable", "bindable", "ok", "code"],
+      "properties": {
+        "schema_version": {"const": "kujo.net.tcp-bind-probe.v1"},
+        "address": {"type": "string"},
+        "scope": {"type": "string"},
+        "publicly_routable": {"type": "boolean"},
+        "bindable": {"const": true},
+        "ok": {"const": true},
+        "code": {"const": "TCP_BIND_PROBE_AVAILABLE"}
+      },
+      "additionalProperties": false
+    },
+    "bind_verified": {"const": true},
+    "mutation_required": {"type": "boolean"},
+    "network_attempted": {"const": false},
+    "evidence_ref": {"type": "string", "pattern": "^evidence:ip-pool-bind:"},
+    "applied": {"type": "boolean"},
+    "verified_at": {"type": "string"}
+  },
+  "additionalProperties": false
+}

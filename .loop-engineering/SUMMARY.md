@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_check, kujo_tests, packwrite_validate, diff_check
+- passed: kujo_check, direct_delivery_tests, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence disabled-by-default durable authenticated relay execution with readiness gates, immutable pre-network records, atomic outcomes, ambiguous-delivery quarantine, and real process-kill recovery.
+- Loop engineering: Implement and evidence fail-closed IP-pool source verification, durable direct-to-MX execution, and controlled authenticated-relay fallback without retrying ambiguous delivery.
 
 ## Remaining
 

@@ -28,6 +28,7 @@
     {"name":"Reputation schema exists","check":"file_exists","params":{"path":"schemas/reputation.schema.json"}},
     {"name":"Warmup schema exists","check":"file_exists","params":{"path":"schemas/warmup.schema.json"}},
     {"name":"IP pool schema exists","check":"file_exists","params":{"path":"schemas/ip-pool.schema.json"}},
+    {"name":"IP pool verification schema exists","check":"file_exists","params":{"path":"schemas/ip-pool-verification.schema.json"}},
     {"name":"Threat model exists","check":"file_contains","params":{"path":"docs/SECURITY.md","expected":"## Threat model"}},
     {"name":"Gap report exists","check":"file_exists","params":{"path":"docs/KUJO_CAPABILITY_GAPS.md"}},
     {"name":"Traceability exists","check":"file_exists","params":{"path":"docs/TRACEABILITY.md"}},
@@ -49,6 +50,6 @@
     {"name":"Signed bounded webhook routing","check":"command_succeeds","params":{"command":"../kujo/target/debug/kujo run tests/webhook_test.kujo && KUJO_BIN=../kujo/target/debug/kujo bash tests/webhook_integration.sh"},"timeout_seconds":180},
     {"name":"Deterministic direct and relay routing","check":"command_succeeds","params":{"command":"../kujo/target/debug/kujo run tests/routing_test.kujo && KUJO_BIN=../kujo/target/debug/kujo bash tests/routing_integration.sh"},"timeout_seconds":120},
     {"name":"Tenant-bound relay configuration","check":"command_succeeds","params":{"command":"../kujo/target/debug/kujo run tests/relay_test.kujo && KUJO_BIN=../kujo/target/debug/kujo bash tests/relay_integration.sh"},"timeout_seconds":120},
-    {"name":"Durable relay execution and process-kill recovery","check":"command_succeeds","params":{"command":"KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_interop.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/delivery_crash_recovery.sh"},"timeout_seconds":180}
+    {"name":"Durable direct and relay execution plus process-kill recovery","check":"command_succeeds","params":{"command":"KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_interop.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/delivery_crash_recovery.sh"},"timeout_seconds":240}
   ]
 }

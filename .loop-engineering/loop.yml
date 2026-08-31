@@ -1,4 +1,4 @@
-objective: "Implement and evidence disabled-by-default durable authenticated relay execution with readiness gates, immutable pre-network records, atomic outcomes, ambiguous-delivery quarantine, and real process-kill recovery."
+objective: "Implement and evidence fail-closed IP-pool source verification, durable direct-to-MX execution, and controlled authenticated-relay fallback without retrying ambiguous delivery."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -18,11 +18,11 @@ blocked_actions:
 
 eval_gates:
   - id: kujo_check
-    command: "make check KUJO=../kujo/target/debug/kujo"
+    command: "make check KUJO=../kujo/target/release/kujo"
     required: true
 
-  - id: kujo_tests
-    command: "make test KUJO=../kujo/target/debug/kujo"
+  - id: direct_delivery_tests
+    command: "KUJO_BIN=../kujo/target/release/kujo bash tests/integration.sh && KUJO_BIN=../kujo/target/release/kujo bash tests/smtp_interop.sh && KUJO_BIN=../kujo/target/release/kujo bash tests/delivery_crash_recovery.sh"
     required: true
 
   - id: packwrite_validate
@@ -39,7 +39,7 @@ commit:
   push: true
 
 memory:
-  enabled: true
+  enabled: false
   provider: strata
   project: "Agent Notes"
   mode: consolidate

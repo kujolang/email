@@ -1,22 +1,20 @@
 # Context
 
-- objective: Implement and evidence disabled-by-default durable authenticated relay execution with readiness gates, immutable pre-network records, atomic outcomes, ambiguous-delivery quarantine, and real process-kill recovery.
-- git_head: bdaba6b
+- objective: Implement and evidence fail-closed IP-pool source verification, durable direct-to-MX execution, and controlled authenticated-relay fallback without retrying ambiguous delivery.
+- git_head: 305d9ad
 - changed_files:
   - .loop-engineering/loop.yml
-  - Makefile
-  - README.md
   - docs/ARCHITECTURE.md
   - docs/IMPLEMENTATION_REPORT.md
+  - docs/KUJO_CAPABILITY_GAPS.md
+  - docs/MIGRATIONS.md
   - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
-  - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - eval.json
   - evidence/INDEX.md
   - src/main.kujo
-  - src/routing.kujo
-  - tests/routing_test.kujo
-  - tests/smtp_fixture.py
+  - src/smtp.kujo
+  - tests/integration.sh
   - tests/smtp_interop.sh
 - checklist_classification: checklist.tsv

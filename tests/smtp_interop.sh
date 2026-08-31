@@ -43,6 +43,7 @@ fixture_port="$(<"${fixture_dir}/port")"
 "${repo_dir}/bin/kujo-email" init example.com >/dev/null
 pool_out="$("${repo_dir}/bin/kujo-email" ip-pool create --name marketing-fixture --ip 127.0.0.1 --domain example.com --kind marketing --criticality normal --priority 1 --apply)"
 pool_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["pool_id"])' <<<"${pool_out}")"
+"${repo_dir}/bin/kujo-email" ip-pool verify --pool marketing-fixture --apply >/dev/null
 dkim_out="$("${repo_dir}/bin/kujo-email" key rotate --domain example.com --selector k1)"
 dkim_record="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["dns"]["value"])' <<<"${dkim_out}")"
 "${repo_dir}/bin/kujo-email" key verify --domain example.com --selector k1 --fixture-record "${dkim_record}" >/dev/null
@@ -115,6 +116,49 @@ fixture_pid=""
 rg -q '"commands": \["EHLO"\]' "${fixture_dir}/downgrade-transcript.json"
 
 python3 "${repo_dir}/tests/smtp_fixture.py" \
+  --port-file "${fixture_dir}/direct-port" \
+  --cert "${fixture_dir}/cert.pem" \
+  --key "${fixture_dir}/key.pem" \
+  --transcript "${fixture_dir}/direct-transcript.json" &
+fixture_pid="$!"
+for _ in $(seq 1 100); do
+  [[ -s "${fixture_dir}/direct-port" ]] && break
+  sleep 0.05
+done
+test -s "${fixture_dir}/direct-port"
+direct_port="$(<"${fixture_dir}/direct-port")"
+direct_send="$("${repo_dir}/bin/kujo-email" send \
+  --from news@example.com --to direct@example.net --kind marketing --consent \
+  --subject Direct --text delivered --idempotency-key smtp-direct-durable-1)"
+direct_id="$(sed -n 's/.*"message_id": "\([^"]*\)".*/\1/p' <<<"${direct_send}")"
+"${repo_dir}/bin/kujo-email" queue recover --now-epoch 300 >/dev/null
+"${repo_dir}/bin/kujo-email" queue lease --worker durable-direct --now-epoch 300 --lease-seconds 60 >/dev/null
+direct_live_denied="$(KUJO_EMAIL_ENABLE_LIVE_DELIVERY=1 "${repo_dir}/bin/kujo-email" queue deliver-direct \
+  --message-id "${direct_id}" --worker durable-direct --now-epoch 300 --apply)"
+rg -q 'DELIVERY_IP_POOL_PUBLIC_SOURCE_REQUIRED' <<<"${direct_live_denied}"
+rg -q '"network_attempted": false' <<<"${direct_live_denied}"
+direct_plan="$(KUJO_EMAIL_ALLOW_DIRECT_DELIVERY_FIXTURE=1 "${repo_dir}/bin/kujo-email" queue deliver-direct \
+  --message-id "${direct_id}" --worker durable-direct --now-epoch 300 \
+  --mx-host 127.0.0.1 --mx-port "${direct_port}" --server-name localhost \
+  --ca-pem-path "${fixture_dir}/cert.pem")"
+rg -q 'queue.deliver-direct.plan' <<<"${direct_plan}"
+rg -q '"network_attempted": false' <<<"${direct_plan}"
+rg -q '"bindable": true' <<<"${direct_plan}"
+direct_delivery="$(KUJO_EMAIL_ALLOW_DIRECT_DELIVERY_FIXTURE=1 "${repo_dir}/bin/kujo-email" queue deliver-direct \
+  --message-id "${direct_id}" --worker durable-direct --now-epoch 300 \
+  --mx-host 127.0.0.1 --mx-port "${direct_port}" --server-name localhost \
+  --ca-pem-path "${fixture_dir}/cert.pem" --apply)"
+rg -q '"state": "DELIVERED"' <<<"${direct_delivery}"
+rg -q '"action": "complete"' <<<"${direct_delivery}"
+rg -q '"secret_material_included": false' <<<"${direct_delivery}"
+wait "${fixture_pid}"
+fixture_pid=""
+rg -q '"commands": \["EHLO", "STARTTLS", "EHLO_TLS", "MAIL_FROM", "RCPT_TO", "DATA", "MESSAGE_DATA", "QUIT"\]' "${fixture_dir}/direct-transcript.json"
+direct_trace="$("${repo_dir}/bin/kujo-email" trace "${direct_id}")"
+rg -q 'EMAIL_DIRECT_EXECUTION_STARTED' <<<"${direct_trace}"
+rg -q 'direct:example.net' <<<"${direct_trace}"
+
+python3 "${repo_dir}/tests/smtp_fixture.py" \
   --port-file "${fixture_dir}/relay-port" \
   --cert "${fixture_dir}/cert.pem" \
   --key "${fixture_dir}/key.pem" \
@@ -172,19 +216,19 @@ durable_send="$("${repo_dir}/bin/kujo-email" send \
   --from billing@example.com --to relay@example.net --kind transactional \
   --subject Relay --text delivered --idempotency-key smtp-relay-durable-1)"
 durable_id="$(sed -n 's/.*"message_id": "\([^"]*\)".*/\1/p' <<<"${durable_send}")"
-"${repo_dir}/bin/kujo-email" queue recover --now-epoch 300 >/dev/null
-"${repo_dir}/bin/kujo-email" queue lease --worker durable-relay --now-epoch 300 --lease-seconds 60 >/dev/null
+"${repo_dir}/bin/kujo-email" queue recover --now-epoch 400 >/dev/null
+"${repo_dir}/bin/kujo-email" queue lease --worker durable-relay --now-epoch 400 --lease-seconds 60 >/dev/null
 live_denied="$(KUJO_EMAIL_ENABLE_LIVE_DELIVERY=1 "${repo_dir}/bin/kujo-email" queue deliver-relay \
-  --message-id "${durable_id}" --worker durable-relay --now-epoch 300 --relay durable-fixture --apply)"
+  --message-id "${durable_id}" --worker durable-relay --now-epoch 400 --relay durable-fixture --apply)"
 rg -q 'EMAIL_PRODUCTION_READINESS_REQUIRED' <<<"${live_denied}"
 rg -q '"network_attempted": false' <<<"${live_denied}"
 relay_plan="$(KUJO_EMAIL_ALLOW_RELAY_DELIVERY_FIXTURE=1 "${repo_dir}/bin/kujo-email" queue deliver-relay \
-  --message-id "${durable_id}" --worker durable-relay --now-epoch 300 \
+  --message-id "${durable_id}" --worker durable-relay --now-epoch 400 \
   --relay durable-fixture --ca-pem-path "${fixture_dir}/cert.pem")"
 rg -q 'queue.deliver-relay.plan' <<<"${relay_plan}"
 rg -q '"network_attempted": false' <<<"${relay_plan}"
 relay_delivery="$(KUJO_EMAIL_ALLOW_RELAY_DELIVERY_FIXTURE=1 "${repo_dir}/bin/kujo-email" queue deliver-relay \
-  --message-id "${durable_id}" --worker durable-relay --now-epoch 300 \
+  --message-id "${durable_id}" --worker durable-relay --now-epoch 400 \
   --relay durable-fixture --ca-pem-path "${fixture_dir}/cert.pem" --apply)"
 rg -q '"state": "DELIVERED"' <<<"${relay_delivery}"
 rg -q '"authenticated": true' <<<"${relay_delivery}"
@@ -197,4 +241,55 @@ durable_trace="$("${repo_dir}/bin/kujo-email" trace "${durable_id}")"
 rg -q 'email.remote_accepted' <<<"${durable_trace}"
 rg -q 'EMAIL_RELAY_EXECUTION_STARTED' <<<"${durable_trace}"
 
-echo "smtp interoperability tests: 42 passed"
+export KUJO_EMAIL_STATE_DIR="${fixture_dir}/fallback-state"
+"${repo_dir}/bin/kujo-email" init example.com >/dev/null
+"${repo_dir}/bin/kujo-email" ip-pool create --name fallback-pool --ip 127.0.0.1 \
+  --domain example.com --kind marketing --criticality normal --priority 1 --apply >/dev/null
+"${repo_dir}/bin/kujo-email" ip-pool verify --pool fallback-pool --apply >/dev/null
+fallback_dkim="$("${repo_dir}/bin/kujo-email" key rotate --domain example.com --selector k1)"
+fallback_dkim_record="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["dns"]["value"])' <<<"${fallback_dkim}")"
+"${repo_dir}/bin/kujo-email" key verify --domain example.com --selector k1 --fixture-record "${fallback_dkim_record}" >/dev/null
+"${repo_dir}/bin/kujo-email" key activate --domain example.com --selector k1 >/dev/null
+python3 "${repo_dir}/tests/smtp_fixture.py" \
+  --port-file "${fixture_dir}/fallback-relay-port" \
+  --cert "${fixture_dir}/cert.pem" \
+  --key "${fixture_dir}/key.pem" \
+  --transcript "${fixture_dir}/fallback-relay-transcript.json" \
+  --auth-username fallback-user --auth-password fallback-password &
+fixture_pid="$!"
+for _ in $(seq 1 100); do
+  [[ -s "${fixture_dir}/fallback-relay-port" ]] && break
+  sleep 0.05
+done
+test -s "${fixture_dir}/fallback-relay-port"
+fallback_relay_port="$(<"${fixture_dir}/fallback-relay-port")"
+fallback_direct_port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+fallback_credential="${fixture_dir}/fallback-relay.json"
+printf '%s\n' '{"username":"fallback-user","password":"fallback-password"}' >"${fallback_credential}"
+chmod 600 "${fallback_credential}"
+"${repo_dir}/bin/kujo-email" relay add --name fallback-relay --host 127.0.0.1 \
+  --port "${fallback_relay_port}" --server-name localhost \
+  --credential-file "${fallback_credential}" --apply >/dev/null
+fallback_send="$("${repo_dir}/bin/kujo-email" send \
+  --from news@example.com --to fallback@example.net --kind marketing --consent \
+  --subject Fallback --text delivered --idempotency-key smtp-direct-relay-fallback-1)"
+fallback_id="$(sed -n 's/.*"message_id": "\([^"]*\)".*/\1/p' <<<"${fallback_send}")"
+"${repo_dir}/bin/kujo-email" queue lease --worker fallback-worker --now-epoch 500 --lease-seconds 60 >/dev/null
+fallback_delivery="$(KUJO_EMAIL_ALLOW_DIRECT_DELIVERY_FIXTURE=1 "${repo_dir}/bin/kujo-email" queue deliver-direct \
+  --message-id "${fallback_id}" --worker fallback-worker --now-epoch 500 \
+  --mx-host 127.0.0.1 --mx-port "${fallback_direct_port}" --server-name localhost \
+  --relay fallback-relay --ca-pem-path "${fixture_dir}/cert.pem" --apply)"
+rg -q '"route": "direct_then_relay:example.net"' <<<"${fallback_delivery}"
+rg -q 'EMAIL_ROUTE_RELAY_FALLBACK' <<<"${fallback_delivery}"
+rg -q '"transport": "direct"' <<<"${fallback_delivery}"
+rg -q '"transport": "relay"' <<<"${fallback_delivery}"
+rg -q '"authenticated": true' <<<"${fallback_delivery}"
+rg -q '"state": "DELIVERED"' <<<"${fallback_delivery}"
+if rg -q 'fallback-user|fallback-password' <<<"${fallback_delivery}"; then exit 1; fi
+wait "${fixture_pid}"
+fixture_pid=""
+rg -q '"authenticated": true' "${fixture_dir}/fallback-relay-transcript.json"
+fallback_trace="$("${repo_dir}/bin/kujo-email" trace "${fallback_id}")"
+rg -q 'direct_then_relay:example.net' <<<"${fallback_trace}"
+
+echo "smtp interoperability tests: 73 passed"

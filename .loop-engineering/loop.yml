@@ -1,4 +1,4 @@
-objective: "Implement and evidence deterministic IP-pool enforcement at the outbound SMTP socket through a reusable Kujo source-bound TCP primitive."
+objective: "Implement and evidence deterministic direct-MX and authenticated relay fallback planning with null/implicit MX semantics and ambiguous-acceptance quarantine."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2

@@ -9,6 +9,7 @@ from src.credential_auth import credential_authenticate
 from src.tls_report import tls_report_parse
 from src.mta_sts import mta_sts_policy
 from src.webhook import webhook_destination, webhook_event_types, webhook_delivery_artifact, webhook_retry_decision, webhook_transport_classify
+from src.routing import delivery_route_plan
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -1075,6 +1076,41 @@ func cmd_webhook(db, argv) {
     emit(false,"webhook",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND"})
 }
 
+func cmd_route(db, argv) {
+    if len(argv) < 2 || argv[1] != "plan" { emit(false,"route",{"code":"EMAIL_USAGE_ROUTE_PLAN_REQUIRED"}); return }
+    let tenant := arg_value(argv,"--tenant","default")
+    let message_id := arg_value(argv,"--message-id","route-preview")
+    let destination := canonical_domain(arg_value(argv,"--destination",""))
+    let mode := arg_value(argv,"--mode","direct")
+    let source_ip := arg_value(argv,"--source-ip","")
+    if destination == "" { emit(false,"route.plan",{"code":"EMAIL_ROUTE_DESTINATION_INVALID"}); return }
+    mut mx_records := []
+    mut observation := {"status":"NOT_REQUESTED","dnssec_status":"NOT_CHECKED","fixture":false}
+    let fixture_path := arg_value(argv,"--mx-fixture-file","")
+    if fixture_path != "" {
+        if env_or("KUJO_EMAIL_ALLOW_DNS_FIXTURE","0") != "1" || path_exists(fixture_path) == false || path_is_symlink(fixture_path) || file_size(fixture_path) > 65536 { emit(false,"route.plan",{"code":"EMAIL_ROUTE_MX_FIXTURE_DENIED"}); return }
+        try { mx_records = parse_json(read_file(fixture_path)) }
+        except error { emit(false,"route.plan",{"code":"EMAIL_ROUTE_MX_FIXTURE_INVALID"}); return }
+        if type(mx_records) != "array" { emit(false,"route.plan",{"code":"EMAIL_ROUTE_MX_FIXTURE_INVALID"}); return }
+        observation = {"status":"OK","dnssec_status":"FIXTURE","fixture":true}
+    } else if mode != "relay" {
+        let dns := dns_lookup_mx(destination,{"dnssec":true,"timeout_ms":5000,"attempts":2,"max_records":32})
+        mx_records = dns["records"]
+        observation = {"status":dns["status"],"dnssec_status":dns["dnssec_status"],"fixture":false}
+    }
+    let relay := {
+        "host":arg_value(argv,"--relay-host",""),"port":parse_int(arg_value(argv,"--relay-port","587")),
+        "auth_required":has_arg(argv,"--relay-no-auth") == false,"credential_ref":arg_value(argv,"--relay-credential-ref","")
+    }
+    mut plan := delivery_route_plan(message_id,destination,mode,mx_records,relay,source_ip)
+    if plan["ok"] == false { emit(false,"route.plan",plan); return }
+    plan["dns_observation"] := observation
+    plan["tenant_id"] := tenant
+    plan["mutation_required"] := false
+    plan["message_sent"] := false
+    emit(true,"route.plan",plan)
+}
+
 func api_request_header(req, name) {
     if has_key(req,"headers") == false { return "" }
     let headers := req["headers"]
@@ -1260,7 +1296,7 @@ func cmd_server(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-tls-rpt","queue status|lease|recover|apply-result|deliver-fixture","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server smtp-inbound|smtp-submission (fixture only)","reputation [evaluate]","warmup status|evaluate","ip-pool list|create|inspect|assign"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-tls-rpt","queue status|lease|recover|apply-result|deliver-fixture","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server smtp-inbound|smtp-submission (fixture only)","reputation [evaluate]","warmup status|evaluate","ip-pool list|create|inspect|assign"]})
 }
 
 let argv := args()
@@ -1285,6 +1321,7 @@ if len(argv) == 0 { print_help() } else {
     else if command == "key" { cmd_key(db,argv) }
     else if command == "credential" { cmd_credential(db,argv) }
     else if command == "webhook" { cmd_webhook(db,argv) }
+    else if command == "route" { cmd_route(db,argv) }
     else if command == "server" { cmd_server(db,argv) }
     else if command == "help" || command == "--help" { print_help() }
     else { emit(false,command,{"code":"EMAIL_COMMAND_UNKNOWN"}) }

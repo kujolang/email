@@ -25,6 +25,9 @@ check passed: src/mta_sts.kujo
 ../kujo/target/debug/kujo check src/webhook.kujo
 Compiler optimization: 0 constants folded, 34 dead instructions removed, 0 peephole optimizations
 check passed: src/webhook.kujo
+../kujo/target/debug/kujo check src/routing.kujo
+Compiler optimization: 1 constants folded, 41 dead instructions removed, 2 peephole optimizations
+check passed: src/routing.kujo
 ../kujo/target/debug/kujo check src/auth_policy.kujo
 Compiler optimization: 0 constants folded, 118 dead instructions removed, 0 peephole optimizations
 check passed: src/auth_policy.kujo
@@ -77,3 +80,5 @@ check passed: tests/sdk_kujo_live.kujo
 check passed: tests/mta_sts_test.kujo
 ../kujo/target/debug/kujo check tests/webhook_test.kujo
 check passed: tests/webhook_test.kujo
+../kujo/target/debug/kujo check tests/routing_test.kujo
+check passed: tests/routing_test.kujo

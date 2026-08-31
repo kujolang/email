@@ -49,3 +49,7 @@ MTA-STS integration tests: 12 passed
 webhook tests: 22 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/webhook_integration.sh
 webhook integration tests: 32 passed
+../kujo/target/debug/kujo run tests/routing_test.kujo
+routing tests: 18 passed
+KUJO_BIN=../kujo/target/debug/kujo bash tests/routing_integration.sh
+routing integration tests: 10 passed

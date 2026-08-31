@@ -16,7 +16,7 @@ partial
 
 ## Commits
 
-- Loop engineering: Implement and evidence deterministic IP-pool enforcement at the outbound SMTP socket through a reusable Kujo source-bound TCP primitive.
+- Loop engineering: Implement and evidence deterministic direct-MX and authenticated relay fallback planning with null/implicit MX semantics and ambiguous-acceptance quarantine.
 
 ## Remaining
 

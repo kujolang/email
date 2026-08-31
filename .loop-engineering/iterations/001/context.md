@@ -1,19 +1,18 @@
 # Context
 
-- objective: Implement and evidence deterministic IP-pool enforcement at the outbound SMTP socket through a reusable Kujo source-bound TCP primitive.
-- git_head: 82dd514
+- objective: Implement and evidence deterministic direct-MX and authenticated relay fallback planning with null/implicit MX semantics and ambiguous-acceptance quarantine.
+- git_head: 23b1133
 - changed_files:
   - .loop-engineering/loop.yml
+  - Makefile
   - README.md
   - docs/ARCHITECTURE.md
   - docs/IMPLEMENTATION_REPORT.md
-  - docs/KUJO_CAPABILITY_GAPS.md
+  - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
-  - docs/SECURITY.md
   - docs/TRACEABILITY.md
+  - eval.json
   - evidence/INDEX.md
+  - llms.txt
   - src/main.kujo
-  - src/smtp.kujo
-  - tests/smtp_interop.sh
-  - tests/smtp_test.kujo
 - checklist_classification: checklist.tsv

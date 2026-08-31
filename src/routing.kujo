@@ -1,0 +1,108 @@
+from src.core import canonical_domain, stable_id
+
+func routing_error(code) {
+    return {"ok":false,"code":code,"schema":"dev.kujolang.email.delivery-route.v1"}
+}
+
+func routing_domain(value) {
+    mut host := canonical_domain(value)
+    while ends_with(host,".") && len(host) > 0 { host = substring(host,0,len(host) - 1) }
+    return host
+}
+
+func route_host_valid(value) {
+    let host := routing_domain(value)
+    if host == "" || len(host) > 253 || contains(host," ") || contains(host,"\r") || contains(host,"\n") { return false }
+    return true
+}
+
+export func mx_candidates(records, destination_domain) {
+    let domain := routing_domain(destination_domain)
+    if domain == "" { return routing_error("EMAIL_ROUTE_DESTINATION_INVALID") }
+    mut normalized := []
+    mut keys_seen := []
+    for record in records {
+        if type(record) != "dict" || has_key(record,"preference") == false || has_key(record,"exchange") == false || type(record["preference"]) != "int" || type(record["exchange"]) != "string" || record["preference"] < 0 || record["preference"] > 65535 {
+            return routing_error("EMAIL_ROUTE_MX_RECORD_INVALID")
+        }
+        let exchange := routing_domain(record["exchange"])
+        if exchange == "" {
+            if len(records) == 1 && record["preference"] == 0 { return routing_error("EMAIL_ROUTE_NULL_MX") }
+            return routing_error("EMAIL_ROUTE_MX_RECORD_INVALID")
+        }
+        if route_host_valid(exchange) == false { return routing_error("EMAIL_ROUTE_MX_RECORD_INVALID") }
+        let key := to_string(record["preference"]) + ":" + exchange
+        if contains(keys_seen,key) == false {
+            keys_seen = push(keys_seen,key)
+            normalized = push(normalized,{"preference":record["preference"],"exchange":exchange})
+        }
+    }
+    if len(normalized) == 0 { normalized = push(normalized,{"preference":0,"exchange":domain,"implicit_mx":true}) }
+    mut ordered := []
+    mut selected := []
+    while len(ordered) < len(normalized) {
+        mut best_index := -1
+        mut best_key := ""
+        mut i := 0
+        while i < len(normalized) {
+            let candidate := normalized[i]
+            let candidate_key := to_string(candidate["preference"]) + ":" + candidate["exchange"]
+            if contains(selected,candidate_key) == false {
+                if best_index < 0 || candidate["preference"] < normalized[best_index]["preference"] || (candidate["preference"] == normalized[best_index]["preference"] && candidate["exchange"] < normalized[best_index]["exchange"]) {
+                    best_index = i
+                    best_key = candidate_key
+                }
+            }
+            i += 1
+        }
+        selected = push(selected,best_key)
+        ordered = push(ordered,normalized[best_index])
+    }
+    return {"ok":true,"code":"EMAIL_ROUTE_MX_READY","schema":"dev.kujolang.email.delivery-route.v1","destination_domain":domain,"candidates":ordered,"implicit_mx":has_key(ordered[0],"implicit_mx")}
+}
+
+export func delivery_route_plan(message_id, destination_domain, mode, mx_records, relay, source_ip) {
+    let modes := ["direct","relay","direct_then_relay"]
+    if message_id == "" || contains(modes,mode) == false { return routing_error("EMAIL_ROUTE_POLICY_INVALID") }
+    let mx := mx_candidates(mx_records,destination_domain)
+    if mode != "relay" && mx["ok"] == false { return mx }
+    mut relay_ready := false
+    mut relay_data := null
+    if mode == "relay" || mode == "direct_then_relay" {
+        if type(relay) != "dict" || has_key(relay,"host") == false || has_key(relay,"port") == false || type(relay["host"]) != "string" || type(relay["port"]) != "int" || route_host_valid(relay["host"]) == false || relay["port"] < 1 || relay["port"] > 65535 {
+            return routing_error("EMAIL_ROUTE_RELAY_INVALID")
+        }
+        relay_ready = true
+        relay_data = {"host":routing_domain(relay["host"]),"port":relay["port"],"require_starttls":true,"auth_required":get(relay,"auth_required",true),"credential_ref":get(relay,"credential_ref","")}
+        if relay_data["auth_required"] && relay_data["credential_ref"] == "" { return routing_error("EMAIL_ROUTE_RELAY_CREDENTIAL_REQUIRED") }
+    }
+    mut attempts := []
+    if mode != "relay" {
+        for candidate in mx["candidates"] {
+            attempts = push(attempts,{"transport":"direct","host":candidate["exchange"],"port":25,"preference":candidate["preference"],"require_starttls":true,"source_ip":source_ip})
+        }
+    }
+    if relay_ready { attempts = push(attempts,{"transport":"relay","host":relay_data["host"],"port":relay_data["port"],"require_starttls":true,"auth_required":relay_data["auth_required"],"source_ip":source_ip,"credential_ref":relay_data["credential_ref"]}) }
+    let plan_material := {"message_id":message_id,"destination_domain":routing_domain(destination_domain),"mode":mode,"attempts":attempts}
+    let plan_hash := sha256(to_json(plan_material))
+    return {"ok":true,"code":"EMAIL_ROUTE_PLAN_READY","schema":"dev.kujolang.email.delivery-route.v1","message_id":message_id,"destination_domain":routing_domain(destination_domain),"mode":mode,"attempts":attempts,"plan_hash":plan_hash,"evidence_ref":"evidence:route:" + stable_id("route",plan_hash),"fallback_audited":mode == "direct_then_relay"}
+}
+
+export func route_fallback_decision(stage, status_code, remote_acceptance_unknown, has_more_direct, relay_available) {
+    if remote_acceptance_unknown || (stage == "MESSAGE_DATA" && status_code == 0) {
+        return {"action":"quarantine","code":"EMAIL_ROUTE_REMOTE_ACCEPTANCE_AMBIGUOUS","duplicate_risk":true}
+    }
+    if stage == "REMOTE_ACCEPTED" || (status_code >= 200 && status_code < 300) {
+        return {"action":"complete","code":"EMAIL_ROUTE_REMOTE_ACCEPTED","duplicate_risk":false}
+    }
+    if status_code >= 500 {
+        return {"action":"terminate","code":"EMAIL_ROUTE_PERMANENT_FAILURE","duplicate_risk":false}
+    }
+    if has_more_direct {
+        return {"action":"next_direct","code":"EMAIL_ROUTE_NEXT_MX","duplicate_risk":false}
+    }
+    if relay_available {
+        return {"action":"relay","code":"EMAIL_ROUTE_RELAY_FALLBACK","duplicate_risk":false}
+    }
+    return {"action":"defer","code":"EMAIL_ROUTE_TEMPORARY_FAILURE","duplicate_risk":false}
+}

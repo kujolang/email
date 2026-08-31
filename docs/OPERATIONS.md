@@ -44,4 +44,20 @@ statuses enter `DEAD_LETTER`. Redirects are never followed. Production
 destinations must be HTTPS and cannot resolve to private/link-local addresses.
 The `KUJO_EMAIL_ALLOW_INSECURE_WEBHOOK_FIXTURE=1` loopback mode is test-only.
 
+Inspect transport selection without sending:
+
+```bash
+./bin/kujo-email route plan --message-id em_msg_... \
+  --destination customer.example --mode direct --source-ip 192.0.2.10
+./bin/kujo-email route plan --message-id em_msg_... \
+  --destination customer.example --mode direct_then_relay \
+  --source-ip 192.0.2.10 --relay-host relay.example.net --relay-port 587 \
+  --relay-credential-ref relay:primary
+```
+
+The plan orders MX targets deterministically and hashes every route choice.
+Null MX terminates the route. Relay fallback is never authorized after an
+ambiguous DATA outcome. This command is read-only; live direct/relay delivery
+remains disabled until the production worker and credentials are complete.
+
 Back up the SQLite database with a SQLite-consistent snapshot, not a raw copy during writes. Body/blob storage, restore drills, migrations, retention and node draining remain incomplete.

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/delivery-route-v1.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ok", "code", "schema", "message_id", "destination_domain", "mode", "attempts", "plan_hash", "evidence_ref", "fallback_audited"],
+  "properties": {
+    "ok": {"const": true},
+    "code": {"const": "EMAIL_ROUTE_PLAN_READY"},
+    "schema": {"const": "dev.kujolang.email.delivery-route.v1"},
+    "message_id": {"type": "string", "minLength": 1},
+    "destination_domain": {"type": "string", "minLength": 1, "maxLength": 253},
+    "mode": {"enum": ["direct", "relay", "direct_then_relay"]},
+    "attempts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 33,
+      "items": {
+        "type": "object",
+        "required": ["transport", "host", "port", "require_starttls", "source_ip"],
+        "properties": {
+          "transport": {"enum": ["direct", "relay"]},
+          "host": {"type": "string"},
+          "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+          "preference": {"type": "integer", "minimum": 0, "maximum": 65535},
+          "require_starttls": {"const": true},
+          "auth_required": {"type": "boolean"},
+          "source_ip": {"type": "string"},
+          "credential_ref": {"type": "string"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "plan_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "evidence_ref": {"type": "string", "pattern": "^evidence:route:"},
+    "fallback_audited": {"type": "boolean"}
+  }
+}

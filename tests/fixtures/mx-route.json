@@ -1,0 +1,4 @@
+[
+  {"preference": 20, "exchange": "mx2.example.net."},
+  {"preference": 10, "exchange": "MX1.EXAMPLE.NET."}
+]

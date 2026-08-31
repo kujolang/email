@@ -1,6 +1,6 @@
-objective: "Implement and evidence the Kujo Email v1 mandate through bounded local slices, with honest incomplete/blocker classification."
-checklist_file: "agent/TODO.md"
-max_iterations: 8
+objective: "Verify and evidence the bounded inbound SMTP session policy and open-relay release gate."
+checklist_file: ""
+max_iterations: 1
 max_no_progress: 2
 max_consecutive_failures: 3
 
@@ -18,11 +18,11 @@ blocked_actions:
 
 eval_gates:
   - id: kujo_check
-    command: "make check"
+    command: "make check KUJO=../kujo/target/debug/kujo"
     required: true
 
   - id: kujo_tests
-    command: "make test"
+    command: "make test KUJO=../kujo/target/debug/kujo"
     required: true
 
   - id: packwrite_validate
@@ -30,7 +30,7 @@ eval_gates:
     required: true
 
   - id: diff_check
-    command: "git diff --check"
+    command: "git diff --check -- . ':(exclude).loop-engineering'"
     required: true
 
 commit:

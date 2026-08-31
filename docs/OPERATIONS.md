@@ -7,10 +7,11 @@ export KUJO_EMAIL_STATE_DIR=.email
 export KUJO_EMAIL_NOW=2026-08-31T00:00:00Z
 ./bin/kujo-email init example.com
 ./bin/kujo-email dns plan --domain example.com
+./bin/kujo-email dns verify --domain example.com --selector k1
+./bin/kujo-email host check --domain example.com --port 465
 ./bin/kujo-email doctor --domain example.com --deep
 ```
 
-Doctor remains DNS_PENDING/SECURITY_FAILED/AUTH_INCOMPLETE until explicit verified observations exist. The current CLI has no command that promotes those gates and no transport that sends Internet mail.
+`dns verify` performs bounded MX/SPF/DKIM/DMARC/MTA-STS/TLS-RPT lookups and only promotes the stored gates when the required records match the configured host. `host check` performs mandatory hostname/certificate verification and only promotes TLS readiness after a TLS 1.2+ handshake with a certificate fingerprint. Doctor remains DNS_PENDING/SECURITY_FAILED/AUTH_INCOMPLETE while any required observation is missing. No current transport sends Internet mail.
 
 Back up the SQLite database with a SQLite-consistent snapshot, not a raw copy during writes. Body/blob storage, restore drills, migrations, retention and node draining remain incomplete.
-

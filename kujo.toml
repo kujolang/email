@@ -4,5 +4,4 @@ version = "0.1.0"
 entry = "src/main.kujo"
 
 [runtime]
-minimum_kujo = "1.0.0"
-
+minimum_kujo = "1.1.0"

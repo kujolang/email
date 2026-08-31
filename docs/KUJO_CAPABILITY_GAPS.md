@@ -7,13 +7,12 @@ Verified against the current local `kujolang/kujo` source, tests and standard-li
 | Raw TCP listen/accept/connect/send/receive | `src/interpreter/native_functions/network.rs`, `tests/net_test.kujo` | available generic primitive | usable, bounded receive policy exists |
 | Programmable HTTP server/routes | `http_server`, `http_listen`, route tests | available generic primitive | usable; streaming-body and per-connection bounds need focused verification |
 | Static HTTPS server | `src/serve_http.rs` accepts cert/key | available CLI mechanism | not a TLS socket API |
-| TLS client/server socket and STARTTLS upgrade | no builtin/source/test found in targeted search | generic runtime gap | blocking production SMTP; add capability-gated reusable primitives in Kujo core |
-| Certificate inspection/SNI/hostname verification | no Kujo socket-level API found | generic runtime gap | same core slice as TLS sockets |
-| DNS MX/TXT/PTR/TLSA lookup | no record-aware builtin/source/test found | generic runtime gap | add bounded resolver primitives with deterministic result/error contracts |
-| DNSSEC validation awareness | no builtin found | generic/runtime + OS resolver boundary | required before DANE; advanced deferred |
+| TLS client/server socket and STARTTLS upgrade | `tls_connect`, `tls_acceptor`, `tls_upgrade_client`, `tls_upgrade_server`, `tls_send`, `tls_receive`; Kujo commit `32df023` | available generic primitive | integrated into Email host readiness; SMTP transport integration remains |
+| Certificate inspection/SNI/hostname verification | `tls_info` and mandatory verification in `src/interpreter/native_functions/tls.rs`; round-trip test | available generic primitive | SHA-256 fingerprints and negotiated protocol/cipher exposed without key material |
+| DNS MX/TXT/PTR/TLSA lookup | `dns_lookup_*`; Kujo commit `5d9fdc2` | available generic primitive | integrated into Email DNS verification with bounded deterministic envelopes |
+| DNSSEC validation awareness | per-record proof plus envelope status in `kujo.dns.lookup.v1` | available generic primitive | DANE callers must fail closed unless status is `SECURE` |
 | SQLite/WAL and transactions | unified `db_*` builtins and examples | available generic primitive | used by local queue foundation |
 | RSA/HMAC/SHA and private-file write | standard library and crypto tests | available generic primitives | DKIM-specific canonicalization/encoding still required |
-| Precise per-socket timeout configuration | network policy applies runtime timeouts but no programmable socket API found | generic runtime gap | include in TLS/socket capability slice |
+| Precise per-socket timeout configuration | bounded runtime TCP/TLS policy applies connect/read/write timeouts; DNS exposes bounded options | partial generic primitive | Email still needs a narrowly scoped programmable socket-timeout surface for destination policy tuning |
 
-No generic gap has been hidden behind a large Rust Email implementation. Production SMTP/TLS/DNS slices remain blocked until reusable Kujo runtime work is completed and tested for VM/interpreter parity.
-
+No generic gap has been hidden behind a large Rust Email implementation. Reusable DNS and TLS primitives were added to Kujo core and pushed before Email integration. Production SMTP remains incomplete because Email's protocol workers, DKIM and durable delivery engine are not yet implemented, not because TLS/DNS were replaced by an external MTA.

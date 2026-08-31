@@ -8,7 +8,7 @@ An evidence-backed Kujo-native foundation was built and pushed to `kujolang/emai
 
 - PackWrite execution package preserving R01–R76 and six bounded phases.
 - Loop Engineering configuration and three recorded iterations.
-- Deterministic Kujo core for message policy, SMTP state/relay denial, retry jitter, provider grouping, DNS desired state, suppression decisions, Reputation Guard transitions and Doctor readiness.
+- Deterministic Kujo core for message policy, SMTP state/relay denial, retry jitter, provider grouping, DNS desired/live verification state, TLS host readiness, suppression decisions, Reputation Guard transitions and Doctor readiness.
 - SQLite/WAL local state for domains, idempotent messages, queue entries, suppressions and immutable sequenced events.
 - Agent-first JSON CLI for init, DNS plan, Doctor, local submit, trace, suppression, queue, reputation, bounce/complaint feedback and unsubscribe.
 - OpenAPI 3.1, JSON Schemas, MCP scope manifest, Spec and Eval contracts.
@@ -17,7 +17,7 @@ An evidence-backed Kujo-native foundation was built and pushed to `kujolang/emai
 
 ## Architecture and repositories
 
-Only `kujolang/email` changed. `kujolang/kujo` was inspected but not modified because the generic TLS and record-aware DNS additions require a dedicated runtime slice with parity/security review. Control-plane tables and data-plane policy share canonical event/reason contracts. External network delivery is absent and blocked.
+`kujolang/email` and `kujolang/kujo` changed. Kujo core commits `5d9fdc2` and `32df023` add reusable capability-gated DNS and verified TLS/STARTTLS primitives with deterministic envelopes, certificate fingerprints, strict key permissions, bounded I/O and round-trip/security tests. Control-plane tables and data-plane policy share canonical event/reason contracts. External message delivery is still absent and blocked.
 
 ## Kujo and external components
 
@@ -31,7 +31,7 @@ Canonical diagnostics remain `kujo doctor email`; project-local `kujo-email doct
 
 ## Doctor, reputation and suppression
 
-Doctor emits explicit states and blocks production on TLS/DNS/DKIM/readiness. Its current deep checks are model/fixture checks, not live network/authentication verification.
+Doctor emits explicit states and blocks production on TLS/DNS/DKIM/readiness. Email now exposes live `dns verify` and implicit-TLS `host check` commands backed by Kujo core; the canonical Doctor framework still needs to orchestrate these and the remaining network/authentication checks.
 
 Reputation Guard implements deterministic state/reason transitions for auth failure, complaints, bounces and deferrals. Counters, scheduler enforcement, provider APIs, recovery windows, pool enforcement and freshness storage are incomplete.
 
@@ -39,7 +39,7 @@ Suppression is enforced before queue insertion. Hard-bounce feedback creates a s
 
 ## Inbound, delivery and scale
 
-SMTP state sequencing and relay denial are tested as pure deterministic logic. Network SMTP, STARTTLS/implicit TLS, DKIM, DNS resolution, direct MX, relay fallback, inbound MIME, webhooks, DSN/ARF/report parsing and malware adapters are incomplete. No Internet mail can leave the build.
+SMTP state sequencing and relay denial are tested as pure deterministic logic. Reusable DNS resolution and STARTTLS/implicit-TLS mechanisms are implemented and tested in Kujo core, and Email integrates DNS/auth and host-TLS readiness. Network SMTP protocol workers, DKIM, direct MX, relay fallback, inbound MIME, webhooks, DSN/ARF/report parsing and malware adapters are incomplete. No Internet mail can leave the build.
 
 SQLite/WAL and transactional submission are implemented. Worker leases, crash recovery, blob retention, migrations, PostgreSQL/multi-node coordination, HA and rolling upgrades are incomplete and unclaimed.
 
@@ -56,7 +56,7 @@ Threat/abuse models, relay-negative logic, fail-closed policy, scope manifest, l
 - PackWrite: valid, zero warnings.
 - Spec: strict valid, zero warnings.
 - Kujo checks: pass.
-- Deterministic core: 12 assertions pass.
+- Deterministic core: 14 assertions pass.
 - Integration: 9 checks pass, including idempotency and hard-bounce pre-queue suppression.
 - Eval: 9/9 foundation gates pass.
 - Fence: 0 violations.
@@ -66,9 +66,8 @@ Threat/abuse models, relay-negative logic, fail-closed policy, scope manifest, l
 
 ## Known limitations and deferred items
 
-All production-critical limitations are listed in `docs/PRODUCTION_READINESS.md` and mapped in `docs/TRACEABILITY.md`. The most important blockers are reusable Kujo TLS/STARTTLS/certificate and DNS record primitives, followed by production protocol engines, authentication/signing/parsing, queue recovery, credentials, provider integrations, fuzz/interoperability/crash/load evidence and SDK/server completion.
+All production-critical limitations are listed in `docs/PRODUCTION_READINESS.md` and mapped in `docs/TRACEABILITY.md`. The reusable Kujo TLS/STARTTLS/certificate and DNS record blockers are resolved. The most important remaining blockers are production SMTP protocol engines, DKIM/SPF/DMARC and MIME/report parsing, queue recovery, credentials, provider integrations, fuzz/interoperability/crash/load evidence and SDK/server completion.
 
 ## Evidence index
 
 See `evidence/INDEX.md`, `.loop-engineering/`, `.eval-results/` (local generated), Muzzle reports (local generated), Workcell receipts (local generated), and RunLedger run `2026-08-31-codex-kujo-email-v1-foundation-001`.
-

@@ -1,4 +1,4 @@
-from src.core import canonical_domain, canonical_address, stable_id, address_domain, provider_group, message_policy, suppression_decision, dns_desired, doctor_state
+from src.core import canonical_domain, canonical_address, stable_id, address_domain, provider_group, message_policy, suppression_decision, dns_desired, dns_auth_readiness, tls_readiness, doctor_state
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -64,6 +64,59 @@ func cmd_dns_plan(db, argv) {
     let rows := db_query(db, "SELECT domain,host FROM domains WHERE domain = ?", [domain])
     if len(rows) == 0 { emit(false, "dns.plan", {"code": "EMAIL_DOMAIN_UNKNOWN"}); return }
     emit(true, "dns.plan", {"schema": "dev.kujolang.email.dns-plan.v1", "domain": domain, "mode": "plan-only", "records": dns_desired(domain, "k1", rows[0]["host"])})
+}
+
+func cmd_dns_verify(db, argv) {
+    let domain := canonical_domain(arg_value(argv, "--domain", ""))
+    let selector := arg_value(argv, "--selector", "k1")
+    let rows := db_query(db, "SELECT domain,host FROM domains WHERE domain = ?", [domain])
+    if len(rows) == 0 { emit(false, "dns.verify", {"code": "EMAIL_DOMAIN_UNKNOWN"}); return }
+    let host := rows[0]["host"]
+    let options := {"dnssec": true, "timeout_ms": 5000, "attempts": 2, "max_records": 64}
+    let mx := dns_lookup_mx(domain, options)
+    let spf := dns_lookup_txt(domain, options)
+    let dkim := dns_lookup_txt(selector + "._domainkey." + domain, options)
+    let dmarc := dns_lookup_txt("_dmarc." + domain, options)
+    let mta_sts := dns_lookup_txt("_mta-sts." + domain, options)
+    let tls_rpt := dns_lookup_txt("_smtp._tls." + domain, options)
+    let readiness := dns_auth_readiness(mx["records"], spf["records"], dkim["records"], dmarc["records"], mta_sts["records"], tls_rpt["records"], host)
+    db_execute(db, "UPDATE domains SET dns_verified = ?, dkim_verified = ? WHERE domain = ?", [readiness["dns_verified"], readiness["dkim_verified"], domain])
+    emit(readiness["auth_verified"], "dns.verify", {
+        "domain": domain,
+        "host": host,
+        "selector": selector,
+        "readiness": readiness,
+        "dnssec": {
+            "mx": mx["dnssec_status"],
+            "spf": spf["dnssec_status"],
+            "dkim": dkim["dnssec_status"],
+            "dmarc": dmarc["dnssec_status"],
+            "mta_sts": mta_sts["dnssec_status"],
+            "tls_rpt": tls_rpt["dnssec_status"]
+        },
+        "evidence_ref": "evidence:dns:" + stable_id("dns", domain + ":" + selector)
+    })
+}
+
+func cmd_host_check(db, argv) {
+    let domain := canonical_domain(arg_value(argv, "--domain", ""))
+    let rows := db_query(db, "SELECT domain,host FROM domains WHERE domain = ?", [domain])
+    if len(rows) == 0 { emit(false, "host.check", {"code": "EMAIL_DOMAIN_UNKNOWN"}); return }
+    let host := arg_value(argv, "--host", rows[0]["host"])
+    let port := parse_int(arg_value(argv, "--port", "465"))
+    let stream := tls_connect(host, port)
+    let info := tls_info(stream)
+    let readiness := tls_readiness(info)
+    tls_close(stream)
+    db_execute(db, "UPDATE domains SET tls_ready = ? WHERE domain = ?", [readiness["ready"], domain])
+    emit(readiness["ready"], "host.check", {
+        "domain": domain,
+        "host": host,
+        "port": port,
+        "tls": info,
+        "readiness": readiness,
+        "evidence_ref": "evidence:tls:" + stable_id("tls", host + ":" + to_string(port) + ":" + info["peer_certificate_sha256"])
+    })
 }
 
 func cmd_doctor(db, argv) {
@@ -201,7 +254,7 @@ func cmd_unsubscribe(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","suppression check|add|remove","feedback bounce|complaint <message-id>","unsubscribe --recipient <address> --token <opaque>","queue status","reputation"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","suppression check|add|remove","feedback bounce|complaint <message-id>","unsubscribe --recipient <address> --token <opaque>","queue status","reputation"]})
 }
 
 let argv := args()
@@ -210,6 +263,8 @@ if len(argv) == 0 { print_help() } else {
     let command := argv[0]
     if command == "init" { cmd_init(db,argv) }
     else if command == "dns" && len(argv) > 1 && argv[1] == "plan" { cmd_dns_plan(db,argv) }
+    else if command == "dns" && len(argv) > 1 && argv[1] == "verify" { cmd_dns_verify(db,argv) }
+    else if command == "host" && len(argv) > 1 && argv[1] == "check" { cmd_host_check(db,argv) }
     else if command == "doctor" { cmd_doctor(db,argv) }
     else if command == "send" { cmd_send(db,argv) }
     else if command == "trace" { cmd_trace(db,argv) }

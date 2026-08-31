@@ -109,6 +109,60 @@ export func dns_desired(domain, selector, host) {
     ]
 }
 
+export func dns_records_have_value(records, prefix) {
+    let expected := to_lower(prefix)
+    for record in records {
+        if has_key(record, "value") && starts_with(to_lower(record["value"]), expected) { return true }
+    }
+    return false
+}
+
+export func dns_records_have_exchange(records, expected_host) {
+    let expected := canonical_domain(expected_host)
+    for record in records {
+        if has_key(record, "exchange") && canonical_domain(record["exchange"]) == expected { return true }
+    }
+    return false
+}
+
+export func dns_auth_readiness(mx, spf, dkim, dmarc, mta_sts, tls_rpt, expected_host) {
+    let mx_ok := dns_records_have_exchange(mx, expected_host)
+    let spf_ok := dns_records_have_value(spf, "v=spf1 ")
+    let dkim_ok := dns_records_have_value(dkim, "v=dkim1;")
+    let dmarc_ok := dns_records_have_value(dmarc, "v=dmarc1;")
+    let mta_sts_ok := dns_records_have_value(mta_sts, "v=stsv1;")
+    let tls_rpt_ok := dns_records_have_value(tls_rpt, "v=tlsrptv1;")
+    let dns_verified := mx_ok && spf_ok && dmarc_ok && mta_sts_ok && tls_rpt_ok
+    let auth_verified := dns_verified && dkim_ok
+    mut code := "EMAIL_DNS_AUTH_READY"
+    if dns_verified == false { code = "EMAIL_DNS_INCOMPLETE" }
+    else if dkim_ok == false { code = "EMAIL_DKIM_INCOMPLETE" }
+    return {
+        "dns_verified": dns_verified,
+        "dkim_verified": dkim_ok,
+        "auth_verified": auth_verified,
+        "code": code,
+        "checks": {
+            "mx": mx_ok,
+            "spf": spf_ok,
+            "dkim": dkim_ok,
+            "dmarc": dmarc_ok,
+            "mta_sts": mta_sts_ok,
+            "tls_rpt": tls_rpt_ok
+        }
+    }
+}
+
+export func tls_readiness(info) {
+    let protocol_ok := info["protocol"] == "TLSv1.2" || info["protocol"] == "TLSv1.3"
+    let verified := info["peer_verified"] == true
+    let certificate_present := info["peer_certificate_sha256"] != null && len(info["peer_certificate_sha256"]) == 64
+    let ready := protocol_ok && verified && certificate_present
+    mut code := "EMAIL_TLS_READY"
+    if ready == false { code = "EMAIL_TLS_NOT_READY" }
+    return {"ready": ready, "code": code, "protocol_ok": protocol_ok, "peer_verified": verified, "certificate_present": certificate_present}
+}
+
 export func doctor_state(configured, dns_verified, dkim_verified, tls_ready, open_relay_safe, warming, reputation_state) {
     if configured == false { return {"state": "NOT_CONFIGURED", "code": "DOCTOR_NOT_CONFIGURED"} }
     if open_relay_safe == false { return {"state": "SECURITY_FAILED", "code": "DOCTOR_OPEN_RELAY_RISK"} }
@@ -120,4 +174,3 @@ export func doctor_state(configured, dns_verified, dkim_verified, tls_ready, ope
     if reputation_state == "DEGRADED" || reputation_state == "THROTTLED" { return {"state": "DEGRADED", "code": "DOCTOR_REPUTATION_DEGRADED"} }
     return {"state": "READY", "code": "DOCTOR_READY"}
 }
-

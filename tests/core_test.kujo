@@ -1,4 +1,4 @@
-from src.core import stable_id, provider_group, message_policy, suppression_decision, retry_decision, reputation_transition, smtp_step, dns_desired, doctor_state
+from src.core import stable_id, provider_group, message_policy, suppression_decision, retry_decision, reputation_transition, smtp_step, dns_desired, dns_auth_readiness, tls_readiness, doctor_state
 
 assert(stable_id("msg", "tenant:key") == stable_id("msg", "tenant:key"), "stable id must repeat")
 assert(provider_group("gmail.com") == "google", "gmail group")
@@ -14,6 +14,18 @@ assert(relay_step["code"] == "SMTP_RELAY_DENIED", "stable reason")
 assert(reputation_transition("HEALTHY", 0, 0, 0, 1)["state"] == "QUARANTINED", "auth failure quarantines")
 let dns_plan := dns_desired("example.com", "k1", "mail.example.com")
 assert(dns_plan[2]["action"] == "blocked", "dkim is blocked")
+let dns_ready := dns_auth_readiness(
+    [{"preference": 10, "exchange": "mail.example.com"}],
+    [{"value": "v=spf1 mx -all"}],
+    [{"value": "v=DKIM1; k=rsa; p=fixture"}],
+    [{"value": "v=DMARC1; p=none"}],
+    [{"value": "v=STSv1; id=fixture"}],
+    [{"value": "v=TLSRPTv1; rua=mailto:tls@example.com"}],
+    "mail.example.com"
+)
+assert(dns_ready["auth_verified"], "dns authentication fixture")
+let tls_ready := tls_readiness({"protocol":"TLSv1.3","peer_verified":true,"peer_certificate_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"})
+assert(tls_ready["ready"], "tls fixture")
 let readiness := doctor_state(true, true, false, true, true, false, "HEALTHY")
 assert(readiness["state"] == "AUTH_INCOMPLETE", "dkim gate")
-print("core tests: 12 passed")
+print("core tests: 14 passed")

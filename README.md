@@ -11,6 +11,8 @@ export KUJO_EMAIL_STATE_DIR=.email
 export KUJO_EMAIL_NOW=2026-08-31T00:00:00Z
 ./bin/kujo-email init example.com
 ./bin/kujo-email dns plan --domain example.com
+./bin/kujo-email dns verify --domain example.com --selector k1
+./bin/kujo-email host check --domain example.com --port 465
 ./bin/kujo-email doctor --domain example.com --deep
 ./bin/kujo-email send --from billing@example.com --to customer@example.net --kind transactional --subject Receipt --idempotency-key order-123
 ```
@@ -19,5 +21,6 @@ Machine output uses `dev.kujolang.email.cli.v1`. Marketing and subscription mail
 
 The canonical ecosystem diagnostics namespace is `kujo doctor email`; current project-local `doctor` output implements its readiness model pending integration into the Kujo Doctor profile framework.
 
-See [production readiness](docs/PRODUCTION_READINESS.md), [architecture](docs/ARCHITECTURE.md), [security](docs/SECURITY.md), and [traceability](docs/TRACEABILITY.md).
+Live DNS and TLS checks require Kujo core commits `5d9fdc2` and `32df023` or a later release containing them. DNS verification is read-only. Host checking performs a verified implicit-TLS handshake and records only public negotiation metadata and certificate fingerprints.
 
+See [production readiness](docs/PRODUCTION_READINESS.md), [architecture](docs/ARCHITECTURE.md), [security](docs/SECURITY.md), and [traceability](docs/TRACEABILITY.md).

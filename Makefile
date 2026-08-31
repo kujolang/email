@@ -1,4 +1,4 @@
-KUJO ?= /Users/robertdevore/.local/bin/kujo
+KUJO ?= kujo
 EVAL_REPO ?= /Users/robertdevore/2026/Kujolang/kujo-repos/eval
 
 .PHONY: check test smoke eval verify

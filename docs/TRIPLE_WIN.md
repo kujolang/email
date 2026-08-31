@@ -1,0 +1,12 @@
+# Triple-Win ledger
+
+| Feature | Operator/developer | Agent/automation | Ecosystem/recipient |
+|---|---|---|---|
+| Explicit readiness | Exact blocking reason | Stable state/code | Unsafe send stays off |
+| Pre-queue suppression | Lower cost and clear audit | Deterministic decision/evidence | Stops unwanted repeat mail |
+| Message kinds | Policy is centralized | Validated enum/schema | Marketing receives stricter consent/unsubscribe policy |
+| Deterministic retry | Reproducible incidents | Stable deadlines/reasons | Avoids retry storms |
+| Reputation Guard states | Explainable throttle posture | Machine reason codes | Reduces abusive/degraded traffic |
+| DNS plan-only default | Review before mutation | Structured action classes | Fewer auth/routing outages |
+| Body-free trace | Useful lifecycle without content spill | Compact evidence refs | Better recipient privacy |
+

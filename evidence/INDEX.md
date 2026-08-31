@@ -7,10 +7,12 @@
 | Spec validation | valid, strict, 0 warnings | `specs/email-v1.spec.json` |
 | Kujo parse/check | pass | Muzzle verify log and Loop gate log |
 | Deterministic core tests | 17 pass, including DNS-auth, TLS-readiness, queue-result and lease-recovery fixtures | `tests/core_test.kujo` |
-| Local integration | 35 pass including idempotency, mode-0600 DKIM rotation/verification/activation/grace/audited retirement, lease ownership, retry scheduling, result persistence, expired-lease recovery and hard-bounce suppression | `tests/integration.sh` |
-| Eval | 9/9 pass for foundation suite | `.eval-results/summary.json` |
+| Local integration | 45 pass including scoped credential plan/apply/mode-0600 secret output/list/revocation, idempotency, DKIM lifecycle, lease ownership/recovery and hard-bounce suppression | `tests/integration.sh` |
+| Authenticated HTTP API | 22 pass including stable API schema, authentication, scope denial, idempotent replay, tenant-scoped body-free trace, unknown-field/content-type rejection, credential revocation and oversized-body rejection | `tests/api_integration.sh` |
+| Eval | 12/12 pass, including API schema and authenticated integration gates | `.eval-results/summary.json` |
 | Kujo DNS runtime | bounded MX/TXT/PTR/TLSA, DNSSEC proof and capability tests pass | `kujolang/kujo` commit `5d9fdc2` |
 | Kujo TLS runtime | verified client/server/STARTTLS round trip, stream-consumption and capability tests pass | `kujolang/kujo` commit `32df023` |
+| Kujo HTTP runtime | interpreter and VM cap inbound request bodies at 8 MiB before route dispatch; exact-limit/overflow and route tests pass | `kujolang/kujo` commit `7e3cd9d` |
 | SMTP wire contracts | 18 assertions for multiline/partial replies, enhanced classification, bounds, injection rejection, dot stuffing, deterministic serialization/plans | `tests/smtp_test.kujo` |
 | SMTP interoperability | 19 checks prove Kujo client -> independent Python fixture, verified TLS 1.3, STARTTLS/post-upgrade EHLO, active-selector DKIM wire insertion, bounded DATA, remote acceptance, body-free output and downgrade refusal | `tests/smtp_interop.sh`, `tests/smtp_fixture.py` |
 | DKIM canonicalization/signing | 16 Kujo assertions plus 3 independent checks prove relaxed canonicalization, RFC empty-body SHA-256, RSA-SHA256 signing, From coverage, public DNS encoding/matching, tamper failure, OpenSSL signature verification and independent body hashing | `src/dkim.kujo`, `tests/dkim_test.kujo`, `tests/dkim_test.sh` |
@@ -19,4 +21,4 @@
 | Workcell | isolated, no-network hostile-policy fixture pass; manifest verified | local run `wc-ab175451594d4352a859ce7a92661dee` and `workcell.json` |
 | RunLedger | in progress | `2026-08-31-codex-kujo-email-v1-foundation-001` |
 
-The Workcell fixture validates bounded security-policy inputs and path-traversal fixture recognition; it is not a MIME/SMTP parser fuzz result. Live Email DNS/TLS commands now consume tested Kujo runtime primitives. Logical queue lease-expiry recovery is tested, but production SMTP, fuzzing, live deliverability, external interoperability, process-kill/ambiguous-outbound recovery, hostile MIME and performance evidence do not exist and are explicitly incomplete in `docs/PRODUCTION_READINESS.md`.
+The Workcell fixture validates bounded security-policy inputs and path-traversal fixture recognition; it is not a MIME/SMTP parser fuzz result. Live Email DNS/TLS commands and the loopback API consume tested Kujo runtime primitives. Logical queue lease-expiry recovery is tested, but production SMTP, fuzzing, live deliverability, process-kill/ambiguous-outbound recovery, hostile MIME and performance evidence do not exist and are explicitly incomplete in `docs/PRODUCTION_READINESS.md`.

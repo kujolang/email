@@ -17,6 +17,7 @@ test:
 	KUJO_BIN=$(KUJO) bash tests/dkim_test.sh
 	KUJO_BIN=$(KUJO) bash tests/integration.sh
 	KUJO_BIN=$(KUJO) bash tests/smtp_interop.sh
+	KUJO_BIN=$(KUJO) bash tests/api_integration.sh
 
 smoke:
 	KUJO_EMAIL_STATE_DIR=.email-test KUJO_EMAIL_NOW=2026-08-31T00:00:00Z $(KUJO) run src/main.kujo -- init example.com

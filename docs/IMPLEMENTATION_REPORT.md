@@ -9,15 +9,15 @@ An evidence-backed Kujo-native foundation was built and pushed to `kujolang/emai
 - PackWrite execution package preserving R01–R76 and six bounded phases.
 - Loop Engineering configuration and three recorded iterations.
 - Deterministic Kujo core for message policy, SMTP state/relay denial, retry jitter, provider grouping, DNS desired/live verification state, TLS host readiness, suppression decisions, Reputation Guard transitions and Doctor readiness.
-- SQLite/WAL local state for domains, idempotent messages, queue entries, immutable delivery attempts, suppressions, schema migrations and immutable sequenced events.
-- Agent-first JSON CLI for init, DNS plan, Doctor, local submit, trace, suppression, queue, reputation, bounce/complaint feedback and unsubscribe.
+- SQLite/WAL local state for domains, idempotent messages, queue entries, immutable delivery attempts, suppressions, scoped API credentials, schema migrations and immutable sequenced events.
+- Agent-first JSON CLI plus a loopback HTTP API for scoped submission, tenant-scoped trace and suppression checks.
 - OpenAPI 3.1, JSON Schemas, MCP scope manifest, Spec and Eval contracts.
 - Dated primary-source provider matrix, RFC matrix, threat/abuse model, capability-gap report, architecture, data model, operations, migration, performance, dependency, Triple-Win, traceability and readiness documents.
 - Muzzle, Fence and no-network Workcell verification configuration.
 
 ## Architecture and repositories
 
-`kujolang/email` and `kujolang/kujo` changed. Kujo core commits `5d9fdc2` and `32df023` add reusable capability-gated DNS and verified TLS/STARTTLS primitives with deterministic envelopes, certificate fingerprints, strict key permissions, bounded I/O and round-trip/security tests. Control-plane tables and data-plane policy share canonical event/reason contracts. External message delivery is still absent and blocked.
+`kujolang/email` and `kujolang/kujo` changed. Kujo core commits `5d9fdc2`, `32df023` and `7e3cd9d` add reusable capability-gated DNS, verified TLS/STARTTLS and bounded inbound HTTP request handling with deterministic envelopes, certificate fingerprints, strict key permissions, bounded I/O and boundary/round-trip/security tests. Control-plane tables and data-plane policy share canonical event/reason contracts. External message delivery is still absent and blocked.
 
 ## Kujo and external components
 
@@ -25,7 +25,7 @@ Core implementation is Kujo (`src/core.kujo`, `src/main.kujo`). Bash is limited 
 
 ## Surfaces
 
-CLI and schemas are implemented for the local foundation. OpenAPI and MCP contracts are present. A running HTTP API, SMTP listener, canonical Kujo builder SDK, TypeScript/Python generated clients and running MCP server are incomplete.
+CLI, authenticated loopback HTTP API and schemas are implemented for the local foundation. OpenAPI and MCP contracts are present. Public HTTPS/concurrent API operation, a SMTP listener, canonical Kujo builder SDK, TypeScript/Python generated clients and running MCP server are incomplete.
 
 Canonical diagnostics remain `kujo doctor email`; project-local `kujo-email doctor` currently exercises the same readiness model pending Kujo Doctor framework integration.
 
@@ -35,7 +35,7 @@ Doctor emits explicit states and blocks production on TLS/DNS/DKIM/readiness. Em
 
 Reputation Guard implements deterministic state/reason transitions for auth failure, complaints, bounces and deferrals. Counters, scheduler enforcement, provider APIs, recovery windows, pool enforcement and freshness storage are incomplete.
 
-Suppression is enforced before queue insertion. Hard-bounce feedback creates a suppression; a second send is rejected with stable evidence. Complaint and unsubscribe paths create scoped suppression. Privileged audited removal is intentionally denied because authorization middleware is incomplete.
+Suppression is enforced before queue insertion. Hard-bounce feedback creates a suppression; a second send is rejected with stable evidence. Complaint and unsubscribe paths create scoped suppression. HTTP suppression checks are tenant-scoped; privileged audited removal remains intentionally unavailable until its separate admin contract and adversarial authorization coverage exist.
 
 ## Inbound, delivery and scale
 
@@ -49,7 +49,7 @@ RFC/provider status is in `docs/RFC_MATRIX.md` and `docs/PROVIDER_REQUIREMENTS_2
 
 ## Security, fuzz and performance
 
-Threat/abuse models, relay-negative logic, fail-closed policy, scope manifest, local-only transport, security limits and an isolated no-network Workcell policy-fixture test exist. Full fuzzing, hostile MIME/parser tests, cross-tenant authorization, TLS downgrade tests, webhook SSRF tests, interoperability, crash recovery and load benchmarks are incomplete. No performance number or enterprise scale claim is made.
+Threat/abuse models, relay-negative logic, fail-closed policy, hashed/tenant-bound/revocable scoped credentials, bounded HTTP requests, sender-domain enforcement, local-only transport, security limits and an isolated no-network Workcell policy-fixture test exist. Full fuzzing, hostile MIME/parser tests, broad cross-tenant authorization, webhook SSRF tests, process-kill crash recovery and load benchmarks are incomplete. No performance number or enterprise scale claim is made.
 
 ## Verification
 
@@ -60,8 +60,9 @@ Threat/abuse models, relay-negative logic, fail-closed policy, scope manifest, l
 - SMTP wire contracts: 18 assertions pass.
 - SMTP interoperability/security: 19 loopback checks pass, including verified TLS 1.3, post-upgrade EHLO, signed-wire DKIM and downgrade refusal.
 - DKIM: 16 Kujo assertions, 3 independent cryptographic checks and lifecycle integration checks pass, including the RFC relaxed empty-body vector, OpenSSL verification and mode-0600 key rotation ordering.
-- Integration: 21 checks pass, including idempotency, atomic lease ownership, bounded retry deferral, delivery-result persistence, lease-expiry recovery and hard-bounce pre-queue suppression.
-- Eval: 9/9 foundation gates pass.
+- Integration: 45 checks pass, including credential plan/apply/private-file/revocation, idempotency, atomic lease ownership, bounded retry deferral, delivery-result persistence, lease-expiry recovery and hard-bounce pre-queue suppression.
+- HTTP API integration: 22 checks pass, including authentication, scopes, tenant-bound trace, idempotent replay, unknown-field/content-type rejection, secret revocation and 8 MiB body rejection.
+- Eval: 12/12 expanded foundation gates pass, including authenticated API and schema gates.
 - Fence: 0 violations.
 - Muzzle: final verification success with preserved local log/report.
 - Workcell: no-network policy-fixture run `wc-ab175451594d4352a859ce7a92661dee` passed and manifest verification succeeded.
@@ -69,7 +70,7 @@ Threat/abuse models, relay-negative logic, fail-closed policy, scope manifest, l
 
 ## Known limitations and deferred items
 
-All production-critical limitations are listed in `docs/PRODUCTION_READINESS.md` and mapped in `docs/TRACEABILITY.md`. The reusable Kujo TLS/STARTTLS/certificate and DNS record blockers, the first durable single-node queue lease/recovery slice, DKIM canonical signing cryptography and the local selector lifecycle are resolved. The most important remaining blockers are production SMTP listener/scheduling, DKIM wire/inbound/live lifecycle proof, SPF/DMARC and MIME/report parsing, process-kill/ambiguous-outbound recovery, credentials, provider integrations, fuzz/load evidence and SDK/server completion.
+All production-critical limitations are listed in `docs/PRODUCTION_READINESS.md` and mapped in `docs/TRACEABILITY.md`. The reusable Kujo TLS/STARTTLS/certificate, DNS record and unbounded HTTP-request blockers, the first durable single-node queue lease/recovery slice, DKIM canonical signing cryptography, local selector lifecycle and scoped loopback API credential slice are resolved. The most important remaining blockers are production SMTP listener/scheduling, DKIM inbound/live lifecycle proof, SPF/DMARC and MIME/report parsing, process-kill/ambiguous-outbound recovery, provider integrations, fuzz/load evidence, public concurrent HTTPS and SDK completion.
 
 ## Evidence index
 

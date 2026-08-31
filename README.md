@@ -16,12 +16,14 @@ export KUJO_EMAIL_NOW=2026-08-31T00:00:00Z
 ./bin/kujo-email host check --domain example.com --port 465
 ./bin/kujo-email doctor --domain example.com --deep
 ./bin/kujo-email send --from billing@example.com --to customer@example.net --kind transactional --subject Receipt --idempotency-key order-123
+./bin/kujo-email credential create --name local-api --scopes email:send:transactional,email:message:read-own --secret-output-file .email/local-api.secret --apply
+./bin/kujo-email server start --host 127.0.0.1 --port 8080
 ```
 
-Machine output uses `dev.kujolang.email.cli.v1`. Marketing and subscription mail require both `--consent` and `--unsubscribe`. Suppression is checked before queue insertion. Unsuppression always fails without the future privileged audited admin path.
+CLI machine output uses `dev.kujolang.email.cli.v1`; HTTP responses use `dev.kujolang.email.api.v1`. Marketing and subscription mail require both consent and unsubscribe references. Suppression is checked before queue insertion. Credentials are tenant-bound, bcrypt-hashed, scope-limited and written once to a mode-0600 file; secret values never appear in JSON. The HTTP API binds only to loopback and requires external production TLS termination.
 
 The canonical ecosystem diagnostics namespace is `kujo doctor email`; current project-local `doctor` output implements its readiness model pending integration into the Kujo Doctor profile framework.
 
-Live DNS and TLS checks require Kujo core commits `5d9fdc2` and `32df023` or a later release containing them. DKIM rotation creates a 2048-bit RSA key in a mode-0600 private file and returns only its public DNS plan/fingerprint; verification must pass before activation, prior active selectors enter a grace state, and retirement requires an audit reason. DNS verification is read-only. Host checking performs a verified implicit-TLS handshake and records only public negotiation metadata and certificate fingerprints.
+Live DNS, TLS and bounded HTTP handling require Kujo core commits `5d9fdc2`, `32df023` and `7e3cd9d`, or a later release containing them. DKIM rotation creates a 2048-bit RSA key in a mode-0600 private file and returns only its public DNS plan/fingerprint; verification must pass before activation, prior active selectors enter a grace state, and retirement requires an audit reason. DNS verification is read-only. Host checking performs a verified implicit-TLS handshake and records only public negotiation metadata and certificate fingerprints.
 
 See [production readiness](docs/PRODUCTION_READINESS.md), [architecture](docs/ARCHITECTURE.md), [security](docs/SECURITY.md), and [traceability](docs/TRACEABILITY.md).

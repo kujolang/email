@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Kujo Email API
-  version: 1.0.0-alpha.1
+  version: 1.0.0-alpha.2
 servers:
   - url: http://127.0.0.1:8787/v1
     description: local mode only
@@ -9,7 +9,8 @@ paths:
   /messages:
     post:
       operationId: submitMessage
-      security: [{bearerAuth: [email:send:transactional]}]
+      security: [{bearerAuth: []}]
+      x-kujo-required-scopes: [email:send:transactional, email:send:marketing]
       parameters:
         - in: header
           name: Idempotency-Key
@@ -19,15 +20,22 @@ paths:
         required: true
         content:
           application/json:
-            schema: {$ref: ../schemas/message.schema.json}
+            schema: {$ref: ../schemas/message-submit.schema.json}
       responses:
+        "200": {description: Idempotent replay of an existing acceptance}
         "202": {description: Accepted into the durable queue}
-        "409": {description: Suppressed or conflicting idempotency input}
-        "422": {description: Deterministic policy rejection}
+        "400": {description: Malformed JSON}
+        "401": {description: Missing, invalid, expired, or revoked credential}
+        "403": {description: Scope or sending-identity denial}
+        "409": {description: Suppressed recipient}
+        "413": {description: Request exceeds the runtime body limit}
+        "415": {description: Content-Type is not application/json}
+        "422": {description: Deterministic validation or policy rejection}
   /messages/{message_id}/trace:
     get:
       operationId: getMessageTrace
-      security: [{bearerAuth: [email:message:read-own]}]
+      security: [{bearerAuth: []}]
+      x-kujo-required-scope: email:message:read-own
       parameters:
         - in: path
           name: message_id
@@ -35,19 +43,30 @@ paths:
           schema: {type: string}
       responses:
         "200": {description: Canonical body-free trace}
+        "401": {description: Missing, invalid, expired, or revoked credential}
+        "403": {description: Scope denial}
+        "404": {description: Message absent from the authenticated tenant}
   /suppressions/check:
     post:
       operationId: checkSuppression
-      security: [{bearerAuth: [email:suppression:check]}]
+      security: [{bearerAuth: []}]
+      x-kujo-required-scope: email:suppression:check
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [recipient]
+              properties:
+                recipient: {type: string, minLength: 3, maxLength: 320}
+              additionalProperties: false
       responses:
         "200": {description: Stable suppression decision}
-  /doctor:
-    get:
-      operationId: doctorEmail
-      security: [{bearerAuth: [email:doctor:read]}]
-      responses:
-        "200": {description: Read-only readiness result}
+        "400": {description: Malformed JSON}
+        "401": {description: Missing, invalid, expired, or revoked credential}
+        "403": {description: Scope denial}
+        "415": {description: Content-Type is not application/json}
 components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer}
-

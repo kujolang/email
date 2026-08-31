@@ -8,10 +8,13 @@
     {"name":"Kujo core tests","check":"command_succeeds","params":{"command":"make test"},"timeout_seconds":120},
     {"name":"OpenAPI contract exists","check":"file_exists","params":{"path":"openapi/email-v1.yaml"}},
     {"name":"CLI schema exists","check":"file_exists","params":{"path":"schemas/cli-envelope.schema.json"}},
+    {"name":"API envelope schema exists","check":"file_exists","params":{"path":"schemas/api-envelope.schema.json"}},
+    {"name":"Message submit schema exists","check":"file_exists","params":{"path":"schemas/message-submit.schema.json"}},
     {"name":"Threat model exists","check":"file_contains","params":{"path":"docs/SECURITY.md","expected":"## Threat model"}},
     {"name":"Gap report exists","check":"file_exists","params":{"path":"docs/KUJO_CAPABILITY_GAPS.md"}},
     {"name":"Traceability exists","check":"file_exists","params":{"path":"docs/TRACEABILITY.md"}},
     {"name":"No competing doctor command","check":"output_does_not_contain","params":{"command":"rg -n 'email doctor' README.md docs src || true","expected":"kujo email doctor"}},
-    {"name":"Hard bounce suppression integration","check":"command_succeeds","params":{"command":"bash tests/integration.sh"},"timeout_seconds":120}
+    {"name":"Core integration","check":"command_succeeds","params":{"command":"bash tests/integration.sh"},"timeout_seconds":120},
+    {"name":"Authenticated API integration","check":"command_succeeds","params":{"command":"KUJO_BIN=../kujo/target/debug/kujo bash tests/api_integration.sh"},"timeout_seconds":180}
   ]
 }

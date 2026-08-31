@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/api-envelope-v1.json",
+  "type": "object",
+  "required": ["schema", "ok", "command", "data"],
+  "properties": {
+    "schema": {"const": "dev.kujolang.email.api.v1"},
+    "ok": {"type": "boolean"},
+    "command": {"type": "string"},
+    "data": {
+      "type": "object",
+      "required": ["request_id", "result"],
+      "properties": {
+        "request_id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "result": {"type": "object"}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

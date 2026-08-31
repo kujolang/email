@@ -1,5 +1,5 @@
 from src.core import canonical_domain, canonical_address, stable_id, address_domain, provider_group, message_policy, suppression_decision, dns_desired, dns_auth_readiness, tls_readiness, doctor_state, queue_result_decision
-from src.smtp import smtp_message_headers, smtp_serialize_message, smtp_client_deliver
+from src.smtp import smtp_header_safe, smtp_message_headers, smtp_serialize_message, smtp_client_deliver
 from src.dkim import dkim_identifier_safe, dkim_domain_safe, dkim_public_key_value, dkim_dns_key_matches, dkim_sign
 
 func envelope(ok, command, data) {
@@ -42,6 +42,7 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, message_id TEXT, tenant_id TEXT NOT NULL, sequence INTEGER NOT NULL, event_type TEXT NOT NULL, reason_code TEXT NOT NULL, evidence_ref TEXT NOT NULL, occurred_at TEXT NOT NULL, UNIQUE(message_id,sequence))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS message_attempts (id TEXT PRIMARY KEY, message_id TEXT NOT NULL, attempt INTEGER NOT NULL, worker_id TEXT NOT NULL, route TEXT NOT NULL, response_code INTEGER NOT NULL, enhanced_code TEXT NOT NULL, reason_code TEXT NOT NULL, evidence_ref TEXT NOT NULL, started_at INTEGER NOT NULL, completed_at INTEGER NOT NULL, UNIQUE(message_id,attempt), FOREIGN KEY(message_id) REFERENCES messages(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS dkim_keys (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, selector TEXT NOT NULL, state TEXT NOT NULL, public_key_pem TEXT NOT NULL, public_value TEXT NOT NULL, private_key_path TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at TEXT NOT NULL, verified_at TEXT, activated_at TEXT, retired_at TEXT, retire_reason TEXT, UNIQUE(tenant_id,domain,selector), FOREIGN KEY(domain) REFERENCES domains(domain))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS api_credentials (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, secret_hash TEXT NOT NULL, scopes_json TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at TEXT NOT NULL, expires_at INTEGER NOT NULL DEFAULT 0, revoked_at TEXT, revoke_reason TEXT, last_used_at INTEGER NOT NULL DEFAULT 0, UNIQUE(tenant_id,name))", [])
     let message_columns := db_query(db, "PRAGMA table_info(messages)", [])
     mut has_text_body := false
     mut has_wire_hash := false
@@ -66,6 +67,7 @@ func open_db() {
     if has_retire_reason == false { db_execute(db, "ALTER TABLE dkim_keys ADD COLUMN retire_reason TEXT", []) }
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (1,'durable-queue-attempts','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (2,'dkim-key-lifecycle','1970-01-01T00:00:00Z')", [])
+    db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (3,'scoped-api-credentials','1970-01-01T00:00:00Z')", [])
     return db
 }
 
@@ -169,25 +171,24 @@ func cmd_doctor(db, argv) {
     emit(true, "doctor", {"domain": domain, "readiness": readiness, "deep": has_arg(argv,"--deep"), "checks": checks, "production_send_enabled": readiness["state"] == "READY"})
 }
 
-func cmd_send(db, argv) {
-    let tenant := arg_value(argv, "--tenant", "default")
-    let sender := canonical_address(arg_value(argv, "--from", ""))
-    let recipient := canonical_address(arg_value(argv, "--to", ""))
-    let kind := arg_value(argv, "--kind", "transactional")
-    let subject := arg_value(argv, "--subject", "")
-    let text_body := arg_value(argv, "--text", "")
-    let idem := arg_value(argv, "--idempotency-key", "")
-    let consent := has_arg(argv, "--consent")
-    let unsubscribe := has_arg(argv, "--unsubscribe")
-    let at := env_or("KUJO_EMAIL_NOW", "1970-01-01T00:00:00Z")
-    if sender == "" || recipient == "" || idem == "" { emit(false,"send",{"code":"EMAIL_SUBMISSION_REQUIRED_FIELD"}); return }
+func submit_message(db, tenant, sender_input, recipient_input, kind, subject, text_body, idem, consent, unsubscribe, at) {
+    let sender := canonical_address(sender_input)
+    let recipient := canonical_address(recipient_input)
+    let sender_parts := split(sender,"@")
+    let recipient_parts := split(recipient,"@")
+    if len(sender_parts) != 2 || sender_parts[0] == "" || dkim_domain_safe(sender_parts[1]) == false || len(recipient_parts) != 2 || recipient_parts[0] == "" || dkim_domain_safe(recipient_parts[1]) == false || len(sender) > 320 || len(recipient) > 320 {
+        return {"ok":false,"status":422,"data":{"code":"EMAIL_SUBMISSION_ADDRESS_INVALID"}}
+    }
+    if idem == "" || len(idem) > 200 || smtp_header_safe(subject) == false || len(text_body) > 7340032 { return {"ok":false,"status":422,"data":{"code":"EMAIL_SUBMISSION_LIMIT_INVALID"}} }
+    let sending_domains := db_query(db,"SELECT domain FROM domains WHERE tenant_id=? AND domain=?",[tenant,sender_parts[1]])
+    if len(sending_domains) != 1 { return {"ok":false,"status":403,"data":{"code":"EMAIL_SENDER_IDENTITY_UNAUTHORIZED"}} }
     let policy := message_policy(kind, unsubscribe, consent)
-    if policy["allowed"] == false { emit(false,"send",policy); return }
+    if policy["allowed"] == false { return {"ok":false,"status":422,"data":policy} }
     let existing := db_query(db, "SELECT * FROM messages WHERE tenant_id = ? AND idempotency_key = ?", [tenant,idem])
-    if len(existing) > 0 { emit(true,"send",{"message_id":existing[0]["id"],"state":existing[0]["state"],"idempotent_replay":true}); return }
+    if len(existing) > 0 { return {"ok":true,"status":200,"data":{"message_id":existing[0]["id"],"state":existing[0]["state"],"idempotent_replay":true}} }
     let suppressed_rows := db_query(db, "SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id IN (?, 'global') AND recipient = ? ORDER BY scope LIMIT 1", [tenant,recipient])
     let suppression := suppression_decision(suppressed_rows)
-    if suppression["suppressed"] { emit(false,"send",suppression); return }
+    if suppression["suppressed"] { return {"ok":false,"status":409,"data":suppression} }
     let message_id := stable_id("msg",tenant + ":" + idem)
     let provider := provider_group(address_domain(recipient))
     db_begin(db)
@@ -197,7 +198,17 @@ func cmd_send(db, argv) {
     add_event(db,message_id,tenant,"email.policy_passed",policy["code"],at)
     let evidence := add_event(db,message_id,tenant,"email.queued","EMAIL_QUEUED_LOCAL_ONLY",at)
     db_commit(db)
-    emit(true,"send",{"message_id":message_id,"state":"QUEUED","provider_group":provider,"delivery_mode":"local","internet_delivery":false,"evidence_ref":evidence})
+    return {"ok":true,"status":202,"data":{"message_id":message_id,"state":"QUEUED","provider_group":provider,"delivery_mode":"local","internet_delivery":false,"evidence_ref":evidence}}
+}
+
+func cmd_send(db, argv) {
+    let result := submit_message(
+        db,arg_value(argv,"--tenant","default"),arg_value(argv,"--from",""),arg_value(argv,"--to",""),
+        arg_value(argv,"--kind","transactional"),arg_value(argv,"--subject",""),arg_value(argv,"--text",""),
+        arg_value(argv,"--idempotency-key",""),has_arg(argv,"--consent"),has_arg(argv,"--unsubscribe"),
+        env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+    )
+    emit(result["ok"],"send",result["data"])
 }
 
 func cmd_trace(db, argv) {
@@ -493,8 +504,205 @@ func cmd_key(db, argv) {
     emit(false,"key",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND"})
 }
 
+func credential_scope_allowed(scope) {
+    let allowed := [
+        "email:send:transactional","email:send:marketing","email:message:read-own","email:domain:read",
+        "email:reputation:read","email:queue:read","email:suppression:check","email:suppression:remove",
+        "email:dns:read","email:dns:write","email:key:rotate","email:doctor:read","email:tenant:admin"
+    ]
+    return contains(allowed,scope)
+}
+
+func parse_credential_scopes(value) {
+    let candidates := split(value,",")
+    mut scopes := []
+    mut scope := ""
+    for candidate in candidates {
+        scope = trim(candidate)
+        if scope == "" || credential_scope_allowed(scope) == false || contains(scopes,scope) {
+            return {"ok":false,"code":"EMAIL_CREDENTIAL_SCOPE_INVALID","scopes":[]}
+        }
+        scopes = push(scopes,scope)
+    }
+    if len(scopes) == 0 { return {"ok":false,"code":"EMAIL_CREDENTIAL_SCOPE_REQUIRED","scopes":[]} }
+    return {"ok":true,"code":"EMAIL_CREDENTIAL_SCOPES_VALID","scopes":scopes}
+}
+
+func cmd_credential(db, argv) {
+    if len(argv) < 2 { emit(false,"credential",{"code":"EMAIL_USAGE_CREDENTIAL_ACTION_REQUIRED"}); return }
+    let action := argv[1]
+    let tenant := arg_value(argv,"--tenant","default")
+    let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+    if action == "list" {
+        let rows := db_query(db,"SELECT id,name,scopes_json,fingerprint,created_at,expires_at,revoked_at,last_used_at FROM api_credentials WHERE tenant_id=? ORDER BY name,id",[tenant])
+        emit(true,"credential.list",{"credentials":rows,"secret_material_included":false}); return
+    }
+    if action == "create" {
+        let name := trim(arg_value(argv,"--name",""))
+        let parsed_scopes := parse_credential_scopes(arg_value(argv,"--scopes",""))
+        let expires_at := parse_int(arg_value(argv,"--expires-at-epoch","0"))
+        let secret_path := arg_value(argv,"--secret-output-file","")
+        if name == "" || len(name) > 100 || contains(name,"\r") || contains(name,"\n") { emit(false,"credential.create",{"code":"EMAIL_CREDENTIAL_NAME_INVALID"}); return }
+        if parsed_scopes["ok"] == false { emit(false,"credential.create",parsed_scopes); return }
+        let existing := db_query(db,"SELECT id FROM api_credentials WHERE tenant_id=? AND name=?",[tenant,name])
+        if len(existing) > 0 { emit(false,"credential.create",{"code":"EMAIL_CREDENTIAL_NAME_EXISTS","credential_id":existing[0]["id"]}); return }
+        let plan := {"tenant_id":tenant,"name":name,"scopes":parsed_scopes["scopes"],"expires_at":expires_at,"secret_destination":"private-file","secret_material_included":false}
+        if has_arg(argv,"--apply") == false { emit(true,"credential.create.plan",plan); return }
+        if secret_path == "" { emit(false,"credential.create",{"code":"EMAIL_CREDENTIAL_PRIVATE_OUTPUT_REQUIRED"}); return }
+        let credential_id := "em_cred_" + random_id(24)
+        let secret := credential_id + "." + random_id(64)
+        let secret_hash := hash_password(secret)
+        if type(secret_hash) == "error" { emit(false,"credential.create",{"code":"EMAIL_CREDENTIAL_HASH_FAILED"}); return }
+        let receipt := io_write_private_file(secret_path,secret + "\n",384)
+        if type(receipt) == "error" { emit(false,"credential.create",{"code":"EMAIL_CREDENTIAL_PRIVATE_OUTPUT_FAILED"}); return }
+        let fingerprint := sha256(secret)
+        db_execute(db,"INSERT INTO api_credentials (id,tenant_id,name,secret_hash,scopes_json,fingerprint,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?)",[credential_id,tenant,name,secret_hash,to_json(parsed_scopes["scopes"]),fingerprint,at,expires_at])
+        add_event(db,credential_id,tenant,"email.credential_created","EMAIL_CREDENTIAL_CREATED",at)
+        emit(true,"credential.create",{"credential_id":credential_id,"tenant_id":tenant,"name":name,"scopes":parsed_scopes["scopes"],"fingerprint":fingerprint,"expires_at":expires_at,"secret_written":true,"secret_material_included":false}); return
+    }
+    if action == "revoke" {
+        let credential_id := arg_value(argv,"--id","")
+        let reason := trim(arg_value(argv,"--audit-reason",""))
+        let rows := db_query(db,"SELECT id,revoked_at FROM api_credentials WHERE tenant_id=? AND id=?",[tenant,credential_id])
+        if len(rows) == 0 { emit(false,"credential.revoke",{"code":"EMAIL_CREDENTIAL_UNKNOWN"}); return }
+        if reason == "" { emit(false,"credential.revoke",{"code":"EMAIL_CREDENTIAL_REVOKE_REASON_REQUIRED"}); return }
+        if has_arg(argv,"--apply") == false { emit(true,"credential.revoke.plan",{"credential_id":credential_id,"audit_reason_recorded":true,"secret_material_included":false}); return }
+        db_execute(db,"UPDATE api_credentials SET revoked_at=?,revoke_reason=? WHERE id=? AND revoked_at IS NULL",[at,reason,credential_id])
+        add_event(db,credential_id,tenant,"email.credential_revoked","EMAIL_CREDENTIAL_REVOKED",at)
+        emit(true,"credential.revoke",{"credential_id":credential_id,"revoked":true,"audit_reason_recorded":true,"secret_material_included":false}); return
+    }
+    emit(false,"credential",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND"})
+}
+
+func api_request_header(req, name) {
+    if has_key(req,"headers") == false { return "" }
+    let headers := req["headers"]
+    if has_key(headers,name) { return headers[name] }
+    let lower := to_lower(name)
+    if has_key(headers,lower) { return headers[lower] }
+    return ""
+}
+
+func api_request_id(req) {
+    let supplied := api_request_header(req,"X-Request-Id")
+    if supplied != "" && len(supplied) <= 128 && contains(supplied,"\r") == 0 && contains(supplied,"\n") == 0 { return supplied }
+    return stable_id("req",req["method"] + ":" + req["raw_path"] + ":" + sha256(req["body"]))
+}
+
+func api_json_response(status, command, ok, data, request_id) {
+    mut response := json_response(status,{"schema":"dev.kujolang.email.api.v1","ok":ok,"command":command,"data":{"request_id":request_id,"result":data}})
+    response = set_header(response,"X-Request-Id",request_id)
+    response = set_header(response,"Cache-Control","no-store")
+    return set_header(response,"X-Content-Type-Options","nosniff")
+}
+
+func api_authenticate(db, req, required_scope, now_epoch) {
+    let authorization := api_request_header(req,"Authorization")
+    let parts := split(authorization," ")
+    if len(parts) != 2 || parts[0] != "Bearer" { return {"ok":false,"status":401,"code":"EMAIL_AUTH_REQUIRED"} }
+    let secret := parts[1]
+    let secret_parts := split(secret,".")
+    if len(secret_parts) != 2 || starts_with(secret_parts[0],"em_cred_") == false { return {"ok":false,"status":401,"code":"EMAIL_AUTH_INVALID"} }
+    let rows := db_query(db,"SELECT id,tenant_id,secret_hash,scopes_json,expires_at,revoked_at FROM api_credentials WHERE id=?",[secret_parts[0]])
+    if len(rows) != 1 { return {"ok":false,"status":401,"code":"EMAIL_AUTH_INVALID"} }
+    let credential := rows[0]
+    if credential["revoked_at"] != null { return {"ok":false,"status":401,"code":"EMAIL_AUTH_REVOKED"} }
+    if credential["expires_at"] > 0 && credential["expires_at"] <= now_epoch { return {"ok":false,"status":401,"code":"EMAIL_AUTH_EXPIRED"} }
+    if verify_password(secret,credential["secret_hash"]) == false { return {"ok":false,"status":401,"code":"EMAIL_AUTH_INVALID"} }
+    let scopes := parse_json(credential["scopes_json"])
+    if contains(scopes,required_scope) == false { return {"ok":false,"status":403,"code":"EMAIL_AUTH_SCOPE_DENIED","required_scope":required_scope} }
+    db_execute(db,"UPDATE api_credentials SET last_used_at=? WHERE id=?",[now_epoch,credential["id"]])
+    return {"ok":true,"status":200,"code":"EMAIL_AUTHORIZED","tenant_id":credential["tenant_id"],"credential_id":credential["id"]}
+}
+
+func api_parse_json(body) {
+    try { return {"ok":true,"value":parse_json(body)} }
+    except error { return {"ok":false,"code":"EMAIL_REQUEST_JSON_INVALID"} }
+}
+
+func api_object_keys_allowed(value, allowed) {
+    for key in keys(value) {
+        if contains(allowed,key) == false { return false }
+    }
+    return true
+}
+
+func api_trace_data(db, tenant, message_id) {
+    let messages := db_query(db,"SELECT id,tenant_id,kind,sender,recipient,state,provider,created_at FROM messages WHERE tenant_id=? AND id=?",[tenant,message_id])
+    if len(messages) == 0 { return {"ok":false,"status":404,"data":{"code":"EMAIL_MESSAGE_UNKNOWN"}} }
+    let events := db_query(db,"SELECT sequence,event_type,reason_code,evidence_ref,occurred_at FROM events WHERE message_id=? ORDER BY sequence",[message_id])
+    return {"ok":true,"status":200,"data":{"message":messages[0],"events":events,"body_included":false}}
+}
+
+func cmd_server(db, argv) {
+    if len(argv) < 2 || argv[1] != "start" { emit(false,"server",{"code":"EMAIL_USAGE_SERVER_START_REQUIRED"}); return }
+    let host := arg_value(argv,"--host","127.0.0.1")
+    let port := parse_int(arg_value(argv,"--port","8787"))
+    if (host != "127.0.0.1" && host != "localhost" && host != "::1") || port < 1 || port > 65535 {
+        emit(false,"server.start",{"code":"EMAIL_API_LOOPBACK_REQUIRED"}); return
+    }
+    mut server := http_listen(host,port)
+    server = server.route("GET","/health",func(req) {
+        let request_id := api_request_id(req)
+        return api_json_response(200,"api.health",true,{"status":"ok","schema":"dev.kujolang.email.api.v1"},request_id)
+    })
+    server = server.route("POST","/v1/messages",func(req) {
+        let request_id := api_request_id(req)
+        let content_type := to_lower(api_request_header(req,"Content-Type"))
+        if starts_with(content_type,"application/json") == false { return api_json_response(415,"api.messages.submit",false,{"code":"EMAIL_REQUEST_CONTENT_TYPE_REQUIRED"},request_id) }
+        let parsed := api_parse_json(req["body"])
+        if parsed["ok"] == false { return api_json_response(400,"api.messages.submit",false,{"code":parsed["code"]},request_id) }
+        let payload := parsed["value"]
+        if type(payload) != "dict" || has_key(payload,"kind") == false { return api_json_response(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_REQUIRED_FIELD"},request_id) }
+        if api_object_keys_allowed(payload,["kind","from","to","subject","text","consent_ref","unsubscribe_ref"]) == false { return api_json_response(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_FIELD_UNKNOWN"},request_id) }
+        if has_key(payload,"html") { return api_json_response(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_HTML_UNSUPPORTED"},request_id) }
+        mut required_scope := "email:send:transactional"
+        if payload["kind"] == "marketing" || payload["kind"] == "subscription" { required_scope = "email:send:marketing" }
+        let auth := api_authenticate(db,req,required_scope,to_int(now()))
+        if auth["ok"] == false { return api_json_response(auth["status"],"api.messages.submit",false,auth,request_id) }
+        let idem := api_request_header(req,"Idempotency-Key")
+        if has_key(payload,"tenant_id") || has_key(payload,"from") == false || has_key(payload,"to") == false || has_key(payload,"subject") == false || type(payload["from"]) != "string" || type(payload["kind"]) != "string" || type(payload["subject"]) != "string" || type(payload["to"]) != "array" || len(payload["to"]) != 1 || type(payload["to"][0]) != "string" {
+            return api_json_response(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_REQUIRED_FIELD","recipient_contract":"exactly_one_in_v1"},request_id)
+        }
+        mut text_body := ""
+        if has_key(payload,"text") {
+            if type(payload["text"]) != "string" { return api_json_response(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_TEXT_INVALID"},request_id) }
+            text_body = payload["text"]
+        }
+        mut consent := false
+        mut unsubscribe := false
+        if has_key(payload,"consent_ref") && type(payload["consent_ref"]) == "string" && payload["consent_ref"] != "" { consent = true }
+        if has_key(payload,"unsubscribe_ref") && type(payload["unsubscribe_ref"]) == "string" && payload["unsubscribe_ref"] != "" { unsubscribe = true }
+        let result := submit_message(db,auth["tenant_id"],payload["from"],payload["to"][0],payload["kind"],payload["subject"],text_body,idem,consent,unsubscribe,env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
+        return api_json_response(result["status"],"api.messages.submit",result["ok"],result["data"],request_id)
+    })
+    server = server.route("GET","/v1/messages/:message_id/trace",func(req) {
+        let request_id := api_request_id(req)
+        let auth := api_authenticate(db,req,"email:message:read-own",to_int(now()))
+        if auth["ok"] == false { return api_json_response(auth["status"],"api.messages.trace",false,auth,request_id) }
+        let result := api_trace_data(db,auth["tenant_id"],req["params"]["message_id"])
+        return api_json_response(result["status"],"api.messages.trace",result["ok"],result["data"],request_id)
+    })
+    server = server.route("POST","/v1/suppressions/check",func(req) {
+        let request_id := api_request_id(req)
+        let auth := api_authenticate(db,req,"email:suppression:check",to_int(now()))
+        if auth["ok"] == false { return api_json_response(auth["status"],"api.suppression.check",false,auth,request_id) }
+        let content_type := to_lower(api_request_header(req,"Content-Type"))
+        if starts_with(content_type,"application/json") == false { return api_json_response(415,"api.suppression.check",false,{"code":"EMAIL_REQUEST_CONTENT_TYPE_REQUIRED"},request_id) }
+        let parsed := api_parse_json(req["body"])
+        if parsed["ok"] == false { return api_json_response(400,"api.suppression.check",false,{"code":parsed["code"]},request_id) }
+        let payload := parsed["value"]
+        if type(payload) != "dict" || api_object_keys_allowed(payload,["recipient"]) == false || has_key(payload,"recipient") == false || type(payload["recipient"]) != "string" { return api_json_response(422,"api.suppression.check",false,{"code":"EMAIL_RECIPIENT_REQUIRED"},request_id) }
+        let recipient := canonical_address(payload["recipient"])
+        let rows := db_query(db,"SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id IN (?, 'global') AND recipient=? ORDER BY scope",[auth["tenant_id"],recipient])
+        return api_json_response(200,"api.suppression.check",true,suppression_decision(rows),request_id)
+    })
+    emit(true,"server.start",{"host":host,"port":port,"schema":"dev.kujolang.email.api.v1","tls_termination":"external-loopback-only"})
+    server.listen()
+}
+
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","suppression check|add|remove","feedback bounce|complaint <message-id>","unsubscribe --recipient <address> --token <opaque>","queue status|lease|recover|apply-result|deliver-fixture","key list|rotate|verify|activate|retire","reputation"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","suppression check|add|remove","feedback bounce|complaint <message-id>","unsubscribe --recipient <address> --token <opaque>","queue status|lease|recover|apply-result|deliver-fixture","key list|rotate|verify|activate|retire","credential create|list|revoke","server start","reputation"]})
 }
 
 let argv := args()
@@ -514,6 +722,8 @@ if len(argv) == 0 { print_help() } else {
     else if command == "feedback" { cmd_feedback(db,argv) }
     else if command == "unsubscribe" { cmd_unsubscribe(db,argv) }
     else if command == "key" { cmd_key(db,argv) }
+    else if command == "credential" { cmd_credential(db,argv) }
+    else if command == "server" { cmd_server(db,argv) }
     else if command == "help" || command == "--help" { print_help() }
     else { emit(false,command,{"code":"EMAIL_COMMAND_UNKNOWN"}) }
     db_close(db)

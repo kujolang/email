@@ -6,4 +6,6 @@ Migration 1, `durable-queue-attempts`, is recorded in `schema_migrations`. Start
 
 Migration 2, `dkim-key-lifecycle`, adds selector state, public material/fingerprints, private-file references and rotation timestamps/audit reasons. It never places private key material in SQLite.
 
+Migration 3, `scoped-api-credentials`, adds tenant-bound credential identifiers, bcrypt hashes, scopes, non-secret fingerprints, expiry/revocation metadata and last-used timestamps. Plaintext credentials are never stored in SQLite.
+
 Before schema v1 is declared stable, replace the remaining opportunistic `CREATE TABLE IF NOT EXISTS` bootstrap with a fully ordered migration runner. Interrupted-migration tests must preserve queued messages, suppressions and reputation. Rolling upgrades require mixed-version read compatibility and node drain semantics. These gates are incomplete.

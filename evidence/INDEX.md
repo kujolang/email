@@ -12,7 +12,7 @@
 | Kujo DNS runtime | bounded MX/TXT/PTR/TLSA, DNSSEC proof and capability tests pass | `kujolang/kujo` commit `5d9fdc2` |
 | Kujo TLS runtime | verified client/server/STARTTLS round trip, stream-consumption and capability tests pass | `kujolang/kujo` commit `32df023` |
 | SMTP wire contracts | 18 assertions for multiline/partial replies, enhanced classification, bounds, injection rejection, dot stuffing, deterministic serialization/plans | `tests/smtp_test.kujo` |
-| SMTP interoperability | 17 checks prove Kujo client -> independent Python fixture, verified TLS 1.3, STARTTLS/post-upgrade EHLO, bounded DATA, remote acceptance, body-free output and downgrade refusal | `tests/smtp_interop.sh`, `tests/smtp_fixture.py` |
+| SMTP interoperability | 19 checks prove Kujo client -> independent Python fixture, verified TLS 1.3, STARTTLS/post-upgrade EHLO, active-selector DKIM wire insertion, bounded DATA, remote acceptance, body-free output and downgrade refusal | `tests/smtp_interop.sh`, `tests/smtp_fixture.py` |
 | DKIM canonicalization/signing | 16 Kujo assertions plus 3 independent checks prove relaxed canonicalization, RFC empty-body SHA-256, RSA-SHA256 signing, From coverage, public DNS encoding/matching, tamper failure, OpenSSL signature verification and independent body hashing | `src/dkim.kujo`, `tests/dkim_test.kujo`, `tests/dkim_test.sh` |
 | Muzzle verification | final success | `.muzzle/reports/verify-1788150479760-bda9c950139a46c192dbc83a742792ea.md` (local generated evidence) |
 | Fence | pass, 0 violations | `fence.toml`; command evidence in session/RunLedger note |

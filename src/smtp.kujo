@@ -137,7 +137,7 @@ export func smtp_dot_stuff(body) {
     return join(stuffed, "\r\n")
 }
 
-export func smtp_serialize_message(message) {
+export func smtp_message_headers(message) {
     let sender := canonical_address(message["from"])
     let recipient := canonical_address(message["to"])
     let subject := message["subject"]
@@ -152,22 +152,36 @@ export func smtp_serialize_message(message) {
     }
     let message_id := "<" + stable_id("wire", seed) + "@" + address_domain(sender) + ">"
     let headers := [
-        "Date: " + date,
-        "From: <" + sender + ">",
-        "To: <" + recipient + ">",
-        "Subject: " + subject,
-        "Message-ID: " + message_id,
-        "MIME-Version: 1.0",
-        "Content-Type: text/plain; charset=UTF-8",
-        "Content-Transfer-Encoding: 8bit"
+        {"name":"Date","value":date},
+        {"name":"From","value":"<" + sender + ">"},
+        {"name":"To","value":"<" + recipient + ">"},
+        {"name":"Subject","value":subject},
+        {"name":"Message-ID","value":message_id},
+        {"name":"MIME-Version","value":"1.0"},
+        {"name":"Content-Type","value":"text/plain; charset=UTF-8"},
+        {"name":"Content-Transfer-Encoding","value":"8bit"}
     ]
-    let wire := join(headers, "\r\n") + "\r\n\r\n" + smtp_dot_stuff(body) + "\r\n.\r\n"
+    return {"ok":true,"code":"SMTP_MESSAGE_HEADERS_READY","headers":headers,"message_id":message_id,"body":body}
+}
+
+export func smtp_serialize_message(message) {
+    let components := smtp_message_headers(message)
+    if components["ok"] == false { return components }
+    mut header_lines := []
+    if has_key(message,"dkim_header") && message["dkim_header"] != "" {
+        if starts_with(message["dkim_header"],"DKIM-Signature: ") == false || smtp_header_safe(message["dkim_header"]) == false {
+            return {"ok":false,"code":"SMTP_DKIM_HEADER_INVALID"}
+        }
+        header_lines = push(header_lines,message["dkim_header"])
+    }
+    for header in components["headers"] { header_lines = push(header_lines,header["name"] + ": " + header["value"]) }
+    let wire := join(header_lines, "\r\n") + "\r\n\r\n" + smtp_dot_stuff(components["body"]) + "\r\n.\r\n"
     let wire_size := smtp_byte_length(wire)
     if wire_size > SMTP_MAX_MESSAGE_BYTES { return {"ok":false,"code":"SMTP_MESSAGE_TOO_LARGE"} }
     return {
         "ok": true,
         "code": "SMTP_MESSAGE_SERIALIZED",
-        "message_id": message_id,
+        "message_id": components["message_id"],
         "wire": wire,
         "size": wire_size,
         "sha256": sha256(wire)

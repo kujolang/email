@@ -92,12 +92,15 @@ def main():
 
     digest = hashlib.sha256()
     total = 0
+    dkim_signature_present = False
     while True:
         line = read_line(reader, 1000)
         total += len(line)
         if total > 26_214_400:
             raise RuntimeError("message exceeds fixture limit")
         digest.update(line)
+        if line.lower().startswith(b"dkim-signature:"):
+            dkim_signature_present = True
         if line == b".\r\n":
             break
     transcript.append("MESSAGE_DATA")
@@ -111,7 +114,7 @@ def main():
     secure.close()
     listener.close()
     Path(args.transcript).write_text(
-        json.dumps({"commands": transcript, "wire_sha256": digest.hexdigest()}, sort_keys=True) + "\n",
+        json.dumps({"commands": transcript, "dkim_signature_present": dkim_signature_present, "wire_sha256": digest.hexdigest()}, sort_keys=True) + "\n",
         encoding="utf-8",
     )
 

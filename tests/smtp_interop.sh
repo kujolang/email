@@ -17,6 +17,7 @@ export KUJO_EMAIL_STATE_DIR="${fixture_dir}/state"
 export KUJO_EMAIL_NOW="2026-08-31T00:00:00Z"
 export KUJO_EMAIL_WIRE_DATE="Mon, 31 Aug 2026 00:00:00 +0000"
 export KUJO_EMAIL_ALLOW_FIXTURE_DELIVERY=1
+export KUJO_EMAIL_ALLOW_DNS_FIXTURE=1
 
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
   -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost" \
@@ -37,6 +38,12 @@ done
 test -s "${fixture_dir}/port"
 fixture_port="$(<"${fixture_dir}/port")"
 
+"${repo_dir}/bin/kujo-email" init example.com >/dev/null
+dkim_out="$("${repo_dir}/bin/kujo-email" key rotate --domain example.com --selector k1)"
+dkim_record="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["dns"]["value"])' <<<"${dkim_out}")"
+"${repo_dir}/bin/kujo-email" key verify --domain example.com --selector k1 --fixture-record "${dkim_record}" >/dev/null
+"${repo_dir}/bin/kujo-email" key activate --domain example.com --selector k1 >/dev/null
+
 send_out="$("${repo_dir}/bin/kujo-email" send \
   --from billing@example.com --to customer@example.net --kind transactional \
   --subject Receipt --text $'first\n.hidden' --idempotency-key smtp-interop-1)"
@@ -52,6 +59,7 @@ rg -q '"ok": true' <<<"${delivery_out}"
 rg -q '"tls": true' <<<"${delivery_out}"
 rg -q '"body_included": false' <<<"${delivery_out}"
 rg -q '"code": 250' <<<"${delivery_out}"
+rg -q '"selector": "k1"' <<<"${delivery_out}"
 
 "${repo_dir}/bin/kujo-email" queue apply-result \
   --message-id "${message_id}" --worker smtp-fixture \
@@ -60,6 +68,7 @@ rg -q '"code": 250' <<<"${delivery_out}"
 wait "${fixture_pid}"
 fixture_pid=""
 rg -q '"commands": \["EHLO", "STARTTLS", "EHLO_TLS", "MAIL_FROM", "RCPT_TO", "DATA", "MESSAGE_DATA", "QUIT"\]' "${fixture_dir}/transcript.json"
+rg -q '"dkim_signature_present": true' "${fixture_dir}/transcript.json"
 trace_out="$("${repo_dir}/bin/kujo-email" trace "${message_id}")"
 rg -q 'email.remote_accepted' <<<"${trace_out}"
 
@@ -96,4 +105,4 @@ wait "${fixture_pid}"
 fixture_pid=""
 rg -q '"commands": \["EHLO"\]' "${fixture_dir}/downgrade-transcript.json"
 
-echo "smtp interoperability tests: 17 passed"
+echo "smtp interoperability tests: 19 passed"

@@ -1,6 +1,6 @@
 from src.core import canonical_domain, canonical_address, stable_id, address_domain, provider_group, message_policy, suppression_decision, dns_desired, dns_auth_readiness, tls_readiness, doctor_state, queue_result_decision
-from src.smtp import smtp_serialize_message, smtp_client_deliver
-from src.dkim import dkim_identifier_safe, dkim_domain_safe, dkim_public_key_value, dkim_dns_key_matches
+from src.smtp import smtp_message_headers, smtp_serialize_message, smtp_client_deliver
+from src.dkim import dkim_identifier_safe, dkim_domain_safe, dkim_public_key_value, dkim_dns_key_matches, dkim_sign
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -313,13 +313,27 @@ func cmd_queue(db, argv) {
         if row["state"] != "SENDING" || row["lease_owner"] != worker || row["lease_until"] < now_epoch {
             emit(false,"queue.deliver-fixture",{"code":"EMAIL_QUEUE_LEASE_NOT_OWNED"}); return
         }
-        let serialized := smtp_serialize_message({
+        let message_input := {
             "from":row["sender"],
             "to":row["recipient"],
             "subject":row["subject"],
             "text":row["text_body"],
             "date":env_or("KUJO_EMAIL_WIRE_DATE","Thu, 01 Jan 1970 00:00:00 +0000"),
             "id_seed":row["tenant_id"] + ":" + message_id
+        }
+        let components := smtp_message_headers(message_input)
+        if components["ok"] == false { emit(false,"queue.deliver-fixture",components); return }
+        let sender_domain := address_domain(row["sender"])
+        let active_keys := db_query(db,"SELECT id,selector,private_key_path,fingerprint FROM dkim_keys WHERE tenant_id=? AND domain=? AND state='ACTIVE' ORDER BY selector",[row["tenant_id"],sender_domain])
+        if len(active_keys) != 1 { emit(false,"queue.deliver-fixture",{"code":"EMAIL_DKIM_ACTIVE_KEY_REQUIRED","domain":sender_domain}); return }
+        let active_key := active_keys[0]
+        let private_key := read_file(active_key["private_key_path"])
+        if type(private_key) == "error" { emit(false,"queue.deliver-fixture",{"code":"EMAIL_DKIM_PRIVATE_KEY_UNREADABLE"}); return }
+        let signed := dkim_sign(components["headers"],components["body"],sender_domain,active_key["selector"],now_epoch,private_key)
+        if signed["ok"] == false { emit(false,"queue.deliver-fixture",signed); return }
+        let serialized := smtp_serialize_message({
+            "from":row["sender"],"to":row["recipient"],"subject":row["subject"],"text":row["text_body"],
+            "date":message_input["date"],"id_seed":message_input["id_seed"],"dkim_header":signed["header"]
         })
         if serialized["ok"] == false { emit(false,"queue.deliver-fixture",serialized); return }
         mut ca_pem := ""
@@ -339,6 +353,7 @@ func cmd_queue(db, argv) {
             "message_id":message_id,
             "result":result,
             "wire_hash":serialized["sha256"],
+            "dkim":{"selector":active_key["selector"],"fingerprint":active_key["fingerprint"],"body_hash":signed["body_hash"]},
             "body_included":false,
             "evidence_ref":evidence
         }); return

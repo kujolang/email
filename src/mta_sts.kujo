@@ -1,0 +1,31 @@
+from src.core import canonical_domain
+
+func mta_sts_domain_valid(value) {
+    let domain := canonical_domain(value)
+    if domain == "" || len(domain) > 253 || starts_with(domain,".") || ends_with(domain,".") || contains(domain,"..") { return false }
+    for label in split(domain,".") {
+        if label == "" || len(label) > 63 || starts_with(label,"-") || ends_with(label,"-") { return false }
+        mut i := 0
+        while i < len(label) {
+            if index_of("abcdefghijklmnopqrstuvwxyz0123456789-",substring(label,i,i + 1)) < 0 { return false }
+            i += 1
+        }
+    }
+    return true
+}
+
+export func mta_sts_policy(domain_input, mx_input, mode_input, max_age) {
+    let domain := canonical_domain(domain_input)
+    let mx := canonical_domain(mx_input)
+    let mode := to_lower(trim(mode_input))
+    if mta_sts_domain_valid(domain) == false || mta_sts_domain_valid(mx) == false { return {"ok":false,"code":"MTA_STS_DOMAIN_INVALID"} }
+    if mode != "enforce" && mode != "testing" && mode != "none" { return {"ok":false,"code":"MTA_STS_MODE_INVALID"} }
+    if max_age < 86400 || max_age > 31557600 { return {"ok":false,"code":"MTA_STS_MAX_AGE_INVALID"} }
+    let policy := "version: STSv1\r\nmode: " + mode + "\r\nmx: " + mx + "\r\nmax_age: " + to_string(max_age) + "\r\n"
+    let policy_id := substring(sha256(domain + "\n" + policy),0,16)
+    return {
+        "ok":true,"code":"MTA_STS_POLICY_READY","schema":"dev.kujolang.email.mta-sts.v1",
+        "domain":domain,"host":"mta-sts." + domain,"mode":mode,"mx":[mx],"max_age":max_age,
+        "policy_id":policy_id,"dns_value":"v=STSv1; id=" + policy_id,"policy":policy,"content_type":"text/plain; charset=utf-8"
+    }
+}

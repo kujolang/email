@@ -41,3 +41,7 @@ TypeScript SDK tests: 10 passed
 Kujo SDK tests: 15 passed
 Kujo SDK live VM tests: 6 passed
 SDK client contract tests: 41 passed
+../kujo/target/debug/kujo run tests/mta_sts_test.kujo
+MTA-STS tests: 10 passed
+KUJO_BIN=../kujo/target/debug/kujo bash tests/mta_sts_integration.sh
+MTA-STS integration tests: 12 passed

@@ -16,7 +16,7 @@ partial
 
 ## Commits
 
-- Loop engineering: Implement and independently evidence automatic human-readable unsubscribe body URLs for marketing and subscription mail.
+- Loop engineering: Implement and evidence deterministic MTA-STS policy generation, DNS policy identity, and Host-bound HTTP serving.
 
 ## Remaining
 

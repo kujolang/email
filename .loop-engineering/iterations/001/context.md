@@ -1,15 +1,16 @@
 # Context
 
-- objective: Implement and independently evidence automatic human-readable unsubscribe body URLs for marketing and subscription mail.
-- git_head: d04e961
+- objective: Implement and evidence deterministic MTA-STS policy generation, DNS policy identity, and Host-bound HTTP serving.
+- git_head: cc7b88a
 - changed_files:
   - .loop-engineering/loop.yml
-  - docs/IMPLEMENTATION_REPORT.md
+  - Makefile
+  - docs/ARCHITECTURE.md
   - docs/PRODUCTION_READINESS.md
   - docs/RFC_MATRIX.md
+  - docs/SECURITY.md
   - docs/TRACEABILITY.md
+  - eval.json
+  - src/core.kujo
   - src/main.kujo
-  - tests/api_integration.sh
-  - tests/smtp_fixture.py
-  - tests/smtp_interop.sh
 - checklist_classification: checklist.tsv

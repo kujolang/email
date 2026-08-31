@@ -7,6 +7,7 @@ from src.reputation import reputation_evaluate, warmup_evaluate, ip_pool_definit
 from src.feedback import dsn_parse, arf_parse
 from src.credential_auth import credential_authenticate
 from src.tls_report import tls_report_parse
+from src.mta_sts import mta_sts_policy
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -1009,6 +1010,24 @@ func cmd_server(db, argv) {
         emit(false,"server.start",{"code":"EMAIL_API_LOOPBACK_REQUIRED"}); return
     }
     mut server := http_listen(host,port)
+    let mta_sts_domain := canonical_domain(arg_value(argv,"--mta-sts-domain",""))
+    let mta_sts_mode := arg_value(argv,"--mta-sts-mode","enforce")
+    let mta_sts_max_age := parse_int(arg_value(argv,"--mta-sts-max-age","604800"))
+    mut mta_sts := {"ok":false,"code":"MTA_STS_NOT_CONFIGURED"}
+    if mta_sts_domain != "" {
+        let mta_domains := db_query(db,"SELECT domain,host FROM domains WHERE domain=?",[mta_sts_domain])
+        if len(mta_domains) != 1 { emit(false,"server.start",{"code":"EMAIL_MTA_STS_DOMAIN_UNKNOWN"}); return }
+        mta_sts = mta_sts_policy(mta_sts_domain,mta_domains[0]["host"],mta_sts_mode,mta_sts_max_age)
+        if mta_sts["ok"] == false { emit(false,"server.start",mta_sts); return }
+        server = server.route("GET","/.well-known/mta-sts.txt",func(req) {
+            let request_host := to_lower(api_request_header(req,"Host"))
+            if request_host != mta_sts["host"] { return http_response(404,"Not Found\n") }
+            mut response := http_response(200,mta_sts["policy"])
+            response = set_header(response,"Content-Type",mta_sts["content_type"])
+            response = set_header(response,"Cache-Control","public, max-age=" + to_string(mta_sts["max_age"]))
+            return set_header(response,"X-Content-Type-Options","nosniff")
+        })
+    }
     server = server.route("GET","/health",func(req) {
         let request_id := api_request_id(req)
         return api_json_response(200,"api.health",true,{"status":"ok","schema":"dev.kujolang.email.api.v1"},request_id)
@@ -1067,7 +1086,7 @@ func cmd_server(db, argv) {
         let result := unsubscribe_apply(db,req["params"]["token"],api_request_header(req,"Content-Type"),req["body"],env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
         return api_json_response(result["status"],"api.unsubscribe.one-click",result["ok"],result["data"],request_id)
     })
-    emit(true,"server.start",{"host":host,"port":port,"schema":"dev.kujolang.email.api.v1","tls_termination":"external-loopback-only"})
+    emit(true,"server.start",{"host":host,"port":port,"schema":"dev.kujolang.email.api.v1","tls_termination":"external-loopback-only","mta_sts":{"configured":mta_sts["ok"],"domain":mta_sts_domain,"policy_id":get(mta_sts,"policy_id","")}})
     server.listen()
 }
 

@@ -1,0 +1,15 @@
+from src.mta_sts import mta_sts_policy
+
+let policy := mta_sts_policy("Example.COM","Mail.Example.com","enforce",604800)
+assert(policy["ok"] && policy["domain"] == "example.com", "domain canonicalized")
+assert(policy["host"] == "mta-sts.example.com", "policy host stable")
+assert(policy["policy"] == "version: STSv1\r\nmode: enforce\r\nmx: mail.example.com\r\nmax_age: 604800\r\n", "policy wire exact")
+assert(starts_with(policy["dns_value"],"v=STSv1; id=") && len(policy["policy_id"]) == 16, "DNS policy id derived")
+assert(mta_sts_policy("example.com","mail.example.com","enforce",604800)["policy_id"] == policy["policy_id"], "policy id deterministic")
+assert(mta_sts_policy("example.com","mail.example.com","testing",604800)["policy_id"] != policy["policy_id"], "policy change rotates id")
+assert(mta_sts_policy("bad..example","mail.example.com","enforce",604800)["code"] == "MTA_STS_DOMAIN_INVALID", "invalid domain rejected")
+assert(mta_sts_policy("example.com","mail.example.com","invalid",604800)["code"] == "MTA_STS_MODE_INVALID", "invalid mode rejected")
+assert(mta_sts_policy("example.com","mail.example.com","enforce",60)["code"] == "MTA_STS_MAX_AGE_INVALID", "short max age rejected")
+assert(mta_sts_policy("example.com","mail.example.com","enforce",31557601)["code"] == "MTA_STS_MAX_AGE_INVALID", "long max age rejected")
+
+print("MTA-STS tests: 10 passed")

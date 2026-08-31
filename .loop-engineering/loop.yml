@@ -1,4 +1,4 @@
-objective: "Implement and independently evidence automatic human-readable unsubscribe body URLs for marketing and subscription mail."
+objective: "Implement and evidence deterministic MTA-STS policy generation, DNS policy identity, and Host-bound HTTP serving."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2

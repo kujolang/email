@@ -119,12 +119,14 @@ export func smtp_step(state, command, authenticated, relay_allowed) {
 export func dns_desired(domain, selector, host) {
     let d := canonical_domain(domain)
     let h := canonical_domain(host)
+    let mta_policy := "version: STSv1\r\nmode: enforce\r\nmx: " + h + "\r\nmax_age: 604800\r\n"
+    let mta_policy_id := substring(sha256(d + "\n" + mta_policy),0,16)
     return [
         {"action": "create", "type": "MX", "name": d, "value": "10 " + h, "safety": "review"},
         {"action": "create", "type": "TXT", "name": d, "value": "v=spf1 mx -all", "safety": "review"},
         {"action": "blocked", "type": "TXT", "name": selector + "._domainkey." + d, "value": "v=DKIM1; k=rsa; p=<public-key>", "safety": "key-required"},
         {"action": "create", "type": "TXT", "name": "_dmarc." + d, "value": "v=DMARC1; p=none; rua=mailto:dmarc@" + d, "safety": "review"},
-        {"action": "create", "type": "TXT", "name": "_mta-sts." + d, "value": "v=STSv1; id=bootstrap", "safety": "review"},
+        {"action": "create", "type": "TXT", "name": "_mta-sts." + d, "value": "v=STSv1; id=" + mta_policy_id, "safety": "review"},
         {"action": "create", "type": "TXT", "name": "_smtp._tls." + d, "value": "v=TLSRPTv1; rua=mailto:tls-reports@" + d, "safety": "review"},
         {"action": "manual", "type": "PTR", "name": "<sending-ip>", "value": h, "safety": "infrastructure-provider"}
     ]

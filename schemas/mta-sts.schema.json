@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/mta-sts-v1.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["domain", "host", "mode", "mx", "max_age", "policy_id", "dns_value", "policy", "content_type"],
+  "properties": {
+    "domain": {"type": "string"},
+    "host": {"type": "string"},
+    "mode": {"enum": ["enforce", "testing", "none"]},
+    "mx": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "max_age": {"type": "integer", "minimum": 86400, "maximum": 31557600},
+    "policy_id": {"type": "string", "pattern": "^[a-f0-9]{16}$"},
+    "dns_value": {"type": "string", "pattern": "^v=STSv1; id=[a-f0-9]{16}$"},
+    "policy": {"type": "string"},
+    "content_type": {"const": "text/plain; charset=utf-8"}
+  }
+}

@@ -22,6 +22,9 @@ check passed: src/credential_auth.kujo
 ../kujo/target/debug/kujo check src/tls_report.kujo
 Compiler optimization: 0 constants folded, 105 dead instructions removed, 0 peephole optimizations
 check passed: src/tls_report.kujo
+../kujo/target/debug/kujo check src/mta_sts.kujo
+Compiler optimization: 0 constants folded, 14 dead instructions removed, 0 peephole optimizations
+check passed: src/mta_sts.kujo
 ../kujo/target/debug/kujo check src/auth_policy.kujo
 Compiler optimization: 0 constants folded, 118 dead instructions removed, 0 peephole optimizations
 check passed: src/auth_policy.kujo
@@ -70,6 +73,8 @@ check passed: tests/tls_report_test.kujo
 check passed: tests/sdk_kujo_test.kujo
 ../kujo/target/debug/kujo check tests/sdk_kujo_live.kujo
 check passed: tests/sdk_kujo_live.kujo
+../kujo/target/debug/kujo check tests/mta_sts_test.kujo
+check passed: tests/mta_sts_test.kujo
 gate kujo_check: pass
 
 ## gate: kujo_tests
@@ -117,6 +122,10 @@ TypeScript SDK tests: 10 passed
 Kujo SDK tests: 15 passed
 Kujo SDK live VM tests: 6 passed
 SDK client contract tests: 41 passed
+../kujo/target/debug/kujo run tests/mta_sts_test.kujo
+MTA-STS tests: 10 passed
+KUJO_BIN=../kujo/target/debug/kujo bash tests/mta_sts_integration.sh
+MTA-STS integration tests: 12 passed
 gate kujo_tests: pass
 
 ## gate: packwrite_validate

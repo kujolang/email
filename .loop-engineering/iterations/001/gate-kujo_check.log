@@ -19,6 +19,9 @@ check passed: src/credential_auth.kujo
 ../kujo/target/debug/kujo check src/tls_report.kujo
 Compiler optimization: 0 constants folded, 105 dead instructions removed, 0 peephole optimizations
 check passed: src/tls_report.kujo
+../kujo/target/debug/kujo check src/mta_sts.kujo
+Compiler optimization: 0 constants folded, 14 dead instructions removed, 0 peephole optimizations
+check passed: src/mta_sts.kujo
 ../kujo/target/debug/kujo check src/auth_policy.kujo
 Compiler optimization: 0 constants folded, 118 dead instructions removed, 0 peephole optimizations
 check passed: src/auth_policy.kujo
@@ -67,3 +70,5 @@ check passed: tests/tls_report_test.kujo
 check passed: tests/sdk_kujo_test.kujo
 ../kujo/target/debug/kujo check tests/sdk_kujo_live.kujo
 check passed: tests/sdk_kujo_live.kujo
+../kujo/target/debug/kujo check tests/mta_sts_test.kujo
+check passed: tests/mta_sts_test.kujo

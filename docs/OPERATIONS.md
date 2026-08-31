@@ -58,6 +58,27 @@ are rejected rather than expanded. Raw XML is copied to a mode-0600 evidence
 file and is never returned in normal machine output. Gzip/ZIP extraction and
 authenticated mailbox/provider ingestion remain adapter work.
 
+Evaluate only immutable observed signals for a bounded destination/message-kind
+window. This is plan-only until `--apply` is explicit:
+
+```bash
+./bin/kujo-email reputation evaluate-observed --tenant default \
+  --domain example.com --destination google --kind transactional \
+  --since-epoch 1788134400 --until-epoch 1788220800
+./bin/kujo-email reputation evaluate-observed --tenant default \
+  --domain example.com --destination google --kind transactional \
+  --since-epoch 1788134400 --until-epoch 1788220800 --apply
+```
+
+Windows use half-open `[since, until)` epoch bounds, are capped at 31 days and
+return at most 100 ordered evidence facts
+plus an explicit truncation flag. Scoped snapshots do not overwrite global
+domain state. Queue leasing applies the newest snapshot whose destination and
+message-kind scope matches the message. Permanent DSNs, ARF complaints and
+delivery results are deduplicated by immutable source identity. DMARC failures
+are admitted only when both DKIM and SPF failed and the source IP belongs to an
+active tenant IP pool.
+
 Inspect transport selection without sending:
 
 ```bash

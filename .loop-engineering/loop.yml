@@ -1,4 +1,4 @@
-objective: "Implement and evidence bounded entity-safe DMARC aggregate normalization and tenant-bound raw-free persistence."
+objective: "Implement and evidence an immutable destination-aware reputation signal ledger with bounded observed-window evaluation and scoped scheduler enforcement."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -21,8 +21,8 @@ eval_gates:
     command: "make check KUJO=../kujo/target/release/kujo"
     required: true
 
-  - id: dmarc_aggregate_reports
-    command: "../kujo/target/release/kujo run tests/dmarc_report_test.kujo && KUJO_BIN=../kujo/target/release/kujo bash tests/dmarc_report_integration.sh"
+  - id: reputation_observed_signals
+    command: "../kujo/target/release/kujo run tests/reputation_test.kujo && KUJO_BIN=../kujo/target/release/kujo bash tests/reputation_observed_integration.sh && KUJO_BIN=../kujo/target/release/kujo bash tests/dmarc_report_integration.sh"
     required: true
 
   - id: packwrite_validate

@@ -10,9 +10,9 @@
     <domain>example.com</domain><adkim>s</adkim><aspf>r</aspf><p>reject</p><sp>quarantine</sp><pct>100</pct>
   </policy_published>
   <record>
-    <row><source_ip>192.0.2.1</source_ip><count>3</count><policy_evaluated><disposition>reject</disposition><dkim>pass</dkim><spf>fail</spf></policy_evaluated></row>
+    <row><source_ip>192.0.2.1</source_ip><count>3</count><policy_evaluated><disposition>reject</disposition><dkim>fail</dkim><spf>fail</spf></policy_evaluated></row>
     <identifiers><header_from>example.com</header_from></identifiers>
-    <auth_results><dkim><domain>example.com</domain><selector>k1</selector><result>pass</result></dkim><spf><domain>bounce.example.com</domain><result>fail</result></spf></auth_results>
+    <auth_results><dkim><domain>example.com</domain><selector>k1</selector><result>fail</result></dkim><spf><domain>bounce.example.com</domain><result>fail</result></spf></auth_results>
   </record>
   <record>
     <row><source_ip>2001:db8::1</source_ip><count>2</count><policy_evaluated><disposition>quarantine</disposition><dkim>fail</dkim><spf>pass</spf></policy_evaluated></row>

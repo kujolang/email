@@ -18,6 +18,8 @@ Migration 17, `fail-closed-open-relay-readiness`, resets legacy optimistic open-
 
 Migration 18, `dmarc-aggregate-reports`, adds immutable tenant-bound report summaries and normalized per-source records. Raw XML is stored separately as mode-0600 evidence; ordinary list and ingestion receipts remain raw-content-free.
 
+Migration 19, `destination-reputation-signal-ledger`, adds immutable, deduplicated reputation facts keyed by tenant, sending domain, destination group and message kind. Delivery attempts, permanent DSNs, ARF complaints and DMARC failures from explicitly configured source IPs feed bounded observed-window evaluation without changing existing snapshot contracts.
+
 Migration 9, `normalized-feedback-ingestion`, adds immutable normalized Bounce and Complaint rows. Complaint rows retain the recipient hash rather than a plaintext address; suppression resolves the address only through the tenant-bound original message.
 
 Before schema v1 is declared stable, replace the remaining opportunistic `CREATE TABLE IF NOT EXISTS` bootstrap with a fully ordered migration runner. Interrupted-migration tests must preserve queued messages, suppressions and reputation. Rolling upgrades require mixed-version read compatibility and node drain semantics. These gates are incomplete.

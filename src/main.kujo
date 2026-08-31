@@ -56,7 +56,8 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS api_credentials (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, secret_hash TEXT NOT NULL, scopes_json TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at TEXT NOT NULL, expires_at INTEGER NOT NULL DEFAULT 0, revoked_at TEXT, revoke_reason TEXT, last_used_at INTEGER NOT NULL DEFAULT 0, UNIQUE(tenant_id,name))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS unsubscribe_links (message_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, recipient TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, base_url TEXT NOT NULL, created_at TEXT NOT NULL, used_at TEXT, FOREIGN KEY(message_id) REFERENCES messages(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS inbound_messages (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, mail_from TEXT NOT NULL, recipients_json TEXT NOT NULL, peer_address TEXT NOT NULL, message_sha256 TEXT NOT NULL, message_size INTEGER NOT NULL, raw_path TEXT NOT NULL, mime_json TEXT NOT NULL, state TEXT NOT NULL, received_at TEXT NOT NULL)", [])
-    db_execute(db, "CREATE TABLE IF NOT EXISTS reputation_snapshots (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, destination TEXT NOT NULL, message_kind TEXT NOT NULL, prior_state TEXT NOT NULL, state TEXT NOT NULL, metrics_json TEXT NOT NULL, reason_codes_json TEXT NOT NULL, limits_json TEXT NOT NULL, manual_release_required INTEGER NOT NULL, created_at TEXT NOT NULL)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS reputation_snapshots (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, destination TEXT NOT NULL, message_kind TEXT NOT NULL, prior_state TEXT NOT NULL, state TEXT NOT NULL, metrics_json TEXT NOT NULL, reason_codes_json TEXT NOT NULL, limits_json TEXT NOT NULL, manual_release_required INTEGER NOT NULL, source_key TEXT, result_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS reputation_signals (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, destination TEXT NOT NULL, message_kind TEXT NOT NULL, signal_type TEXT NOT NULL, signal_count INTEGER NOT NULL, source_type TEXT NOT NULL, source_id TEXT NOT NULL, observed_epoch INTEGER NOT NULL, freshness_at TEXT NOT NULL, evidence_ref TEXT NOT NULL, UNIQUE(tenant_id,domain,destination,message_kind,signal_type,source_type,source_id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS warmup_states (tenant_id TEXT NOT NULL, domain TEXT NOT NULL, state TEXT NOT NULL, ceiling_per_hour INTEGER NOT NULL, policy_ceiling INTEGER NOT NULL, healthy_windows INTEGER NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(tenant_id,domain))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS ip_pools (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, domain TEXT NOT NULL, message_kind TEXT NOT NULL, criticality TEXT NOT NULL, priority INTEGER NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(tenant_id,name))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS ip_pool_addresses (pool_id TEXT NOT NULL, address TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, bind_verified INTEGER NOT NULL DEFAULT 0, scope TEXT NOT NULL DEFAULT 'unknown', publicly_routable INTEGER NOT NULL DEFAULT 0, verified_at TEXT, PRIMARY KEY(pool_id,address), FOREIGN KEY(pool_id) REFERENCES ip_pools(id))", [])
@@ -73,6 +74,17 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS relays (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL, server_name TEXT NOT NULL, credential_path TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(tenant_id,name))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS delivery_executions (id TEXT PRIMARY KEY, message_id TEXT NOT NULL, queue_attempt INTEGER NOT NULL, worker_id TEXT NOT NULL, route TEXT NOT NULL, plan_hash TEXT NOT NULL, state TEXT NOT NULL, started_at INTEGER NOT NULL, completed_at INTEGER NOT NULL DEFAULT 0, outcome_json TEXT NOT NULL DEFAULT '{}', evidence_ref TEXT NOT NULL, UNIQUE(message_id,queue_attempt), FOREIGN KEY(message_id) REFERENCES messages(id))", [])
     db_execute(db, "CREATE INDEX IF NOT EXISTS webhook_deliveries_due_idx ON webhook_deliveries(state,next_attempt_at,id)", [])
+    db_execute(db, "CREATE INDEX IF NOT EXISTS reputation_signals_window_idx ON reputation_signals(tenant_id,domain,destination,message_kind,observed_epoch,signal_type)", [])
+    let reputation_snapshot_columns := db_query(db, "PRAGMA table_info(reputation_snapshots)", [])
+    mut has_reputation_source_key := false
+    mut has_reputation_result_json := false
+    for column in reputation_snapshot_columns {
+        if column["name"] == "source_key" { has_reputation_source_key = true }
+        if column["name"] == "result_json" { has_reputation_result_json = true }
+    }
+    if has_reputation_source_key == false { db_execute(db, "ALTER TABLE reputation_snapshots ADD COLUMN source_key TEXT", []) }
+    if has_reputation_result_json == false { db_execute(db, "ALTER TABLE reputation_snapshots ADD COLUMN result_json TEXT NOT NULL DEFAULT '{}'", []) }
+    db_execute(db, "CREATE UNIQUE INDEX IF NOT EXISTS reputation_snapshots_source_idx ON reputation_snapshots(tenant_id,domain,destination,message_kind,source_key) WHERE source_key IS NOT NULL", [])
     let message_columns := db_query(db, "PRAGMA table_info(messages)", [])
     mut has_text_body := false
     mut has_wire_hash := false
@@ -135,6 +147,7 @@ func open_db() {
         db_execute(db, "INSERT INTO schema_migrations (version,name,applied_at) VALUES (17,'fail-closed-open-relay-readiness','1970-01-01T00:00:00Z')", [])
     }
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (18,'dmarc-aggregate-reports','1970-01-01T00:00:00Z')", [])
+    db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (19,'destination-reputation-signal-ledger','1970-01-01T00:00:00Z')", [])
     return db
 }
 
@@ -364,11 +377,83 @@ func cmd_suppression(db, argv) {
     emit(false,"suppression",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND"})
 }
 
+func reputation_signal_add(db, tenant, domain, destination, kind, signal_type, signal_count, source_type, source_id, observed_epoch, freshness_at, evidence_ref) {
+    let allowed := ["attempted","accepted","deferred","hard_bounces","complaints","auth_failures"]
+    if contains(allowed,signal_type) == false || signal_count < 1 || observed_epoch < 0 { return false }
+    let signal_id := stable_id("repsig",tenant + ":" + domain + ":" + destination + ":" + kind + ":" + signal_type + ":" + source_type + ":" + source_id)
+    db_execute(db,"INSERT OR IGNORE INTO reputation_signals (id,tenant_id,domain,destination,message_kind,signal_type,signal_count,source_type,source_id,observed_epoch,freshness_at,evidence_ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[signal_id,tenant,domain,destination,kind,signal_type,signal_count,source_type,source_id,observed_epoch,freshness_at,evidence_ref])
+    return true
+}
+
+func reputation_signal_add_message(db, message_id, signal_type, signal_count, source_type, source_id, observed_epoch, freshness_at, evidence_ref) {
+    let rows := db_query(db,"SELECT tenant_id,kind,sender,provider FROM messages WHERE id=?",[message_id])
+    if len(rows) != 1 { return false }
+    let row := rows[0]
+    return reputation_signal_add(db,row["tenant_id"],address_domain(row["sender"]),row["provider"],row["kind"],signal_type,signal_count,source_type,source_id,observed_epoch,freshness_at,evidence_ref)
+}
+
+func reputation_signal_add_delivery(db, message_id, source_id, status_code, state, reason_code, observed_epoch, freshness_at, evidence_ref) {
+    reputation_signal_add_message(db,message_id,"attempted",1,"delivery_attempt",source_id,observed_epoch,freshness_at,evidence_ref)
+    if status_code >= 200 && status_code < 300 { reputation_signal_add_message(db,message_id,"accepted",1,"delivery_attempt",source_id,observed_epoch,freshness_at,evidence_ref) }
+    else if status_code >= 400 && status_code < 500 { reputation_signal_add_message(db,message_id,"deferred",1,"delivery_attempt",source_id,observed_epoch,freshness_at,evidence_ref) }
+    else if state == "BOUNCED" { reputation_signal_add_message(db,message_id,"hard_bounces",1,"delivery_attempt",source_id,observed_epoch,freshness_at,evidence_ref) }
+    if reason_code == "EMAIL_RELAY_SECURITY_FAILED" { reputation_signal_add_message(db,message_id,"auth_failures",1,"delivery_attempt",source_id,observed_epoch,freshness_at,evidence_ref) }
+}
+
+func reputation_current_state(db, tenant, domain, destination, kind) {
+    let snapshots := db_query(db,"SELECT state FROM reputation_snapshots WHERE tenant_id=? AND domain=? AND (destination=? OR destination='all') AND (message_kind=? OR message_kind='all') ORDER BY rowid DESC LIMIT 1",[tenant,domain,destination,kind])
+    if len(snapshots) == 1 { return snapshots[0]["state"] }
+    let domains := db_query(db,"SELECT reputation_state FROM domains WHERE tenant_id=? AND domain=?",[tenant,domain])
+    if len(domains) == 1 { return domains[0]["reputation_state"] }
+    return ""
+}
+
+func reputation_observed_signals(db, tenant, domain, destination, kind, since_epoch, until_epoch) {
+    mut signals := {"attempted":0,"accepted":0,"deferred":0,"hard_bounces":0,"complaints":0,"auth_failures":0,"prior_baseline_attempted":0,"healthy_windows":0,"freshness":"unavailable"}
+    let rows := db_query(db,"SELECT signal_type,SUM(signal_count) AS total,MAX(observed_epoch) AS freshest FROM reputation_signals WHERE tenant_id=? AND domain=? AND observed_epoch>=? AND observed_epoch<? AND (?='all' OR destination=?) AND (?='all' OR message_kind=?) GROUP BY signal_type ORDER BY signal_type",[tenant,domain,since_epoch,until_epoch,destination,destination,kind,kind])
+    mut freshest := 0
+    for row in rows {
+        if has_key(signals,row["signal_type"]) { signals[row["signal_type"]] := row["total"] }
+        if row["freshest"] > freshest { freshest = row["freshest"] }
+    }
+    let window := until_epoch - since_epoch
+    let prior := db_query(db,"SELECT SUM(signal_count) AS total FROM reputation_signals WHERE tenant_id=? AND domain=? AND signal_type='attempted' AND observed_epoch>=? AND observed_epoch<? AND (?='all' OR destination=?) AND (?='all' OR message_kind=?)",[tenant,domain,max(0,since_epoch - window),since_epoch,destination,destination,kind,kind])
+    if len(prior) == 1 && prior[0]["total"] != null { signals["prior_baseline_attempted"] := prior[0]["total"] }
+    let prior_snapshots := db_query(db,"SELECT metrics_json FROM reputation_snapshots WHERE tenant_id=? AND domain=? AND destination=? AND message_kind=? ORDER BY rowid DESC LIMIT 3",[tenant,domain,destination,kind])
+    mut healthy := true
+    mut metrics := null
+    for snapshot in prior_snapshots {
+        metrics = parse_json(snapshot["metrics_json"])
+        if healthy && metrics["complaint_ppm"] < 1000 && metrics["hard_bounce_ppm"] < 20000 && metrics["deferral_ppm"] < 100000 { signals["healthy_windows"] += 1 }
+        else { healthy = false }
+    }
+    if freshest > 0 { signals["freshness"] := "epoch:" + to_string(freshest) }
+    let facts := db_query(db,"SELECT id,signal_type,signal_count,source_type,source_id,observed_epoch,evidence_ref FROM reputation_signals WHERE tenant_id=? AND domain=? AND observed_epoch>=? AND observed_epoch<? AND (?='all' OR destination=?) AND (?='all' OR message_kind=?) ORDER BY observed_epoch,id LIMIT 100",[tenant,domain,since_epoch,until_epoch,destination,destination,kind,kind])
+    let fact_count := db_query(db,"SELECT COUNT(*) AS count FROM reputation_signals WHERE tenant_id=? AND domain=? AND observed_epoch>=? AND observed_epoch<? AND (?='all' OR destination=?) AND (?='all' OR message_kind=?)",[tenant,domain,since_epoch,until_epoch,destination,destination,kind,kind])[0]["count"]
+    return {"signals":signals,"facts":facts,"fact_count":fact_count,"facts_truncated":fact_count > len(facts),"since_epoch":since_epoch,"until_epoch":until_epoch}
+}
+
+func reputation_snapshot_apply(db, tenant, domain, destination, kind, result, at, source_key) {
+    let existing := db_query(db,"SELECT id,result_json FROM reputation_snapshots WHERE tenant_id=? AND domain=? AND destination=? AND message_kind=? AND source_key=?",[tenant,domain,destination,kind,source_key])
+    if len(existing) == 1 { return {"snapshot_id":existing[0]["id"],"global_state_changed":false,"idempotent_replay":true,"result":parse_json(existing[0]["result_json"])} }
+    let snapshot_id := stable_id("rep",tenant + ":" + domain + ":" + destination + ":" + kind + ":" + source_key)
+    db_begin(db)
+    db_execute(db,"INSERT INTO reputation_snapshots (id,tenant_id,domain,destination,message_kind,prior_state,state,metrics_json,reason_codes_json,limits_json,manual_release_required,source_key,result_json,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",[snapshot_id,tenant,domain,destination,kind,result["prior_state"],result["state"],to_json(result["metrics"]),to_json(result["reason_codes"]),to_json(result["limits"]),result["manual_release_required"],source_key,to_json(result),at])
+    mut global_state_changed := false
+    if destination == "all" && kind == "all" {
+        db_execute(db,"UPDATE domains SET reputation_state=? WHERE tenant_id=? AND domain=?",[result["state"],tenant,domain])
+        global_state_changed = true
+    }
+    add_event(db,snapshot_id,tenant,"email.reputation_changed",result["code"],at)
+    db_commit(db)
+    return {"snapshot_id":snapshot_id,"global_state_changed":global_state_changed,"idempotent_replay":false,"result":result}
+}
+
 func scheduler_guard(db, message, now_epoch) {
     let domain := address_domain(message["sender"])
-    let snapshots := db_query(db,"SELECT state,limits_json,reason_codes_json FROM reputation_snapshots WHERE tenant_id=? AND domain=? ORDER BY rowid DESC LIMIT 1",[message["tenant_id"],domain])
+    let snapshots := db_query(db,"SELECT state,limits_json,reason_codes_json,destination,message_kind FROM reputation_snapshots WHERE tenant_id=? AND domain=? AND (destination=? OR destination='all') AND (message_kind=? OR message_kind='all') ORDER BY rowid DESC LIMIT 1",[message["tenant_id"],domain,message["provider"],message["kind"]])
     mut reputation := {"state":"NEW","limits":{"rate_per_hour":10,"concurrency":1},"reason_codes":["REPUTATION_DEFAULT_NEW"]}
-    if len(snapshots) == 1 { reputation = {"state":snapshots[0]["state"],"limits":parse_json(snapshots[0]["limits_json"]),"reason_codes":parse_json(snapshots[0]["reason_codes_json"])} }
+    if len(snapshots) == 1 { reputation = {"state":snapshots[0]["state"],"limits":parse_json(snapshots[0]["limits_json"]),"reason_codes":parse_json(snapshots[0]["reason_codes_json"]),"destination":snapshots[0]["destination"],"message_kind":snapshots[0]["message_kind"]} }
     let warmups := db_query(db,"SELECT state,ceiling_per_hour FROM warmup_states WHERE tenant_id=? AND domain=?",[message["tenant_id"],domain])
     mut warmup := {"state":"WARMING","ceiling_per_hour":10}
     if len(warmups) == 1 { warmup = warmups[0] }
@@ -499,6 +584,7 @@ func cmd_queue(db, argv) {
         let evidence := "evidence:attempt:" + attempt_id
         db_begin(db)
         db_execute(db,"INSERT INTO message_attempts (id,message_id,attempt,worker_id,route,response_code,enhanced_code,reason_code,evidence_ref,started_at,completed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",[attempt_id,message_id,decision["attempt"],worker,"fixture",status_code,enhanced_code,decision["code"],evidence,now_epoch,now_epoch])
+        reputation_signal_add_delivery(db,message_id,attempt_id,status_code,decision["state"],decision["code"],now_epoch,env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"),evidence)
         db_execute(db,"UPDATE queue SET state=?,attempt=?,lease_owner=NULL,lease_until=NULL,next_attempt_at=?,last_reason_code=?,last_evidence_ref=? WHERE message_id=?",[decision["state"],decision["attempt"],decision["next_attempt_at"],decision["code"],evidence,message_id])
         db_execute(db,"UPDATE messages SET state=? WHERE id=?",[decision["state"],message_id])
         add_event(db,message_id,row["tenant_id"],decision["event_type"],decision["code"],env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
@@ -639,7 +725,9 @@ func cmd_queue(db, argv) {
         }
         db_begin(db)
         db_execute(db,"UPDATE delivery_executions SET state='COMPLETED',completed_at=?,outcome_json=? WHERE id=? AND state='STARTED'",[now_epoch,to_json({"decision":decision,"result":result,"fallback":fallback,"observations":observations}),execution_id])
-        db_execute(db,"INSERT INTO message_attempts (id,message_id,attempt,worker_id,route,response_code,enhanced_code,reason_code,evidence_ref,started_at,completed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",[stable_id("attempt",message_id + ":" + to_string(decision["attempt"])),message_id,decision["attempt"],worker,route_mode + ":" + destination,result["code"],result["enhanced_code"],decision["code"],evidence,now_epoch,now_epoch])
+        let attempt_id := stable_id("attempt",message_id + ":" + to_string(decision["attempt"]))
+        db_execute(db,"INSERT INTO message_attempts (id,message_id,attempt,worker_id,route,response_code,enhanced_code,reason_code,evidence_ref,started_at,completed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",[attempt_id,message_id,decision["attempt"],worker,route_mode + ":" + destination,result["code"],result["enhanced_code"],decision["code"],evidence,now_epoch,now_epoch])
+        reputation_signal_add_delivery(db,message_id,attempt_id,result["code"],decision["state"],decision["code"],now_epoch,env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"),evidence)
         db_execute(db,"UPDATE queue SET state=?,attempt=?,lease_owner=NULL,lease_until=NULL,next_attempt_at=?,last_reason_code=?,last_evidence_ref=? WHERE message_id=? AND lease_owner=?",[decision["state"],decision["attempt"],decision["next_attempt_at"],decision["code"],evidence,message_id,worker])
         db_execute(db,"UPDATE messages SET state=?,wire_hash=? WHERE id=?",[decision["state"],prepared["wire_hash"],message_id])
         add_event(db,message_id,row["tenant_id"],decision["event_type"],decision["code"],env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
@@ -710,7 +798,9 @@ func cmd_queue(db, argv) {
         let response_code := result["code"]
         db_begin(db)
         db_execute(db,"UPDATE delivery_executions SET state='COMPLETED',completed_at=?,outcome_json=? WHERE id=? AND state='STARTED'",[now_epoch,to_json({"decision":decision,"result":result}),execution_id])
-        db_execute(db,"INSERT INTO message_attempts (id,message_id,attempt,worker_id,route,response_code,enhanced_code,reason_code,evidence_ref,started_at,completed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",[stable_id("attempt",message_id + ":" + to_string(decision["attempt"])),message_id,decision["attempt"],worker,"relay:" + relay["id"],response_code,result["enhanced_code"],decision["code"],evidence,now_epoch,now_epoch])
+        let attempt_id := stable_id("attempt",message_id + ":" + to_string(decision["attempt"]))
+        db_execute(db,"INSERT INTO message_attempts (id,message_id,attempt,worker_id,route,response_code,enhanced_code,reason_code,evidence_ref,started_at,completed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",[attempt_id,message_id,decision["attempt"],worker,"relay:" + relay["id"],response_code,result["enhanced_code"],decision["code"],evidence,now_epoch,now_epoch])
+        reputation_signal_add_delivery(db,message_id,attempt_id,response_code,decision["state"],decision["code"],now_epoch,env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"),evidence)
         db_execute(db,"UPDATE queue SET state=?,attempt=?,lease_owner=NULL,lease_until=NULL,next_attempt_at=?,last_reason_code=?,last_evidence_ref=? WHERE message_id=? AND lease_owner=?",[decision["state"],decision["attempt"],decision["next_attempt_at"],decision["code"],evidence,message_id,worker])
         db_execute(db,"UPDATE messages SET state=?,wire_hash=? WHERE id=?",[decision["state"],prepared["wire_hash"],message_id])
         add_event(db,message_id,row["tenant_id"],decision["event_type"],decision["code"],env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
@@ -778,10 +868,36 @@ func cmd_queue(db, argv) {
 
 func cmd_reputation(db, argv) {
     let tenant := arg_value(argv,"--tenant","default")
+    if len(argv) >= 2 && argv[1] == "evaluate-observed" {
+        let domain := canonical_domain(arg_value(argv,"--domain",""))
+        let destination := arg_value(argv,"--destination","all")
+        let kind := arg_value(argv,"--kind","all")
+        let since_epoch := parse_int(arg_value(argv,"--since-epoch","0"))
+        let until_epoch := parse_int(arg_value(argv,"--until-epoch","0"))
+        if contains(["all","google","microsoft","yahoo","apple","other"],destination) == false || contains(["all","transactional","critical_transactional","notification","subscription","marketing"],kind) == false || since_epoch < 0 || until_epoch <= since_epoch || until_epoch - since_epoch > 2678400 {
+            emit(false,"reputation.evaluate-observed",{"code":"EMAIL_REPUTATION_WINDOW_INVALID","maximum_window_seconds":2678400}); return
+        }
+        let current_state := reputation_current_state(db,tenant,domain,destination,kind)
+        if current_state == "" { emit(false,"reputation.evaluate-observed",{"code":"EMAIL_DOMAIN_UNKNOWN"}); return }
+        let observed := reputation_observed_signals(db,tenant,domain,destination,kind,since_epoch,until_epoch)
+        if observed["fact_count"] == 0 { emit(false,"reputation.evaluate-observed",{"code":"EMAIL_REPUTATION_SIGNALS_EMPTY","domain":domain,"destination":destination,"message_kind":kind,"since_epoch":since_epoch,"until_epoch":until_epoch}); return }
+        let baseline_rate := parse_int(arg_value(argv,"--baseline-rate-per-hour","1000"))
+        let baseline_concurrency := parse_int(arg_value(argv,"--baseline-concurrency","20"))
+        let result := reputation_evaluate(current_state,observed["signals"],{"baseline_rate_per_hour":baseline_rate,"baseline_concurrency":baseline_concurrency})
+        if result["ok"] == false { emit(false,"reputation.evaluate-observed",result); return }
+        if has_arg(argv,"--apply") == false { emit(true,"reputation.evaluate-observed.plan",{"domain":domain,"destination":destination,"message_kind":kind,"window":observed,"result":result,"mutation_required":true}); return }
+        let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+        let source_key := stable_id("rep_source","observed:" + to_string(since_epoch) + ":" + to_string(until_epoch) + ":" + to_string(baseline_rate) + ":" + to_string(baseline_concurrency) + ":" + to_json(observed["signals"]) + ":" + to_string(observed["fact_count"]))
+        let applied := reputation_snapshot_apply(db,tenant,domain,destination,kind,result,at,source_key)
+        emit(true,"reputation.evaluate-observed",{"snapshot_id":applied["snapshot_id"],"domain":domain,"destination":destination,"message_kind":kind,"window":observed,"result":applied["result"],"applied":true,"global_state_changed":applied["global_state_changed"],"idempotent_replay":applied["idempotent_replay"]}); return
+    }
     if len(argv) >= 2 && argv[1] == "evaluate" {
         let domain := canonical_domain(arg_value(argv,"--domain",""))
-        let rows := db_query(db,"SELECT reputation_state FROM domains WHERE tenant_id=? AND domain=?",[tenant,domain])
-        if len(rows) != 1 { emit(false,"reputation.evaluate",{"code":"EMAIL_DOMAIN_UNKNOWN"}); return }
+        let destination := arg_value(argv,"--destination","all")
+        let kind := arg_value(argv,"--kind","all")
+        if contains(["all","google","microsoft","yahoo","apple","other"],destination) == false || contains(["all","transactional","critical_transactional","notification","subscription","marketing"],kind) == false { emit(false,"reputation.evaluate",{"code":"EMAIL_REPUTATION_SCOPE_INVALID"}); return }
+        let current_state := reputation_current_state(db,tenant,domain,destination,kind)
+        if current_state == "" { emit(false,"reputation.evaluate",{"code":"EMAIL_DOMAIN_UNKNOWN"}); return }
         let signals := {
             "attempted":parse_int(arg_value(argv,"--attempted","0")),"accepted":parse_int(arg_value(argv,"--accepted","0")),
             "deferred":parse_int(arg_value(argv,"--deferred","0")),"hard_bounces":parse_int(arg_value(argv,"--hard-bounces","0")),
@@ -789,23 +905,20 @@ func cmd_reputation(db, argv) {
             "prior_baseline_attempted":parse_int(arg_value(argv,"--prior-baseline-attempted","0")),"healthy_windows":parse_int(arg_value(argv,"--healthy-windows","0")),
             "freshness":arg_value(argv,"--signal-freshness","fixture")
         }
-        let result := reputation_evaluate(rows[0]["reputation_state"],signals,{"baseline_rate_per_hour":parse_int(arg_value(argv,"--baseline-rate-per-hour","1000")),"baseline_concurrency":parse_int(arg_value(argv,"--baseline-concurrency","20"))})
+        let baseline_rate := parse_int(arg_value(argv,"--baseline-rate-per-hour","1000"))
+        let baseline_concurrency := parse_int(arg_value(argv,"--baseline-concurrency","20"))
+        let result := reputation_evaluate(current_state,signals,{"baseline_rate_per_hour":baseline_rate,"baseline_concurrency":baseline_concurrency})
         if result["ok"] == false { emit(false,"reputation.evaluate",result); return }
-        if has_arg(argv,"--apply") == false { emit(true,"reputation.evaluate.plan",{"domain":domain,"result":result,"mutation_required":true}); return }
+        if has_arg(argv,"--apply") == false { emit(true,"reputation.evaluate.plan",{"domain":domain,"destination":destination,"message_kind":kind,"result":result,"mutation_required":true}); return }
         let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
-        let destination := arg_value(argv,"--destination","all")
-        let kind := arg_value(argv,"--kind","all")
-        let snapshot_id := stable_id("rep",tenant + ":" + domain + ":" + destination + ":" + kind + ":" + at + ":" + to_json(result["metrics"]))
-        db_begin(db)
-        db_execute(db,"INSERT OR IGNORE INTO reputation_snapshots (id,tenant_id,domain,destination,message_kind,prior_state,state,metrics_json,reason_codes_json,limits_json,manual_release_required,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[snapshot_id,tenant,domain,destination,kind,result["prior_state"],result["state"],to_json(result["metrics"]),to_json(result["reason_codes"]),to_json(result["limits"]),result["manual_release_required"],at])
-        db_execute(db,"UPDATE domains SET reputation_state=? WHERE tenant_id=? AND domain=?",[result["state"],tenant,domain])
-        add_event(db,snapshot_id,tenant,"email.reputation_changed",result["code"],at)
-        db_commit(db)
-        emit(true,"reputation.evaluate",{"snapshot_id":snapshot_id,"domain":domain,"result":result,"applied":true}); return
+        let source_key := stable_id("rep_source","manual:" + at + ":" + to_json(signals) + ":" + to_string(baseline_rate) + ":" + to_string(baseline_concurrency))
+        let applied := reputation_snapshot_apply(db,tenant,domain,destination,kind,result,at,source_key)
+        emit(true,"reputation.evaluate",{"snapshot_id":applied["snapshot_id"],"domain":domain,"destination":destination,"message_kind":kind,"result":applied["result"],"applied":true,"global_state_changed":applied["global_state_changed"],"idempotent_replay":applied["idempotent_replay"]}); return
     }
     let rows := db_query(db,"SELECT domain,reputation_state,warming FROM domains WHERE tenant_id=? ORDER BY domain",[tenant])
     let snapshots := db_query(db,"SELECT id,domain,destination,message_kind,prior_state,state,metrics_json,reason_codes_json,limits_json,manual_release_required,created_at FROM reputation_snapshots WHERE tenant_id=? ORDER BY created_at,id",[tenant])
-    emit(true,"reputation",{"domains":rows,"snapshots":snapshots,"reason_codes":true,"external_signal_freshness":"unavailable"})
+    let signals := db_query(db,"SELECT domain,destination,message_kind,signal_type,SUM(signal_count) AS count,MAX(observed_epoch) AS freshest_epoch FROM reputation_signals WHERE tenant_id=? GROUP BY domain,destination,message_kind,signal_type ORDER BY domain,destination,message_kind,signal_type",[tenant])
+    emit(true,"reputation",{"domains":rows,"snapshots":snapshots,"signals":signals,"reason_codes":true,"external_signal_freshness":"unavailable"})
 }
 
 func cmd_warmup(db, argv) {
@@ -943,6 +1056,8 @@ func cmd_inbound(db, argv) {
 
 func cmd_feedback(db, argv) {
     let tenant_arg := arg_value(argv,"--tenant","default")
+    let observed_epoch := parse_int(arg_value(argv,"--observed-epoch",env_or("KUJO_EMAIL_NOW_EPOCH","0")))
+    if observed_epoch < 0 { emit(false,"feedback",{"code":"EMAIL_FEEDBACK_OBSERVED_EPOCH_INVALID"}); return }
     if len(argv) >= 2 && argv[1] == "list" {
         let bounces := db_query(db,"SELECT id,message_id,recipient,action,status,category,permanent,reason_code,suppression_action,raw_evidence_ref,created_at FROM bounces WHERE tenant_id=? ORDER BY created_at,id",[tenant_arg])
         let complaints := db_query(db,"SELECT id,message_id,source,feedback_type,recipient_hash,sending_domain,sender_ip,provider,raw_evidence_ref,suppression_action,created_at FROM complaints WHERE tenant_id=? ORDER BY created_at,id",[tenant_arg])
@@ -982,6 +1097,10 @@ func cmd_feedback(db, argv) {
         for record in parsed["records"] {
             record_id = stable_id("dmarc_record",parsed["report_id"] + ":" + to_string(record["index"]))
             db_execute(db,"INSERT INTO dmarc_report_records (id,report_id,record_index,source_ip,source_scope,message_count,header_from,disposition,dkim_result,spf_result,normalized_json,raw_evidence_ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[record_id,parsed["report_id"],record["index"],record["source_ip"],record["source_scope"],record["count"],record["header_from"],record["disposition"],record["dkim"],record["spf"],to_json(record),parsed["raw_evidence_ref"]])
+            if record["dkim"] == "fail" && record["spf"] == "fail" {
+                let owned_sources := db_query(db,"SELECT p.id FROM ip_pool_addresses a JOIN ip_pools p ON p.id=a.pool_id WHERE p.tenant_id=? AND p.state='ACTIVE' AND a.state='ACTIVE' AND a.address=? ORDER BY p.id",[tenant_arg,record["source_ip"]])
+                if len(owned_sources) > 0 { reputation_signal_add(db,tenant_arg,parsed["domain"],"all","all","auth_failures",record["count"],"dmarc_record",record_id,parsed["end"],"epoch:" + to_string(parsed["end"]),parsed["raw_evidence_ref"]) }
+            }
             records_inserted += 1
         }
         add_event(db,parsed["report_id"],tenant_arg,"email.dmarc_report_received","EMAIL_DMARC_AGGREGATE_NORMALIZED",at)
@@ -1049,6 +1168,7 @@ func cmd_feedback(db, argv) {
                 let existing := db_query(db,"SELECT id FROM bounces WHERE id=?",[bounce["bounce_id"]])
                 if len(existing) == 0 {
                     db_execute(db,"INSERT INTO bounces (id,tenant_id,message_id,recipient,action,status,category,permanent,reason_code,suppression_action,raw_evidence_ref,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[bounce["bounce_id"],tenant_arg,bounce["original_message_id"],bounce["recipient"],bounce["action"],bounce["status"],bounce["category"],bounce["permanent"],bounce["reason_code"],bounce["suppression_action"],evidence,at])
+                    if bounce["permanent"] { reputation_signal_add_message(db,bounce["original_message_id"],"hard_bounces",1,"dsn_bounce",bounce["bounce_id"],observed_epoch,at,evidence) }
                     mut next_state := "DEFERRED"
                     mut event_type := "email.deferred"
                     if bounce["permanent"] { next_state = "BOUNCED"; event_type = "email.bounced" }
@@ -1075,6 +1195,7 @@ func cmd_feedback(db, argv) {
         if len(existing) == 1 { emit(true,"feedback.ingest-arf",{"complaint":complaint,"inserted":0,"suppressed":0,"idempotent_replay":true,"recipient_address_included":false,"evidence_ref":evidence}); return }
         db_begin(db)
         db_execute(db,"INSERT INTO complaints (id,tenant_id,message_id,source,feedback_type,recipient_hash,sending_domain,sender_ip,provider,raw_evidence_ref,suppression_action,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[complaint["complaint_id"],tenant_arg,complaint["original_message_id"],complaint["source"],complaint["feedback_type"],complaint["recipient_hash"],complaint["sending_domain"],complaint["sender_ip"],complaint["provider"],evidence,complaint["suppression_action"],at])
+        reputation_signal_add_message(db,complaint["original_message_id"],"complaints",1,"arf_complaint",complaint["complaint_id"],observed_epoch,at,evidence)
         db_execute(db,"INSERT OR REPLACE INTO suppressions (tenant_id,recipient,scope,reason,evidence_ref,created_at) VALUES (?,?,?,?,?,?)",[tenant_arg,messages[0]["recipient"],"tenant","complaint",evidence,at])
         db_execute(db,"UPDATE messages SET state='SUPPRESSED' WHERE id=? AND tenant_id=?",[complaint["original_message_id"],tenant_arg])
         db_execute(db,"UPDATE queue SET state='SUPPRESSED',lease_owner=NULL,lease_until=NULL WHERE message_id=?",[complaint["original_message_id"]])
@@ -1690,7 +1811,7 @@ func cmd_server(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-tls-rpt|ingest-dmarc","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server smtp-inbound|smtp-submission (fixture only)","reputation [evaluate]","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-tls-rpt|ingest-dmarc","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server smtp-inbound|smtp-submission (fixture only)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
 }
 
 let argv := args()

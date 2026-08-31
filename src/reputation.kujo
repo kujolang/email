@@ -58,7 +58,10 @@ export func ip_pool_definition(name, address, tenant, domain, kind, criticality,
 }
 
 func reputation_ppm(count, denominator) {
-    if denominator <= 0 { return 0 }
+    if denominator <= 0 {
+        if count > 0 { return 1000000 }
+        return 0
+    }
     return (count * 1000000) / denominator
 }
 
@@ -81,6 +84,7 @@ export func reputation_evaluate(current_state, signals, policy) {
     for field in fields {
         if has_key(signals,field) == false || reputation_nonnegative(signals[field]) == false { return reputation_error("REPUTATION_SIGNAL_INVALID") }
     }
+    if signals["accepted"] + signals["deferred"] > signals["attempted"] { return reputation_error("REPUTATION_SIGNAL_INCONSISTENT") }
     if has_key(policy,"baseline_rate_per_hour") == false || has_key(policy,"baseline_concurrency") == false || policy["baseline_rate_per_hour"] < 1 || policy["baseline_concurrency"] < 1 {
         return reputation_error("REPUTATION_POLICY_INVALID")
     }

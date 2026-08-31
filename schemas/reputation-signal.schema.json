@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/reputation-signal.schema.json",
+  "title": "Kujo Email immutable reputation signal",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "tenant_id", "domain", "destination", "message_kind", "signal_type", "signal_count", "source_type", "source_id", "observed_epoch", "freshness_at", "evidence_ref"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^em_repsig_[a-f0-9]{24}$"},
+    "tenant_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "domain": {"type": "string", "minLength": 1, "maxLength": 253},
+    "destination": {"enum": ["all", "google", "microsoft", "yahoo", "apple", "other"]},
+    "message_kind": {"enum": ["all", "transactional", "critical_transactional", "notification", "subscription", "marketing"]},
+    "signal_type": {"enum": ["attempted", "accepted", "deferred", "hard_bounces", "complaints", "auth_failures"]},
+    "signal_count": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+    "source_type": {"enum": ["delivery_attempt", "dsn_bounce", "arf_complaint", "dmarc_record"]},
+    "source_id": {"type": "string", "minLength": 1, "maxLength": 256},
+    "observed_epoch": {"type": "integer", "minimum": 0},
+    "freshness_at": {"type": "string", "minLength": 1, "maxLength": 128},
+    "evidence_ref": {"type": "string", "pattern": "^evidence:"}
+  }
+}

@@ -10,6 +10,7 @@ export KUJO_EMAIL_STATE_DIR="${fixture_dir}/state"
 export KUJO_EMAIL_NOW="2026-08-31T00:00:00Z"
 
 "${repo_dir}/bin/kujo-email" init example.com >/dev/null
+"${repo_dir}/bin/kujo-email" ip-pool create --name dmarc-source --ip 192.0.2.1 --domain example.com --apply >/dev/null
 ingested="$("${repo_dir}/bin/kujo-email" feedback ingest-dmarc --file "${repo_dir}/tests/dmarc_aggregate.fixture.xml")"
 rg -q '"inserted": 1' <<<"${ingested}"
 rg -q '"records_inserted": 2' <<<"${ingested}"
@@ -26,6 +27,8 @@ listed="$("${repo_dir}/bin/kujo-email" feedback list)"
 rg -q '"external_report_id": "fixture-report-1"' <<<"${listed}"
 rg -q '"domain": "example.com"' <<<"${listed}"
 rg -q '"raw_included": false' <<<"${listed}"
+test "$(sqlite3 "${fixture_dir}/state/email.db" "SELECT signal_count FROM reputation_signals WHERE source_type='dmarc_record' AND signal_type='auth_failures';")" = "3"
+test "$(sqlite3 "${fixture_dir}/state/email.db" "SELECT COUNT(*) FROM reputation_signals WHERE source_type='dmarc_record';")" = "1"
 
 raw_file="$(find "${KUJO_EMAIL_STATE_DIR}/evidence/dmarc" -type f -name '*.xml' -print -quit)"
 test -n "${raw_file}"
@@ -37,4 +40,4 @@ denied="$("${repo_dir}/bin/kujo-email" feedback ingest-dmarc --file "${repo_dir}
 rg -q 'EMAIL_DMARC_REPORT_DOMAIN_BINDING_INVALID' <<<"${denied}"
 test ! -d "${KUJO_EMAIL_STATE_DIR}/evidence/dmarc"
 
-echo "DMARC aggregate integration tests: 15 passed"
+echo "DMARC aggregate integration tests: 17 passed"

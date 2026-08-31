@@ -81,11 +81,12 @@ check passed: tests/relay_test.kujo
 check passed: tests/dmarc_report_test.kujo
 gate kujo_check: pass
 
-## gate: dmarc_aggregate_reports
-$ ../kujo/target/release/kujo run tests/dmarc_report_test.kujo && KUJO_BIN=../kujo/target/release/kujo bash tests/dmarc_report_integration.sh
-DMARC aggregate report tests: 23 passed
-DMARC aggregate integration tests: 15 passed
-gate dmarc_aggregate_reports: pass
+## gate: reputation_observed_signals
+$ ../kujo/target/release/kujo run tests/reputation_test.kujo && KUJO_BIN=../kujo/target/release/kujo bash tests/reputation_observed_integration.sh && KUJO_BIN=../kujo/target/release/kujo bash tests/dmarc_report_integration.sh
+reputation tests: 33 passed
+observed reputation integration tests: 29 passed
+DMARC aggregate integration tests: 17 passed
+gate reputation_observed_signals: pass
 
 ## gate: packwrite_validate
 $ KUJO=/Users/robertdevore/.local/bin/kujo /Users/robertdevore/.local/bin/packwrite validate

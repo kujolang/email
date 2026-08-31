@@ -60,6 +60,7 @@ test:
 	$(KUJO) run tests/auth_policy_test.kujo
 	$(KUJO) run tests/unsubscribe_test.kujo
 	$(KUJO) run tests/reputation_test.kujo
+	KUJO_BIN=$(KUJO) bash tests/reputation_observed_integration.sh
 	$(KUJO) run tests/tls_report_test.kujo
 	KUJO_BIN=$(KUJO) bash tests/tls_report_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/sdk_clients_test.sh

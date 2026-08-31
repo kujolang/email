@@ -29,6 +29,9 @@ assert(recovery["state"] == "HEALTHY", "recovery after healthy windows")
 let quarantine_hold := reputation_evaluate("QUARANTINED",healthy_signals,policy)
 assert(quarantine_hold["state"] == "QUARANTINED" && quarantine_hold["code"] == "REPUTATION_MANUAL_RELEASE_REQUIRED", "quarantine manual release")
 assert(reputation_evaluate("INVALID",healthy_signals,policy)["code"] == "REPUTATION_STATE_INVALID", "invalid state rejected")
+let complaint_without_attempt_window := reputation_evaluate("HEALTHY",{"attempted":0,"accepted":0,"deferred":0,"hard_bounces":0,"complaints":1,"auth_failures":0,"prior_baseline_attempted":0,"healthy_windows":0},policy)
+assert(complaint_without_attempt_window["state"] == "QUARANTINED" && complaint_without_attempt_window["metrics"]["complaint_ppm"] == 1000000, "orphan complaint fails closed")
+assert(reputation_evaluate("HEALTHY",{"attempted":1,"accepted":1,"deferred":1,"hard_bounces":0,"complaints":0,"auth_failures":0,"prior_baseline_attempted":1,"healthy_windows":0},policy)["code"] == "REPUTATION_SIGNAL_INCONSISTENT", "inconsistent attempt outcomes rejected")
 
 let warm_start := warmup_evaluate(0,1000,2,healthy["metrics"])
 assert(warm_start["ceiling_per_hour"] == 10 && warm_start["code"] == "WARMUP_ADVANCED", "warmup starts conservatively")
@@ -58,4 +61,4 @@ assert(delivery_guard(auth,warm_guard,0,0,false,true)["code"] == "DELIVERY_REPUT
 assert(delivery_guard(healthy,warm_guard,0,0,true,true)["code"] == "DELIVERY_SUPPRESSED", "suppression first")
 assert(delivery_guard(healthy,warm_guard,0,0,false,false)["code"] == "DELIVERY_AUTH_NOT_READY", "authentication first")
 
-print("reputation tests: 31 passed")
+print("reputation tests: 33 passed")

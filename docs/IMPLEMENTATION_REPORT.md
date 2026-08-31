@@ -39,7 +39,7 @@ Suppression is enforced before queue insertion. Hard-bounce feedback creates a s
 
 ## Inbound, delivery and scale
 
-SMTP state sequencing and relay denial are tested as pure deterministic logic. Reusable DNS resolution and STARTTLS/implicit-TLS mechanisms are implemented and tested in Kujo core, and Email integrates DNS/auth and host-TLS readiness. A bounded Kujo SMTP client is independently tested over verified STARTTLS and refuses capability downgrade; its CLI path is restricted to an explicit loopback fixture mode. Kujo-native relaxed DKIM canonicalization and RSA-SHA256 signing pass internal and independent OpenSSL verification. Production scheduling/listening, DKIM key lifecycle/DNS/wire integration/inbound verification, direct MX routing, relay fallback, inbound MIME, webhooks, DSN/ARF/report parsing and malware adapters are incomplete. No Internet mail can leave the build.
+SMTP state sequencing and relay denial are tested as pure deterministic logic. Reusable DNS resolution and STARTTLS/implicit-TLS mechanisms are implemented and tested in Kujo core, and Email integrates DNS/auth and host-TLS readiness. A bounded Kujo SMTP client is independently tested over verified STARTTLS and refuses capability downgrade; its CLI path is restricted to an explicit loopback fixture mode. Kujo-native relaxed DKIM canonicalization and RSA-SHA256 signing pass internal and independent OpenSSL verification. Selector rotation now enforces mode-0600 private files, exact DNS publication verification, activation/grace ordering and audited retirement. Production scheduling/listening, DKIM wire integration/inbound verification/live lifecycle proof, direct MX routing, relay fallback, inbound MIME, webhooks, DSN/ARF/report parsing and malware adapters are incomplete. No Internet mail can leave the build.
 
 SQLite/WAL and transactional submission are implemented. Atomic single-node worker leases, result application, immutable attempt evidence and expired-lease logical recovery are tested. Process-kill and ambiguous-outbound recovery, blob retention, a complete migration runner, PostgreSQL/multi-node coordination, HA and rolling upgrades are incomplete and unclaimed.
 
@@ -59,7 +59,7 @@ Threat/abuse models, relay-negative logic, fail-closed policy, scope manifest, l
 - Deterministic core: 17 assertions pass.
 - SMTP wire contracts: 18 assertions pass.
 - SMTP interoperability/security: 17 loopback checks pass, including verified TLS 1.3, post-upgrade EHLO and downgrade refusal.
-- DKIM: 12 Kujo assertions and 3 independent checks pass, including the RFC relaxed empty-body vector and OpenSSL verification.
+- DKIM: 16 Kujo assertions, 3 independent cryptographic checks and lifecycle integration checks pass, including the RFC relaxed empty-body vector, OpenSSL verification and mode-0600 key rotation ordering.
 - Integration: 21 checks pass, including idempotency, atomic lease ownership, bounded retry deferral, delivery-result persistence, lease-expiry recovery and hard-bounce pre-queue suppression.
 - Eval: 9/9 foundation gates pass.
 - Fence: 0 violations.
@@ -69,7 +69,7 @@ Threat/abuse models, relay-negative logic, fail-closed policy, scope manifest, l
 
 ## Known limitations and deferred items
 
-All production-critical limitations are listed in `docs/PRODUCTION_READINESS.md` and mapped in `docs/TRACEABILITY.md`. The reusable Kujo TLS/STARTTLS/certificate and DNS record blockers, the first durable single-node queue lease/recovery slice and DKIM canonical signing cryptography are resolved. The most important remaining blockers are production SMTP listener/scheduling, DKIM lifecycle/integration, SPF/DMARC and MIME/report parsing, process-kill/ambiguous-outbound recovery, credentials, provider integrations, fuzz/load evidence and SDK/server completion.
+All production-critical limitations are listed in `docs/PRODUCTION_READINESS.md` and mapped in `docs/TRACEABILITY.md`. The reusable Kujo TLS/STARTTLS/certificate and DNS record blockers, the first durable single-node queue lease/recovery slice, DKIM canonical signing cryptography and the local selector lifecycle are resolved. The most important remaining blockers are production SMTP listener/scheduling, DKIM wire/inbound/live lifecycle proof, SPF/DMARC and MIME/report parsing, process-kill/ambiguous-outbound recovery, credentials, provider integrations, fuzz/load evidence and SDK/server completion.
 
 ## Evidence index
 

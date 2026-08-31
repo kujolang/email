@@ -7,9 +7,38 @@ trap 'rm -rf "${state_dir}"' EXIT
 export KUJO_BIN="${KUJO_BIN:-/Users/robertdevore/.local/bin/kujo}"
 export KUJO_EMAIL_STATE_DIR="${state_dir}"
 export KUJO_EMAIL_NOW="2026-08-31T00:00:00Z"
+export KUJO_EMAIL_ALLOW_DNS_FIXTURE=1
 
 init_out="$("${repo_dir}/bin/kujo-email" init example.com)"
 rg -q '"readiness": "DNS_PENDING"' <<<"${init_out}"
+
+key_out="$("${repo_dir}/bin/kujo-email" key rotate --domain example.com --selector k1)"
+rg -q '"state": "NEXT"' <<<"${key_out}"
+rg -q '"private_material_included": false' <<<"${key_out}"
+rg -q 'v=DKIM1; k=rsa; p=' <<<"${key_out}"
+if rg -q 'PRIVATE KEY' <<<"${key_out}"; then exit 1; fi
+key_replay="$("${repo_dir}/bin/kujo-email" key rotate --domain example.com --selector k1)"
+rg -q '"idempotent_replay": true' <<<"${key_replay}"
+private_key_file="$(find "${state_dir}/keys" -type f -name '*.pem' -print -quit)"
+test "$(stat -f '%Lp' "${private_key_file}")" = "600"
+activate_out="$("${repo_dir}/bin/kujo-email" key activate --domain example.com --selector k1)"
+rg -q 'EMAIL_DKIM_KEY_NOT_VERIFIED' <<<"${activate_out}"
+key_record="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["dns"]["value"])' <<<"${key_out}")"
+verified_out="$("${repo_dir}/bin/kujo-email" key verify --domain example.com --selector k1 --fixture-record "${key_record}")"
+rg -q '"state": "PUBLISHED"' <<<"${verified_out}"
+active_out="$("${repo_dir}/bin/kujo-email" key activate --domain example.com --selector k1)"
+rg -q '"state": "ACTIVE"' <<<"${active_out}"
+
+key2_out="$("${repo_dir}/bin/kujo-email" key rotate --domain example.com --selector k2)"
+key2_record="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["dns"]["value"])' <<<"${key2_out}")"
+"${repo_dir}/bin/kujo-email" key verify --domain example.com --selector k2 --fixture-record "${key2_record}" >/dev/null
+"${repo_dir}/bin/kujo-email" key activate --domain example.com --selector k2 >/dev/null
+key_list="$("${repo_dir}/bin/kujo-email" key list)"
+rg -q '"state": "GRACE"' <<<"${key_list}"
+rg -q '"state": "ACTIVE"' <<<"${key_list}"
+retire_out="$("${repo_dir}/bin/kujo-email" key retire --domain example.com --selector k1 --audit-reason rotation-complete)"
+rg -q '"state": "RETIRED"' <<<"${retire_out}"
+rg -q '"audit_reason_recorded": true' <<<"${retire_out}"
 
 doctor_out="$("${repo_dir}/bin/kujo-email" doctor --domain example.com --deep)"
 rg -q '"state": "SECURITY_FAILED"' <<<"${doctor_out}"
@@ -61,4 +90,4 @@ rg -q '"body_included": false' <<<"${trace_out}"
 marketing_out="$("${repo_dir}/bin/kujo-email" send --from news@example.com --to other@example.net --kind marketing --subject News --idempotency-key campaign-1)"
 rg -q 'EMAIL_POLICY_CONSENT_REQUIRED' <<<"${marketing_out}"
 
-echo "integration tests: 21 passed"
+echo "integration tests: 35 passed"

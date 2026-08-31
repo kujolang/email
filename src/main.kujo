@@ -1,5 +1,6 @@
 from src.core import canonical_domain, canonical_address, stable_id, address_domain, provider_group, message_policy, suppression_decision, dns_desired, dns_auth_readiness, tls_readiness, doctor_state, queue_result_decision
 from src.smtp import smtp_serialize_message, smtp_client_deliver
+from src.dkim import dkim_identifier_safe, dkim_domain_safe, dkim_public_key_value, dkim_dns_key_matches
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -40,6 +41,7 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS suppressions (tenant_id TEXT NOT NULL, recipient TEXT NOT NULL, scope TEXT NOT NULL, reason TEXT NOT NULL, evidence_ref TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(tenant_id,recipient,scope))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, message_id TEXT, tenant_id TEXT NOT NULL, sequence INTEGER NOT NULL, event_type TEXT NOT NULL, reason_code TEXT NOT NULL, evidence_ref TEXT NOT NULL, occurred_at TEXT NOT NULL, UNIQUE(message_id,sequence))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS message_attempts (id TEXT PRIMARY KEY, message_id TEXT NOT NULL, attempt INTEGER NOT NULL, worker_id TEXT NOT NULL, route TEXT NOT NULL, response_code INTEGER NOT NULL, enhanced_code TEXT NOT NULL, reason_code TEXT NOT NULL, evidence_ref TEXT NOT NULL, started_at INTEGER NOT NULL, completed_at INTEGER NOT NULL, UNIQUE(message_id,attempt), FOREIGN KEY(message_id) REFERENCES messages(id))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS dkim_keys (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, selector TEXT NOT NULL, state TEXT NOT NULL, public_key_pem TEXT NOT NULL, public_value TEXT NOT NULL, private_key_path TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at TEXT NOT NULL, verified_at TEXT, activated_at TEXT, retired_at TEXT, retire_reason TEXT, UNIQUE(tenant_id,domain,selector), FOREIGN KEY(domain) REFERENCES domains(domain))", [])
     let message_columns := db_query(db, "PRAGMA table_info(messages)", [])
     mut has_text_body := false
     mut has_wire_hash := false
@@ -58,7 +60,12 @@ func open_db() {
     }
     if has_last_reason == false { db_execute(db, "ALTER TABLE queue ADD COLUMN last_reason_code TEXT", []) }
     if has_last_evidence == false { db_execute(db, "ALTER TABLE queue ADD COLUMN last_evidence_ref TEXT", []) }
+    let dkim_columns := db_query(db, "PRAGMA table_info(dkim_keys)", [])
+    mut has_retire_reason := false
+    for column in dkim_columns { if column["name"] == "retire_reason" { has_retire_reason = true } }
+    if has_retire_reason == false { db_execute(db, "ALTER TABLE dkim_keys ADD COLUMN retire_reason TEXT", []) }
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (1,'durable-queue-attempts','1970-01-01T00:00:00Z')", [])
+    db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (2,'dkim-key-lifecycle','1970-01-01T00:00:00Z')", [])
     return db
 }
 
@@ -387,8 +394,92 @@ func cmd_unsubscribe(db, argv) {
     emit(true,"unsubscribe",{"recipient":recipient,"state":"SUPPRESSED","idempotent":true,"evidence_ref":evidence})
 }
 
+func cmd_key(db, argv) {
+    if len(argv) < 2 { emit(false,"key",{"code":"EMAIL_USAGE_KEY_ACTION_REQUIRED"}); return }
+    let action := argv[1]
+    let tenant := arg_value(argv,"--tenant","default")
+    let domain := canonical_domain(arg_value(argv,"--domain",""))
+    let selector := to_lower(trim(arg_value(argv,"--selector","")))
+    let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+    if action == "list" {
+        let rows := db_query(db,"SELECT id,domain,selector,state,fingerprint,created_at,verified_at,activated_at,retired_at FROM dkim_keys WHERE tenant_id=? ORDER BY domain,selector",[tenant])
+        emit(true,"key.list",{"keys":rows,"private_material_included":false}); return
+    }
+    if dkim_domain_safe(domain) == false || dkim_identifier_safe(selector) == false {
+        emit(false,"key." + action,{"code":"EMAIL_DKIM_KEY_IDENTITY_INVALID"}); return
+    }
+    let domains := db_query(db,"SELECT domain FROM domains WHERE tenant_id=? AND domain=?",[tenant,domain])
+    if len(domains) == 0 { emit(false,"key." + action,{"code":"EMAIL_DOMAIN_UNKNOWN"}); return }
+    if action == "rotate" {
+        let existing := db_query(db,"SELECT id,state,fingerprint FROM dkim_keys WHERE tenant_id=? AND domain=? AND selector=?",[tenant,domain,selector])
+        if len(existing) > 0 {
+            emit(true,"key.rotate",{"idempotent_replay":true,"key":existing[0],"private_material_included":false}); return
+        }
+        let keypair := rsa_generate_keypair(2048)
+        if type(keypair) == "error" { emit(false,"key.rotate",{"code":"EMAIL_DKIM_KEY_GENERATION_FAILED"}); return }
+        let public := dkim_public_key_value(keypair["public"])
+        if public["ok"] == false { emit(false,"key.rotate",public); return }
+        let key_id := stable_id("dkim",tenant + ":" + domain + ":" + selector)
+        let state_dir := env_or("KUJO_EMAIL_STATE_DIR",".email")
+        let key_dir := state_dir + "/keys"
+        if path_exists(key_dir) == false { create_dir(key_dir) }
+        let private_path := key_dir + "/" + key_id + ".pem"
+        let receipt := io_write_private_file(private_path,keypair["private"],384)
+        if type(receipt) == "error" { emit(false,"key.rotate",{"code":"EMAIL_DKIM_PRIVATE_KEY_WRITE_FAILED"}); return }
+        db_execute(db,"INSERT INTO dkim_keys (id,tenant_id,domain,selector,state,public_key_pem,public_value,private_key_path,fingerprint,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",[key_id,tenant,domain,selector,"NEXT",keypair["public"],public["value"],private_path,public["fingerprint"],at])
+        add_event(db,key_id,tenant,"email.dkim_rotated","EMAIL_DKIM_KEY_CREATED",at)
+        emit(true,"key.rotate",{
+            "key_id":key_id,"domain":domain,"selector":selector,"state":"NEXT","fingerprint":public["fingerprint"],
+            "dns":{"type":"TXT","name":selector + "._domainkey." + domain,"value":"v=DKIM1; k=rsa; p=" + public["value"]},
+            "next_action":"publish-and-verify","private_material_included":false
+        }); return
+    }
+    let keys := db_query(db,"SELECT * FROM dkim_keys WHERE tenant_id=? AND domain=? AND selector=?",[tenant,domain,selector])
+    if len(keys) == 0 { emit(false,"key." + action,{"code":"EMAIL_DKIM_KEY_UNKNOWN"}); return }
+    let key := keys[0]
+    if action == "verify" {
+        let fixture_record := arg_value(argv,"--fixture-record","")
+        mut records := []
+        mut dnssec_status := "NOT_CHECKED"
+        if fixture_record != "" {
+            if env_or("KUJO_EMAIL_ALLOW_DNS_FIXTURE","0") != "1" { emit(false,"key.verify",{"code":"EMAIL_DNS_FIXTURE_DENIED"}); return }
+            records = [{"value":fixture_record,"ttl":300,"dnssec":"INSECURE"}]
+            dnssec_status = "FIXTURE"
+        } else {
+            let observation := dns_lookup_txt(selector + "._domainkey." + domain,{"dnssec":true,"timeout_ms":5000,"attempts":2,"max_records":16})
+            records = observation["records"]
+            dnssec_status = observation["dnssec_status"]
+        }
+        let matches := dkim_dns_key_matches(records,key["public_value"])
+        if matches {
+            db_execute(db,"UPDATE dkim_keys SET state='PUBLISHED',verified_at=? WHERE id=? AND state='NEXT'",[at,key["id"]])
+        }
+        mut verified_state := key["state"]
+        if matches { verified_state = "PUBLISHED" }
+        emit(matches,"key.verify",{"key_id":key["id"],"domain":domain,"selector":selector,"matched":matches,"state":verified_state,"fingerprint":key["fingerprint"],"dnssec_status":dnssec_status,"private_material_included":false}); return
+    }
+    if action == "activate" {
+        if key["state"] != "PUBLISHED" { emit(false,"key.activate",{"code":"EMAIL_DKIM_KEY_NOT_VERIFIED","state":key["state"]}); return }
+        db_begin(db)
+        db_execute(db,"UPDATE dkim_keys SET state='GRACE' WHERE tenant_id=? AND domain=? AND state='ACTIVE'",[tenant,domain])
+        db_execute(db,"UPDATE dkim_keys SET state='ACTIVE',activated_at=? WHERE id=?",[at,key["id"]])
+        db_execute(db,"UPDATE domains SET dkim_verified=1 WHERE tenant_id=? AND domain=?",[tenant,domain])
+        add_event(db,key["id"],tenant,"email.dkim_rotated","EMAIL_DKIM_KEY_ACTIVATED",at)
+        db_commit(db)
+        emit(true,"key.activate",{"key_id":key["id"],"domain":domain,"selector":selector,"state":"ACTIVE","fingerprint":key["fingerprint"],"private_material_included":false}); return
+    }
+    if action == "retire" {
+        let reason := trim(arg_value(argv,"--audit-reason",""))
+        if key["state"] != "GRACE" || reason == "" { emit(false,"key.retire",{"code":"EMAIL_DKIM_RETIRE_DENIED","required_state":"GRACE","audit_reason_required":true}); return }
+        db_execute(db,"UPDATE dkim_keys SET state='RETIRED',retired_at=?,retire_reason=? WHERE id=?",[at,reason,key["id"]])
+        add_event(db,key["id"],tenant,"email.dkim_rotated","EMAIL_DKIM_KEY_RETIRED",at)
+        emit(true,"key.retire",{"key_id":key["id"],"state":"RETIRED","fingerprint":key["fingerprint"],"audit_reason_recorded":true,"private_material_included":false}); return
+    }
+    emit(false,"key",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND"})
+}
+
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","suppression check|add|remove","feedback bounce|complaint <message-id>","unsubscribe --recipient <address> --token <opaque>","queue status|lease|recover|apply-result|deliver-fixture","reputation"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","suppression check|add|remove","feedback bounce|complaint <message-id>","unsubscribe --recipient <address> --token <opaque>","queue status|lease|recover|apply-result|deliver-fixture","key list|rotate|verify|activate|retire","reputation"]})
 }
 
 let argv := args()
@@ -407,6 +498,7 @@ if len(argv) == 0 { print_help() } else {
     else if command == "reputation" { cmd_reputation(db,argv) }
     else if command == "feedback" { cmd_feedback(db,argv) }
     else if command == "unsubscribe" { cmd_unsubscribe(db,argv) }
+    else if command == "key" { cmd_key(db,argv) }
     else if command == "help" || command == "--help" { print_help() }
     else { emit(false,command,{"code":"EMAIL_COMMAND_UNKNOWN"}) }
     db_close(db)

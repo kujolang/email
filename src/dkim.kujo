@@ -48,7 +48,7 @@ export func dkim_relaxed_body(body) {
     return join(lines, "\r\n") + "\r\n"
 }
 
-func dkim_header_name_safe(name) {
+export func dkim_identifier_safe(name) {
     if name == "" { return false }
     mut index := 0
     while index < len(name) {
@@ -59,8 +59,18 @@ func dkim_header_name_safe(name) {
     return true
 }
 
+export func dkim_domain_safe(domain) {
+    let value := canonical_domain(domain)
+    if len(value) < 3 || len(value) > 253 || contains(value, ".") == 0 { return false }
+    let labels := split(value, ".")
+    for label in labels {
+        if len(label) == 0 || len(label) > 63 || starts_with(label, "-") || ends_with(label, "-") || dkim_identifier_safe(label) == false { return false }
+    }
+    return true
+}
+
 export func dkim_relaxed_header(name, value) {
-    if dkim_header_name_safe(name) == false || smtp_header_safe(value) == false { return "" }
+    if dkim_identifier_safe(name) == false || smtp_header_safe(value) == false { return "" }
     return to_lower(name) + ":" + dkim_relaxed_whitespace(trim(value), false) + "\r\n"
 }
 
@@ -74,13 +84,13 @@ export func dkim_signing_input(headers, unsigned_value) {
 export func dkim_sign(headers, body, domain, selector, timestamp, private_key) {
     let signing_domain := canonical_domain(domain)
     let signing_selector := to_lower(trim(selector))
-    if signing_domain == "" || dkim_header_name_safe(signing_selector) == false || len(headers) == 0 || len(headers) > DKIM_MAX_HEADERS || type(private_key) != "string" {
+    if dkim_domain_safe(signing_domain) == false || dkim_identifier_safe(signing_selector) == false || len(headers) == 0 || len(headers) > DKIM_MAX_HEADERS || type(private_key) != "string" {
         return {"ok":false,"code":"DKIM_SIGN_INPUT_INVALID"}
     }
     mut from_count := 0
     mut names := []
     for header in headers {
-        if dkim_header_name_safe(header["name"]) == false || smtp_header_safe(header["value"]) == false {
+        if dkim_identifier_safe(header["name"]) == false || smtp_header_safe(header["value"]) == false {
             return {"ok":false,"code":"DKIM_HEADER_INVALID"}
         }
         let name := to_lower(header["name"])
@@ -108,6 +118,30 @@ export func dkim_sign(headers, body, domain, selector, timestamp, private_key) {
         "signature":signature,
         "header":"DKIM-Signature: " + unsigned_value + signature
     }
+}
+
+export func dkim_public_key_value(public_key) {
+    if type(public_key) != "string" || contains(public_key, "-----BEGIN PUBLIC KEY-----") == 0 || contains(public_key, "-----END PUBLIC KEY-----") == 0 {
+        return {"ok":false,"code":"DKIM_PUBLIC_KEY_INVALID"}
+    }
+    let value := replace(replace(replace(replace(public_key, "-----BEGIN PUBLIC KEY-----", ""), "-----END PUBLIC KEY-----", ""), "\r", ""), "\n", "")
+    if len(value) < 300 || len(value) > 800 { return {"ok":false,"code":"DKIM_PUBLIC_KEY_SIZE_INVALID"} }
+    return {"ok":true,"code":"DKIM_PUBLIC_KEY_READY","value":value,"fingerprint":sha256(value)}
+}
+
+export func dkim_dns_key_matches(records, public_value) {
+    for record in records {
+        let tags := split(record["value"], ";")
+        mut version_ok := false
+        mut key_value := ""
+        for tag in tags {
+            let normalized := trim(tag)
+            if to_lower(normalized) == "v=dkim1" { version_ok = true }
+            if starts_with(to_lower(normalized), "p=") { key_value = substring(normalized, 2, len(normalized)) }
+        }
+        if version_ok && key_value == public_value { return true }
+    }
+    return false
 }
 
 export func dkim_verify_artifact(headers, body, artifact, public_key) {

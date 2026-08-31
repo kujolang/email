@@ -95,7 +95,7 @@ inbound SMTP interoperability tests: 23 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_submission_interop.sh
 SMTP submission interoperability tests: 32 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/api_integration.sh
-api integration tests: 38 passed
+api integration tests: 51 passed
 ../kujo/target/debug/kujo run tests/inbound_smtp_test.kujo
 inbound smtp tests: 30 passed
 ../kujo/target/debug/kujo run tests/open_relay_test.kujo

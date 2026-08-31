@@ -1,4 +1,4 @@
-objective: "Implement and evidence deterministic MTA-STS policy generation, DNS policy identity, and Host-bound HTTP serving."
+objective: "Implement and evidence scoped, tenant-bound suppression removal with immutable audit reason records and idempotent replay."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2

@@ -16,6 +16,7 @@
     {"name":"Complaint schema exists","check":"file_exists","params":{"path":"schemas/complaint.schema.json"}},
     {"name":"TLS report schema exists","check":"file_exists","params":{"path":"schemas/tls-report.schema.json"}},
     {"name":"MTA-STS schema exists","check":"file_exists","params":{"path":"schemas/mta-sts.schema.json"}},
+    {"name":"Audit record schema exists","check":"file_exists","params":{"path":"schemas/audit-record.schema.json"}},
     {"name":"SPF analysis schema exists","check":"file_exists","params":{"path":"schemas/spf-analysis.schema.json"}},
     {"name":"DMARC analysis schema exists","check":"file_exists","params":{"path":"schemas/dmarc-analysis.schema.json"}},
     {"name":"Unsubscribe schema exists","check":"file_exists","params":{"path":"schemas/unsubscribe.schema.json"}},

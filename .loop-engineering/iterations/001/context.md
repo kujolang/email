@@ -1,16 +1,14 @@
 # Context
 
-- objective: Implement and evidence deterministic MTA-STS policy generation, DNS policy identity, and Host-bound HTTP serving.
-- git_head: cc7b88a
+- objective: Implement and evidence scoped, tenant-bound suppression removal with immutable audit reason records and idempotent replay.
+- git_head: b7e15f4
 - changed_files:
   - .loop-engineering/loop.yml
-  - Makefile
-  - docs/ARCHITECTURE.md
-  - docs/PRODUCTION_READINESS.md
-  - docs/RFC_MATRIX.md
+  - docs/IMPLEMENTATION_REPORT.md
   - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - eval.json
-  - src/core.kujo
+  - openapi/email-v1.yaml
   - src/main.kujo
+  - tests/api_integration.sh
 - checklist_classification: checklist.tsv

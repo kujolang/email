@@ -68,6 +68,29 @@ paths:
         "401": {description: Missing, invalid, expired, or revoked credential}
         "403": {description: Scope denial}
         "415": {description: Content-Type is not application/json}
+  /suppressions/remove:
+    post:
+      operationId: removeSuppression
+      security: [{bearerAuth: []}]
+      x-kujo-required-scope: email:suppression:remove
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [recipient, audit_reason]
+              properties:
+                recipient: {type: string, minLength: 3, maxLength: 320}
+                audit_reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        "200": {description: Suppression removed with immutable audit evidence, or idempotent absence}
+        "400": {description: Malformed JSON}
+        "401": {description: Missing, invalid, expired, or revoked credential}
+        "403": {description: Suppression-removal scope denied}
+        "415": {description: Content-Type is not application/json}
+        "422": {description: Recipient or audit reason invalid}
   /unsubscribe/{token}:
     post:
       operationId: oneClickUnsubscribe

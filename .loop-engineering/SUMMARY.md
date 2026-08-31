@@ -16,7 +16,7 @@ partial
 
 ## Commits
 
-- Loop engineering: Implement and evidence deterministic MTA-STS policy generation, DNS policy identity, and Host-bound HTTP serving.
+- Loop engineering: Implement and evidence scoped, tenant-bound suppression removal with immutable audit reason records and idempotent replay.
 
 ## Remaining
 

@@ -61,6 +61,7 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_submissions (message_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, credential_id TEXT NOT NULL, peer_address TEXT NOT NULL, message_sha256 TEXT NOT NULL, message_size INTEGER NOT NULL, raw_path TEXT NOT NULL, received_at TEXT NOT NULL, FOREIGN KEY(message_id) REFERENCES messages(id), FOREIGN KEY(credential_id) REFERENCES api_credentials(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS tls_reports (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, external_report_id TEXT NOT NULL, organization_name TEXT NOT NULL, contact_info TEXT NOT NULL, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL, successful_sessions INTEGER NOT NULL, failed_sessions INTEGER NOT NULL, raw_evidence_ref TEXT NOT NULL, raw_path TEXT NOT NULL, parsed_json TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,external_report_id,starts_at,ends_at))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS tls_report_failures (id TEXT PRIMARY KEY, report_id TEXT NOT NULL, policy_index INTEGER NOT NULL, policy_type TEXT NOT NULL, policy_domain TEXT NOT NULL, result_type TEXT NOT NULL, raw_result_type TEXT NOT NULL, failed_sessions INTEGER NOT NULL, normalized_json TEXT NOT NULL, raw_evidence_ref TEXT NOT NULL, FOREIGN KEY(report_id) REFERENCES tls_reports(id))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS audit_records (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, actor_credential_id TEXT NOT NULL, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, reason TEXT NOT NULL, evidence_ref TEXT NOT NULL, occurred_at TEXT NOT NULL, FOREIGN KEY(actor_credential_id) REFERENCES api_credentials(id))", [])
     let message_columns := db_query(db, "PRAGMA table_info(messages)", [])
     mut has_text_body := false
     mut has_wire_hash := false
@@ -97,6 +98,7 @@ func open_db() {
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (9,'normalized-feedback-ingestion','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (10,'authenticated-smtp-submission','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (11,'normalized-tls-reports','1970-01-01T00:00:00Z')", [])
+    db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (12,'audited-suppression-removal','1970-01-01T00:00:00Z')", [])
     return db
 }
 
@@ -1080,6 +1082,36 @@ func cmd_server(db, argv) {
         let recipient := canonical_address(payload["recipient"])
         let rows := db_query(db,"SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id IN (?, 'global') AND recipient=? ORDER BY scope",[auth["tenant_id"],recipient])
         return api_json_response(200,"api.suppression.check",true,suppression_decision(rows),request_id)
+    })
+    server = server.route("POST","/v1/suppressions/remove",func(req) {
+        let request_id := api_request_id(req)
+        let auth := api_authenticate(db,req,"email:suppression:remove",to_int(now()))
+        if auth["ok"] == false { return api_json_response(auth["status"],"api.suppression.remove",false,auth,request_id) }
+        let content_type := to_lower(api_request_header(req,"Content-Type"))
+        if starts_with(content_type,"application/json") == false { return api_json_response(415,"api.suppression.remove",false,{"code":"EMAIL_REQUEST_CONTENT_TYPE_REQUIRED"},request_id) }
+        let parsed := api_parse_json(req["body"])
+        if parsed["ok"] == false { return api_json_response(400,"api.suppression.remove",false,{"code":parsed["code"]},request_id) }
+        let payload := parsed["value"]
+        if type(payload) != "dict" { return api_json_response(422,"api.suppression.remove",false,{"code":"EMAIL_SUPPRESSION_REMOVE_INPUT_INVALID"},request_id) }
+        if api_object_keys_allowed(payload,["recipient","audit_reason"]) == false { return api_json_response(422,"api.suppression.remove",false,{"code":"EMAIL_SUPPRESSION_REMOVE_INPUT_INVALID"},request_id) }
+        let payload_keys := keys(payload)
+        if contains(payload_keys,"recipient") == false || contains(payload_keys,"audit_reason") == false { return api_json_response(422,"api.suppression.remove",false,{"code":"EMAIL_SUPPRESSION_REMOVE_INPUT_INVALID"},request_id) }
+        if type(payload["recipient"]) != "string" || type(payload["audit_reason"]) != "string" { return api_json_response(422,"api.suppression.remove",false,{"code":"EMAIL_SUPPRESSION_REMOVE_INPUT_INVALID"},request_id) }
+        let recipient := canonical_address(payload["recipient"])
+        let reason := trim(payload["audit_reason"])
+        if recipient == "" || contains(recipient,"@") == false || reason == "" || len(reason) > 500 || contains(reason,"\r") || contains(reason,"\n") {
+            return api_json_response(422,"api.suppression.remove",false,{"code":"EMAIL_SUPPRESSION_REMOVE_INPUT_INVALID"},request_id)
+        }
+        let rows := db_query(db,"SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id=? AND recipient=? ORDER BY scope",[auth["tenant_id"],recipient])
+        if len(rows) == 0 { return api_json_response(200,"api.suppression.remove",true,{"removed":false,"idempotent_replay":true,"recipient":recipient,"audit_recorded":false},request_id) }
+        let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+        let audit_id := stable_id("audit",auth["tenant_id"] + ":" + auth["credential_id"] + ":suppression-remove:" + recipient + ":" + reason + ":" + at)
+        let evidence := "evidence:audit:" + audit_id
+        db_begin(db)
+        db_execute(db,"DELETE FROM suppressions WHERE tenant_id=? AND recipient=?",[auth["tenant_id"],recipient])
+        db_execute(db,"INSERT INTO audit_records (id,tenant_id,actor_credential_id,action,target_type,target_id,reason,evidence_ref,occurred_at) VALUES (?,?,?,?,?,?,?,?,?)",[audit_id,auth["tenant_id"],auth["credential_id"],"suppression.remove","recipient",recipient,reason,evidence,at])
+        db_commit(db)
+        return api_json_response(200,"api.suppression.remove",true,{"removed":true,"idempotent_replay":false,"recipient":recipient,"audit_recorded":true,"audit_id":audit_id,"evidence_ref":evidence},request_id)
     })
     server = server.route("POST","/v1/unsubscribe/:token",func(req) {
         let request_id := api_request_id(req)

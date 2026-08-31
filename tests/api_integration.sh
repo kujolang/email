@@ -43,6 +43,12 @@ limited_out="$("${repo_dir}/bin/kujo-email" credential create \
   --secret-output-file "${api_dir}/limited.secret" --apply)"
 limited_secret="$(<"${api_dir}/limited.secret")"
 
+admin_out="$("${repo_dir}/bin/kujo-email" credential create \
+  --name api-suppression-admin --scopes email:suppression:remove \
+  --secret-output-file "${api_dir}/admin.secret" --apply)"
+admin_id="$(sed -n 's/.*"credential_id": "\([^"]*\)".*/\1/p' <<<"${admin_out}")"
+admin_secret="$(<"${api_dir}/admin.secret")"
+
 "${repo_dir}/bin/kujo-email" server start --host 127.0.0.1 --port "${port}" \
   >"${api_dir}/server.log" 2>&1 &
 server_pid="$!"
@@ -159,6 +165,31 @@ curl --silent --fail -H "Authorization: Bearer ${primary_secret}" \
   "http://127.0.0.1:${port}/v1/messages/${marketing_id}/trace" >"${api_dir}/unsubscribe-trace.json"
 rg -q 'email.unsubscribed' "${api_dir}/unsubscribe-trace.json"
 
+remove_denied_status="$(curl --silent --output "${api_dir}/remove-denied.json" --write-out '%{http_code}' \
+  -H "Authorization: Bearer ${primary_secret}" -H 'Content-Type: application/json' \
+  --data '{"recipient":"subscriber@example.net","audit_reason":"verified re-consent"}' \
+  "http://127.0.0.1:${port}/v1/suppressions/remove")"
+test "${remove_denied_status}" = "403"
+rg -q 'EMAIL_AUTH_SCOPE_DENIED' "${api_dir}/remove-denied.json"
+remove_status="$(curl --silent --output "${api_dir}/remove.json" --write-out '%{http_code}' \
+  -H "Authorization: Bearer ${admin_secret}" -H 'Content-Type: application/json' \
+  --data '{"recipient":"subscriber@example.net","audit_reason":"verified re-consent"}' \
+  "http://127.0.0.1:${port}/v1/suppressions/remove")"
+test "${remove_status}" = "200"
+rg -q '"audit_recorded":true|"audit_recorded": true' "${api_dir}/remove.json"
+rg -q '"removed":true|"removed": true' "${api_dir}/remove.json"
+test "$(sqlite3 "${api_dir}/state/email.db" "SELECT COUNT(*) FROM audit_records WHERE actor_credential_id='${admin_id}' AND action='suppression.remove' AND target_id='subscriber@example.net' AND reason='verified re-consent';")" = "1"
+curl --silent --fail -H "Authorization: Bearer ${primary_secret}" -H 'Content-Type: application/json' \
+  --data '{"recipient":"subscriber@example.net"}' "http://127.0.0.1:${port}/v1/suppressions/check" >"${api_dir}/removed-check.json"
+rg -q 'EMAIL_SUPPRESSION_CLEAR' "${api_dir}/removed-check.json"
+remove_replay_status="$(curl --silent --output "${api_dir}/remove-replay.json" --write-out '%{http_code}' \
+  -H "Authorization: Bearer ${admin_secret}" -H 'Content-Type: application/json' \
+  --data '{"recipient":"subscriber@example.net","audit_reason":"verified re-consent"}' \
+  "http://127.0.0.1:${port}/v1/suppressions/remove")"
+test "${remove_replay_status}" = "200"
+rg -q '"idempotent_replay":true|"idempotent_replay": true' "${api_dir}/remove-replay.json"
+test "$(sqlite3 "${api_dir}/state/email.db" 'SELECT COUNT(*) FROM audit_records;')" = "1"
+
 "${repo_dir}/bin/kujo-email" credential revoke --id "${primary_id}" \
   --audit-reason api-test-complete --apply >/dev/null
 revoked_status="$(curl --silent --output "${api_dir}/revoked.json" --write-out '%{http_code}' \
@@ -167,4 +198,4 @@ revoked_status="$(curl --silent --output "${api_dir}/revoked.json" --write-out '
 test "${revoked_status}" = "401"
 rg -q 'EMAIL_AUTH_REVOKED' "${api_dir}/revoked.json"
 
-echo "api integration tests: 38 passed"
+echo "api integration tests: 51 passed"

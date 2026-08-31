@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/audit-record-v1.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "tenant_id", "actor_credential_id", "action", "target_type", "target_id", "reason", "evidence_ref", "occurred_at"],
+  "properties": {
+    "id": {"type": "string"},
+    "tenant_id": {"type": "string"},
+    "actor_credential_id": {"type": "string"},
+    "action": {"const": "suppression.remove"},
+    "target_type": {"const": "recipient"},
+    "target_id": {"type": "string"},
+    "reason": {"type": "string", "minLength": 1, "maxLength": 500},
+    "evidence_ref": {"type": "string"},
+    "occurred_at": {"type": "string"}
+  }
+}

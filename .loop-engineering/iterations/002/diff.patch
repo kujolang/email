@@ -1,0 +1,90 @@
+diff --git a/.loop-engineering/iterations/001/context.md b/.loop-engineering/iterations/001/context.md
+index 0cac69b..f31fdff 100644
+--- a/.loop-engineering/iterations/001/context.md
++++ b/.loop-engineering/iterations/001/context.md
+@@ -1,7 +1,7 @@
+ # Context
+ 
+ - objective: Implement and evidence the Kujo Email v1 mandate through bounded local slices, with honest incomplete/blocker classification.
+-- git_head: unknown
++- git_head: 5203407
+ - changed_files:
+   - none
+ - checklist_classification: checklist.tsv
+diff --git a/.loop-engineering/iterations/001/diff.patch b/.loop-engineering/iterations/001/diff.patch
+index e69de29..a1e5824 100644
+--- a/.loop-engineering/iterations/001/diff.patch
++++ b/.loop-engineering/iterations/001/diff.patch
+@@ -0,0 +1,13 @@
++diff --git a/.loop-engineering/iterations/001/context.md b/.loop-engineering/iterations/001/context.md
++index 0cac69b..f31fdff 100644
++--- a/.loop-engineering/iterations/001/context.md
+++++ b/.loop-engineering/iterations/001/context.md
++@@ -1,7 +1,7 @@
++ # Context
++ 
++ - objective: Implement and evidence the Kujo Email v1 mandate through bounded local slices, with honest incomplete/blocker classification.
++-- git_head: unknown
+++- git_head: 5203407
++ - changed_files:
++   - none
++ - checklist_classification: checklist.tsv
+diff --git a/.loop-engineering/iterations/001/eval.log b/.loop-engineering/iterations/001/eval.log
+index 2abac64..a24dda1 100644
+--- a/.loop-engineering/iterations/001/eval.log
++++ b/.loop-engineering/iterations/001/eval.log
+@@ -13,6 +13,8 @@ gate kujo_check: pass
+ $ make test
+ /Users/robertdevore/.local/bin/kujo run tests/core_test.kujo
+ core tests: 12 passed
++KUJO_BIN=/Users/robertdevore/.local/bin/kujo bash tests/integration.sh
++integration tests: 9 passed
+ gate kujo_tests: pass
+ 
+ ## gate: packwrite_validate
+@@ -22,4 +24,5 @@ gate packwrite_validate: pass
+ 
+ ## gate: diff_check
+ $ git diff --check
+-gate diff_check: pass
++.loop-engineering/iterations/001/diff.patch:7: trailing whitespace.
+++ 
+diff --git a/.loop-engineering/iterations/001/gate-diff_check.log b/.loop-engineering/iterations/001/gate-diff_check.log
+index e69de29..c7d2582 100644
+--- a/.loop-engineering/iterations/001/gate-diff_check.log
++++ b/.loop-engineering/iterations/001/gate-diff_check.log
+@@ -0,0 +1,2 @@
++.loop-engineering/iterations/001/diff.patch:7: trailing whitespace.
+++ 
+diff --git a/.loop-engineering/iterations/001/gate-kujo_tests.log b/.loop-engineering/iterations/001/gate-kujo_tests.log
+index 694a5e6..a3182f8 100644
+--- a/.loop-engineering/iterations/001/gate-kujo_tests.log
++++ b/.loop-engineering/iterations/001/gate-kujo_tests.log
+@@ -1,2 +1,4 @@
+ /Users/robertdevore/.local/bin/kujo run tests/core_test.kujo
+ core tests: 12 passed
++KUJO_BIN=/Users/robertdevore/.local/bin/kujo bash tests/integration.sh
++integration tests: 9 passed
+diff --git a/.loop-engineering/iterations/001/verdict.yml b/.loop-engineering/iterations/001/verdict.yml
+index ebbbe06..5eace62 100644
+--- a/.loop-engineering/iterations/001/verdict.yml
++++ b/.loop-engineering/iterations/001/verdict.yml
+@@ -1,6 +1,6 @@
+ iteration: 1
+-verdict: success
+-progress: 1
+-required_failures: 0
++verdict: failed
++progress: 0
++required_failures: 1
+ external_blockers: 0
+-stop_reason: "success: required gates passed"
++stop_reason: "required gate failed"
+diff --git a/.loop-engineering/ledger.tsv b/.loop-engineering/ledger.tsv
+index a287f34..882f38f 100644
+--- a/.loop-engineering/ledger.tsv
++++ b/.loop-engineering/ledger.tsv
+@@ -1,2 +1,3 @@
+ iteration	action	verdict	progress	evidence	justification
+ 001	configured-gates	success	1	iterations/001/eval.log	success: required gates passed
++001	configured-gates	failed	0	iterations/001/eval.log	required gate failed

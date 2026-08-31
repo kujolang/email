@@ -2,17 +2,17 @@
 
 ## Verdict
 
-partial
+blocked
 
 ## Completed
 
-- configured loop run completed through iteration 1
+- configured loop run completed through iteration 3
 
 ## Verification
 
-- passed: kujo_check, kujo_tests, packwrite_validate, diff_check
+- passed: kujo_check, kujo_tests, packwrite_validate, kujo_check, kujo_tests, packwrite_validate, kujo_check, kujo_tests, packwrite_validate
 - blocked: none
-- failed: none
+- failed: diff_check, diff_check, diff_check
 
 ## Commits
 
@@ -29,12 +29,8 @@ partial
 
 ## External Blockers
 
-- none
+- remote-ssh-unavailable: Restore SSH/Git remote access.
 
 ## Next Start
 
-- remaining checklist items require another iteration or external action
-
-## Push Blocker
-
-- git push origin HEAD failed; see blockers.md for normalized evidence.
+- repeated-failure: required gate failed 3 times

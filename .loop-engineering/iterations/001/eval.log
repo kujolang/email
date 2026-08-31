@@ -13,6 +13,8 @@ gate kujo_check: pass
 $ make test
 /Users/robertdevore/.local/bin/kujo run tests/core_test.kujo
 core tests: 12 passed
+KUJO_BIN=/Users/robertdevore/.local/bin/kujo bash tests/integration.sh
+integration tests: 9 passed
 gate kujo_tests: pass
 
 ## gate: packwrite_validate
@@ -22,4 +24,5 @@ gate packwrite_validate: pass
 
 ## gate: diff_check
 $ git diff --check
-gate diff_check: pass
+.loop-engineering/iterations/001/diff.patch:7: trailing whitespace.
++ 

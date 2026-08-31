@@ -9,13 +9,15 @@
 | Deterministic core tests | 17 pass, including DNS-auth, TLS-readiness, queue-result and lease-recovery fixtures | `tests/core_test.kujo` |
 | Local integration | 45 pass including scoped credential plan/apply/mode-0600 secret output/list/revocation, idempotency, DKIM lifecycle, lease ownership/recovery and hard-bounce suppression | `tests/integration.sh` |
 | Authenticated HTTP API | 22 pass including stable API schema, authentication, scope denial, idempotent replay, tenant-scoped body-free trace, unknown-field/content-type rejection, credential revocation and oversized-body rejection | `tests/api_integration.sh` |
-| Eval | 14/14 pass, including API schema/authentication, SMTP session schema and open-relay gates | `.eval-results/summary.json` |
+| Eval | 17/17 pass, including API authentication, SMTP/open-relay and MIME parser/interoperability gates | `.eval-results/summary.json` |
 | Kujo DNS runtime | bounded MX/TXT/PTR/TLSA, DNSSEC proof and capability tests pass | `kujolang/kujo` commit `5d9fdc2` |
 | Kujo TLS runtime | verified client/server/STARTTLS round trip, stream-consumption and capability tests pass | `kujolang/kujo` commit `32df023` |
 | Kujo HTTP runtime | interpreter and VM cap inbound request bodies at 8 MiB before route dispatch; exact-limit/overflow and route tests pass | `kujolang/kujo` commit `7e3cd9d` |
 | SMTP wire contracts | 18 assertions for multiline/partial replies, enhanced classification, bounds, injection rejection, dot stuffing, deterministic serialization/plans | `tests/smtp_test.kujo` |
 | Inbound SMTP contract | 25 assertions for sequencing, TLS/AUTH reset, relay separation, command/DATA limits, dot unstuffing and evidence hashing | `tests/inbound_smtp_test.kujo`, `schemas/smtp-session.schema.json` |
 | Open relay release gate | 9 negative scenarios deny unauthenticated external relay, forged/null senders, mixed recipients, reset/auth/XCLIENT bypass and cleartext submission | `tests/open_relay_test.kujo` |
+| Bounded MIME parser | 19 checks cover multipart metadata, body-free hashes, header/part/nesting floods, duplicate security headers, unsafe filenames, strict terminators and encoding allowlist | `src/mime.kujo`, `tests/mime_test.kujo`, `schemas/mime-message.schema.json` |
+| MIME interoperability | 16 comparisons against Python's standard-library email parser for media type, part and attachment counts plus body-free and unsafe-filename policy | `tests/mime_interop.py`, `tests/mime_parse_fixture.kujo` |
 | SMTP interoperability | 19 checks prove Kujo client -> independent Python fixture, verified TLS 1.3, STARTTLS/post-upgrade EHLO, active-selector DKIM wire insertion, bounded DATA, remote acceptance, body-free output and downgrade refusal | `tests/smtp_interop.sh`, `tests/smtp_fixture.py` |
 | DKIM canonicalization/signing | 16 Kujo assertions plus 3 independent checks prove relaxed canonicalization, RFC empty-body SHA-256, RSA-SHA256 signing, From coverage, public DNS encoding/matching, tamper failure, OpenSSL signature verification and independent body hashing | `src/dkim.kujo`, `tests/dkim_test.kujo`, `tests/dkim_test.sh` |
 | Muzzle verification | final success | `.muzzle/reports/verify-1788150479760-bda9c950139a46c192dbc83a742792ea.md` (local generated evidence) |

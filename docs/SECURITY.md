@@ -10,7 +10,9 @@ Implemented controls include a versioned SMTP session state machine with separat
 
 DKIM selector rotation is fail-closed: new 2048-bit keys are written atomically at mode 0600, only public DNS values/fingerprints enter machine output, exact DNS matching is required before activation, previous active keys enter grace, and retirement requires a persisted audit reason. Outbound serialization refuses to proceed without exactly one active selector and reads the private key only for signing; normal delivery output contains only selector/fingerprint/body hash. Test-only DNS observations require an explicit environment gate.
 
-Incomplete controls: the SMTP session contract is not yet connected to a production socket listener, streaming DATA reader, connection timeouts/rate limits or bounded MIME parser. There is no production scheduler, webhook dispatcher, public HTTPS endpoint, concurrent API serving, DKIM inbound verifier/live backup-restore proof, complete cross-tenant authorization campaign, fuzz campaign or SMTP/MIME Workcell hostile-input proof. Therefore the current build is a foundation and must not face the Internet.
+Inbound MIME metadata parsing now rejects oversized headers/lines/values, header and part floods, excessive nesting, duplicate interpretation-sensitive headers, unsupported transfer encodings, unterminated multipart bodies and traversal-style filenames. It never includes bodies in its normal result. It still operates on an already-bounded in-memory message and does not decode content, expand archives, scan malware, interpret charsets or sanitize HTML.
+
+Incomplete controls: the SMTP session contract is not yet connected to a production socket listener, streaming DATA reader, connection timeouts/rate limits or crash-safe inbound queue. There is no production scheduler, webhook dispatcher, public HTTPS endpoint, concurrent API serving, DKIM inbound verifier/live backup-restore proof, complete cross-tenant authorization campaign, fuzz campaign or SMTP/MIME Workcell hostile-input proof. Therefore the current build is a foundation and must not face the Internet.
 
 ## Abuse model
 

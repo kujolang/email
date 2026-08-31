@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/mime-message-v1.json",
+  "type": "object",
+  "required": ["ok", "code", "schema", "message_size", "message_sha256", "media_type", "headers", "parts", "part_count", "attachment_count", "body_included"],
+  "properties": {
+    "ok": {"const": true},
+    "code": {"const": "MIME_MESSAGE_PARSED"},
+    "schema": {"const": "dev.kujolang.email.mime.v1"},
+    "message_size": {"type": "integer", "minimum": 0, "maximum": 26214400},
+    "message_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "media_type": {"type": "string"},
+    "headers": {"type": "array", "maxItems": 200},
+    "parts": {"type": "array", "maxItems": 100},
+    "part_count": {"type": "integer", "minimum": 1, "maximum": 100},
+    "attachment_count": {"type": "integer", "minimum": 0, "maximum": 50},
+    "body_included": {"const": false}
+  }
+}

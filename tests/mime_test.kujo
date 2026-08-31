@@ -1,0 +1,71 @@
+from src.mime import mime_parse_message
+
+let plain := mime_parse_message("From: sender@example.net\r\nTo: inbox@example.com\r\nSubject: Hello\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nhello")
+assert(plain["ok"] && plain["media_type"] == "text/plain", "plain message parsed")
+assert(plain["part_count"] == 1 && plain["attachment_count"] == 0, "plain counts")
+assert(plain["body_included"] == false && len(plain["message_sha256"]) == 64, "body-free evidence")
+
+let multipart_wire := "From: sender@example.net\r\nTo: inbox@example.com\r\nContent-Type: multipart/mixed; boundary=kujo-boundary\r\n\r\npreamble\r\n--kujo-boundary\r\nContent-Type: text/plain\r\n\r\nhello\r\n--kujo-boundary\r\nContent-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=report.txt\r\n\r\nSGVsbG8=\r\n--kujo-boundary--\r\nepilogue"
+let multipart := mime_parse_message(multipart_wire)
+assert(multipart["ok"] && multipart["media_type"] == "multipart/mixed", "multipart parsed")
+assert(multipart["part_count"] == 3 && multipart["attachment_count"] == 1, "multipart counts")
+assert(multipart["parts"][1]["filename"] == "report.txt", "safe filename retained")
+assert(multipart["parts"][1]["transfer_encoding"] == "base64", "transfer encoding modeled")
+
+let folded := mime_parse_message("Subject: a\r\n folded value\r\nContent-Type: text/plain\r\n\r\nbody")
+assert(folded["ok"] && folded["headers"][0]["value"] == "a folded value", "folded header bounded and normalized")
+
+let traversal := mime_parse_message("Content-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=../secret.txt\r\n\r\nbody")
+assert(traversal["ok"] == false && traversal["code"] == "MIME_FILENAME_UNSAFE", "path traversal filename rejected")
+
+let absolute := mime_parse_message("Content-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=folder\\secret.txt\r\n\r\nbody")
+assert(absolute["ok"] == false && absolute["code"] == "MIME_FILENAME_UNSAFE", "platform path filename rejected")
+
+let missing_boundary := mime_parse_message("Content-Type: multipart/mixed\r\n\r\nbody")
+assert(missing_boundary["ok"] == false && missing_boundary["code"] == "MIME_BOUNDARY_INVALID", "multipart boundary required")
+
+let unterminated := mime_parse_message("Content-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\nContent-Type: text/plain\r\n\r\nbody")
+assert(unterminated["ok"] == false && unterminated["code"] == "MIME_MULTIPART_TERMINATOR_REQUIRED", "closing boundary required")
+
+let bad_header := mime_parse_message("Invalid Header: value\r\n\r\nbody")
+assert(bad_header["ok"] == false && bad_header["code"] == "MIME_HEADER_NAME_INVALID", "invalid header name rejected")
+
+let orphan := mime_parse_message(" orphan\r\nContent-Type: text/plain\r\n\r\nbody")
+assert(orphan["ok"] == false && orphan["code"] == "MIME_HEADER_CONTINUATION_ORPHAN", "orphan continuation rejected")
+
+let long_header := mime_parse_message("Subject: " + repeat("x",1000) + "\r\n\r\nbody")
+assert(long_header["ok"] == false && long_header["code"] == "MIME_HEADER_LINE_TOO_LONG", "header line bound enforced")
+
+mut many_headers := []
+mut i := 0
+while i < 201 {
+    many_headers = push(many_headers,"X-Test-" + to_string(i) + ": value")
+    i += 1
+}
+let header_flood := mime_parse_message(join(many_headers,"\r\n") + "\r\n\r\nbody")
+assert(header_flood["ok"] == false && header_flood["code"] == "MIME_HEADER_COUNT_EXCEEDED", "header count bound enforced")
+
+let unsupported_encoding := mime_parse_message("Content-Type: text/plain\r\nContent-Transfer-Encoding: x-unknown\r\n\r\nbody")
+assert(unsupported_encoding["ok"] == false && unsupported_encoding["code"] == "MIME_TRANSFER_ENCODING_UNSUPPORTED", "unknown encoding rejected")
+
+let duplicate_security_header := mime_parse_message("Content-Type: text/plain\r\nContent-Type: text/html\r\n\r\nbody")
+assert(duplicate_security_header["ok"] == false && duplicate_security_header["code"] == "MIME_SECURITY_HEADER_DUPLICATE", "duplicate security header rejected")
+
+func nested_multipart(level) {
+    if level == 0 { return "Content-Type: text/plain\r\n\r\nleaf" }
+    let boundary := "depth-" + to_string(level)
+    return "Content-Type: multipart/mixed; boundary=" + boundary + "\r\n\r\n--" + boundary + "\r\n" + nested_multipart(level - 1) + "\r\n--" + boundary + "--"
+}
+let deeply_nested := mime_parse_message(nested_multipart(11))
+assert(deeply_nested["ok"] == false && deeply_nested["code"] == "MIME_NESTING_EXCEEDED", "nesting bound enforced")
+
+mut flooded_parts := []
+i = 0
+while i < 101 {
+    flooded_parts = push(flooded_parts,"--many\r\nContent-Type: text/plain\r\n\r\npart " + to_string(i))
+    i += 1
+}
+let part_flood := mime_parse_message("Content-Type: multipart/mixed; boundary=many\r\n\r\n" + join(flooded_parts,"\r\n") + "\r\n--many--")
+assert(part_flood["ok"] == false && part_flood["code"] == "MIME_PART_COUNT_EXCEEDED", "part count bound enforced")
+
+print("mime tests: 19 passed")

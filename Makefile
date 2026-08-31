@@ -6,6 +6,7 @@ check:
 	$(KUJO) check src/core.kujo
 	$(KUJO) check src/smtp.kujo
 	$(KUJO) check src/inbound_smtp.kujo
+	$(KUJO) check src/mime.kujo
 	$(KUJO) check src/dkim.kujo
 	$(KUJO) check src/main.kujo
 	$(KUJO) check tests/core_test.kujo
@@ -13,6 +14,8 @@ check:
 	$(KUJO) check tests/dkim_test.kujo
 	$(KUJO) check tests/inbound_smtp_test.kujo
 	$(KUJO) check tests/open_relay_test.kujo
+	$(KUJO) check tests/mime_test.kujo
+	$(KUJO) check tests/mime_parse_fixture.kujo
 
 test:
 	$(KUJO) run tests/core_test.kujo
@@ -23,6 +26,8 @@ test:
 	KUJO_BIN=$(KUJO) bash tests/api_integration.sh
 	$(KUJO) run tests/inbound_smtp_test.kujo
 	$(KUJO) run tests/open_relay_test.kujo
+	$(KUJO) run tests/mime_test.kujo
+	KUJO_BIN=$(KUJO) python3 tests/mime_interop.py
 
 smoke:
 	KUJO_EMAIL_STATE_DIR=.email-test KUJO_EMAIL_NOW=2026-08-31T00:00:00Z $(KUJO) run src/main.kujo -- init example.com

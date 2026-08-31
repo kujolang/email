@@ -1,0 +1,9 @@
+from src.mime import mime_parse_message
+
+let argv := args()
+if len(argv) != 1 { print(to_json({"ok":false,"code":"MIME_FIXTURE_PATH_REQUIRED"})) }
+else {
+    let raw := read_file(argv[0])
+    if type(raw) == "error" { print(to_json({"ok":false,"code":"MIME_FIXTURE_READ_FAILED"})) }
+    else { print(to_json(mime_parse_message(raw))) }
+}

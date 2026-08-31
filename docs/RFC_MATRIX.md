@@ -5,8 +5,8 @@ Status is evidence-bounded as of 2026-08-31. `partial` means only the listed beh
 | Standard | Requirement | Status | Evidence / limitation |
 |---|---|---|---|
 | RFC 5321 SMTP | required | partial | versioned inbound/submission state, separate relay authorization, command/recipient/DATA bounds, open-relay matrix, bounded reply parser, dot stuffing and deterministic STARTTLS delivery plan; no streaming network worker/server |
-| RFC 5322 Internet Message Format | required | partial | deterministic bounded text serializer with injection rejection, Message-ID, CRLF and size limits; general parser and full header model incomplete |
-| RFC 2045–2049 MIME | required | deferred | bounded parser not implemented |
+| RFC 5322 Internet Message Format | required | partial | deterministic serializer plus bounded header parser with unfolding, syntax/size/count limits and duplicate security-header rejection; full address/date/encoded-word semantics incomplete |
+| RFC 2045–2049 MIME | required | partial | bounded multipart metadata parser with strict boundaries, depth/part/attachment limits, transfer-encoding allowlist, safe filenames and body-free hashes; streaming, decoding, charset and full parameter semantics incomplete |
 | RFC 6409 submission | required | partial | TLS-required AUTH handoff, post-STARTTLS reset and authenticated relay gate; no TLS listener |
 | RFC 4954 SMTP AUTH | required | partial | PLAIN/LOGIN mechanism handoff over established TLS; credential exchange/listener integration incomplete |
 | RFC 3461/3463 DSN/enhanced codes | required | partial | deterministic reply/enhanced-code classes and retry classes; DSN body parser incomplete |

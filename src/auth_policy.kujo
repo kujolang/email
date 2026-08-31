@@ -1,0 +1,251 @@
+from src.core import canonical_domain
+
+func auth_error(code) {
+    return {"ok":false,"code":code,"schema":"dev.kujolang.email.auth-policy.v1"}
+}
+
+func ascii_digits(value) {
+    if value == "" { return false }
+    mut i := 0
+    while i < len(value) {
+        if index_of("0123456789",substring(value,i,i + 1)) < 0 { return false }
+        i += 1
+    }
+    return true
+}
+
+func domain_name_valid(value) {
+    let domain := canonical_domain(value)
+    if domain == "" || len(domain) > 253 || starts_with(domain,".") || ends_with(domain,".") { return false }
+    let labels := split(domain,".")
+    for label in labels {
+        if label == "" || len(label) > 63 || starts_with(label,"-") || ends_with(label,"-") { return false }
+        mut i := 0
+        while i < len(label) {
+            if index_of("abcdefghijklmnopqrstuvwxyz0123456789-_",substring(label,i,i + 1)) < 0 { return false }
+            i += 1
+        }
+    }
+    return true
+}
+
+func unsigned_bounded(value, maximum) {
+    return ascii_digits(value) && parse_int(value) <= maximum
+}
+
+func spf_ipv4_valid(value) {
+    let cidr_parts := split(value,"/")
+    if len(cidr_parts) > 2 || (len(cidr_parts) == 2 && unsigned_bounded(cidr_parts[1],32) == false) { return false }
+    let octets := split(cidr_parts[0],".")
+    if len(octets) != 4 { return false }
+    for octet in octets {
+        if unsigned_bounded(octet,255) == false || len(octet) > 3 { return false }
+    }
+    return true
+}
+
+func spf_ipv6_valid(value) {
+    let cidr_parts := split(value,"/")
+    if len(cidr_parts) > 2 || (len(cidr_parts) == 2 && unsigned_bounded(cidr_parts[1],128) == false) { return false }
+    let address := cidr_parts[0]
+    if address == "" || contains(address,":") == false || len(address) > 45 || contains(address,".") { return false }
+    let compressed := index_of(address,"::")
+    if compressed >= 0 && index_of(substring(address,compressed + 2,len(address)),"::") >= 0 { return false }
+    let groups := split(address,":")
+    mut populated := 0
+    for group in groups {
+        if group != "" {
+            if len(group) > 4 { return false }
+            mut i := 0
+            while i < len(group) {
+                if index_of("0123456789abcdefABCDEF",substring(group,i,i + 1)) < 0 { return false }
+                i += 1
+            }
+            populated += 1
+        }
+    }
+    if compressed >= 0 { return populated < 8 }
+    return populated == 8
+}
+
+func spf_domain_argument(body, name) {
+    let colon := index_of(body,":")
+    if colon < 0 { return "" }
+    let raw := substring(body,colon + 1,len(body))
+    let slash := index_of(raw,"/")
+    if slash < 0 { return raw }
+    return substring(raw,0,slash)
+}
+
+func spf_term_parts(term) {
+    mut body := term
+    mut qualifier := "+"
+    if starts_with(body,"+") || starts_with(body,"-") || starts_with(body,"~") || starts_with(body,"?") {
+        qualifier = substring(body,0,1)
+        body = substring(body,1,len(body))
+    }
+    let colon := index_of(body,":")
+    let slash := index_of(body,"/")
+    mut stop := len(body)
+    if colon >= 0 && colon < stop { stop = colon }
+    if slash >= 0 && slash < stop { stop = slash }
+    return {"qualifier":qualifier,"name":to_lower(substring(body,0,stop)),"body":body}
+}
+
+export func spf_analyze(records) {
+    mut spf_records := []
+    for raw in records {
+        let record := trim(raw)
+        if starts_with(to_lower(record),"v=spf1") { spf_records = push(spf_records,record) }
+    }
+    if len(spf_records) == 0 { return auth_error("SPF_RECORD_MISSING") }
+    if len(spf_records) > 1 { return auth_error("SPF_RECORD_CONFLICT") }
+    let record := spf_records[0]
+    let terms := split(record," ")
+    if terms[0] != "v=spf1" { return auth_error("SPF_VERSION_INVALID") }
+    mut dns_lookups := 0
+    mut void_risk_terms := 0
+    mut mechanisms := []
+    mut redirect_count := 0
+    mut all_seen := false
+    mut requires_recursive_resolution := false
+    mut i := 1
+    while i < len(terms) {
+        let term := trim(terms[i])
+        if term == "" { return auth_error("SPF_WHITESPACE_INVALID") }
+        if contains(term,"=") {
+            let equal := index_of(term,"=")
+            let modifier := to_lower(substring(term,0,equal))
+            let value := substring(term,equal + 1,len(term))
+            if domain_name_valid(modifier + ".invalid") == false || contains(value,"%") { return auth_error("SPF_MODIFIER_INVALID") }
+            if modifier == "redirect" {
+                redirect_count += 1
+                dns_lookups += 1
+                requires_recursive_resolution = true
+                if domain_name_valid(value) == false { return auth_error("SPF_REDIRECT_INVALID") }
+            } else if modifier == "exp" {
+                if domain_name_valid(value) == false { return auth_error("SPF_EXP_INVALID") }
+            } else if modifier == "v" { return auth_error("SPF_VERSION_DUPLICATE") }
+        } else {
+            let parts := spf_term_parts(term)
+            let name := parts["name"]
+            let valid := name == "all" || name == "include" || name == "a" || name == "mx" || name == "ip4" || name == "ip6" || name == "exists" || name == "ptr"
+            if valid == false { return auth_error("SPF_MECHANISM_UNKNOWN") }
+            if name == "include" || name == "a" || name == "mx" || name == "exists" || name == "ptr" {
+                dns_lookups += 1
+            }
+            if name == "include" { requires_recursive_resolution = true }
+            if name == "exists" || name == "ptr" { void_risk_terms += 1 }
+            if name == "ptr" { return auth_error("SPF_PTR_DISALLOWED") }
+            if name == "include" {
+                let colon := index_of(parts["body"],":")
+                if colon < 0 || domain_name_valid(substring(parts["body"],colon + 1,len(parts["body"]))) == false { return auth_error("SPF_INCLUDE_INVALID") }
+            }
+            if (name == "a" || name == "mx" || name == "exists") && contains(parts["body"],":") {
+                let argument := spf_domain_argument(parts["body"],name)
+                if contains(argument,"%") || domain_name_valid(argument) == false { return auth_error("SPF_DOMAIN_SPEC_INVALID") }
+            }
+            if name == "ip4" {
+                let colon := index_of(parts["body"],":")
+                if colon < 0 || spf_ipv4_valid(substring(parts["body"],colon + 1,len(parts["body"]))) == false { return auth_error("SPF_IP4_INVALID") }
+            }
+            if name == "ip6" {
+                let colon := index_of(parts["body"],":")
+                if colon < 0 || spf_ipv6_valid(substring(parts["body"],colon + 1,len(parts["body"]))) == false { return auth_error("SPF_IP6_INVALID") }
+            }
+            if name == "all" {
+                if parts["body"] != "all" { return auth_error("SPF_ALL_INVALID") }
+                if i != len(terms) - 1 { return auth_error("SPF_ALL_NOT_TERMINAL") }
+                all_seen = true
+            }
+            mechanisms = push(mechanisms,{"name":name,"qualifier":parts["qualifier"],"term":term})
+        }
+        i += 1
+    }
+    if redirect_count > 1 { return auth_error("SPF_REDIRECT_DUPLICATE") }
+    if all_seen == false && redirect_count == 0 { return auth_error("SPF_TERMINATOR_MISSING") }
+    if dns_lookups > 10 { return auth_error("SPF_LOOKUP_LIMIT_EXCEEDED") }
+    return {"ok":true,"code":"SPF_RECORD_VALID","schema":"dev.kujolang.email.auth-policy.v1","record":record,
+        "declared_dns_lookups":dns_lookups,"lookup_limit":10,"void_risk_terms":void_risk_terms,
+        "requires_recursive_resolution":requires_recursive_resolution,"mechanisms":mechanisms,
+        "production_verified":dns_lookups == 0}
+}
+
+func parse_tag_record(record, kind) {
+    let pieces := split(record,";")
+    mut tags := []
+    for piece in pieces {
+        let text := trim(piece)
+        if text != "" {
+            let equal := index_of(text,"=")
+            if equal <= 0 { return auth_error(kind + "_TAG_MALFORMED") }
+            let name := to_lower(trim(substring(text,0,equal)))
+            let value := trim(substring(text,equal + 1,len(text)))
+            if name == "" || value == "" { return auth_error(kind + "_TAG_MALFORMED") }
+            for prior in tags {
+                if prior["name"] == name { return auth_error(kind + "_TAG_DUPLICATE") }
+            }
+            tags = push(tags,{"name":name,"value":value})
+        }
+    }
+    return {"ok":true,"tags":tags}
+}
+
+func tag_value(tags, name, fallback) {
+    for tag in tags {
+        if tag["name"] == name { return tag["value"] }
+    }
+    return fallback
+}
+
+export func dmarc_analyze(records) {
+    mut dmarc_records := []
+    for raw in records {
+        let record := trim(raw)
+        if starts_with(to_lower(record),"v=dmarc1") { dmarc_records = push(dmarc_records,record) }
+    }
+    if len(dmarc_records) == 0 { return auth_error("DMARC_RECORD_MISSING") }
+    if len(dmarc_records) > 1 { return auth_error("DMARC_RECORD_CONFLICT") }
+    let parsed := parse_tag_record(dmarc_records[0],"DMARC")
+    if parsed["ok"] == false { return parsed }
+    let tags := parsed["tags"]
+    if to_upper(tag_value(tags,"v","")) != "DMARC1" { return auth_error("DMARC_VERSION_INVALID") }
+    let policy := to_lower(tag_value(tags,"p",""))
+    if policy != "none" && policy != "quarantine" && policy != "reject" { return auth_error("DMARC_POLICY_INVALID") }
+    let subdomain_policy := to_lower(tag_value(tags,"sp",policy))
+    if subdomain_policy != "none" && subdomain_policy != "quarantine" && subdomain_policy != "reject" { return auth_error("DMARC_SUBDOMAIN_POLICY_INVALID") }
+    let adkim := to_lower(tag_value(tags,"adkim","r"))
+    let aspf := to_lower(tag_value(tags,"aspf","r"))
+    if (adkim != "r" && adkim != "s") || (aspf != "r" && aspf != "s") { return auth_error("DMARC_ALIGNMENT_MODE_INVALID") }
+    let pct_text := tag_value(tags,"pct","100")
+    if ascii_digits(pct_text) == false { return auth_error("DMARC_PERCENT_INVALID") }
+    let pct := parse_int(pct_text)
+    if pct < 0 || pct > 100 { return auth_error("DMARC_PERCENT_INVALID") }
+    return {"ok":true,"code":"DMARC_RECORD_VALID","schema":"dev.kujolang.email.auth-policy.v1","record":dmarc_records[0],
+        "policy":policy,"subdomain_policy":subdomain_policy,"adkim":adkim,"aspf":aspf,"pct":pct,
+        "aggregate_reports_configured":tag_value(tags,"rua","") != "","failure_reports_configured":tag_value(tags,"ruf","") != ""}
+}
+
+func domain_aligned(candidate, from_domain, organizational_domain, mode) {
+    let c := canonical_domain(candidate)
+    let f := canonical_domain(from_domain)
+    let org := canonical_domain(organizational_domain)
+    if c == "" || f == "" { return false }
+    if mode == "s" { return c == f }
+    if org == "" { return c == f }
+    let suffix := "." + org
+    let c_org := c == org || ends_with(c,suffix)
+    let f_org := f == org || ends_with(f,suffix)
+    return c_org && f_org
+}
+
+export func dmarc_evaluate(from_domain, organizational_domain, dkim_domain, dkim_pass, spf_domain, spf_pass, adkim, aspf) {
+    if domain_name_valid(from_domain) == false || domain_name_valid(organizational_domain) == false { return auth_error("DMARC_DOMAIN_INVALID") }
+    let dkim_aligned := dkim_pass && domain_aligned(dkim_domain,from_domain,organizational_domain,adkim)
+    let spf_aligned := spf_pass && domain_aligned(spf_domain,from_domain,organizational_domain,aspf)
+    mut code := "DMARC_AUTH_FAILED"
+    if dkim_aligned || spf_aligned { code = "DMARC_AUTH_PASSED" }
+    let passed := dkim_aligned || spf_aligned
+    return {"ok":true,"code":code,"schema":"dev.kujolang.email.auth-policy.v1","pass":passed,
+        "dkim_aligned":dkim_aligned,"spf_aligned":spf_aligned,"organizational_domain":canonical_domain(organizational_domain)}
+}

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/dmarc-analysis.schema.json",
+  "title": "Kujo Email DMARC analysis",
+  "type": "object",
+  "required": ["ok", "code", "schema"],
+  "properties": {
+    "ok": {"type": "boolean"},
+    "code": {"type": "string", "pattern": "^DMARC_"},
+    "schema": {"const": "dev.kujolang.email.auth-policy.v1"},
+    "record": {"type": "string"},
+    "policy": {"enum": ["none", "quarantine", "reject"]},
+    "subdomain_policy": {"enum": ["none", "quarantine", "reject"]},
+    "adkim": {"enum": ["r", "s"]},
+    "aspf": {"enum": ["r", "s"]},
+    "pct": {"type": "integer", "minimum": 0, "maximum": 100},
+    "aggregate_reports_configured": {"type": "boolean"},
+    "failure_reports_configured": {"type": "boolean"},
+    "pass": {"type": "boolean"},
+    "dkim_aligned": {"type": "boolean"},
+    "spf_aligned": {"type": "boolean"},
+    "organizational_domain": {"type": "string"}
+  },
+  "additionalProperties": false
+}

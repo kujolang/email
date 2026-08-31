@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/spf-analysis.schema.json",
+  "title": "Kujo Email SPF analysis",
+  "type": "object",
+  "required": ["ok", "code", "schema"],
+  "properties": {
+    "ok": {"type": "boolean"},
+    "code": {"type": "string", "pattern": "^SPF_"},
+    "schema": {"const": "dev.kujolang.email.auth-policy.v1"},
+    "record": {"type": "string"},
+    "declared_dns_lookups": {"type": "integer", "minimum": 0, "maximum": 10},
+    "lookup_limit": {"const": 10},
+    "void_risk_terms": {"type": "integer", "minimum": 0},
+    "requires_recursive_resolution": {"type": "boolean"},
+    "production_verified": {"type": "boolean"},
+    "mechanisms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "qualifier", "term"],
+        "properties": {
+          "name": {"enum": ["all", "include", "a", "mx", "ip4", "ip6", "exists", "ptr"]},
+          "qualifier": {"enum": ["+", "-", "~", "?"]},
+          "term": {"type": "string"}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

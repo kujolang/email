@@ -14,6 +14,8 @@
     {"name":"MIME message schema exists","check":"file_exists","params":{"path":"schemas/mime-message.schema.json"}},
     {"name":"Bounce schema exists","check":"file_exists","params":{"path":"schemas/bounce.schema.json"}},
     {"name":"Complaint schema exists","check":"file_exists","params":{"path":"schemas/complaint.schema.json"}},
+    {"name":"SPF analysis schema exists","check":"file_exists","params":{"path":"schemas/spf-analysis.schema.json"}},
+    {"name":"DMARC analysis schema exists","check":"file_exists","params":{"path":"schemas/dmarc-analysis.schema.json"}},
     {"name":"Threat model exists","check":"file_contains","params":{"path":"docs/SECURITY.md","expected":"## Threat model"}},
     {"name":"Gap report exists","check":"file_exists","params":{"path":"docs/KUJO_CAPABILITY_GAPS.md"}},
     {"name":"Traceability exists","check":"file_exists","params":{"path":"docs/TRACEABILITY.md"}},
@@ -23,6 +25,7 @@
     {"name":"Open relay negative matrix","check":"command_succeeds","params":{"command":"../kujo/target/debug/kujo run tests/open_relay_test.kujo"},"timeout_seconds":120},
     {"name":"Bounded MIME parser","check":"command_succeeds","params":{"command":"../kujo/target/debug/kujo run tests/mime_test.kujo"},"timeout_seconds":120},
     {"name":"MIME interoperability oracle","check":"command_succeeds","params":{"command":"KUJO_BIN=../kujo/target/debug/kujo python3 tests/mime_interop.py"},"timeout_seconds":120},
-    {"name":"DSN and ARF normalization","check":"command_succeeds","params":{"command":"../kujo/target/debug/kujo run tests/feedback_test.kujo"},"timeout_seconds":120}
+    {"name":"DSN and ARF normalization","check":"command_succeeds","params":{"command":"../kujo/target/debug/kujo run tests/feedback_test.kujo"},"timeout_seconds":120},
+    {"name":"SPF and DMARC policy analysis","check":"command_succeeds","params":{"command":"../kujo/target/debug/kujo run tests/auth_policy_test.kujo"},"timeout_seconds":120}
   ]
 }

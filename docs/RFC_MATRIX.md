@@ -11,9 +11,9 @@ Status is evidence-bounded as of 2026-08-31. `partial` means only the listed beh
 | RFC 4954 SMTP AUTH | required | partial | PLAIN/LOGIN mechanism handoff over established TLS; credential exchange/listener integration incomplete |
 | RFC 3461/3463 DSN/enhanced codes | required | partial | bounded per-message/per-recipient field parser, required singleton fields, enhanced-code validation and deterministic bounce/suppression classification; MIME extraction, origin authentication and ingestion transaction incomplete |
 | RFC 3207 / RFC 8314 TLS | required | partial | verified TLS/STARTTLS Kujo primitives and deterministic SMTP STARTTLS plan; protocol worker/listener incomplete |
-| RFC 7208 SPF | required | partial | conservative desired record; resolver/evaluator incomplete |
+| RFC 7208 SPF | required | partial | deterministic singleton/version/mechanism/domain/IP/CIDR/terminator checks, direct DNS-lookup budget and explicit unresolved-recursion state; macro expansion, recursive DNS evaluation and live authorization proof incomplete |
 | RFC 6376 + RFC 8301 DKIM | required | partial | relaxed header/body canonicalization, RSA-SHA256 signing, From coverage, empty-body vector, exact DNS key matching, fail-closed selector lifecycle, signed SMTP wire, internal verification and independent OpenSSL verification pass; inbound parsing/DNS verification and live lifecycle proof incomplete |
-| RFC 7489 DMARC | required | partial | desired record and readiness model; evaluator/report parser incomplete |
+| RFC 7489 DMARC | required | partial | deterministic singleton/tag/policy/alignment-mode validation plus strict/relaxed DKIM/SPF alignment evaluation using an explicit organizational-domain input; Public Suffix List derivation, discovery and aggregate report parser incomplete |
 | RFC 8617 ARC | optional | deferred | not implemented |
 | RFC 8461 MTA-STS | required | partial | desired DNS; HTTPS policy service incomplete |
 | RFC 8460 TLS-RPT | required | partial | desired DNS; report parser incomplete |

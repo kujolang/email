@@ -1,0 +1,6 @@
+# Muzzle logs and reports — local workflow artifacts
+logs/
+reports/
+state/session.json
+state/session.lock
+state/executions/

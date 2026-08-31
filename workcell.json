@@ -1,0 +1,125 @@
+{
+  "artifacts": {
+    "allowed_extensions": [],
+    "export": [],
+    "limits": {},
+    "max_bytes": 0,
+    "max_depth": 32,
+    "max_files": 0,
+    "secret_action": "allow"
+  },
+  "cleanup": {
+    "keep_failed": false
+  },
+  "command": [
+    "kujo",
+    "run",
+    "tests/core_test.kujo"
+  ],
+  "environment": {
+    "allow": [],
+    "set": {}
+  },
+  "filesystem": {
+    "apparmor_profile": "",
+    "read_only_root": true,
+    "seccomp_profile": "",
+    "tmpfs": [
+      "/tmp"
+    ]
+  },
+  "integrations": {
+    "changebucket": {
+      "command": [
+        "changebucket"
+      ],
+      "enabled": false,
+      "timeout_ms": 30000
+    },
+    "fence": {
+      "command": [],
+      "enabled": false,
+      "timeout_ms": 120000
+    },
+    "muzzle": {
+      "command": [
+        "muzzle"
+      ],
+      "enabled": false,
+      "mode": "list",
+      "timeout_ms": 120000
+    },
+    "packwrite": {
+      "command": [
+        "packwrite"
+      ],
+      "enabled": false,
+      "mode": "validate",
+      "timeout_ms": 120000
+    },
+    "runledger": {
+      "command": [
+        "runledger"
+      ],
+      "enabled": false,
+      "timeout_ms": 30000
+    },
+    "shipcheck": {
+      "command": [
+        "shipcheck"
+      ],
+      "enabled": false,
+      "mode": "scan",
+      "timeout_ms": 120000
+    }
+  },
+  "name": "kujo-email-hostile-core-check",
+  "network": {
+    "egress": {
+      "dns": "blocked",
+      "enforcement_profile": "none",
+      "policy": "deny-by-default",
+      "proxy": "none"
+    },
+    "mode": "none",
+    "name": ""
+  },
+  "receipt": {
+    "path": ".workcell/runs"
+  },
+  "resources": {
+    "cpus": 2,
+    "max_output_bytes": 4000000,
+    "memory": "1g",
+    "pids": 256,
+    "timeout_ms": 300000
+  },
+  "runtime": {
+    "backend": "docker",
+    "build_context": "",
+    "engine_runtime": "",
+    "image": "kujolang/workcell-base:local",
+    "image_digest": "",
+    "registry_allowlist": [],
+    "require_digest": false,
+    "require_signature": false,
+    "signature_key": ""
+  },
+  "secrets": [],
+  "trust_profile": "contained-standard",
+  "verification": {
+    "commands": [],
+    "version": 1
+  },
+  "version": 1,
+  "workspace": {
+    "mount_path": "/workspace",
+    "run_as": "host",
+    "scan": {
+      "max_bytes": 1000000000,
+      "max_depth": 128,
+      "max_files": 100000
+    },
+    "strategy": "git-worktree"
+  }
+}

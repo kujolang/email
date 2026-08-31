@@ -1,0 +1,10 @@
+{
+  "name":"verify",
+  "summary":"Run Kujo checks, deterministic tests, Eval, PackWrite and Spec validation while preserving full logs.",
+  "runner":"bash",
+  "script":"workflows/verify.sh",
+  "args":[],
+  "quiet_by_default":true,
+  "safety":{"require_git_repo":true,"allow_dirty_tree":true,"requires_network":false,"human_approval_recommended":false}
+}
+

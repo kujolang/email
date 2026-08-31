@@ -1,9 +1,11 @@
 .email/
 .eval-results/
-.muzzle/runs/
+.muzzle/logs/
+.muzzle/reports/
+.muzzle/state/
+.muzzle/.kujo_cache/
 .runledger/
 .packwrite-fake-response.json
 *.db
 *.db-shm
 *.db-wal
-

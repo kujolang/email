@@ -1,0 +1,53 @@
+openapi: 3.1.0
+info:
+  title: Kujo Email API
+  version: 1.0.0-alpha.1
+servers:
+  - url: http://127.0.0.1:8787/v1
+    description: local mode only
+paths:
+  /messages:
+    post:
+      operationId: submitMessage
+      security: [{bearerAuth: [email:send:transactional]}]
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: {type: string, maxLength: 200}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: ../schemas/message.schema.json}
+      responses:
+        "202": {description: Accepted into the durable queue}
+        "409": {description: Suppressed or conflicting idempotency input}
+        "422": {description: Deterministic policy rejection}
+  /messages/{message_id}/trace:
+    get:
+      operationId: getMessageTrace
+      security: [{bearerAuth: [email:message:read-own]}]
+      parameters:
+        - in: path
+          name: message_id
+          required: true
+          schema: {type: string}
+      responses:
+        "200": {description: Canonical body-free trace}
+  /suppressions/check:
+    post:
+      operationId: checkSuppression
+      security: [{bearerAuth: [email:suppression:check]}]
+      responses:
+        "200": {description: Stable suppression decision}
+  /doctor:
+    get:
+      operationId: doctorEmail
+      security: [{bearerAuth: [email:doctor:read]}]
+      responses:
+        "200": {description: Read-only readiness result}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer}
+

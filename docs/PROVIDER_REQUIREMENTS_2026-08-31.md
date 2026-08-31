@@ -1,0 +1,13 @@
+# Provider sender requirements — observed 2026-08-31
+
+This is versioned input to Doctor, not folklore. Refresh from primary provider sources before release.
+
+| Provider | Current primary-source baseline | Kujo Email posture |
+|---|---|---|
+| Gmail personal | All senders: SPF or DKIM, valid forward/reverse DNS, TLS, RFC 5322, spam below 0.3%. About 5,000+/day per primary domain: SPF + DKIM + DMARC, alignment, one-click and visible unsubscribe for marketing/subscribed traffic. Google advises below 0.1% and never 0.3%. Enforcement increased from Nov 2025. | Stricter target: SPF + DKIM + DMARC/alignment for every production domain; marketing policy gate; readiness blocks DNS/TLS/DKIM. |
+| Yahoo/AOL | All: SPF or DKIM, complaint below 0.3%, FCrDNS, RFC 5321/5322. Bulk: SPF + DKIM + DMARC pass/alignment, one-click and visible unsubscribe, honor within two days. | Same stricter baseline; destination group and reputation reason codes implemented. |
+| Outlook.com consumer | High-volume domains above 5,000/day must satisfy SPF, DKIM and DMARC; noncompliant traffic receives 550 5.7.515. Microsoft recommends all three and valid PTR/reputation monitoring. | Treat all production domains as high-volume baseline; enhanced code normalization is incomplete. |
+| Apple/iCloud | Explicit opt-in, immediate unsubscribe, ARC for forwarding, RFC 5321/5322, PTR, consistent but segmented IP/domain streams, SPF/DKIM/DMARC, bounce handling, no reactivation of suppressed users. | Consent and suppression fail closed; ARC and bounce pipeline incomplete. |
+
+Sources: Google Email sender guidelines and FAQ (https://support.google.com/mail/answer/81126, https://support.google.com/mail/answer/14229414), Yahoo Sender Hub (https://senders.yahooinc.com/best-practices/), Microsoft high-volume announcement and authentication guidance (https://techcommunity.microsoft.com/blog/microsoftdefenderforoffice365blog/strengthening-email-ecosystem-outlook%E2%80%99s-new-requirements-for-high%E2%80%90volume-senders/4399730, https://learn.microsoft.com/en-us/defender-office-365/email-authentication-about), Apple iCloud Postmaster (https://support.apple.com/en-us/102322).
+

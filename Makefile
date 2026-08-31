@@ -1,0 +1,21 @@
+KUJO ?= /Users/robertdevore/.local/bin/kujo
+EVAL_REPO ?= /Users/robertdevore/2026/Kujolang/kujo-repos/eval
+
+.PHONY: check test smoke eval verify
+check:
+	$(KUJO) check src/core.kujo
+	$(KUJO) check src/main.kujo
+	$(KUJO) check tests/core_test.kujo
+
+test:
+	$(KUJO) run tests/core_test.kujo
+
+smoke:
+	KUJO_EMAIL_STATE_DIR=.email-test KUJO_EMAIL_NOW=2026-08-31T00:00:00Z $(KUJO) run src/main.kujo -- init example.com
+	KUJO_EMAIL_STATE_DIR=.email-test KUJO_EMAIL_NOW=2026-08-31T00:00:00Z $(KUJO) run src/main.kujo -- doctor --domain example.com
+
+eval:
+	$(KUJO) run $(EVAL_REPO)/main.kujo run eval.json --output-dir .eval-results --json
+
+verify: check test eval
+	git diff --check

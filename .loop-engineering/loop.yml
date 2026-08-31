@@ -1,0 +1,46 @@
+objective: "Implement and evidence the Kujo Email v1 mandate through bounded local slices, with honest incomplete/blocker classification."
+checklist_file: "agent/TODO.md"
+max_iterations: 8
+max_no_progress: 2
+max_consecutive_failures: 3
+
+allowed_actions:
+  - read_files
+  - edit_files
+  - run_tests
+  - commit_local_changes
+  - push_commits
+
+blocked_actions:
+  - deploy
+  - destructive_cleanup
+  - production_config_change
+
+eval_gates:
+  - id: kujo_check
+    command: "make check"
+    required: true
+
+  - id: kujo_tests
+    command: "make test"
+    required: true
+
+  - id: packwrite_validate
+    command: "KUJO=/Users/robertdevore/.local/bin/kujo /Users/robertdevore/.local/bin/packwrite validate"
+    required: true
+
+  - id: diff_check
+    command: "git diff --check"
+    required: true
+
+commit:
+  enabled: true
+  strategy: small_meaningful
+  push: true
+
+memory:
+  enabled: true
+  provider: strata
+  project: "Agent Notes"
+  mode: consolidate
+  retrieval_tests: true

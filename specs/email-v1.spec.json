@@ -1,0 +1,23 @@
+{
+  "name":"Kujo Email v1 evidence-backed primitive",
+  "goal":"Implement the MEGA_PROMPT.md mandate as a Kujo-native, deterministic, agent-first, fail-closed email delivery and inbound-processing primitive.",
+  "version":"1.0",
+  "priority":"high",
+  "status":"in-progress",
+  "scope":"Canonical models, durable queue/events, agent-first surfaces, protocol adapters, suppression/reputation, Doctor and evidence-backed hardening.",
+  "non_goals":["Webmail or IMAP/JMAP mailbox hosting","LLM inference in protocol or security decisions","Unverified production claims"],
+  "acceptance_criteria":["Every R01-R76 requirement has an explicit disposition and evidence link","Open relay negative tests fail closed","Suppressed recipients are rejected before queue insertion","Repeated controlled inputs produce identical canonical outputs","Production direct delivery remains disabled until TLS, DNS, DKIM and host gates pass","Machine-only agent workflow passes without prose scraping"],
+  "eval_requirements":[
+    {"description":"Kujo source parses and type-checks","check_type":"command_succeeds","params":{"command":"make check"}},
+    {"description":"Deterministic core tests pass","check_type":"command_succeeds","params":{"command":"make test"}},
+    {"description":"OpenAPI contract exists","check_type":"file_exists","params":{"path":"openapi/email-v1.yaml"}},
+    {"description":"Readiness assessment exists","check_type":"file_exists","params":{"path":"docs/PRODUCTION_READINESS.md"}}
+  ],
+  "risks":[
+    {"risk":"Current Kujo has no verified first-class TLS socket or DNS record lookup primitive","severity":"critical","mitigation":"Implement reusable capability-gated Kujo runtime primitives before production network slices."},
+    {"risk":"Live Internet delivery and provider feedback require external infrastructure and credentials","severity":"high","mitigation":"Keep offline fixtures authoritative and require explicit human approval for live tests."}
+  ],
+  "review_expectations":["Verify claims from code, tests and evidence rather than documentation alone"],
+  "human_approval_points":["Live DNS apply","Live direct delivery","Production key activation or retirement"],
+  "tags":["email","protocol","security","agent-first"]
+}

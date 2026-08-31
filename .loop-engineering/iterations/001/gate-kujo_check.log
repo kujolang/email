@@ -1,0 +1,6 @@
+/Users/robertdevore/.local/bin/kujo check src/core.kujo
+check passed: src/core.kujo
+/Users/robertdevore/.local/bin/kujo check src/main.kujo
+check passed: src/main.kujo
+/Users/robertdevore/.local/bin/kujo check tests/core_test.kujo
+check passed: tests/core_test.kujo

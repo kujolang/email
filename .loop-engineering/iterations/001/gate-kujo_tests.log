@@ -1,0 +1,2 @@
+/Users/robertdevore/.local/bin/kujo run tests/core_test.kujo
+core tests: 12 passed

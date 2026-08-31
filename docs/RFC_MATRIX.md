@@ -1,0 +1,26 @@
+# Standards compliance matrix
+
+Status is evidence-bounded as of 2026-08-31. `partial` means only the listed behavior exists.
+
+| Standard | Requirement | Status | Evidence / limitation |
+|---|---|---|---|
+| RFC 5321 SMTP | required | partial | explicit bounded state transition tests; no network server/delivery engine |
+| RFC 5322 Internet Message Format | required | deferred | schema bounds only; serializer/parser incomplete |
+| RFC 2045–2049 MIME | required | deferred | bounded parser not implemented |
+| RFC 6409 submission | required | partial | AUTH/relay separation model; no TLS listener |
+| RFC 4954 SMTP AUTH | required | partial | state contract only |
+| RFC 3461/3463 DSN/enhanced codes | required | partial | deterministic retry classes; DSN parser incomplete |
+| RFC 3207 / RFC 8314 TLS | required | blocked | Kujo TLS socket/STARTTLS gap |
+| RFC 7208 SPF | required | partial | conservative desired record; resolver/evaluator incomplete |
+| RFC 6376 DKIM | required | blocked | crypto exists; canonical signer/verifier incomplete |
+| RFC 7489 DMARC | required | partial | desired record and readiness model; evaluator/report parser incomplete |
+| RFC 8617 ARC | optional | deferred | not implemented |
+| RFC 8461 MTA-STS | required | partial | desired DNS; HTTPS policy service incomplete |
+| RFC 8460 TLS-RPT | required | partial | desired DNS; report parser incomplete |
+| RFC 8058 one-click unsubscribe | required for marketing/subscription | partial | policy gate; headers/HTTPS endpoint incomplete |
+| RFC 7672 DANE SMTP | optional | deferred | DNSSEC/TLSA prerequisites unavailable |
+| RFC 6531 SMTPUTF8 | optional | deferred | ASCII-only support is not yet enforced |
+| RFC 5965 ARF | required feedback input | deferred | canonical model planned; parser incomplete |
+
+Primary specifications: https://www.rfc-editor.org/rfc/rfc5321, https://www.rfc-editor.org/rfc/rfc5322, https://www.rfc-editor.org/rfc/rfc6376, https://www.rfc-editor.org/rfc/rfc7208, https://www.rfc-editor.org/rfc/rfc7489, https://www.rfc-editor.org/rfc/rfc8058, https://www.rfc-editor.org/rfc/rfc8461, https://www.rfc-editor.org/rfc/rfc8460.
+

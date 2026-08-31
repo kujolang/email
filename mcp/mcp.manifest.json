@@ -1,0 +1,16 @@
+{
+  "schema_version":"1.0",
+  "name":"kujo-email",
+  "tools":[
+    {"name":"email.send","scope":"email:send:transactional","safety":"write_scoped"},
+    {"name":"email.message.trace","scope":"email:message:read-own","safety":"read_only"},
+    {"name":"email.domain.health","scope":"email:domain:read","safety":"read_only"},
+    {"name":"email.reputation.get","scope":"email:reputation:read","safety":"read_only"},
+    {"name":"email.queue.status","scope":"email:queue:read","safety":"read_only"},
+    {"name":"email.suppression.check","scope":"email:suppression:check","safety":"read_only"},
+    {"name":"email.dns.plan","scope":"email:dns:read","safety":"read_only"},
+    {"name":"email.doctor","scope":"email:doctor:read","safety":"read_only"}
+  ],
+  "blocked_by_default":["email:dns:write","email:key:rotate","email:suppression:remove","email:send:marketing","email:tenant:admin"]
+}
+

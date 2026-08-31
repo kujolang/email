@@ -1,0 +1,7 @@
+line	status	text	evidence
+3	local-fixable	Phase 00 — discovery and contracts	agent/TODO.md:3
+5	local-fixable	Phase 01 — canonical models and deterministic policy	agent/TODO.md:5
+7	local-fixable	Phase 02 — durable queue and submission surfaces	agent/TODO.md:7
+9	local-fixable	Phase 03 — SMTP, TLS, DNS, delivery and inbound	agent/TODO.md:9
+11	local-fixable	Phase 04 — feedback, suppression, reputation and operations	agent/TODO.md:11
+13	needs-release-pipeline	Phase 05 — hardening, scale, documentation and release evidence	agent/TODO.md:13

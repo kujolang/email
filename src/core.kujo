@@ -1,0 +1,123 @@
+export func canonical_domain(value) {
+    return to_lower(trim(value))
+}
+
+export func canonical_address(value) {
+    return to_lower(trim(value))
+}
+
+export func stable_id(kind, seed) {
+    return "em_" + kind + "_" + substring(sha256(kind + ":" + seed), 0, 24)
+}
+
+export func provider_group(domain) {
+    let d := canonical_domain(domain)
+    if d == "gmail.com" || d == "googlemail.com" { return "google" }
+    if d == "outlook.com" || d == "hotmail.com" || d == "live.com" || d == "msn.com" { return "microsoft" }
+    if d == "yahoo.com" || d == "aol.com" { return "yahoo" }
+    if d == "icloud.com" || d == "me.com" || d == "mac.com" { return "apple" }
+    return "other"
+}
+
+export func address_domain(address) {
+    let parts := split(canonical_address(address), "@")
+    if len(parts) != 2 { return "" }
+    return parts[1]
+}
+
+export func message_policy(kind, has_unsubscribe, has_consent) {
+    let k := to_lower(trim(kind))
+    let valid := k == "transactional" || k == "critical_transactional" || k == "notification" || k == "subscription" || k == "marketing"
+    if valid == false {
+        return {"allowed": false, "code": "EMAIL_POLICY_KIND_INVALID", "kind": k}
+    }
+    let bulk := k == "marketing" || k == "subscription"
+    if bulk && has_consent == false {
+        return {"allowed": false, "code": "EMAIL_POLICY_CONSENT_REQUIRED", "kind": k}
+    }
+    if bulk && has_unsubscribe == false {
+        return {"allowed": false, "code": "EMAIL_POLICY_UNSUBSCRIBE_REQUIRED", "kind": k}
+    }
+    return {"allowed": true, "code": "EMAIL_POLICY_ALLOWED", "kind": k, "one_click_required": bulk}
+}
+
+export func suppression_decision(rows) {
+    if len(rows) == 0 { return {"suppressed": false, "code": "EMAIL_SUPPRESSION_CLEAR"} }
+    let row := rows[0]
+    return {"suppressed": true, "code": "EMAIL_SUPPRESSED_" + to_upper(row["reason"]), "evidence_ref": row["evidence_ref"], "scope": row["scope"]}
+}
+
+export func retry_decision(message_id, attempt, status_code, enhanced_code, now_epoch) {
+    if status_code >= 500 {
+        return {"action": "bounce", "code": "EMAIL_SMTP_PERMANENT", "next_attempt_at": 0}
+    }
+    if status_code < 400 || status_code >= 500 {
+        return {"action": "complete", "code": "EMAIL_SMTP_ACCEPTED", "next_attempt_at": 0}
+    }
+    if attempt >= 8 {
+        return {"action": "expire", "code": "EMAIL_RETRY_LIMIT", "next_attempt_at": 0}
+    }
+    let schedule := [300, 900, 3600, 10800, 21600, 43200, 86400, 172800]
+    let base := schedule[attempt]
+    let hex := substring(sha256(message_id + ":" + to_string(attempt) + ":" + enhanced_code), 0, 4)
+    mut jitter := 0
+    mut i := 0
+    while i < len(hex) {
+        jitter = (jitter + index_of("0123456789abcdef", substring(hex, i, i + 1))) % 61
+        i += 1
+    }
+    return {"action": "defer", "code": "EMAIL_SMTP_TEMPORARY", "delay_seconds": base + jitter, "next_attempt_at": now_epoch + base + jitter}
+}
+
+export func reputation_transition(current, complaint_ppm, hard_bounce_ppm, deferral_ppm, auth_failure_ppm) {
+    if auth_failure_ppm > 0 { return {"state": "QUARANTINED", "code": "REPUTATION_AUTH_FAILURE"} }
+    if complaint_ppm >= 3000 { return {"state": "QUARANTINED", "code": "REPUTATION_COMPLAINT_CRITICAL"} }
+    if complaint_ppm >= 1000 || hard_bounce_ppm >= 50000 { return {"state": "DEGRADED", "code": "REPUTATION_NEGATIVE_SIGNAL"} }
+    if deferral_ppm >= 200000 { return {"state": "THROTTLED", "code": "REPUTATION_DEFERRAL_SPIKE"} }
+    if current == "NEW" { return {"state": "WARMING", "code": "REPUTATION_WARMUP_REQUIRED"} }
+    if current == "DEGRADED" || current == "THROTTLED" { return {"state": "WATCH", "code": "REPUTATION_CONSERVATIVE_RECOVERY"} }
+    return {"state": "HEALTHY", "code": "REPUTATION_HEALTHY"}
+}
+
+export func smtp_step(state, command, authenticated, relay_allowed) {
+    let c := to_upper(trim(command))
+    if len(c) > 1000 { return {"ok": false, "state": "CLOSED", "reply": 500, "code": "SMTP_LINE_TOO_LONG"} }
+    if starts_with(c, "EHLO ") || starts_with(c, "HELO ") { return {"ok": true, "state": "GREETED", "reply": 250, "code": "SMTP_GREETING_ACCEPTED"} }
+    if c == "STARTTLS" && state == "GREETED" { return {"ok": true, "state": "TLS_NEGOTIATING", "reply": 220, "code": "SMTP_STARTTLS_READY"} }
+    if starts_with(c, "AUTH ") && state == "GREETED" { return {"ok": true, "state": "AUTH_PENDING", "reply": 334, "code": "SMTP_AUTH_CHALLENGE"} }
+    if starts_with(c, "MAIL FROM:") && state == "GREETED" && authenticated { return {"ok": true, "state": "MAIL", "reply": 250, "code": "SMTP_MAIL_ACCEPTED"} }
+    if starts_with(c, "MAIL FROM:") && authenticated == false { return {"ok": false, "state": state, "reply": 530, "code": "SMTP_AUTH_REQUIRED"} }
+    if starts_with(c, "RCPT TO:") && state == "MAIL" && relay_allowed { return {"ok": true, "state": "RCPT", "reply": 250, "code": "SMTP_RCPT_ACCEPTED"} }
+    if starts_with(c, "RCPT TO:") && relay_allowed == false { return {"ok": false, "state": state, "reply": 550, "code": "SMTP_RELAY_DENIED"} }
+    if c == "DATA" && state == "RCPT" { return {"ok": true, "state": "DATA", "reply": 354, "code": "SMTP_DATA_READY"} }
+    if c == "RSET" { return {"ok": true, "state": "GREETED", "reply": 250, "code": "SMTP_RESET"} }
+    if c == "QUIT" { return {"ok": true, "state": "CLOSED", "reply": 221, "code": "SMTP_BYE"} }
+    return {"ok": false, "state": state, "reply": 503, "code": "SMTP_BAD_SEQUENCE"}
+}
+
+export func dns_desired(domain, selector, host) {
+    let d := canonical_domain(domain)
+    let h := canonical_domain(host)
+    return [
+        {"action": "create", "type": "MX", "name": d, "value": "10 " + h, "safety": "review"},
+        {"action": "create", "type": "TXT", "name": d, "value": "v=spf1 mx -all", "safety": "review"},
+        {"action": "blocked", "type": "TXT", "name": selector + "._domainkey." + d, "value": "v=DKIM1; k=rsa; p=<public-key>", "safety": "key-required"},
+        {"action": "create", "type": "TXT", "name": "_dmarc." + d, "value": "v=DMARC1; p=none; rua=mailto:dmarc@" + d, "safety": "review"},
+        {"action": "create", "type": "TXT", "name": "_mta-sts." + d, "value": "v=STSv1; id=bootstrap", "safety": "review"},
+        {"action": "create", "type": "TXT", "name": "_smtp._tls." + d, "value": "v=TLSRPTv1; rua=mailto:tls-reports@" + d, "safety": "review"},
+        {"action": "manual", "type": "PTR", "name": "<sending-ip>", "value": h, "safety": "infrastructure-provider"}
+    ]
+}
+
+export func doctor_state(configured, dns_verified, dkim_verified, tls_ready, open_relay_safe, warming, reputation_state) {
+    if configured == false { return {"state": "NOT_CONFIGURED", "code": "DOCTOR_NOT_CONFIGURED"} }
+    if open_relay_safe == false { return {"state": "SECURITY_FAILED", "code": "DOCTOR_OPEN_RELAY_RISK"} }
+    if tls_ready == false { return {"state": "SECURITY_FAILED", "code": "DOCTOR_TLS_REQUIRED"} }
+    if dns_verified == false { return {"state": "DNS_PENDING", "code": "DOCTOR_DNS_PENDING"} }
+    if dkim_verified == false { return {"state": "AUTH_INCOMPLETE", "code": "DOCTOR_DKIM_REQUIRED"} }
+    if reputation_state == "QUARANTINED" { return {"state": "QUARANTINED", "code": "DOCTOR_REPUTATION_QUARANTINED"} }
+    if warming { return {"state": "WARMING", "code": "DOCTOR_WARMUP_ACTIVE"} }
+    if reputation_state == "DEGRADED" || reputation_state == "THROTTLED" { return {"state": "DEGRADED", "code": "DOCTOR_REPUTATION_DEGRADED"} }
+    return {"state": "READY", "code": "DOCTOR_READY"}
+}
+

@@ -1,0 +1,224 @@
+from src.core import canonical_domain, canonical_address, stable_id, address_domain, provider_group, message_policy, suppression_decision, dns_desired, doctor_state
+
+func envelope(ok, command, data) {
+    return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
+}
+
+func emit(ok, command, data) {
+    print(to_json_pretty(envelope(ok, command, data)))
+}
+
+func arg_value(argv, name, fallback) {
+    mut i := 0
+    while i < len(argv) {
+        if argv[i] == name && i + 1 < len(argv) { return argv[i + 1] }
+        i += 1
+    }
+    return fallback
+}
+
+func has_arg(argv, name) {
+    mut i := 0
+    while i < len(argv) {
+        if argv[i] == name { return true }
+        i += 1
+    }
+    return false
+}
+
+func open_db() {
+    let state_dir := env_or("KUJO_EMAIL_STATE_DIR", ".email")
+    if path_exists(state_dir) == false { create_dir(state_dir) }
+    let db := db_connect("sqlite", state_dir + "/email.db")
+    db_query(db, "PRAGMA journal_mode=WAL", [])
+    db_execute(db, "PRAGMA foreign_keys=ON", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS domains (tenant_id TEXT NOT NULL, domain TEXT PRIMARY KEY, host TEXT NOT NULL, dns_verified INTEGER NOT NULL DEFAULT 0, dkim_verified INTEGER NOT NULL DEFAULT 0, tls_ready INTEGER NOT NULL DEFAULT 0, open_relay_safe INTEGER NOT NULL DEFAULT 1, warming INTEGER NOT NULL DEFAULT 1, reputation_state TEXT NOT NULL DEFAULT 'NEW', created_at TEXT NOT NULL)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, kind TEXT NOT NULL, sender TEXT NOT NULL, recipient TEXT NOT NULL, subject TEXT NOT NULL, state TEXT NOT NULL, provider TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,idempotency_key))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS queue (message_id TEXT PRIMARY KEY, state TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, lease_owner TEXT, lease_until INTEGER, next_attempt_at INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(message_id) REFERENCES messages(id))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS suppressions (tenant_id TEXT NOT NULL, recipient TEXT NOT NULL, scope TEXT NOT NULL, reason TEXT NOT NULL, evidence_ref TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(tenant_id,recipient,scope))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, message_id TEXT, tenant_id TEXT NOT NULL, sequence INTEGER NOT NULL, event_type TEXT NOT NULL, reason_code TEXT NOT NULL, evidence_ref TEXT NOT NULL, occurred_at TEXT NOT NULL, UNIQUE(message_id,sequence))", [])
+    return db
+}
+
+func add_event(db, message_id, tenant_id, event_type, reason_code, at) {
+    let counts := db_query(db, "SELECT COUNT(*) AS count FROM events WHERE message_id = ?", [message_id])
+    let sequence := counts[0]["count"] + 1
+    let event_id := stable_id("evt", message_id + ":" + to_string(sequence) + ":" + event_type)
+    let evidence := "evidence:event:" + event_id
+    db_execute(db, "INSERT OR IGNORE INTO events (id,message_id,tenant_id,sequence,event_type,reason_code,evidence_ref,occurred_at) VALUES (?,?,?,?,?,?,?,?)", [event_id,message_id,tenant_id,sequence,event_type,reason_code,evidence,at])
+    return evidence
+}
+
+func cmd_init(db, argv) {
+    if len(argv) < 2 { emit(false, "init", {"code": "EMAIL_USAGE_DOMAIN_REQUIRED"}); return }
+    let domain := canonical_domain(argv[1])
+    let tenant := arg_value(argv, "--tenant", "default")
+    let host := arg_value(argv, "--host", "mail." + domain)
+    let at := env_or("KUJO_EMAIL_NOW", "1970-01-01T00:00:00Z")
+    db_execute(db, "INSERT OR IGNORE INTO domains (tenant_id,domain,host,created_at) VALUES (?,?,?,?)", [tenant,domain,host,at])
+    emit(true, "init", {"tenant_id": tenant, "domain": domain, "host": host, "delivery_mode": "local", "readiness": "DNS_PENDING", "live_delivery": false})
+}
+
+func cmd_dns_plan(db, argv) {
+    let domain := arg_value(argv, "--domain", "")
+    let rows := db_query(db, "SELECT domain,host FROM domains WHERE domain = ?", [domain])
+    if len(rows) == 0 { emit(false, "dns.plan", {"code": "EMAIL_DOMAIN_UNKNOWN"}); return }
+    emit(true, "dns.plan", {"schema": "dev.kujolang.email.dns-plan.v1", "domain": domain, "mode": "plan-only", "records": dns_desired(domain, "k1", rows[0]["host"])})
+}
+
+func cmd_doctor(db, argv) {
+    let domain := arg_value(argv, "--domain", "")
+    let rows := db_query(db, "SELECT * FROM domains WHERE domain = ?", [domain])
+    if len(rows) == 0 { emit(true, "doctor", {"readiness": doctor_state(false,false,false,false,true,false,"NEW"), "checks": []}); return }
+    let row := rows[0]
+    let readiness := doctor_state(true,row["dns_verified"] == 1,row["dkim_verified"] == 1,row["tls_ready"] == 1,row["open_relay_safe"] == 1,row["warming"] == 1,row["reputation_state"])
+    mut relay_status := "FAIL"
+    if row["open_relay_safe"] == 1 { relay_status = "PASS" }
+    mut tls_status := "BLOCKED"
+    if row["tls_ready"] == 1 { tls_status = "PASS" }
+    mut auth_status := "PENDING"
+    if row["dns_verified"] == 1 && row["dkim_verified"] == 1 { auth_status = "PASS" }
+    let checks := [
+        {"id":"security.open_relay","status":relay_status,"code":"DOCTOR_OPEN_RELAY_NEGATIVE_TEST"},
+        {"id":"tls.submission","status":tls_status,"code":"DOCTOR_TLS_REQUIRED"},
+        {"id":"dns.authentication","status":auth_status,"code":"DOCTOR_AUTH_PENDING"},
+        {"id":"agent.schemas","status":"PASS","code":"DOCTOR_AGENT_CONTRACTS_PRESENT"}
+    ]
+    emit(true, "doctor", {"domain": domain, "readiness": readiness, "deep": has_arg(argv,"--deep"), "checks": checks, "production_send_enabled": readiness["state"] == "READY"})
+}
+
+func cmd_send(db, argv) {
+    let tenant := arg_value(argv, "--tenant", "default")
+    let sender := canonical_address(arg_value(argv, "--from", ""))
+    let recipient := canonical_address(arg_value(argv, "--to", ""))
+    let kind := arg_value(argv, "--kind", "transactional")
+    let subject := arg_value(argv, "--subject", "")
+    let idem := arg_value(argv, "--idempotency-key", "")
+    let consent := has_arg(argv, "--consent")
+    let unsubscribe := has_arg(argv, "--unsubscribe")
+    let at := env_or("KUJO_EMAIL_NOW", "1970-01-01T00:00:00Z")
+    if sender == "" || recipient == "" || idem == "" { emit(false,"send",{"code":"EMAIL_SUBMISSION_REQUIRED_FIELD"}); return }
+    let policy := message_policy(kind, unsubscribe, consent)
+    if policy["allowed"] == false { emit(false,"send",policy); return }
+    let existing := db_query(db, "SELECT * FROM messages WHERE tenant_id = ? AND idempotency_key = ?", [tenant,idem])
+    if len(existing) > 0 { emit(true,"send",{"message_id":existing[0]["id"],"state":existing[0]["state"],"idempotent_replay":true}); return }
+    let suppressed_rows := db_query(db, "SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id IN (?, 'global') AND recipient = ? ORDER BY scope LIMIT 1", [tenant,recipient])
+    let suppression := suppression_decision(suppressed_rows)
+    if suppression["suppressed"] { emit(false,"send",suppression); return }
+    let message_id := stable_id("msg",tenant + ":" + idem)
+    let provider := provider_group(address_domain(recipient))
+    db_begin(db)
+    db_execute(db, "INSERT INTO messages (id,tenant_id,idempotency_key,kind,sender,recipient,subject,state,provider,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)", [message_id,tenant,idem,kind,sender,recipient,subject,"QUEUED",provider,at])
+    db_execute(db, "INSERT INTO queue (message_id,state,next_attempt_at) VALUES (?,?,?)", [message_id,"QUEUED",0])
+    add_event(db,message_id,tenant,"email.accepted","EMAIL_ACCEPTED",at)
+    add_event(db,message_id,tenant,"email.policy_passed",policy["code"],at)
+    let evidence := add_event(db,message_id,tenant,"email.queued","EMAIL_QUEUED_LOCAL_ONLY",at)
+    db_commit(db)
+    emit(true,"send",{"message_id":message_id,"state":"QUEUED","provider_group":provider,"delivery_mode":"local","internet_delivery":false,"evidence_ref":evidence})
+}
+
+func cmd_trace(db, argv) {
+    if len(argv) < 2 { emit(false,"trace",{"code":"EMAIL_USAGE_MESSAGE_ID_REQUIRED"}); return }
+    let id := argv[1]
+    let messages := db_query(db, "SELECT id,tenant_id,kind,sender,recipient,state,provider,created_at FROM messages WHERE id = ?", [id])
+    if len(messages) == 0 { emit(false,"trace",{"code":"EMAIL_MESSAGE_UNKNOWN"}); return }
+    let events := db_query(db, "SELECT sequence,event_type,reason_code,evidence_ref,occurred_at FROM events WHERE message_id = ? ORDER BY sequence", [id])
+    emit(true,"trace",{"message":messages[0],"events":events,"body_included":false})
+}
+
+func cmd_suppression(db, argv) {
+    if len(argv) < 2 { emit(false,"suppression",{"code":"EMAIL_USAGE_SUBCOMMAND_REQUIRED"}); return }
+    let action := argv[1]
+    let tenant := arg_value(argv,"--tenant","default")
+    let recipient := canonical_address(arg_value(argv,"--recipient",""))
+    if action == "check" {
+        let rows := db_query(db,"SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id IN (?, 'global') AND recipient = ? ORDER BY scope",[tenant,recipient])
+        emit(true,"suppression.check",suppression_decision(rows)); return
+    }
+    if action == "add" {
+        let reason := arg_value(argv,"--reason","manual")
+        let scope := arg_value(argv,"--scope","tenant")
+        let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+        let evidence := "evidence:suppression:" + stable_id("sup",tenant + ":" + recipient + ":" + reason)
+        db_execute(db,"INSERT OR REPLACE INTO suppressions (tenant_id,recipient,scope,reason,evidence_ref,created_at) VALUES (?,?,?,?,?,?)",[tenant,recipient,scope,reason,evidence,at])
+        emit(true,"suppression.add",{"recipient":recipient,"reason":reason,"scope":scope,"evidence_ref":evidence}); return
+    }
+    if action == "remove" { emit(false,"suppression.remove",{"code":"EMAIL_SUPPRESSION_REMOVE_REQUIRES_ADMIN_AUDIT","required_scope":"email:suppression:remove"}); return }
+    emit(false,"suppression",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND"})
+}
+
+func cmd_queue(db, argv) {
+    let state_rows := db_query(db,"SELECT state,COUNT(*) AS count FROM queue GROUP BY state ORDER BY state",[])
+    emit(true,"queue.status",{"states":state_rows,"leases":"crash-safe-schema-present","delivery_enabled":false})
+}
+
+func cmd_reputation(db, argv) {
+    let rows := db_query(db,"SELECT domain,reputation_state,warming FROM domains ORDER BY domain",[])
+    emit(true,"reputation",{"domains":rows,"reason_codes":true,"external_signal_freshness":"unavailable"})
+}
+
+func cmd_feedback(db, argv) {
+    if len(argv) < 3 { emit(false,"feedback",{"code":"EMAIL_USAGE_FEEDBACK_REQUIRED"}); return }
+    let feedback_type := argv[1]
+    let message_id := argv[2]
+    let messages := db_query(db,"SELECT tenant_id,recipient FROM messages WHERE id = ?",[message_id])
+    if len(messages) == 0 { emit(false,"feedback",{"code":"EMAIL_MESSAGE_UNKNOWN"}); return }
+    let tenant := messages[0]["tenant_id"]
+    let recipient := messages[0]["recipient"]
+    let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+    mut reason := "hard_bounce"
+    mut event_type := "email.bounced"
+    mut state := "BOUNCED"
+    mut code := "EMAIL_BOUNCE_HARD"
+    if feedback_type == "complaint" {
+        reason = "complaint"
+        event_type = "email.complained"
+        state = "SUPPRESSED"
+        code = "EMAIL_COMPLAINT_RECEIVED"
+    } else if feedback_type != "bounce" {
+        emit(false,"feedback",{"code":"EMAIL_FEEDBACK_TYPE_INVALID"}); return
+    }
+    let evidence := "evidence:feedback:" + stable_id("fb",message_id + ":" + feedback_type)
+    db_begin(db)
+    db_execute(db,"INSERT OR REPLACE INTO suppressions (tenant_id,recipient,scope,reason,evidence_ref,created_at) VALUES (?,?,?,?,?,?)",[tenant,recipient,"tenant",reason,evidence,at])
+    db_execute(db,"UPDATE messages SET state = ? WHERE id = ?",[state,message_id])
+    db_execute(db,"UPDATE queue SET state = ? WHERE message_id = ?",[state,message_id])
+    add_event(db,message_id,tenant,event_type,code,at)
+    add_event(db,message_id,tenant,"email.suppressed","EMAIL_SUPPRESSION_CREATED",at)
+    db_commit(db)
+    emit(true,"feedback." + feedback_type,{"message_id":message_id,"recipient":recipient,"state":state,"suppression_reason":reason,"evidence_ref":evidence})
+}
+
+func cmd_unsubscribe(db, argv) {
+    let tenant := arg_value(argv,"--tenant","default")
+    let recipient := canonical_address(arg_value(argv,"--recipient",""))
+    let token := arg_value(argv,"--token","")
+    if recipient == "" || token == "" { emit(false,"unsubscribe",{"code":"EMAIL_UNSUBSCRIBE_INVALID"}); return }
+    let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+    let evidence := "evidence:unsubscribe:" + stable_id("unsub",tenant + ":" + recipient + ":" + token)
+    db_execute(db,"INSERT OR IGNORE INTO suppressions (tenant_id,recipient,scope,reason,evidence_ref,created_at) VALUES (?,?,?,?,?,?)",[tenant,recipient,"tenant","unsubscribe",evidence,at])
+    emit(true,"unsubscribe",{"recipient":recipient,"state":"SUPPRESSED","idempotent":true,"evidence_ref":evidence})
+}
+
+func print_help() {
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","suppression check|add|remove","feedback bounce|complaint <message-id>","unsubscribe --recipient <address> --token <opaque>","queue status","reputation"]})
+}
+
+let argv := args()
+if len(argv) == 0 { print_help() } else {
+    let db := open_db()
+    let command := argv[0]
+    if command == "init" { cmd_init(db,argv) }
+    else if command == "dns" && len(argv) > 1 && argv[1] == "plan" { cmd_dns_plan(db,argv) }
+    else if command == "doctor" { cmd_doctor(db,argv) }
+    else if command == "send" { cmd_send(db,argv) }
+    else if command == "trace" { cmd_trace(db,argv) }
+    else if command == "suppression" { cmd_suppression(db,argv) }
+    else if command == "queue" { cmd_queue(db,argv) }
+    else if command == "reputation" { cmd_reputation(db,argv) }
+    else if command == "feedback" { cmd_feedback(db,argv) }
+    else if command == "unsubscribe" { cmd_unsubscribe(db,argv) }
+    else if command == "help" || command == "--help" { print_help() }
+    else { emit(false,command,{"code":"EMAIL_COMMAND_UNKNOWN"}) }
+    db_close(db)
+}

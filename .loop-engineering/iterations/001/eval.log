@@ -1,0 +1,25 @@
+
+## gate: kujo_check
+$ make check
+/Users/robertdevore/.local/bin/kujo check src/core.kujo
+check passed: src/core.kujo
+/Users/robertdevore/.local/bin/kujo check src/main.kujo
+check passed: src/main.kujo
+/Users/robertdevore/.local/bin/kujo check tests/core_test.kujo
+check passed: tests/core_test.kujo
+gate kujo_check: pass
+
+## gate: kujo_tests
+$ make test
+/Users/robertdevore/.local/bin/kujo run tests/core_test.kujo
+core tests: 12 passed
+gate kujo_tests: pass
+
+## gate: packwrite_validate
+$ KUJO=/Users/robertdevore/.local/bin/kujo /Users/robertdevore/.local/bin/packwrite validate
+Validation passed (0 warnings) for agent/
+gate packwrite_validate: pass
+
+## gate: diff_check
+$ git diff --check
+gate diff_check: pass

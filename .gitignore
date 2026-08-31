@@ -1,0 +1,9 @@
+.email/
+.eval-results/
+.muzzle/runs/
+.runledger/
+.packwrite-fake-response.json
+*.db
+*.db-shm
+*.db-wal
+

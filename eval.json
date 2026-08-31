@@ -17,6 +17,7 @@
     {"name":"TLS report schema exists","check":"file_exists","params":{"path":"schemas/tls-report.schema.json"}},
     {"name":"MTA-STS schema exists","check":"file_exists","params":{"path":"schemas/mta-sts.schema.json"}},
     {"name":"Audit record schema exists","check":"file_exists","params":{"path":"schemas/audit-record.schema.json"}},
+    {"name":"Webhook schemas exist","check":"command_succeeds","params":{"command":"test -f schemas/webhook.schema.json && test -f schemas/webhook-delivery.schema.json"}},
     {"name":"SPF analysis schema exists","check":"file_exists","params":{"path":"schemas/spf-analysis.schema.json"}},
     {"name":"DMARC analysis schema exists","check":"file_exists","params":{"path":"schemas/dmarc-analysis.schema.json"}},
     {"name":"Unsubscribe schema exists","check":"file_exists","params":{"path":"schemas/unsubscribe.schema.json"}},
@@ -41,6 +42,7 @@
     {"name":"One-click unsubscribe contract","check":"command_succeeds","params":{"command":"../kujo/target/debug/kujo run tests/unsubscribe_test.kujo"},"timeout_seconds":120},
     {"name":"Inbound SMTP interoperability","check":"command_succeeds","params":{"command":"KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_smtp_interop.sh"},"timeout_seconds":120},
     {"name":"Authenticated SMTP submission interoperability","check":"command_succeeds","params":{"command":"KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_submission_interop.sh"},"timeout_seconds":120},
-    {"name":"Reputation Guard, warmup and IP pools","check":"command_succeeds","params":{"command":"../kujo/target/debug/kujo run tests/reputation_test.kujo"},"timeout_seconds":120}
+    {"name":"Reputation Guard, warmup and IP pools","check":"command_succeeds","params":{"command":"../kujo/target/debug/kujo run tests/reputation_test.kujo"},"timeout_seconds":120},
+    {"name":"Signed bounded webhook routing","check":"command_succeeds","params":{"command":"../kujo/target/debug/kujo run tests/webhook_test.kujo && KUJO_BIN=../kujo/target/debug/kujo bash tests/webhook_integration.sh"},"timeout_seconds":180}
   ]
 }

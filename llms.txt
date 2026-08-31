@@ -5,8 +5,8 @@ Agent pack: agent/MASTER.md and agent/TODO.md
 Architecture: docs/ARCHITECTURE.md
 Security: docs/SECURITY.md
 Contracts: openapi/email-v1.yaml and schemas/
+Webhook contract: src/webhook.kujo, schemas/webhook.schema.json, and schemas/webhook-delivery.schema.json
 Current readiness: docs/PRODUCTION_READINESS.md
 Traceability: docs/TRACEABILITY.md
 
 Never infer production readiness from planned contracts. Local delivery is intentionally disabled.
-

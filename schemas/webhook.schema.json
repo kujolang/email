@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/webhook-v1.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "tenant_id", "name", "url", "event_types", "fingerprint", "state", "fixture_loopback", "created_at", "updated_at", "secret_included"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^em_wh_"},
+    "tenant_id": {"type": "string", "minLength": 1},
+    "name": {"type": "string", "minLength": 1, "maxLength": 100},
+    "url": {"type": "string", "format": "uri", "maxLength": 2048},
+    "event_types": {"type": "array", "minItems": 1, "maxItems": 32, "uniqueItems": true, "items": {"type": "string", "pattern": "^email\\."}},
+    "fingerprint": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "state": {"enum": ["ACTIVE", "PAUSED", "REVOKED"]},
+    "fixture_loopback": {"type": "boolean"},
+    "created_at": {"type": "string", "format": "date-time"},
+    "updated_at": {"type": "string", "format": "date-time"},
+    "secret_included": {"const": false}
+  }
+}

@@ -162,6 +162,16 @@ func smtp_server_add_event(db, message_id, tenant, sequence, event_type, reason_
     let event_id := stable_id("evt",message_id + ":" + to_string(sequence) + ":" + event_type)
     let evidence := "evidence:event:" + event_id
     db_execute(db,"INSERT OR IGNORE INTO events (id,message_id,tenant_id,sequence,event_type,reason_code,evidence_ref,occurred_at) VALUES (?,?,?,?,?,?,?,?)",[event_id,message_id,tenant,sequence,event_type,reason_code,evidence,at])
+    let hooks := db_query(db,"SELECT id,event_types_json FROM webhooks WHERE tenant_id=? AND state='ACTIVE' ORDER BY id",[tenant])
+    mut routed_types := []
+    mut delivery_id := ""
+    for hook in hooks {
+        routed_types = parse_json(hook["event_types_json"])
+        if contains(routed_types,event_type) {
+            delivery_id = stable_id("whd",hook["id"] + ":" + event_id)
+            db_execute(db,"INSERT OR IGNORE INTO webhook_deliveries (id,webhook_id,event_id,tenant_id,state,next_attempt_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)",[delivery_id,hook["id"],event_id,tenant,"PENDING",0,at,at])
+        }
+    }
     return evidence
 }
 

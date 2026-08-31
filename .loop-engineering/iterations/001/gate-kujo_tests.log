@@ -45,3 +45,7 @@ SDK client contract tests: 41 passed
 MTA-STS tests: 10 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/mta_sts_integration.sh
 MTA-STS integration tests: 12 passed
+../kujo/target/debug/kujo run tests/webhook_test.kujo
+webhook tests: 22 passed
+KUJO_BIN=../kujo/target/debug/kujo bash tests/webhook_integration.sh
+webhook integration tests: 32 passed

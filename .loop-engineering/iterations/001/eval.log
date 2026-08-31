@@ -25,6 +25,9 @@ check passed: src/tls_report.kujo
 ../kujo/target/debug/kujo check src/mta_sts.kujo
 Compiler optimization: 0 constants folded, 14 dead instructions removed, 0 peephole optimizations
 check passed: src/mta_sts.kujo
+../kujo/target/debug/kujo check src/webhook.kujo
+Compiler optimization: 0 constants folded, 34 dead instructions removed, 0 peephole optimizations
+check passed: src/webhook.kujo
 ../kujo/target/debug/kujo check src/auth_policy.kujo
 Compiler optimization: 0 constants folded, 118 dead instructions removed, 0 peephole optimizations
 check passed: src/auth_policy.kujo
@@ -75,6 +78,8 @@ check passed: tests/sdk_kujo_test.kujo
 check passed: tests/sdk_kujo_live.kujo
 ../kujo/target/debug/kujo check tests/mta_sts_test.kujo
 check passed: tests/mta_sts_test.kujo
+../kujo/target/debug/kujo check tests/webhook_test.kujo
+check passed: tests/webhook_test.kujo
 gate kujo_check: pass
 
 ## gate: kujo_tests
@@ -126,6 +131,10 @@ SDK client contract tests: 41 passed
 MTA-STS tests: 10 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/mta_sts_integration.sh
 MTA-STS integration tests: 12 passed
+../kujo/target/debug/kujo run tests/webhook_test.kujo
+webhook tests: 22 passed
+KUJO_BIN=../kujo/target/debug/kujo bash tests/webhook_integration.sh
+webhook integration tests: 32 passed
 gate kujo_tests: pass
 
 ## gate: packwrite_validate

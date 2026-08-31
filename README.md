@@ -17,6 +17,7 @@ export KUJO_EMAIL_NOW=2026-08-31T00:00:00Z
 ./bin/kujo-email doctor --domain example.com --deep
 ./bin/kujo-email send --from billing@example.com --to customer@example.net --kind transactional --subject Receipt --idempotency-key order-123
 ./bin/kujo-email credential create --name local-api --scopes email:send:transactional,email:message:read-own --secret-output-file .email/local-api.secret --apply
+./bin/kujo-email webhook add --name inbound-app --url https://app.example.net/email/inbound --events email.inbound_parsed --secret-output-file .email/inbound-app.secret --apply
 ./bin/kujo-email server start --host 127.0.0.1 --port 8080
 ```
 
@@ -26,6 +27,8 @@ The canonical ecosystem diagnostics namespace is `kujo doctor email`; current pr
 
 The fixture-gated `server smtp-submission` profile provides real STARTTLS plus AUTH PLAIN/LOGIN interoperability on loopback. It authenticates the same scoped, revocable credentials as the HTTP API, requires `email:send:transactional`, binds the envelope sender to the credential tenant, applies suppression before queue insertion, and currently accepts one `text/plain` recipient per transaction. It remains a serial local evidence profile, not a public submission service.
 
-Live DNS, TLS, bounded HTTP handling, socket metadata/timeouts and strict base64-to-UTF-8 credential decoding require Kujo core commits `5d9fdc2`, `32df023`, `7e3cd9d`, `bd1fdd0` and `d7c7db2`, or a later release containing them. DKIM rotation creates a 2048-bit RSA key in a mode-0600 private file and returns only its public DNS plan/fingerprint; verification must pass before activation, prior active selectors enter a grace state, and retirement requires an audit reason. DNS verification is read-only. Host checking performs a verified implicit-TLS handshake and records only public negotiation metadata and certificate fingerprints.
+Tenant events can be routed through durable signed webhooks. Creation uses plan/apply and a mode-0600 secret file; deliveries carry a canonical body-free event, timestamp, idempotency key and HMAC signature. Worker leases, deterministic retries and dead-letter state are persistent. Production destinations require HTTPS, pinned public DNS answers, no redirects and a 64 KiB response ceiling. The current dispatcher is operator-invoked and not yet a supervised production worker.
+
+Live DNS, TLS, bounded HTTP handling, socket metadata/timeouts, strict base64-to-UTF-8 credential decoding and SSRF-safe callback delivery require Kujo core commits `5d9fdc2`, `32df023`, `7e3cd9d`, `bd1fdd0`, `d7c7db2`, `64b3342` and `768e09d`, or a later release containing them. DKIM rotation creates a 2048-bit RSA key in a mode-0600 private file and returns only its public DNS plan/fingerprint; verification must pass before activation, prior active selectors enter a grace state, and retirement requires an audit reason. DNS verification is read-only. Host checking performs a verified implicit-TLS handshake and records only public negotiation metadata and certificate fingerprints.
 
 See [production readiness](docs/PRODUCTION_READINESS.md), [architecture](docs/ARCHITECTURE.md), [security](docs/SECURITY.md), [SDK reference](docs/SDK.md), and [traceability](docs/TRACEABILITY.md).

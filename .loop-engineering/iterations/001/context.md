@@ -1,14 +1,25 @@
 # Context
 
-- objective: Implement and evidence scoped, tenant-bound suppression removal with immutable audit reason records and idempotent replay.
-- git_head: b7e15f4
+- objective: Implement and evidence durable tenant-bound signed webhook routing with replay protection, deterministic retries, dead-letter state, inbound SMTP routing, and SSRF/DNS-rebinding/redirect controls.
+- git_head: d8b3bbf
 - changed_files:
   - .loop-engineering/loop.yml
+  - .muzzle/workflows/verify.sh
+  - AGENTS.md
+  - Makefile
+  - README.md
+  - docs/ARCHITECTURE.md
   - docs/IMPLEMENTATION_REPORT.md
+  - docs/KUJO_CAPABILITY_GAPS.md
+  - docs/OPERATIONS.md
+  - docs/PRODUCTION_READINESS.md
   - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - eval.json
-  - openapi/email-v1.yaml
+  - evidence/INDEX.md
+  - llms.txt
+  - mcp/mcp.manifest.json
+  - schemas/event.schema.json
   - src/main.kujo
-  - tests/api_integration.sh
+  - src/smtp_server.kujo
 - checklist_classification: checklist.tsv

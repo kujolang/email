@@ -1,0 +1,101 @@
+func webhook_error(code) {
+    return {"ok":false,"code":code,"schema":"dev.kujolang.email.webhook.v1"}
+}
+
+func webhook_loopback_authority(authority) {
+    let lower := to_lower(authority)
+    return starts_with(lower,"127.0.0.1:") || starts_with(lower,"localhost:") || starts_with(lower,"[::1]:")
+}
+
+export func webhook_destination(url_input, allow_insecure_loopback) {
+    let url := trim(url_input)
+    if url == "" || len(url) > 2048 || contains(url,"\r") || contains(url,"\n") || contains(url,"\t") || contains(url," ") || contains(url,"\\") || contains(url,"#") || contains(url,"?") || contains(url,"@") {
+        return webhook_error("EMAIL_WEBHOOK_DESTINATION_INVALID")
+    }
+    mut secure := false
+    mut remainder := ""
+    if starts_with(to_lower(url),"https://") { secure = true; remainder = substring(url,8,len(url)) }
+    else if starts_with(to_lower(url),"http://") { remainder = substring(url,7,len(url)) }
+    else { return webhook_error("EMAIL_WEBHOOK_HTTPS_REQUIRED") }
+    if remainder == "" { return webhook_error("EMAIL_WEBHOOK_DESTINATION_INVALID") }
+    let slash := index_of(remainder,"/")
+    mut authority := remainder
+    if slash >= 0 { authority = substring(remainder,0,slash) }
+    if authority == "" || len(authority) > 260 || starts_with(authority,".") || ends_with(authority,".") || contains(authority,"..") {
+        return webhook_error("EMAIL_WEBHOOK_DESTINATION_INVALID")
+    }
+    let fixture_loopback := secure == false && webhook_loopback_authority(authority)
+    if secure == false && (allow_insecure_loopback == false || fixture_loopback == false) {
+        return webhook_error("EMAIL_WEBHOOK_HTTPS_REQUIRED")
+    }
+    return {"ok":true,"code":"EMAIL_WEBHOOK_DESTINATION_READY","schema":"dev.kujolang.email.webhook.v1","url":url,"secure":secure,"fixture_loopback":fixture_loopback,"secret_included":false}
+}
+
+export func webhook_event_types(csv) {
+    let pieces := split(csv,",")
+    mut events := []
+    for piece in pieces {
+        let event_type := trim(piece)
+        if event_type == "" || len(event_type) > 100 || starts_with(event_type,"email.") == false || contains(event_type," ") || contains(event_type,"\r") || contains(event_type,"\n") {
+            return webhook_error("EMAIL_WEBHOOK_EVENT_TYPE_INVALID")
+        }
+        if contains(events,event_type) == false { events = push(events,event_type) }
+    }
+    if len(events) == 0 || len(events) > 32 { return webhook_error("EMAIL_WEBHOOK_EVENT_TYPE_INVALID") }
+    return {"ok":true,"code":"EMAIL_WEBHOOK_EVENT_TYPES_READY","schema":"dev.kujolang.email.webhook.v1","events":sort(events)}
+}
+
+export func webhook_delivery_artifact(secret, delivery_id, event, timestamp_epoch) {
+    if type(secret) != "string" || len(secret) < 32 { return webhook_error("EMAIL_WEBHOOK_SECRET_INVALID") }
+    if delivery_id == "" || timestamp_epoch < 1 || type(event) != "dict" || has_key(event,"id") == false || has_key(event,"tenant_id") == false || has_key(event,"event_type") == false || has_key(event,"occurred_at") == false {
+        return webhook_error("EMAIL_WEBHOOK_EVENT_INVALID")
+    }
+    let body := to_json({
+        "schema":"dev.kujolang.email.event.webhook.v1",
+        "delivery_id":delivery_id,
+        "delivery_timestamp":timestamp_epoch,
+        "event":{
+            "id":event["id"],"tenant_id":event["tenant_id"],"message_id":get(event,"message_id",null),
+            "sequence":get(event,"sequence",0),"type":event["event_type"],"reason_code":get(event,"reason_code",""),
+            "evidence_ref":get(event,"evidence_ref",""),"occurred_at":event["occurred_at"]
+        }
+    })
+    let timestamp := to_string(timestamp_epoch)
+    let material := "v1\n" + timestamp + "\n" + delivery_id + "\n" + sha256(body)
+    let signature := hmac_sha256(secret,material)
+    return {"ok":true,"code":"EMAIL_WEBHOOK_ARTIFACT_READY","schema":"dev.kujolang.email.webhook.v1","body":body,"body_sha256":sha256(body),"timestamp":timestamp,"signature":"v1=" + signature,"signature_material_version":"v1","secret_included":false}
+}
+
+export func webhook_retry_decision(delivery_id, attempt, status_code, now_epoch) {
+    if status_code >= 200 && status_code < 300 {
+        return {"state":"DELIVERED","code":"EMAIL_WEBHOOK_DELIVERED","next_attempt_at":0,"attempt":attempt + 1}
+    }
+    let retryable := status_code == 0 || status_code == 408 || status_code == 425 || status_code == 429 || status_code >= 500
+    if retryable == false {
+        return {"state":"DEAD_LETTER","code":"EMAIL_WEBHOOK_PERMANENT_FAILURE","next_attempt_at":0,"attempt":attempt + 1}
+    }
+    if attempt >= 7 {
+        return {"state":"DEAD_LETTER","code":"EMAIL_WEBHOOK_RETRY_LIMIT","next_attempt_at":0,"attempt":attempt + 1}
+    }
+    let schedule := [30,120,600,1800,7200,21600,43200,86400]
+    let base := schedule[attempt]
+    let hex := substring(sha256(delivery_id + ":" + to_string(attempt) + ":" + to_string(status_code)),0,4)
+    mut jitter := 0
+    mut i := 0
+    while i < len(hex) {
+        jitter = (jitter + index_of("0123456789abcdef",substring(hex,i,i + 1))) % 17
+        i += 1
+    }
+    return {"state":"DEFERRED","code":"EMAIL_WEBHOOK_RETRY_SCHEDULED","delay_seconds":base + jitter,"next_attempt_at":now_epoch + base + jitter,"attempt":attempt + 1}
+}
+
+export func webhook_transport_classify(error_text) {
+    let text := to_lower(to_string(error_text))
+    if contains(text,"outbound destination policy") || contains(text,"requires redirects 'none'") {
+        return {"retryable":false,"code":"EMAIL_WEBHOOK_DESTINATION_POLICY_BLOCKED"}
+    }
+    if contains(text,"unsupported url scheme") || contains(text,"invalid url") || contains(text,"missing a host") {
+        return {"retryable":false,"code":"EMAIL_WEBHOOK_DESTINATION_INVALID"}
+    }
+    return {"retryable":true,"code":"EMAIL_WEBHOOK_TRANSPORT_FAILED"}
+}

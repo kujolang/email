@@ -1,0 +1,35 @@
+from src.webhook import webhook_destination, webhook_event_types, webhook_delivery_artifact, webhook_retry_decision, webhook_transport_classify
+
+let secure := webhook_destination("https://hooks.example.net/inbound",false)
+assert(secure["ok"] && secure["secure"],"HTTPS destination accepted")
+assert(webhook_destination("http://hooks.example.net/inbound",false)["code"] == "EMAIL_WEBHOOK_HTTPS_REQUIRED","HTTP production rejected")
+assert(webhook_destination("http://127.0.0.1:8080/inbound",true)["fixture_loopback"],"loopback fixture accepted")
+assert(webhook_destination("http://169.254.169.254/latest",true)["ok"] == false,"metadata target rejected")
+assert(webhook_destination("https://user@hooks.example.net/inbound",false)["ok"] == false,"userinfo rejected")
+assert(webhook_destination("https://hooks.example.net/inbound?secret=x",false)["ok"] == false,"query rejected")
+assert(webhook_destination("file:///tmp/hook",false)["ok"] == false,"scheme rejected")
+
+let types := webhook_event_types("email.inbound.accepted,email.bounced,email.inbound.accepted")
+assert(types["ok"] && len(types["events"]) == 2,"event types normalized and deduplicated")
+assert(types["events"][0] == "email.bounced","event types sorted")
+assert(webhook_event_types("system.exec")["ok"] == false,"non-email event rejected")
+
+let event := {"id":"evt_1","tenant_id":"tenant-a","message_id":"in_1","sequence":1,"event_type":"email.inbound.accepted","reason_code":"EMAIL_INBOUND_ACCEPTED","evidence_ref":"evidence:event:evt_1","occurred_at":"2026-08-31T00:00:00Z"}
+let artifact_a := webhook_delivery_artifact("0123456789abcdef0123456789abcdef","whd_1",event,1788134400)
+let artifact_b := webhook_delivery_artifact("0123456789abcdef0123456789abcdef","whd_1",event,1788134400)
+assert(artifact_a["ok"],"artifact accepted")
+assert(artifact_a["body"] == artifact_b["body"] && artifact_a["signature"] == artifact_b["signature"],"artifact deterministic")
+assert(starts_with(artifact_a["signature"],"v1="),"signature versioned")
+assert(index_of(artifact_a["body"],"0123456789abcdef0123456789abcdef") < 0,"secret omitted")
+
+assert(webhook_retry_decision("whd_1",0,204,1000)["state"] == "DELIVERED","2xx delivered")
+assert(webhook_retry_decision("whd_1",0,302,1000)["state"] == "DEAD_LETTER","redirect permanent")
+let retry_a := webhook_retry_decision("whd_1",2,503,1000)
+let retry_b := webhook_retry_decision("whd_1",2,503,1000)
+assert(retry_a["state"] == "DEFERRED" && retry_a["next_attempt_at"] == retry_b["next_attempt_at"],"retry deterministic")
+assert(webhook_retry_decision("whd_1",7,503,1000)["state"] == "DEAD_LETTER","retry bounded")
+assert(webhook_retry_decision("whd_1",0,0,1000)["state"] == "DEFERRED","transport error retried")
+assert(webhook_transport_classify("blocked by explicit outbound destination policy")["retryable"] == false,"SSRF policy terminal")
+assert(webhook_transport_classify("HTTP request timed out")["retryable"],"transient transport retried")
+
+print("webhook tests: 22 passed")

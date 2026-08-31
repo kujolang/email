@@ -8,3 +8,4 @@ Canonical diagnostics are `kujo doctor email`; the external project exposes `kuj
 
 Validate with `make check`, `make test`, `make eval`, and `make verify`. Use bounded Loop Engineering iterations and update `evidence/INDEX.md` and `docs/TRACEABILITY.md`.
 
+Webhook production calls must retain `destination_policy: "deny_private"`, DNS pinning, redirect denial and a bounded response. Never weaken these for non-loopback destinations. Fixture HTTP is permitted only behind `KUJO_EMAIL_ALLOW_INSECURE_WEBHOOK_FIXTURE=1`; signatures and secret files remain mandatory.

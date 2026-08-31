@@ -8,6 +8,7 @@ from src.feedback import dsn_parse, arf_parse
 from src.credential_auth import credential_authenticate
 from src.tls_report import tls_report_parse
 from src.mta_sts import mta_sts_policy
+from src.webhook import webhook_destination, webhook_event_types, webhook_delivery_artifact, webhook_retry_decision, webhook_transport_classify
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -62,6 +63,9 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS tls_reports (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, external_report_id TEXT NOT NULL, organization_name TEXT NOT NULL, contact_info TEXT NOT NULL, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL, successful_sessions INTEGER NOT NULL, failed_sessions INTEGER NOT NULL, raw_evidence_ref TEXT NOT NULL, raw_path TEXT NOT NULL, parsed_json TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,external_report_id,starts_at,ends_at))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS tls_report_failures (id TEXT PRIMARY KEY, report_id TEXT NOT NULL, policy_index INTEGER NOT NULL, policy_type TEXT NOT NULL, policy_domain TEXT NOT NULL, result_type TEXT NOT NULL, raw_result_type TEXT NOT NULL, failed_sessions INTEGER NOT NULL, normalized_json TEXT NOT NULL, raw_evidence_ref TEXT NOT NULL, FOREIGN KEY(report_id) REFERENCES tls_reports(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS audit_records (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, actor_credential_id TEXT NOT NULL, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, reason TEXT NOT NULL, evidence_ref TEXT NOT NULL, occurred_at TEXT NOT NULL, FOREIGN KEY(actor_credential_id) REFERENCES api_credentials(id))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS webhooks (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, url TEXT NOT NULL, event_types_json TEXT NOT NULL, secret_path TEXT NOT NULL, fingerprint TEXT NOT NULL, state TEXT NOT NULL, fixture_loopback INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(tenant_id,name))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS webhook_deliveries (id TEXT PRIMARY KEY, webhook_id TEXT NOT NULL, event_id TEXT NOT NULL, tenant_id TEXT NOT NULL, state TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, lease_owner TEXT, lease_until INTEGER, next_attempt_at INTEGER NOT NULL DEFAULT 0, last_status INTEGER NOT NULL DEFAULT 0, last_reason_code TEXT, last_evidence_ref TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(webhook_id,event_id), FOREIGN KEY(webhook_id) REFERENCES webhooks(id), FOREIGN KEY(event_id) REFERENCES events(id))", [])
+    db_execute(db, "CREATE INDEX IF NOT EXISTS webhook_deliveries_due_idx ON webhook_deliveries(state,next_attempt_at,id)", [])
     let message_columns := db_query(db, "PRAGMA table_info(messages)", [])
     mut has_text_body := false
     mut has_wire_hash := false
@@ -99,7 +103,21 @@ func open_db() {
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (10,'authenticated-smtp-submission','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (11,'normalized-tls-reports','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (12,'audited-suppression-removal','1970-01-01T00:00:00Z')", [])
+    db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (13,'signed-webhook-delivery','1970-01-01T00:00:00Z')", [])
     return db
+}
+
+func enqueue_webhooks_for_event(db, event_id, message_id, tenant_id, event_type, at) {
+    let hooks := db_query(db,"SELECT id,event_types_json FROM webhooks WHERE tenant_id=? AND state='ACTIVE' ORDER BY id",[tenant_id])
+    mut routed_types := []
+    mut delivery_id := ""
+    for hook in hooks {
+        routed_types = parse_json(hook["event_types_json"])
+        if contains(routed_types,event_type) {
+            delivery_id = stable_id("whd",hook["id"] + ":" + event_id)
+            db_execute(db,"INSERT OR IGNORE INTO webhook_deliveries (id,webhook_id,event_id,tenant_id,state,next_attempt_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)",[delivery_id,hook["id"],event_id,tenant_id,"PENDING",0,at,at])
+        }
+    }
 }
 
 func add_event(db, message_id, tenant_id, event_type, reason_code, at) {
@@ -108,6 +126,7 @@ func add_event(db, message_id, tenant_id, event_type, reason_code, at) {
     let event_id := stable_id("evt", message_id + ":" + to_string(sequence) + ":" + event_type)
     let evidence := "evidence:event:" + event_id
     db_execute(db, "INSERT OR IGNORE INTO events (id,message_id,tenant_id,sequence,event_type,reason_code,evidence_ref,occurred_at) VALUES (?,?,?,?,?,?,?,?)", [event_id,message_id,tenant_id,sequence,event_type,reason_code,evidence,at])
+    enqueue_webhooks_for_event(db,event_id,message_id,tenant_id,event_type,at)
     return evidence
 }
 
@@ -938,6 +957,114 @@ func cmd_credential(db, argv) {
     emit(false,"credential",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND"})
 }
 
+func cmd_webhook(db, argv) {
+    if len(argv) < 2 { emit(false,"webhook",{"code":"EMAIL_USAGE_SUBCOMMAND_REQUIRED"}); return }
+    let action := argv[1]
+    let tenant := arg_value(argv,"--tenant","default")
+    let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+    if action == "list" {
+        let rows := db_query(db,"SELECT id,name,url,event_types_json,fingerprint,state,fixture_loopback,created_at,updated_at FROM webhooks WHERE tenant_id=? ORDER BY name,id",[tenant])
+        mut hooks := []
+        for row in rows {
+            hooks = push(hooks,{"id":row["id"],"name":row["name"],"url":row["url"],"event_types":parse_json(row["event_types_json"]),"fingerprint":row["fingerprint"],"state":row["state"],"fixture_loopback":row["fixture_loopback"] == 1,"created_at":row["created_at"],"updated_at":row["updated_at"],"secret_included":false})
+        }
+        emit(true,"webhook.list",{"tenant_id":tenant,"webhooks":hooks,"secret_material_included":false}); return
+    }
+    if action == "add" {
+        let name := trim(arg_value(argv,"--name",""))
+        let url := arg_value(argv,"--url","")
+        let event_types := webhook_event_types(arg_value(argv,"--events","email.inbound_parsed"))
+        let allow_fixture := env_or("KUJO_EMAIL_ALLOW_INSECURE_WEBHOOK_FIXTURE","0") == "1"
+        let destination := webhook_destination(url,allow_fixture)
+        let secret_path := arg_value(argv,"--secret-output-file","")
+        if name == "" || len(name) > 100 || contains(name,"\r") || contains(name,"\n") { emit(false,"webhook.add",{"code":"EMAIL_WEBHOOK_NAME_INVALID"}); return }
+        if destination["ok"] == false { emit(false,"webhook.add",destination); return }
+        if event_types["ok"] == false { emit(false,"webhook.add",event_types); return }
+        let tenant_rows := db_query(db,"SELECT COUNT(*) AS count FROM domains WHERE tenant_id=?",[tenant])
+        if tenant_rows[0]["count"] == 0 { emit(false,"webhook.add",{"code":"EMAIL_TENANT_UNKNOWN"}); return }
+        let existing := db_query(db,"SELECT id FROM webhooks WHERE tenant_id=? AND name=?",[tenant,name])
+        if len(existing) > 0 { emit(false,"webhook.add",{"code":"EMAIL_WEBHOOK_NAME_EXISTS","webhook_id":existing[0]["id"]}); return }
+        let plan := {"tenant_id":tenant,"name":name,"url":destination["url"],"event_types":event_types["events"],"fixture_loopback":destination["fixture_loopback"],"secret_destination":"private-file","secret_material_included":false}
+        if has_arg(argv,"--apply") == false { emit(true,"webhook.add.plan",plan); return }
+        if secret_path == "" { emit(false,"webhook.add",{"code":"EMAIL_WEBHOOK_PRIVATE_OUTPUT_REQUIRED"}); return }
+        let webhook_id := "em_wh_" + random_id(24)
+        let secret := "whsec_" + random_id(64)
+        let receipt := io_write_private_file(secret_path,secret + "\n",384)
+        if type(receipt) == "error" { emit(false,"webhook.add",{"code":"EMAIL_WEBHOOK_PRIVATE_OUTPUT_FAILED"}); return }
+        let fingerprint := sha256(secret)
+        db_execute(db,"INSERT INTO webhooks (id,tenant_id,name,url,event_types_json,secret_path,fingerprint,state,fixture_loopback,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",[webhook_id,tenant,name,destination["url"],to_json(event_types["events"]),secret_path,fingerprint,"ACTIVE",destination["fixture_loopback"],at,at])
+        add_event(db,webhook_id,tenant,"email.webhook_added","EMAIL_WEBHOOK_ADDED",at)
+        emit(true,"webhook.add",{"webhook_id":webhook_id,"tenant_id":tenant,"name":name,"url":destination["url"],"event_types":event_types["events"],"fingerprint":fingerprint,"fixture_loopback":destination["fixture_loopback"],"secret_written":true,"secret_material_included":false}); return
+    }
+    if action == "deliveries" {
+        let rows := db_query(db,"SELECT d.id,d.webhook_id,d.event_id,d.state,d.attempt,d.lease_owner,d.lease_until,d.next_attempt_at,d.last_status,d.last_reason_code,d.last_evidence_ref,d.created_at,d.updated_at FROM webhook_deliveries d WHERE d.tenant_id=? ORDER BY d.created_at,d.id",[tenant])
+        emit(true,"webhook.deliveries",{"tenant_id":tenant,"deliveries":rows,"response_body_included":false}); return
+    }
+    if action == "deliver" {
+        let delivery_id := arg_value(argv,"--id","")
+        let worker := trim(arg_value(argv,"--worker",""))
+        let now_epoch := parse_int(arg_value(argv,"--now-epoch","0"))
+        let lease_seconds := parse_int(arg_value(argv,"--lease-seconds","60"))
+        if delivery_id == "" || worker == "" || now_epoch < 1 || lease_seconds < 5 || lease_seconds > 300 { emit(false,"webhook.deliver",{"code":"EMAIL_WEBHOOK_LEASE_INVALID"}); return }
+        let current := db_query(db,"SELECT state FROM webhook_deliveries WHERE id=? AND tenant_id=?",[delivery_id,tenant])
+        if len(current) == 0 { emit(false,"webhook.deliver",{"code":"EMAIL_WEBHOOK_DELIVERY_UNKNOWN"}); return }
+        if current[0]["state"] == "DELIVERED" || current[0]["state"] == "DEAD_LETTER" { emit(true,"webhook.deliver",{"delivery_id":delivery_id,"state":current[0]["state"],"idempotent_replay":true,"request_sent":false}); return }
+        let leased := db_query(db,"UPDATE webhook_deliveries SET state='SENDING',lease_owner=?,lease_until=?,updated_at=? WHERE id=? AND tenant_id=? AND next_attempt_at<=? AND ((state IN ('PENDING','DEFERRED')) OR (state='SENDING' AND lease_until<=?)) RETURNING id,webhook_id,event_id,tenant_id,state,attempt,lease_owner,lease_until",[worker,now_epoch + lease_seconds,at,delivery_id,tenant,now_epoch,now_epoch])
+        if len(leased) == 0 { emit(false,"webhook.deliver",{"code":"EMAIL_WEBHOOK_LEASE_UNAVAILABLE"}); return }
+        let joined := db_query(db,"SELECT d.id,d.webhook_id,d.attempt,w.url,w.secret_path,w.fingerprint,w.fixture_loopback,e.id AS event_id,e.message_id,e.tenant_id,e.sequence,e.event_type,e.reason_code,e.evidence_ref,e.occurred_at FROM webhook_deliveries d JOIN webhooks w ON w.id=d.webhook_id JOIN events e ON e.id=d.event_id WHERE d.id=? AND w.state='ACTIVE'",[delivery_id])
+        if len(joined) != 1 {
+            db_execute(db,"UPDATE webhook_deliveries SET state='DEAD_LETTER',lease_owner=NULL,lease_until=NULL,last_reason_code='EMAIL_WEBHOOK_CONFIGURATION_MISSING',updated_at=? WHERE id=? AND lease_owner=?",[at,delivery_id,worker])
+            emit(false,"webhook.deliver",{"code":"EMAIL_WEBHOOK_CONFIGURATION_MISSING","state":"DEAD_LETTER"}); return
+        }
+        let row := joined[0]
+        let secret_path := row["secret_path"]
+        if path_exists(secret_path) == false || path_is_symlink(secret_path) || file_size(secret_path) > 4096 {
+            db_execute(db,"UPDATE webhook_deliveries SET state='DEAD_LETTER',lease_owner=NULL,lease_until=NULL,last_reason_code='EMAIL_WEBHOOK_SECRET_UNAVAILABLE',updated_at=? WHERE id=? AND lease_owner=?",[at,delivery_id,worker])
+            emit(false,"webhook.deliver",{"code":"EMAIL_WEBHOOK_SECRET_UNAVAILABLE","state":"DEAD_LETTER"}); return
+        }
+        mut secret := ""
+        try { secret = trim(read_file(secret_path)) }
+        except error {
+            db_execute(db,"UPDATE webhook_deliveries SET state='DEAD_LETTER',lease_owner=NULL,lease_until=NULL,last_reason_code='EMAIL_WEBHOOK_SECRET_UNAVAILABLE',updated_at=? WHERE id=? AND lease_owner=?",[at,delivery_id,worker])
+            emit(false,"webhook.deliver",{"code":"EMAIL_WEBHOOK_SECRET_UNAVAILABLE","state":"DEAD_LETTER"}); return
+        }
+        if sha256(secret) != row["fingerprint"] {
+            db_execute(db,"UPDATE webhook_deliveries SET state='DEAD_LETTER',lease_owner=NULL,lease_until=NULL,last_reason_code='EMAIL_WEBHOOK_SECRET_MISMATCH',updated_at=? WHERE id=? AND lease_owner=?",[at,delivery_id,worker])
+            emit(false,"webhook.deliver",{"code":"EMAIL_WEBHOOK_SECRET_MISMATCH","state":"DEAD_LETTER"}); return
+        }
+        let artifact := webhook_delivery_artifact(secret,delivery_id,row,now_epoch)
+        if artifact["ok"] == false {
+            db_execute(db,"UPDATE webhook_deliveries SET state='DEAD_LETTER',lease_owner=NULL,lease_until=NULL,last_reason_code=?,updated_at=? WHERE id=? AND lease_owner=?",[artifact["code"],at,delivery_id,worker])
+            emit(false,"webhook.deliver",artifact); return
+        }
+        let headers := {
+            "Content-Type":"application/json","User-Agent":"Kujo-Email-Webhooks/1",
+            "X-Kujo-Webhook-Id":row["webhook_id"],"X-Kujo-Webhook-Delivery":delivery_id,
+            "X-Kujo-Webhook-Event":row["event_id"],"X-Kujo-Webhook-Timestamp":artifact["timestamp"],
+            "X-Kujo-Webhook-Signature":artifact["signature"],"Idempotency-Key":delivery_id
+        }
+        mut options := {"method":"POST","timeout":10,"headers":headers,"body":artifact["body"],"pin_dns":true,"redirects":"none","max_response_bytes":65536,"destination_policy":"deny_private"}
+        if row["fixture_loopback"] == 1 && env_or("KUJO_EMAIL_ALLOW_INSECURE_WEBHOOK_FIXTURE","0") == "1" { options["destination_policy"] := "inherit" }
+        mut status := 0
+        mut transport_error := false
+        mut transport := {"retryable":true,"code":"EMAIL_WEBHOOK_TRANSPORT_FAILED"}
+        try {
+            let result := http_request(row["url"],options)
+            match result {
+                case Ok(response): { status = response["status"] }
+                case Err(error): { transport_error = true; transport = webhook_transport_classify(error) }
+            }
+        } except error { transport_error = true; transport = webhook_transport_classify(error) }
+        mut decision := webhook_retry_decision(delivery_id,row["attempt"],status,now_epoch)
+        if transport_error && transport["retryable"] == false { decision = {"state":"DEAD_LETTER","code":transport["code"],"next_attempt_at":0,"attempt":row["attempt"] + 1} }
+        let evidence_id := stable_id("whe",delivery_id + ":" + to_string(row["attempt"]) + ":" + to_string(status) + ":" + decision["code"])
+        let evidence := "evidence:webhook:" + evidence_id
+        db_execute(db,"UPDATE webhook_deliveries SET state=?,attempt=?,lease_owner=NULL,lease_until=NULL,next_attempt_at=?,last_status=?,last_reason_code=?,last_evidence_ref=?,updated_at=? WHERE id=? AND lease_owner=?",[decision["state"],decision["attempt"],decision["next_attempt_at"],status,decision["code"],evidence,at,delivery_id,worker])
+        emit(true,"webhook.deliver",{"delivery_id":delivery_id,"event_id":row["event_id"],"state":decision["state"],"attempt":decision["attempt"],"next_attempt_at":decision["next_attempt_at"],"status":status,"transport_error":transport_error,"reason_code":decision["code"],"evidence_ref":evidence,"request_signed":true,"response_body_included":false,"secret_material_included":false}); return
+    }
+    emit(false,"webhook",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND"})
+}
+
 func api_request_header(req, name) {
     if has_key(req,"headers") == false { return "" }
     let headers := req["headers"]
@@ -1123,7 +1250,7 @@ func cmd_server(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-tls-rpt","queue status|lease|recover|apply-result|deliver-fixture","key list|rotate|verify|activate|retire","credential create|list|revoke","server start","server smtp-inbound|smtp-submission (fixture only)","reputation [evaluate]","warmup status|evaluate","ip-pool list|create|inspect|assign"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-tls-rpt","queue status|lease|recover|apply-result|deliver-fixture","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server smtp-inbound|smtp-submission (fixture only)","reputation [evaluate]","warmup status|evaluate","ip-pool list|create|inspect|assign"]})
 }
 
 let argv := args()
@@ -1147,6 +1274,7 @@ if len(argv) == 0 { print_help() } else {
     else if command == "ip-pool" { cmd_ip_pool(db,argv) }
     else if command == "key" { cmd_key(db,argv) }
     else if command == "credential" { cmd_credential(db,argv) }
+    else if command == "webhook" { cmd_webhook(db,argv) }
     else if command == "server" { cmd_server(db,argv) }
     else if command == "help" || command == "--help" { print_help() }
     else { emit(false,command,{"code":"EMAIL_COMMAND_UNKNOWN"}) }

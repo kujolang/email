@@ -16,7 +16,7 @@ partial
 
 ## Commits
 
-- Loop engineering: Implement and evidence scoped, tenant-bound suppression removal with immutable audit reason records and idempotent replay.
+- Loop engineering: Implement and evidence durable tenant-bound signed webhook routing with replay protection, deterministic retries, dead-letter state, inbound SMTP routing, and SSRF/DNS-rebinding/redirect controls.
 
 ## Remaining
 

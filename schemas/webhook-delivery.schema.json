@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/webhook-delivery-v1.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "webhook_id", "event_id", "tenant_id", "state", "attempt", "next_attempt_at", "last_status", "created_at", "updated_at"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^em_whd_"},
+    "webhook_id": {"type": "string", "pattern": "^em_wh_"},
+    "event_id": {"type": "string", "pattern": "^em_evt_"},
+    "tenant_id": {"type": "string", "minLength": 1},
+    "state": {"enum": ["PENDING", "SENDING", "DEFERRED", "DELIVERED", "DEAD_LETTER"]},
+    "attempt": {"type": "integer", "minimum": 0, "maximum": 8},
+    "lease_owner": {"type": ["string", "null"]},
+    "lease_until": {"type": ["integer", "null"]},
+    "next_attempt_at": {"type": "integer", "minimum": 0},
+    "last_status": {"type": "integer", "minimum": 0, "maximum": 599},
+    "last_reason_code": {"type": ["string", "null"]},
+    "last_evidence_ref": {"type": ["string", "null"]},
+    "created_at": {"type": "string", "format": "date-time"},
+    "updated_at": {"type": "string", "format": "date-time"}
+  }
+}

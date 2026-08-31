@@ -20,4 +20,28 @@ DKIM rotation is `key rotate` -> publish returned TXT plan -> `key verify` -> `k
 
 Credential creation is plan-only until `--apply`; choose a private output path outside version control and ingest the one-time value into a secret manager. Revoke credentials with an audit reason. The built-in HTTP server refuses non-loopback hosts and cleartext Internet exposure. A production deployment must add a separately verified TLS reverse proxy, request/concurrency controls and trusted proxy policy; those gates are not yet complete.
 
+Webhook creation is also plan/apply and writes its signing secret to a private file:
+
+```bash
+./bin/kujo-email webhook add --tenant default --name inbound-app \
+  --url https://app.example.net/email/inbound \
+  --events email.inbound_parsed,email.bounced \
+  --secret-output-file .email/inbound-app.secret
+./bin/kujo-email webhook add --tenant default --name inbound-app \
+  --url https://app.example.net/email/inbound \
+  --events email.inbound_parsed,email.bounced \
+  --secret-output-file .email/inbound-app.secret --apply
+./bin/kujo-email webhook deliveries --tenant default
+./bin/kujo-email webhook deliver --tenant default --id em_whd_... \
+  --worker webhook-worker-1 --now-epoch 1788134400
+```
+
+The receiver verifies `X-Kujo-Webhook-Signature` as HMAC-SHA256 over
+`v1\n<timestamp>\n<delivery-id>\n<SHA-256(body)>`, rejects stale timestamps and
+deduplicates `Idempotency-Key`. A 2xx response completes delivery; 408, 425,
+429, 5xx and transport failures use bounded deterministic retry, while other
+statuses enter `DEAD_LETTER`. Redirects are never followed. Production
+destinations must be HTTPS and cannot resolve to private/link-local addresses.
+The `KUJO_EMAIL_ALLOW_INSECURE_WEBHOOK_FIXTURE=1` loopback mode is test-only.
+
 Back up the SQLite database with a SQLite-consistent snapshot, not a raw copy during writes. Body/blob storage, restore drills, migrations, retention and node draining remain incomplete.

@@ -16,7 +16,7 @@ partial
 
 ## Commits
 
-- Loop engineering: Implement and evidence canonical Kujo, Python, and TypeScript SDK clients for submission and body-free trace contracts.
+- Loop engineering: Implement and independently evidence automatic human-readable unsubscribe body URLs for marketing and subscription mail.
 
 ## Remaining
 

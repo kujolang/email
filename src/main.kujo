@@ -245,8 +245,13 @@ func submit_message(db, tenant, sender_input, recipient_input, kind, subject, te
         )
         if unsubscribe_data["ok"] == false { return {"ok":false,"status":503,"data":{"code":unsubscribe_data["code"],"production_send_blocked":true}} }
     }
+    mut stored_text_body := text_body
+    if bulk {
+        stored_text_body = text_body + "\n\nUnsubscribe: " + unsubscribe_data["url"]
+        if len(stored_text_body) > 7340032 { return {"ok":false,"status":422,"data":{"code":"EMAIL_SUBMISSION_LIMIT_INVALID"}} }
+    }
     db_begin(db)
-    db_execute(db, "INSERT INTO messages (id,tenant_id,idempotency_key,kind,sender,recipient,subject,text_body,ip_pool_id,state,provider,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", [message_id,tenant,idem,kind,sender,recipient,subject,text_body,ip_pool_id,"QUEUED",provider,at])
+    db_execute(db, "INSERT INTO messages (id,tenant_id,idempotency_key,kind,sender,recipient,subject,text_body,ip_pool_id,state,provider,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", [message_id,tenant,idem,kind,sender,recipient,subject,stored_text_body,ip_pool_id,"QUEUED",provider,at])
     db_execute(db, "INSERT INTO queue (message_id,state,next_attempt_at) VALUES (?,?,?)", [message_id,"QUEUED",0])
     if bulk {
         db_execute(db,"INSERT INTO unsubscribe_links (message_id,tenant_id,recipient,token_hash,base_url,created_at) VALUES (?,?,?,?,?,?)",[message_id,tenant,recipient,unsubscribe_data["token_hash"],unsubscribe_data["base_url"],at])
@@ -256,7 +261,7 @@ func submit_message(db, tenant, sender_input, recipient_input, kind, subject, te
     if ip_pool_id != null { add_event(db,message_id,tenant,"email.route_changed","IP_POOL_SELECTED",at) }
     let evidence := add_event(db,message_id,tenant,"email.queued","EMAIL_QUEUED_LOCAL_ONLY",at)
     db_commit(db)
-    return {"ok":true,"status":202,"data":{"message_id":message_id,"state":"QUEUED","provider_group":provider,"ip_pool_id":ip_pool_id,"delivery_mode":"local","internet_delivery":false,"one_click_unsubscribe":bulk,"evidence_ref":evidence}}
+    return {"ok":true,"status":202,"data":{"message_id":message_id,"state":"QUEUED","provider_group":provider,"ip_pool_id":ip_pool_id,"delivery_mode":"local","internet_delivery":false,"one_click_unsubscribe":bulk,"visible_unsubscribe":bulk,"evidence_ref":evidence}}
 }
 
 func cmd_send(db, argv) {

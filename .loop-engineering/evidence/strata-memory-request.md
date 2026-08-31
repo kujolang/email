@@ -2,7 +2,7 @@
 
 Provider: strata
 Mode: consolidate
-Objective: Implement and evidence canonical Kujo, Python, and TypeScript SDK clients for submission and body-free trace contracts.
+Objective: Implement and independently evidence automatic human-readable unsubscribe body URLs for marketing and subscription mail.
 Verdict: partial
 Summary: see /Users/robertdevore/2026/Kujolang/kujo-repos/email/.loop-engineering/SUMMARY.md and /Users/robertdevore/2026/Kujolang/kujo-repos/email/.loop-engineering/ledger.tsv.
 Retrieval tests requested: true

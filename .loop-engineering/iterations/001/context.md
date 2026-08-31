@@ -1,13 +1,15 @@
 # Context
 
-- objective: Implement and evidence canonical Kujo, Python, and TypeScript SDK clients for submission and body-free trace contracts.
-- git_head: efad7e2
+- objective: Implement and independently evidence automatic human-readable unsubscribe body URLs for marketing and subscription mail.
+- git_head: d04e961
 - changed_files:
   - .loop-engineering/loop.yml
-  - Makefile
-  - README.md
   - docs/IMPLEMENTATION_REPORT.md
   - docs/PRODUCTION_READINESS.md
+  - docs/RFC_MATRIX.md
   - docs/TRACEABILITY.md
-  - eval.json
+  - src/main.kujo
+  - tests/api_integration.sh
+  - tests/smtp_fixture.py
+  - tests/smtp_interop.sh
 - checklist_classification: checklist.tsv

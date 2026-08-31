@@ -125,7 +125,11 @@ marketing_status="$(curl --silent --output "${api_dir}/marketing.json" --write-o
   "http://127.0.0.1:${port}/v1/messages")"
 test "${marketing_status}" = "202"
 rg -q '"one_click_unsubscribe":true|"one_click_unsubscribe": true' "${api_dir}/marketing.json"
+rg -q '"visible_unsubscribe":true|"visible_unsubscribe": true' "${api_dir}/marketing.json"
 marketing_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["result"]["message_id"])' <"${api_dir}/marketing.json")"
+visible_body="$(sqlite3 "${api_dir}/state/email.db" "SELECT text_body FROM messages WHERE id='${marketing_id}';")"
+rg -q '^Update' <<<"${visible_body}"
+rg -q "Unsubscribe: http://127.0.0.1:${port}/v1/unsubscribe/" <<<"${visible_body}"
 unsubscribe_token="$(python3 - "${marketing_id}" <<'PY'
 import hashlib, hmac, sys
 secret = b"0123456789abcdef0123456789abcdef"
@@ -163,4 +167,4 @@ revoked_status="$(curl --silent --output "${api_dir}/revoked.json" --write-out '
 test "${revoked_status}" = "401"
 rg -q 'EMAIL_AUTH_REVOKED' "${api_dir}/revoked.json"
 
-echo "api integration tests: 35 passed"
+echo "api integration tests: 38 passed"

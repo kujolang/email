@@ -5,6 +5,7 @@
 .muzzle/state/
 .muzzle/.kujo_cache/
 .runledger/
+.workcell/
 .packwrite-fake-response.json
 *.db
 *.db-shm

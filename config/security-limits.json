@@ -1,0 +1,7 @@
+{
+  "schema_version":"1.0",
+  "smtp":{"max_command_line_bytes":1000,"max_commands_per_session":1000,"max_message_bytes":26214400,"idle_timeout_seconds":300},
+  "mime":{"max_header_bytes":262144,"max_header_count":1000,"max_nesting":30,"max_attachments":100,"max_expanded_bytes":104857600},
+  "webhook":{"max_response_bytes":1048576,"timeout_seconds":10,"deny_private_networks":true}
+}
+

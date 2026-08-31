@@ -12,9 +12,8 @@
     "keep_failed": false
   },
   "command": [
-    "kujo",
-    "run",
-    "tests/core_test.kujo"
+    "sh",
+    "tests/workcell_hostile.sh"
   ],
   "environment": {
     "allow": [],

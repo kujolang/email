@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/unsubscribe.schema.json",
+  "title": "Kujo Email one-click unsubscribe result",
+  "type": "object",
+  "required": ["state", "idempotent_replay", "evidence_ref", "recipient_included"],
+  "properties": {
+    "state": {"const": "SUPPRESSED"},
+    "idempotent_replay": {"type": "boolean"},
+    "evidence_ref": {"type": "string", "pattern": "^evidence:unsubscribe:"},
+    "recipient_included": {"const": false}
+  },
+  "additionalProperties": false
+}

@@ -35,7 +35,7 @@ Doctor emits explicit states and blocks production on TLS/DNS/DKIM/readiness. Em
 
 Reputation Guard implements deterministic state/reason transitions for auth failure, complaints, bounces and deferrals. Counters, scheduler enforcement, provider APIs, recovery windows, pool enforcement and freshness storage are incomplete.
 
-Suppression is enforced before queue insertion. Hard-bounce feedback creates a suppression; a second send is rejected with stable evidence. Complaint and unsubscribe paths create scoped suppression. HTTP suppression checks are tenant-scoped; privileged audited removal remains intentionally unavailable until its separate admin contract and adversarial authorization coverage exist.
+Suppression is enforced before queue insertion. Hard-bounce feedback creates a suppression; a second send is rejected with stable evidence. Complaint and unsubscribe paths create scoped suppression. Marketing/subscription acceptance now automatically derives a recipient/message-bound HMAC capability URL, generated RFC 8058 headers are DKIM-signed and independently observed on SMTP wire, and the exact bounded POST creates immediate idempotent suppression plus trace events without returning recipient data. Public HTTPS deployment, visible body links and managed unsubscribe-key rotation remain incomplete. HTTP suppression checks are tenant-scoped; privileged audited removal remains intentionally unavailable until its separate admin contract and adversarial authorization coverage exist.
 
 ## Inbound, delivery and scale
 
@@ -57,16 +57,17 @@ Threat/abuse models, relay-negative logic, fail-closed policy, hashed/tenant-bou
 - Spec: strict valid, zero warnings.
 - Kujo checks: pass.
 - Deterministic core: 17 assertions pass.
-- SMTP wire contracts: 18 assertions pass.
+- SMTP wire contracts: 21 assertions pass.
 - Inbound SMTP state/security: 25 state/boundary assertions and 9 open-relay negative scenarios pass.
 - MIME parser: 19 deterministic and hostile-structure assertions pass.
 - MIME interoperability: 16 checks match Python's standard-library parser for media type, part and attachment counts across plain, alternative and attachment fixtures; unsafe filename policy is independently contrasted.
 - Feedback normalization: 23 DSN/ARF assertions pass.
-- SMTP interoperability/security: 19 loopback checks pass, including verified TLS 1.3, post-upgrade EHLO, signed-wire DKIM and downgrade refusal.
+- SMTP interoperability/security: 21 loopback checks pass, including verified TLS 1.3, post-upgrade EHLO, signed-wire DKIM, independently observed one-click headers and downgrade refusal.
 - DKIM: 16 Kujo assertions, 3 independent cryptographic checks and lifecycle integration checks pass, including the RFC relaxed empty-body vector, OpenSSL verification and mode-0600 key rotation ordering.
 - Integration: 45 checks pass, including credential plan/apply/private-file/revocation, idempotency, atomic lease ownership, bounded retry deferral, delivery-result persistence, lease-expiry recovery and hard-bounce pre-queue suppression.
-- HTTP API integration: 22 checks pass, including authentication, scopes, tenant-bound trace, idempotent replay, unknown-field/content-type rejection, secret revocation and 8 MiB body rejection.
-- Eval: 23/23 expanded foundation gates pass, including DSN/ARF normalization and SPF/DMARC policy analysis.
+- One-click unsubscribe: 24 unit checks and the API/SMTP integration paths cover HTTPS/origin gating, token privacy/binding, exact POST validation, automatic headers, immediate suppression, replay and trace evidence.
+- HTTP API integration: 35 checks pass, including authentication, scopes, tenant-bound trace, idempotent submission, automatic one-click unsubscribe, unknown-field/content-type rejection, secret revocation and 8 MiB body rejection.
+- Eval: 25/25 expanded foundation gates pass, including DSN/ARF normalization, SPF/DMARC policy analysis and one-click unsubscribe.
 - Fence: 0 violations.
 - Muzzle: final verification success with preserved local log/report.
 - Workcell: no-network hostile SMTP/MIME run `wc-21f3915ee14545d28b06f94c5d57e127` passed 6 policy checks, 9 open-relay negatives and 19 MIME adversarial checks; its five-file manifest verified offline.

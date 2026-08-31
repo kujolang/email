@@ -27,10 +27,13 @@ print(sock.getsockname()[1])
 sock.close()
 PY
 )"
+export KUJO_EMAIL_UNSUBSCRIBE_BASE_URL="http://127.0.0.1:${port}"
+export KUJO_EMAIL_UNSUBSCRIBE_SECRET="0123456789abcdef0123456789abcdef"
+export KUJO_EMAIL_ALLOW_INSECURE_UNSUBSCRIBE_FIXTURE=1
 
 primary_out="$("${repo_dir}/bin/kujo-email" credential create \
   --name api-primary \
-  --scopes email:send:transactional,email:message:read-own,email:suppression:check \
+  --scopes email:send:transactional,email:send:marketing,email:message:read-own,email:suppression:check \
   --secret-output-file "${api_dir}/primary.secret" --apply)"
 primary_id="$(sed -n 's/.*"credential_id": "\([^"]*\)".*/\1/p' <<<"${primary_out}")"
 primary_secret="$(<"${api_dir}/primary.secret")"
@@ -115,6 +118,43 @@ oversized_status="$(curl --silent --output "${api_dir}/oversized.txt" --write-ou
 test "${oversized_status}" = "413"
 rg -q 'Payload Too Large' "${api_dir}/oversized.txt"
 
+marketing_json='{"kind":"marketing","from":"news@example.com","to":["subscriber@example.net"],"subject":"News","text":"Update","consent_ref":"list:customers"}'
+marketing_status="$(curl --silent --output "${api_dir}/marketing.json" --write-out '%{http_code}' \
+  -H "Authorization: Bearer ${primary_secret}" -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: api-campaign-1' --data "${marketing_json}" \
+  "http://127.0.0.1:${port}/v1/messages")"
+test "${marketing_status}" = "202"
+rg -q '"one_click_unsubscribe":true|"one_click_unsubscribe": true' "${api_dir}/marketing.json"
+marketing_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["result"]["message_id"])' <"${api_dir}/marketing.json")"
+unsubscribe_token="$(python3 - "${marketing_id}" <<'PY'
+import hashlib, hmac, sys
+secret = b"0123456789abcdef0123456789abcdef"
+material = f"v1\ndefault\nsubscriber@example.net\n{sys.argv[1]}".encode()
+print(hmac.new(secret, material, hashlib.sha256).hexdigest())
+PY
+)"
+bad_unsubscribe_status="$(curl --silent --output "${api_dir}/unsubscribe-bad.json" --write-out '%{http_code}' \
+  -H 'Content-Type: application/x-www-form-urlencoded' --data 'wrong=value' \
+  "http://127.0.0.1:${port}/v1/unsubscribe/${unsubscribe_token}")"
+test "${bad_unsubscribe_status}" = "400"
+rg -q 'EMAIL_UNSUBSCRIBE_BODY_INVALID' "${api_dir}/unsubscribe-bad.json"
+unsubscribe_status="$(curl --silent --output "${api_dir}/unsubscribe.json" --write-out '%{http_code}' \
+  -H 'Content-Type: application/x-www-form-urlencoded' --data 'List-Unsubscribe=One-Click' \
+  "http://127.0.0.1:${port}/v1/unsubscribe/${unsubscribe_token}")"
+test "${unsubscribe_status}" = "200"
+rg -q '"state":"SUPPRESSED"|"state": "SUPPRESSED"' "${api_dir}/unsubscribe.json"
+replay_unsubscribe_status="$(curl --silent --output "${api_dir}/unsubscribe-replay.json" --write-out '%{http_code}' \
+  -H 'Content-Type: application/x-www-form-urlencoded' --data 'List-Unsubscribe=One-Click' \
+  "http://127.0.0.1:${port}/v1/unsubscribe/${unsubscribe_token}")"
+test "${replay_unsubscribe_status}" = "200"
+rg -q '"idempotent_replay":true|"idempotent_replay": true' "${api_dir}/unsubscribe-replay.json"
+curl --silent --fail -H "Authorization: Bearer ${primary_secret}" -H 'Content-Type: application/json' \
+  --data '{"recipient":"subscriber@example.net"}' "http://127.0.0.1:${port}/v1/suppressions/check" >"${api_dir}/unsubscribe-suppression.json"
+rg -q 'EMAIL_SUPPRESSED_UNSUBSCRIBE' "${api_dir}/unsubscribe-suppression.json"
+curl --silent --fail -H "Authorization: Bearer ${primary_secret}" \
+  "http://127.0.0.1:${port}/v1/messages/${marketing_id}/trace" >"${api_dir}/unsubscribe-trace.json"
+rg -q 'email.unsubscribed' "${api_dir}/unsubscribe-trace.json"
+
 "${repo_dir}/bin/kujo-email" credential revoke --id "${primary_id}" \
   --audit-reason api-test-complete --apply >/dev/null
 revoked_status="$(curl --silent --output "${api_dir}/revoked.json" --write-out '%{http_code}' \
@@ -123,4 +163,4 @@ revoked_status="$(curl --silent --output "${api_dir}/revoked.json" --write-out '
 test "${revoked_status}" = "401"
 rg -q 'EMAIL_AUTH_REVOKED' "${api_dir}/revoked.json"
 
-echo "api integration tests: 22 passed"
+echo "api integration tests: 35 passed"

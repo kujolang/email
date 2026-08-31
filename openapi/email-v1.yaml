@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Kujo Email API
-  version: 1.0.0-alpha.2
+  version: 1.0.0-alpha.3
 servers:
   - url: http://127.0.0.1:8787/v1
     description: local mode only
@@ -31,6 +31,7 @@ paths:
         "413": {description: Request exceeds the runtime body limit}
         "415": {description: Content-Type is not application/json}
         "422": {description: Deterministic validation or policy rejection}
+        "503": {description: Fail-closed production dependency or unsubscribe configuration gate}
   /messages/{message_id}/trace:
     get:
       operationId: getMessageTrace
@@ -67,6 +68,28 @@ paths:
         "401": {description: Missing, invalid, expired, or revoked credential}
         "403": {description: Scope denial}
         "415": {description: Content-Type is not application/json}
+  /unsubscribe/{token}:
+    post:
+      operationId: oneClickUnsubscribe
+      security: []
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema: {type: string, pattern: "^[a-f0-9]{64}$"}
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {type: string, const: "List-Unsubscribe=One-Click", maxLength: 64}
+      responses:
+        "200":
+          description: Idempotent suppression created or already present
+          content:
+            application/json:
+              schema: {$ref: ../schemas/api-envelope.schema.json}
+        "400": {description: Invalid token shape, media type, or one-click body}
+        "404": {description: Unknown capability token}
 components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer}

@@ -1,6 +1,7 @@
 from src.core import canonical_domain, canonical_address, stable_id, address_domain, provider_group, message_policy, suppression_decision, dns_desired, dns_auth_readiness, tls_readiness, doctor_state, queue_result_decision
 from src.smtp import smtp_header_safe, smtp_message_headers, smtp_serialize_message, smtp_client_deliver
 from src.dkim import dkim_identifier_safe, dkim_domain_safe, dkim_public_key_value, dkim_dns_key_matches, dkim_sign
+from src.unsubscribe import unsubscribe_artifact, unsubscribe_request_validate
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -43,6 +44,7 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS message_attempts (id TEXT PRIMARY KEY, message_id TEXT NOT NULL, attempt INTEGER NOT NULL, worker_id TEXT NOT NULL, route TEXT NOT NULL, response_code INTEGER NOT NULL, enhanced_code TEXT NOT NULL, reason_code TEXT NOT NULL, evidence_ref TEXT NOT NULL, started_at INTEGER NOT NULL, completed_at INTEGER NOT NULL, UNIQUE(message_id,attempt), FOREIGN KEY(message_id) REFERENCES messages(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS dkim_keys (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, selector TEXT NOT NULL, state TEXT NOT NULL, public_key_pem TEXT NOT NULL, public_value TEXT NOT NULL, private_key_path TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at TEXT NOT NULL, verified_at TEXT, activated_at TEXT, retired_at TEXT, retire_reason TEXT, UNIQUE(tenant_id,domain,selector), FOREIGN KEY(domain) REFERENCES domains(domain))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS api_credentials (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, secret_hash TEXT NOT NULL, scopes_json TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at TEXT NOT NULL, expires_at INTEGER NOT NULL DEFAULT 0, revoked_at TEXT, revoke_reason TEXT, last_used_at INTEGER NOT NULL DEFAULT 0, UNIQUE(tenant_id,name))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS unsubscribe_links (message_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, recipient TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, base_url TEXT NOT NULL, created_at TEXT NOT NULL, used_at TEXT, FOREIGN KEY(message_id) REFERENCES messages(id))", [])
     let message_columns := db_query(db, "PRAGMA table_info(messages)", [])
     mut has_text_body := false
     mut has_wire_hash := false
@@ -68,6 +70,7 @@ func open_db() {
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (1,'durable-queue-attempts','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (2,'dkim-key-lifecycle','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (3,'scoped-api-credentials','1970-01-01T00:00:00Z')", [])
+    db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (4,'one-click-unsubscribe','1970-01-01T00:00:00Z')", [])
     return db
 }
 
@@ -182,7 +185,8 @@ func submit_message(db, tenant, sender_input, recipient_input, kind, subject, te
     if idem == "" || len(idem) > 200 || smtp_header_safe(subject) == false || len(text_body) > 7340032 { return {"ok":false,"status":422,"data":{"code":"EMAIL_SUBMISSION_LIMIT_INVALID"}} }
     let sending_domains := db_query(db,"SELECT domain FROM domains WHERE tenant_id=? AND domain=?",[tenant,sender_parts[1]])
     if len(sending_domains) != 1 { return {"ok":false,"status":403,"data":{"code":"EMAIL_SENDER_IDENTITY_UNAUTHORIZED"}} }
-    let policy := message_policy(kind, unsubscribe, consent)
+    let bulk := kind == "marketing" || kind == "subscription"
+    let policy := message_policy(kind,bulk,consent)
     if policy["allowed"] == false { return {"ok":false,"status":422,"data":policy} }
     let existing := db_query(db, "SELECT * FROM messages WHERE tenant_id = ? AND idempotency_key = ?", [tenant,idem])
     if len(existing) > 0 { return {"ok":true,"status":200,"data":{"message_id":existing[0]["id"],"state":existing[0]["state"],"idempotent_replay":true}} }
@@ -191,14 +195,25 @@ func submit_message(db, tenant, sender_input, recipient_input, kind, subject, te
     if suppression["suppressed"] { return {"ok":false,"status":409,"data":suppression} }
     let message_id := stable_id("msg",tenant + ":" + idem)
     let provider := provider_group(address_domain(recipient))
+    mut unsubscribe_data := {"ok":true,"headers":[],"token_hash":"","base_url":""}
+    if bulk {
+        unsubscribe_data = unsubscribe_artifact(
+            env_or("KUJO_EMAIL_UNSUBSCRIBE_BASE_URL",""),env_or("KUJO_EMAIL_UNSUBSCRIBE_SECRET",""),
+            tenant,recipient,message_id,env_or("KUJO_EMAIL_ALLOW_INSECURE_UNSUBSCRIBE_FIXTURE","0") == "1"
+        )
+        if unsubscribe_data["ok"] == false { return {"ok":false,"status":503,"data":{"code":unsubscribe_data["code"],"production_send_blocked":true}} }
+    }
     db_begin(db)
     db_execute(db, "INSERT INTO messages (id,tenant_id,idempotency_key,kind,sender,recipient,subject,text_body,state,provider,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)", [message_id,tenant,idem,kind,sender,recipient,subject,text_body,"QUEUED",provider,at])
     db_execute(db, "INSERT INTO queue (message_id,state,next_attempt_at) VALUES (?,?,?)", [message_id,"QUEUED",0])
+    if bulk {
+        db_execute(db,"INSERT INTO unsubscribe_links (message_id,tenant_id,recipient,token_hash,base_url,created_at) VALUES (?,?,?,?,?,?)",[message_id,tenant,recipient,unsubscribe_data["token_hash"],unsubscribe_data["base_url"],at])
+    }
     add_event(db,message_id,tenant,"email.accepted","EMAIL_ACCEPTED",at)
     add_event(db,message_id,tenant,"email.policy_passed",policy["code"],at)
     let evidence := add_event(db,message_id,tenant,"email.queued","EMAIL_QUEUED_LOCAL_ONLY",at)
     db_commit(db)
-    return {"ok":true,"status":202,"data":{"message_id":message_id,"state":"QUEUED","provider_group":provider,"delivery_mode":"local","internet_delivery":false,"evidence_ref":evidence}}
+    return {"ok":true,"status":202,"data":{"message_id":message_id,"state":"QUEUED","provider_group":provider,"delivery_mode":"local","internet_delivery":false,"one_click_unsubscribe":bulk,"evidence_ref":evidence}}
 }
 
 func cmd_send(db, argv) {
@@ -324,13 +339,20 @@ func cmd_queue(db, argv) {
         if row["state"] != "SENDING" || row["lease_owner"] != worker || row["lease_until"] < now_epoch {
             emit(false,"queue.deliver-fixture",{"code":"EMAIL_QUEUE_LEASE_NOT_OWNED"}); return
         }
-        let message_input := {
+        mut message_input := {
             "from":row["sender"],
             "to":row["recipient"],
             "subject":row["subject"],
             "text":row["text_body"],
             "date":env_or("KUJO_EMAIL_WIRE_DATE","Thu, 01 Jan 1970 00:00:00 +0000"),
             "id_seed":row["tenant_id"] + ":" + message_id
+        }
+        let unsubscribe_rows := db_query(db,"SELECT token_hash,base_url FROM unsubscribe_links WHERE message_id=?",[message_id])
+        if row["kind"] == "marketing" || row["kind"] == "subscription" {
+            if len(unsubscribe_rows) != 1 { emit(false,"queue.deliver-fixture",{"code":"EMAIL_UNSUBSCRIBE_LINK_REQUIRED"}); return }
+            let unsubscribe_data := unsubscribe_artifact(unsubscribe_rows[0]["base_url"],env_or("KUJO_EMAIL_UNSUBSCRIBE_SECRET",""),row["tenant_id"],row["recipient"],message_id,env_or("KUJO_EMAIL_ALLOW_INSECURE_UNSUBSCRIBE_FIXTURE","0") == "1")
+            if unsubscribe_data["ok"] == false || unsubscribe_data["token_hash"] != unsubscribe_rows[0]["token_hash"] { emit(false,"queue.deliver-fixture",{"code":"EMAIL_UNSUBSCRIBE_LINK_UNAVAILABLE"}); return }
+            message_input["extra_headers"] := unsubscribe_data["headers"]
         }
         let components := smtp_message_headers(message_input)
         if components["ok"] == false { emit(false,"queue.deliver-fixture",components); return }
@@ -342,10 +364,12 @@ func cmd_queue(db, argv) {
         if type(private_key) == "error" { emit(false,"queue.deliver-fixture",{"code":"EMAIL_DKIM_PRIVATE_KEY_UNREADABLE"}); return }
         let signed := dkim_sign(components["headers"],components["body"],sender_domain,active_key["selector"],now_epoch,private_key)
         if signed["ok"] == false { emit(false,"queue.deliver-fixture",signed); return }
-        let serialized := smtp_serialize_message({
+        mut serialized_input := {
             "from":row["sender"],"to":row["recipient"],"subject":row["subject"],"text":row["text_body"],
             "date":message_input["date"],"id_seed":message_input["id_seed"],"dkim_header":signed["header"]
-        })
+        }
+        if has_key(message_input,"extra_headers") { serialized_input["extra_headers"] := message_input["extra_headers"] }
+        let serialized := smtp_serialize_message(serialized_input)
         if serialized["ok"] == false { emit(false,"queue.deliver-fixture",serialized); return }
         mut ca_pem := ""
         if ca_pem_path != "" {
@@ -409,15 +433,27 @@ func cmd_feedback(db, argv) {
     emit(true,"feedback." + feedback_type,{"message_id":message_id,"recipient":recipient,"state":state,"suppression_reason":reason,"evidence_ref":evidence})
 }
 
+func unsubscribe_apply(db, token, content_type, body, at) {
+    let request := unsubscribe_request_validate(token,content_type,body)
+    if request["ok"] == false { return {"ok":false,"status":400,"data":{"code":request["code"]}} }
+    let rows := db_query(db,"SELECT message_id,tenant_id,recipient,used_at FROM unsubscribe_links WHERE token_hash=?",[request["token_hash"]])
+    if len(rows) != 1 { return {"ok":false,"status":404,"data":{"code":"EMAIL_UNSUBSCRIBE_TOKEN_UNKNOWN"}} }
+    let row := rows[0]
+    let evidence := "evidence:unsubscribe:" + stable_id("unsub",row["tenant_id"] + ":" + row["message_id"])
+    let replay := row["used_at"] != null
+    if replay == false {
+        db_begin(db)
+        db_execute(db,"INSERT OR IGNORE INTO suppressions (tenant_id,recipient,scope,reason,evidence_ref,created_at) VALUES (?,?,?,?,?,?)",[row["tenant_id"],row["recipient"],"tenant","unsubscribe",evidence,at])
+        db_execute(db,"UPDATE unsubscribe_links SET used_at=? WHERE token_hash=? AND used_at IS NULL",[at,request["token_hash"]])
+        add_event(db,row["message_id"],row["tenant_id"],"email.unsubscribed","EMAIL_UNSUBSCRIBE_ONE_CLICK",at)
+        add_event(db,row["message_id"],row["tenant_id"],"email.suppressed","EMAIL_SUPPRESSION_CREATED",at)
+        db_commit(db)
+    }
+    return {"ok":true,"status":200,"data":{"state":"SUPPRESSED","idempotent_replay":replay,"evidence_ref":evidence,"recipient_included":false}}
+}
+
 func cmd_unsubscribe(db, argv) {
-    let tenant := arg_value(argv,"--tenant","default")
-    let recipient := canonical_address(arg_value(argv,"--recipient",""))
-    let token := arg_value(argv,"--token","")
-    if recipient == "" || token == "" { emit(false,"unsubscribe",{"code":"EMAIL_UNSUBSCRIBE_INVALID"}); return }
-    let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
-    let evidence := "evidence:unsubscribe:" + stable_id("unsub",tenant + ":" + recipient + ":" + token)
-    db_execute(db,"INSERT OR IGNORE INTO suppressions (tenant_id,recipient,scope,reason,evidence_ref,created_at) VALUES (?,?,?,?,?,?)",[tenant,recipient,"tenant","unsubscribe",evidence,at])
-    emit(true,"unsubscribe",{"recipient":recipient,"state":"SUPPRESSED","idempotent":true,"evidence_ref":evidence})
+    emit(false,"unsubscribe",{"code":"EMAIL_UNSUBSCRIBE_HTTP_POST_REQUIRED","secret_cli_arguments_accepted":false})
 }
 
 func cmd_key(db, argv) {
@@ -654,7 +690,7 @@ func cmd_server(db, argv) {
         if parsed["ok"] == false { return api_json_response(400,"api.messages.submit",false,{"code":parsed["code"]},request_id) }
         let payload := parsed["value"]
         if type(payload) != "dict" || has_key(payload,"kind") == false { return api_json_response(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_REQUIRED_FIELD"},request_id) }
-        if api_object_keys_allowed(payload,["kind","from","to","subject","text","consent_ref","unsubscribe_ref"]) == false { return api_json_response(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_FIELD_UNKNOWN"},request_id) }
+        if api_object_keys_allowed(payload,["kind","from","to","subject","text","consent_ref"]) == false { return api_json_response(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_FIELD_UNKNOWN"},request_id) }
         if has_key(payload,"html") { return api_json_response(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_HTML_UNSUPPORTED"},request_id) }
         mut required_scope := "email:send:transactional"
         if payload["kind"] == "marketing" || payload["kind"] == "subscription" { required_scope = "email:send:marketing" }
@@ -670,10 +706,8 @@ func cmd_server(db, argv) {
             text_body = payload["text"]
         }
         mut consent := false
-        mut unsubscribe := false
         if has_key(payload,"consent_ref") && type(payload["consent_ref"]) == "string" && payload["consent_ref"] != "" { consent = true }
-        if has_key(payload,"unsubscribe_ref") && type(payload["unsubscribe_ref"]) == "string" && payload["unsubscribe_ref"] != "" { unsubscribe = true }
-        let result := submit_message(db,auth["tenant_id"],payload["from"],payload["to"][0],payload["kind"],payload["subject"],text_body,idem,consent,unsubscribe,env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
+        let result := submit_message(db,auth["tenant_id"],payload["from"],payload["to"][0],payload["kind"],payload["subject"],text_body,idem,consent,false,env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
         return api_json_response(result["status"],"api.messages.submit",result["ok"],result["data"],request_id)
     })
     server = server.route("GET","/v1/messages/:message_id/trace",func(req) {
@@ -697,12 +731,17 @@ func cmd_server(db, argv) {
         let rows := db_query(db,"SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id IN (?, 'global') AND recipient=? ORDER BY scope",[auth["tenant_id"],recipient])
         return api_json_response(200,"api.suppression.check",true,suppression_decision(rows),request_id)
     })
+    server = server.route("POST","/v1/unsubscribe/:token",func(req) {
+        let request_id := api_request_id(req)
+        let result := unsubscribe_apply(db,req["params"]["token"],api_request_header(req,"Content-Type"),req["body"],env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
+        return api_json_response(result["status"],"api.unsubscribe.one-click",result["ok"],result["data"],request_id)
+    })
     emit(true,"server.start",{"host":host,"port":port,"schema":"dev.kujolang.email.api.v1","tls_termination":"external-loopback-only"})
     server.listen()
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","suppression check|add|remove","feedback bounce|complaint <message-id>","unsubscribe --recipient <address> --token <opaque>","queue status|lease|recover|apply-result|deliver-fixture","key list|rotate|verify|activate|retire","credential create|list|revoke","server start","reputation"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","suppression check|add|remove","feedback bounce|complaint <message-id>","queue status|lease|recover|apply-result|deliver-fixture","key list|rotate|verify|activate|retire","credential create|list|revoke","server start","reputation"]})
 }
 
 let argv := args()

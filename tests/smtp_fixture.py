@@ -94,6 +94,8 @@ def main():
     digest = hashlib.sha256()
     total = 0
     dkim_signature_present = False
+    list_unsubscribe_present = False
+    one_click_present = False
     while True:
         line = read_line(reader, 1000)
         total += len(line)
@@ -102,6 +104,10 @@ def main():
         digest.update(line)
         if line.lower().startswith(b"dkim-signature:"):
             dkim_signature_present = True
+        if line.lower().startswith(b"list-unsubscribe:"):
+            list_unsubscribe_present = True
+        if line.lower() == b"list-unsubscribe-post: list-unsubscribe=one-click\r\n":
+            one_click_present = True
         if line == b".\r\n":
             break
     transcript.append("MESSAGE_DATA")
@@ -115,7 +121,7 @@ def main():
     secure.close()
     listener.close()
     Path(args.transcript).write_text(
-        json.dumps({"commands": transcript, "dkim_signature_present": dkim_signature_present, "wire_sha256": digest.hexdigest()}, sort_keys=True) + "\n",
+        json.dumps({"commands": transcript, "dkim_signature_present": dkim_signature_present, "list_unsubscribe_present": list_unsubscribe_present, "one_click_present": one_click_present, "wire_sha256": digest.hexdigest()}, sort_keys=True) + "\n",
         encoding="utf-8",
     )
 

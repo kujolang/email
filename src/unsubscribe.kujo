@@ -1,0 +1,62 @@
+from src.core import canonical_address
+
+func unsubscribe_error(code) {
+    return {"ok":false,"code":code,"schema":"dev.kujolang.email.unsubscribe.v1"}
+}
+
+func lower_hex(value) {
+    if len(value) != 64 { return false }
+    mut i := 0
+    while i < len(value) {
+        if index_of("0123456789abcdef",substring(value,i,i + 1)) < 0 { return false }
+        i += 1
+    }
+    return true
+}
+
+func unsubscribe_origin_valid(base) {
+    mut authority := ""
+    if starts_with(to_lower(base),"https://") { authority = substring(base,8,len(base)) }
+    else if starts_with(to_lower(base),"http://") { authority = substring(base,7,len(base)) }
+    else { return false }
+    if authority == "" || len(authority) > 260 || contains(authority,"/") || contains(authority,"\\") || contains(authority,"@") || contains(authority," ") || contains(authority,"\t") || contains(authority,"<") || contains(authority,">") || contains(authority,"\"") { return false }
+    mut i := 0
+    while i < len(authority) {
+        if index_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:[]",substring(authority,i,i + 1)) < 0 { return false }
+        i += 1
+    }
+    return true
+}
+
+export func unsubscribe_config(base_url, signing_secret, allow_insecure_loopback) {
+    let base := trim(base_url)
+    if type(signing_secret) != "string" || len(signing_secret) < 32 { return unsubscribe_error("EMAIL_UNSUBSCRIBE_SECRET_REQUIRED") }
+    if unsubscribe_origin_valid(base) == false || contains(base,"\r") || contains(base,"\n") || contains(base,"#") || contains(base,"?") || ends_with(base,"/") { return unsubscribe_error("EMAIL_UNSUBSCRIBE_BASE_URL_INVALID") }
+    let secure := starts_with(to_lower(base),"https://")
+    let loopback := starts_with(to_lower(base),"http://127.0.0.1:") || starts_with(to_lower(base),"http://localhost:") || starts_with(to_lower(base),"http://[::1]:")
+    if secure == false && (allow_insecure_loopback == false || loopback == false) { return unsubscribe_error("EMAIL_UNSUBSCRIBE_HTTPS_REQUIRED") }
+    let fixture_loopback := loopback && secure == false
+    return {"ok":true,"code":"EMAIL_UNSUBSCRIBE_CONFIG_READY","schema":"dev.kujolang.email.unsubscribe.v1","base_url":base,"secure":secure,"fixture_loopback":fixture_loopback}
+}
+
+export func unsubscribe_artifact(base_url, signing_secret, tenant, recipient_input, message_id, allow_insecure_loopback) {
+    let config := unsubscribe_config(base_url,signing_secret,allow_insecure_loopback)
+    if config["ok"] == false { return config }
+    let recipient := canonical_address(recipient_input)
+    if tenant == "" || recipient == "" || contains(recipient,"@") == false || message_id == "" { return unsubscribe_error("EMAIL_UNSUBSCRIBE_IDENTITY_INVALID") }
+    let material := "v1\n" + tenant + "\n" + recipient + "\n" + message_id
+    let token := hmac_sha256(signing_secret,material)
+    let url := config["base_url"] + "/v1/unsubscribe/" + token
+    return {"ok":true,"code":"EMAIL_UNSUBSCRIBE_ARTIFACT_READY","schema":"dev.kujolang.email.unsubscribe.v1",
+        "token":token,"token_hash":sha256(token),"url":url,"base_url":config["base_url"],
+        "headers":[{"name":"List-Unsubscribe","value":"<" + url + ">"},{"name":"List-Unsubscribe-Post","value":"List-Unsubscribe=One-Click"}],
+        "recipient_included":false,"secret_included":false}
+}
+
+export func unsubscribe_request_validate(token, content_type, body) {
+    if lower_hex(token) == false { return unsubscribe_error("EMAIL_UNSUBSCRIBE_TOKEN_INVALID") }
+    if starts_with(to_lower(trim(content_type)),"application/x-www-form-urlencoded") == false { return unsubscribe_error("EMAIL_UNSUBSCRIBE_CONTENT_TYPE_REQUIRED") }
+    if len(body) > 64 { return unsubscribe_error("EMAIL_UNSUBSCRIBE_BODY_TOO_LARGE") }
+    if body != "List-Unsubscribe=One-Click" { return unsubscribe_error("EMAIL_UNSUBSCRIBE_BODY_INVALID") }
+    return {"ok":true,"code":"EMAIL_UNSUBSCRIBE_REQUEST_VALID","schema":"dev.kujolang.email.unsubscribe.v1","token_hash":sha256(token)}
+}

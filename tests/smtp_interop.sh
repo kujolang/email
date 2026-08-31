@@ -18,6 +18,8 @@ export KUJO_EMAIL_NOW="2026-08-31T00:00:00Z"
 export KUJO_EMAIL_WIRE_DATE="Mon, 31 Aug 2026 00:00:00 +0000"
 export KUJO_EMAIL_ALLOW_FIXTURE_DELIVERY=1
 export KUJO_EMAIL_ALLOW_DNS_FIXTURE=1
+export KUJO_EMAIL_UNSUBSCRIBE_BASE_URL="https://mail.example.com"
+export KUJO_EMAIL_UNSUBSCRIBE_SECRET="0123456789abcdef0123456789abcdef"
 
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
   -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost" \
@@ -45,8 +47,8 @@ dkim_record="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["
 "${repo_dir}/bin/kujo-email" key activate --domain example.com --selector k1 >/dev/null
 
 send_out="$("${repo_dir}/bin/kujo-email" send \
-  --from billing@example.com --to customer@example.net --kind transactional \
-  --subject Receipt --text $'first\n.hidden' --idempotency-key smtp-interop-1)"
+  --from news@example.com --to customer@example.net --kind marketing --consent \
+  --subject News --text $'first\n.hidden' --idempotency-key smtp-interop-1)"
 message_id="$(sed -n 's/.*"message_id": "\([^"]*\)".*/\1/p' <<<"${send_out}")"
 test -n "${message_id}"
 
@@ -69,6 +71,8 @@ wait "${fixture_pid}"
 fixture_pid=""
 rg -q '"commands": \["EHLO", "STARTTLS", "EHLO_TLS", "MAIL_FROM", "RCPT_TO", "DATA", "MESSAGE_DATA", "QUIT"\]' "${fixture_dir}/transcript.json"
 rg -q '"dkim_signature_present": true' "${fixture_dir}/transcript.json"
+rg -q '"list_unsubscribe_present": true' "${fixture_dir}/transcript.json"
+rg -q '"one_click_present": true' "${fixture_dir}/transcript.json"
 trace_out="$("${repo_dir}/bin/kujo-email" trace "${message_id}")"
 rg -q 'email.remote_accepted' <<<"${trace_out}"
 
@@ -105,4 +109,4 @@ wait "${fixture_pid}"
 fixture_pid=""
 rg -q '"commands": \["EHLO"\]' "${fixture_dir}/downgrade-transcript.json"
 
-echo "smtp interoperability tests: 19 passed"
+echo "smtp interoperability tests: 21 passed"

@@ -1,0 +1,33 @@
+from src.unsubscribe import unsubscribe_config, unsubscribe_artifact, unsubscribe_request_validate
+
+let signing_secret := "0123456789abcdef0123456789abcdef"
+let config := unsubscribe_config("https://mail.example.com",signing_secret,false)
+assert(config["ok"] && config["secure"], "HTTPS unsubscribe config")
+assert(unsubscribe_config("http://mail.example.com",signing_secret,false)["code"] == "EMAIL_UNSUBSCRIBE_HTTPS_REQUIRED", "public HTTP rejected")
+assert(unsubscribe_config("http://127.0.0.1:8787",signing_secret,true)["fixture_loopback"], "explicit loopback fixture")
+assert(unsubscribe_config("http://10.0.0.1:8787",signing_secret,true)["code"] == "EMAIL_UNSUBSCRIBE_HTTPS_REQUIRED", "private HTTP rejected")
+assert(unsubscribe_config("https://mail.example.com/",signing_secret,false)["code"] == "EMAIL_UNSUBSCRIBE_BASE_URL_INVALID", "trailing slash rejected")
+assert(unsubscribe_config("https://mail.example.com?x=1",signing_secret,false)["code"] == "EMAIL_UNSUBSCRIBE_BASE_URL_INVALID", "query rejected")
+assert(unsubscribe_config("https://",signing_secret,false)["code"] == "EMAIL_UNSUBSCRIBE_BASE_URL_INVALID", "empty origin rejected")
+assert(unsubscribe_config("https://user@mail.example.com",signing_secret,false)["code"] == "EMAIL_UNSUBSCRIBE_BASE_URL_INVALID", "userinfo rejected")
+assert(unsubscribe_config("https://mail.example.com","short",false)["code"] == "EMAIL_UNSUBSCRIBE_SECRET_REQUIRED", "short secret rejected")
+
+let artifact := unsubscribe_artifact("https://mail.example.com",signing_secret,"tenant-a","User@Example.net","em_msg_1",false)
+assert(artifact["ok"] && len(artifact["token"]) == 64, "signed token")
+assert(artifact["headers"][0]["name"] == "List-Unsubscribe", "list header generated")
+assert(artifact["headers"][1]["value"] == "List-Unsubscribe=One-Click", "one-click header generated")
+assert(contains(artifact["url"],"User@Example.net") == 0, "recipient absent from URL")
+assert(artifact["recipient_included"] == false && artifact["secret_included"] == false, "secrets omitted")
+let replay := unsubscribe_artifact("https://mail.example.com",signing_secret,"tenant-a","user@example.net","em_msg_1",false)
+assert(replay["token"] == artifact["token"], "deterministic canonical token")
+let other := unsubscribe_artifact("https://mail.example.com",signing_secret,"tenant-a","other@example.net","em_msg_1",false)
+assert(other["token"] != artifact["token"], "recipient-bound token")
+
+let request := unsubscribe_request_validate(artifact["token"],"application/x-www-form-urlencoded","List-Unsubscribe=One-Click")
+assert(request["ok"] && request["token_hash"] == artifact["token_hash"], "one-click request accepted")
+assert(unsubscribe_request_validate("bad","application/x-www-form-urlencoded","List-Unsubscribe=One-Click")["code"] == "EMAIL_UNSUBSCRIBE_TOKEN_INVALID", "malformed token rejected")
+assert(unsubscribe_request_validate(artifact["token"],"application/json","List-Unsubscribe=One-Click")["code"] == "EMAIL_UNSUBSCRIBE_CONTENT_TYPE_REQUIRED", "content type enforced")
+assert(unsubscribe_request_validate(artifact["token"],"application/x-www-form-urlencoded","anything=else")["code"] == "EMAIL_UNSUBSCRIBE_BODY_INVALID", "exact body enforced")
+assert(unsubscribe_request_validate(artifact["token"],"application/x-www-form-urlencoded","xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")["code"] == "EMAIL_UNSUBSCRIBE_BODY_TOO_LARGE", "body bounded")
+
+print("unsubscribe tests: 24 passed")

@@ -151,7 +151,7 @@ export func smtp_message_headers(message) {
         return {"ok":false,"code":"SMTP_MESSAGE_HEADER_INJECTION"}
     }
     let message_id := "<" + stable_id("wire", seed) + "@" + address_domain(sender) + ">"
-    let headers := [
+    mut headers := [
         {"name":"Date","value":date},
         {"name":"From","value":"<" + sender + ">"},
         {"name":"To","value":"<" + recipient + ">"},
@@ -161,6 +161,19 @@ export func smtp_message_headers(message) {
         {"name":"Content-Type","value":"text/plain; charset=UTF-8"},
         {"name":"Content-Transfer-Encoding","value":"8bit"}
     ]
+    if has_key(message,"extra_headers") {
+        if type(message["extra_headers"]) != "array" || len(message["extra_headers"]) > 8 { return {"ok":false,"code":"SMTP_EXTRA_HEADERS_INVALID"} }
+        for header in message["extra_headers"] {
+            if type(header) != "dict" || has_key(header,"name") == false || has_key(header,"value") == false || type(header["name"]) != "string" || type(header["value"]) != "string" {
+                return {"ok":false,"code":"SMTP_EXTRA_HEADERS_INVALID"}
+            }
+            let name := to_lower(header["name"])
+            if (name != "list-unsubscribe" && name != "list-unsubscribe-post") || smtp_header_safe(header["value"]) == false {
+                return {"ok":false,"code":"SMTP_EXTRA_HEADER_DENIED"}
+            }
+            headers = push(headers,{"name":header["name"],"value":header["value"]})
+        }
+    }
     return {"ok":true,"code":"SMTP_MESSAGE_HEADERS_READY","headers":headers,"message_id":message_id,"body":body}
 }
 

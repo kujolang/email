@@ -20,7 +20,7 @@ export KUJO_EMAIL_NOW=2026-08-31T00:00:00Z
 ./bin/kujo-email server start --host 127.0.0.1 --port 8080
 ```
 
-CLI machine output uses `dev.kujolang.email.cli.v1`; HTTP responses use `dev.kujolang.email.api.v1`. Marketing and subscription mail require both consent and unsubscribe references. Suppression is checked before queue insertion. Credentials are tenant-bound, bcrypt-hashed, scope-limited and written once to a mode-0600 file; secret values never appear in JSON. The HTTP API binds only to loopback and requires external production TLS termination.
+CLI machine output uses `dev.kujolang.email.cli.v1`; HTTP responses use `dev.kujolang.email.api.v1`. Marketing and subscription mail require consent; Kujo Email automatically creates signed RFC 8058 one-click headers when its HTTPS base URL and 32+ byte signing secret are configured. Suppression is checked before queue insertion. Credentials are tenant-bound, bcrypt-hashed, scope-limited and written once to a mode-0600 file; secret values never appear in JSON. The HTTP API binds only to loopback and requires external production TLS termination.
 
 The canonical ecosystem diagnostics namespace is `kujo doctor email`; current project-local `doctor` output implements its readiness model pending integration into the Kujo Doctor profile framework.
 

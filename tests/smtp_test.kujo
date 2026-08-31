@@ -46,9 +46,23 @@ let injection := smtp_serialize_message({
 })
 assert(injection["code"] == "SMTP_MESSAGE_HEADER_INJECTION", "serializer injection blocked")
 
+let bulk := smtp_serialize_message({
+    "from":"news@example.com","to":"subscriber@example.net","subject":"News","text":"body",
+    "date":"Mon, 31 Aug 2026 00:00:00 +0000","id_seed":"tenant:campaign-1",
+    "extra_headers":[
+        {"name":"List-Unsubscribe","value":"<https://mail.example.com/v1/unsubscribe/token>"},
+        {"name":"List-Unsubscribe-Post","value":"List-Unsubscribe=One-Click"}
+    ]
+})
+assert(bulk["ok"] && contains(bulk["wire"],"List-Unsubscribe-Post: List-Unsubscribe=One-Click"), "one-click headers serialized")
+let denied_header := smtp_serialize_message({"from":"news@example.com","to":"subscriber@example.net","subject":"News","text":"body","date":"Mon, 31 Aug 2026 00:00:00 +0000","id_seed":"tenant:campaign-2","extra_headers":[{"name":"Bcc","value":"victim@example.net"}]})
+assert(denied_header["code"] == "SMTP_EXTRA_HEADER_DENIED", "untrusted extra header denied")
+let injected_header := smtp_serialize_message({"from":"news@example.com","to":"subscriber@example.net","subject":"News","text":"body","date":"Mon, 31 Aug 2026 00:00:00 +0000","id_seed":"tenant:campaign-3","extra_headers":[{"name":"List-Unsubscribe","value":"<https://mail.example.com>\r\nBcc: victim@example.net"}]})
+assert(injected_header["code"] == "SMTP_EXTRA_HEADER_DENIED", "extra header injection denied")
+
 let plan_a := smtp_delivery_plan("m1", "MX.EXAMPLE.NET", "billing@example.com", "customer@example.net", true)
 let plan_b := smtp_delivery_plan("m1", "MX.EXAMPLE.NET", "billing@example.com", "customer@example.net", true)
 assert(plan_a["plan_hash"] == plan_b["plan_hash"], "delivery plan deterministic")
 assert(plan_a["commands"][1]["send"] == "STARTTLS", "starttls required")
 
-print("smtp tests: 18 passed")
+print("smtp tests: 21 passed")

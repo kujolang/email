@@ -17,7 +17,7 @@ An evidence-backed Kujo-native foundation was built and pushed to `kujolang/emai
 
 ## Architecture and repositories
 
-`kujolang/email` and `kujolang/kujo` changed. Kujo core commits `5d9fdc2`, `32df023` and `7e3cd9d` add reusable capability-gated DNS, verified TLS/STARTTLS and bounded inbound HTTP request handling with deterministic envelopes, certificate fingerprints, strict key permissions, bounded I/O and boundary/round-trip/security tests. Control-plane tables and data-plane policy share canonical event/reason contracts. External message delivery is still absent and blocked.
+`kujolang/email`, `kujolang/kujo` and `kujolang/workcell` changed. Kujo core commits `5d9fdc2`, `32df023` and `7e3cd9d` add reusable capability-gated DNS, verified TLS/STARTTLS and bounded inbound HTTP request handling with deterministic envelopes, certificate fingerprints, strict key permissions, bounded I/O and boundary/round-trip/security tests. Workcell commits `6ec2c9d` and `0f8a806` canonicalize existing host workspace mounts and document macOS shared-temp requirements discovered while isolating hostile Email fixtures. Control-plane tables and data-plane policy share canonical event/reason contracts. External message delivery is still absent and blocked.
 
 ## Kujo and external components
 
@@ -68,7 +68,7 @@ Threat/abuse models, relay-negative logic, fail-closed policy, hashed/tenant-bou
 - Eval: 17/17 expanded foundation gates pass, including bounded MIME parser/schema and interoperability gates.
 - Fence: 0 violations.
 - Muzzle: final verification success with preserved local log/report.
-- Workcell: no-network policy-fixture run `wc-ab175451594d4352a859ce7a92661dee` passed and manifest verification succeeded.
+- Workcell: no-network hostile SMTP/MIME run `wc-21f3915ee14545d28b06f94c5d57e127` passed 6 policy checks, 9 open-relay negatives and 19 MIME adversarial checks; its five-file manifest verified offline.
 - Loop Engineering: product gates passed, but the harness reached `blocked` after its generated evidence contained trailing whitespace and the diff gate failed three times; those evidence files were normalized afterward. The earlier recorded SSH blocker is resolved and the repository is pushed.
 
 ## Known limitations and deferred items

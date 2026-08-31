@@ -1,0 +1,7 @@
+Feedback-Type: abuse
+User-Agent: Fixture FBL
+Arrival-Date: Thu, 31 Aug 2026 00:00:00 +0000
+Original-Rcpt-To: rfc822; __RECIPIENT__
+Original-Message-ID: __MESSAGE_ID__
+Source-IP: 192.0.2.10
+Reported-Domain: example.com

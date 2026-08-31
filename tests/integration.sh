@@ -142,7 +142,15 @@ rg -q '"recovered": 1' <<<"${expired_recovery}"
 crash_trace="$("${repo_dir}/bin/kujo-email" trace "${crash_message_id}")"
 rg -q 'EMAIL_QUEUE_LEASE_EXPIRED' <<<"${crash_trace}"
 
-"${repo_dir}/bin/kujo-email" feedback bounce "${message_id}" >/dev/null
+python3 "${repo_dir}/tests/feedback_fixture.py" "${repo_dir}/tests/dsn_hard.fixture" "${state_dir}/hard.dsn" "${message_id}" customer@gmail.com
+python3 "${repo_dir}/tests/feedback_fixture.py" "${repo_dir}/tests/dsn_hard.fixture" "${state_dir}/unknown.dsn" em_msg_unknown customer@gmail.com
+dsn_unbound="$("${repo_dir}/bin/kujo-email" feedback ingest-dsn --file "${state_dir}/unknown.dsn")"
+rg -q 'EMAIL_FEEDBACK_MESSAGE_BINDING_INVALID' <<<"${dsn_unbound}"
+dsn_ingest="$("${repo_dir}/bin/kujo-email" feedback ingest-dsn --file "${state_dir}/hard.dsn")"
+rg -q '"inserted": 1' <<<"${dsn_ingest}"
+rg -q 'EMAIL_BOUNCE_HARD_ADDRESS' <<<"${dsn_ingest}"
+dsn_replay="$("${repo_dir}/bin/kujo-email" feedback ingest-dsn --file "${state_dir}/hard.dsn")"
+rg -q '"idempotent_replay": true' <<<"${dsn_replay}"
 suppressed_out="$("${repo_dir}/bin/kujo-email" send --from billing@example.com --to customer@gmail.com --kind transactional --subject Again --idempotency-key order-124)"
 rg -q 'EMAIL_SUPPRESSED_HARD_BOUNCE' <<<"${suppressed_out}"
 
@@ -154,8 +162,28 @@ rg -q '"body_included": false' <<<"${trace_out}"
 marketing_out="$("${repo_dir}/bin/kujo-email" send --from news@example.com --to other@example.net --kind marketing --subject News --idempotency-key campaign-1)"
 rg -q 'EMAIL_POLICY_CONSENT_REQUIRED' <<<"${marketing_out}"
 
+python3 "${repo_dir}/tests/feedback_fixture.py" "${repo_dir}/tests/arf_complaint.fixture" "${state_dir}/complaint.arf" "${crash_message_id}" recovery@example.net
+python3 "${repo_dir}/tests/feedback_fixture.py" "${repo_dir}/tests/arf_complaint.fixture" "${state_dir}/mismatch.arf" "${crash_message_id}" other@example.net
+arf_mismatch="$("${repo_dir}/bin/kujo-email" feedback ingest-arf --file "${state_dir}/mismatch.arf")"
+rg -q 'EMAIL_FEEDBACK_MESSAGE_BINDING_INVALID' <<<"${arf_mismatch}"
+arf_ingest="$("${repo_dir}/bin/kujo-email" feedback ingest-arf --file "${state_dir}/complaint.arf")"
+rg -q '"inserted": 1' <<<"${arf_ingest}"
+rg -q '"recipient_address_included": false' <<<"${arf_ingest}"
+arf_replay="$("${repo_dir}/bin/kujo-email" feedback ingest-arf --file "${state_dir}/complaint.arf")"
+rg -q '"idempotent_replay": true' <<<"${arf_replay}"
+complaint_suppressed="$("${repo_dir}/bin/kujo-email" send --from billing@example.com --to recovery@example.net --kind transactional --subject Again --idempotency-key complaint-2)"
+rg -q 'EMAIL_SUPPRESSED_COMPLAINT' <<<"${complaint_suppressed}"
+feedback_list="$("${repo_dir}/bin/kujo-email" feedback list)"
+rg -q '"raw_included": false' <<<"${feedback_list}"
+rg -q '"feedback_type": "abuse"' <<<"${feedback_list}"
+if rg -q 'recovery@example.net' <<<"${feedback_list}"; then exit 1; fi
+
+guard_send="$("${repo_dir}/bin/kujo-email" send --from billing@example.com --to guard@example.net --kind transactional --subject Guard --idempotency-key guard-1)"
+guard_message_id="$(sed -n 's/.*"message_id": "\([^"]*\)".*/\1/p' <<<"${guard_send}")"
+test -n "${guard_message_id}"
+
 "${repo_dir}/bin/kujo-email" reputation evaluate --domain example.com --attempted 100 --accepted 99 --deferred 0 --hard-bounces 0 --complaints 0 --auth-failures 1 --prior-baseline-attempted 100 --healthy-windows 0 --apply >/dev/null
 guard_denied="$("${repo_dir}/bin/kujo-email" queue lease --worker worker-guard --now-epoch 10000 --lease-seconds 60)"
 rg -q 'DELIVERY_REPUTATION_QUARANTINED' <<<"${guard_denied}"
 
-echo "integration tests: 77 passed"
+echo "integration tests: 91 passed"

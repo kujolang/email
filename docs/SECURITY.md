@@ -2,6 +2,8 @@
 
 ## Threat model
 
+Normalized feedback ingestion rejects unknown or cross-tenant message bindings and recipient/hash mismatches before opening its mutation transaction. Complaint persistence and normal machine output omit plaintext recipient addresses; report-derived evidence identifiers contain only SHA-256 digests. External ingestion authentication and replay windows remain required before exposing this path as a provider webhook.
+
 Assets are tenant data, credentials, DKIM keys, queue integrity, sending reputation, DNS state and recipient privacy. Trust boundaries include Internet SMTP, submission/API/MCP credentials, DNS/provider APIs, relay/provider feedback, webhook destinations, storage and operator processes.
 
 Threats include open relay, credential/key theft, cross-tenant access, DNS takeover/misconfiguration, SMTP/MIME parser exploit, slowloris and resource exhaustion, queue flooding, attachment/decompression bombs, SSRF/DNS rebinding, command/path/log injection, secret leakage, TLS downgrade/certificate mismatch, replay/forged webhooks, unauthorized unsuppression, reputation poisoning, provider credential abuse and supply-chain compromise.

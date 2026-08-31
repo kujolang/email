@@ -1,0 +1,8 @@
+Reporting-MTA: dns; mx.remote.example
+Original-Envelope-ID: __MESSAGE_ID__
+
+Final-Recipient: rfc822; __RECIPIENT__
+Action: failed
+Status: 5.1.1
+Remote-MTA: dns; mx.remote.example
+Diagnostic-Code: smtp; 550 5.1.1 user unknown

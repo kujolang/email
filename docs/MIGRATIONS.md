@@ -12,4 +12,6 @@ Migration 7, `ip-pools-and-policy-assignment`, adds stable tenant-scoped pool id
 
 Migration 8, `message-ip-pool-selection`, adds the immutable selected pool identity to accepted message metadata so queue, trace and future transport workers share one routing decision.
 
+Migration 9, `normalized-feedback-ingestion`, adds immutable normalized Bounce and Complaint rows. Complaint rows retain the recipient hash rather than a plaintext address; suppression resolves the address only through the tenant-bound original message.
+
 Before schema v1 is declared stable, replace the remaining opportunistic `CREATE TABLE IF NOT EXISTS` bootstrap with a fully ordered migration runner. Interrupted-migration tests must preserve queued messages, suppressions and reputation. Rolling upgrades require mixed-version read compatibility and node drain semantics. These gates are incomplete.

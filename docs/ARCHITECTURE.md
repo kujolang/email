@@ -1,5 +1,7 @@
 # Architecture
 
+Normalized DSN/ARF ingestion binds each report to a tenant-owned message and recipient before transactionally persisting feedback, applying suppression/state changes and emitting immutable events. Complaint rows and machine output retain only recipient hashes. External provider/webhook authentication remains an incomplete adapter boundary.
+
 Kujo Email separates a versioned control plane from a bounded data plane. Both consume the same canonical models and emit immutable events.
 
 ```text

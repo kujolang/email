@@ -4,6 +4,7 @@ from src.dkim import dkim_identifier_safe, dkim_domain_safe, dkim_public_key_val
 from src.unsubscribe import unsubscribe_artifact, unsubscribe_request_validate
 from src.smtp_server import smtp_server_run
 from src.reputation import reputation_evaluate, warmup_evaluate, ip_pool_definition, ip_pool_select, delivery_guard
+from src.feedback import dsn_parse, arf_parse
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -52,6 +53,8 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS warmup_states (tenant_id TEXT NOT NULL, domain TEXT NOT NULL, state TEXT NOT NULL, ceiling_per_hour INTEGER NOT NULL, policy_ceiling INTEGER NOT NULL, healthy_windows INTEGER NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(tenant_id,domain))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS ip_pools (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, domain TEXT NOT NULL, message_kind TEXT NOT NULL, criticality TEXT NOT NULL, priority INTEGER NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(tenant_id,name))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS ip_pool_addresses (pool_id TEXT NOT NULL, address TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(pool_id,address), FOREIGN KEY(pool_id) REFERENCES ip_pools(id))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS bounces (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, message_id TEXT NOT NULL, recipient TEXT NOT NULL, action TEXT NOT NULL, status TEXT NOT NULL, category TEXT NOT NULL, permanent INTEGER NOT NULL, reason_code TEXT NOT NULL, suppression_action TEXT NOT NULL, raw_evidence_ref TEXT NOT NULL, created_at TEXT NOT NULL)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS complaints (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, message_id TEXT NOT NULL, source TEXT NOT NULL, feedback_type TEXT NOT NULL, recipient_hash TEXT NOT NULL, sending_domain TEXT NOT NULL, sender_ip TEXT NOT NULL, provider TEXT NOT NULL, raw_evidence_ref TEXT NOT NULL, suppression_action TEXT NOT NULL, created_at TEXT NOT NULL)", [])
     let message_columns := db_query(db, "PRAGMA table_info(messages)", [])
     mut has_text_body := false
     mut has_wire_hash := false
@@ -85,6 +88,7 @@ func open_db() {
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (6,'reputation-and-warmup-snapshots','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (7,'ip-pools-and-policy-assignment','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (8,'message-ip-pool-selection','1970-01-01T00:00:00Z')", [])
+    db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (9,'normalized-feedback-ingestion','1970-01-01T00:00:00Z')", [])
     return db
 }
 
@@ -608,6 +612,67 @@ func cmd_inbound(db, argv) {
 }
 
 func cmd_feedback(db, argv) {
+    let tenant_arg := arg_value(argv,"--tenant","default")
+    if len(argv) >= 2 && argv[1] == "list" {
+        let bounces := db_query(db,"SELECT id,message_id,recipient,action,status,category,permanent,reason_code,suppression_action,raw_evidence_ref,created_at FROM bounces WHERE tenant_id=? ORDER BY created_at,id",[tenant_arg])
+        let complaints := db_query(db,"SELECT id,message_id,source,feedback_type,recipient_hash,sending_domain,sender_ip,provider,raw_evidence_ref,suppression_action,created_at FROM complaints WHERE tenant_id=? ORDER BY created_at,id",[tenant_arg])
+        emit(true,"feedback.list",{"bounces":bounces,"complaints":complaints,"raw_included":false}); return
+    }
+    if len(argv) >= 2 && (argv[1] == "ingest-dsn" || argv[1] == "ingest-arf") {
+        let path := arg_value(argv,"--file","")
+        if path == "" { emit(false,"feedback." + argv[1],{"code":"EMAIL_FEEDBACK_FILE_REQUIRED"}); return }
+        let raw := read_file(path)
+        if type(raw) == "error" { emit(false,"feedback." + argv[1],{"code":"EMAIL_FEEDBACK_FILE_UNREADABLE"}); return }
+        let evidence := "evidence:feedback:" + sha256(raw)
+        let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+        if argv[1] == "ingest-dsn" {
+            let parsed := dsn_parse(raw,tenant_arg,evidence)
+            if parsed["ok"] == false { emit(false,"feedback.ingest-dsn",parsed); return }
+            for bounce in parsed["bounces"] {
+                let messages := db_query(db,"SELECT id,recipient FROM messages WHERE id=? AND tenant_id=?",[bounce["original_message_id"],tenant_arg])
+                if len(messages) != 1 || messages[0]["recipient"] != bounce["recipient"] { emit(false,"feedback.ingest-dsn",{"code":"EMAIL_FEEDBACK_MESSAGE_BINDING_INVALID","bounce_id":bounce["bounce_id"]}); return }
+            }
+            mut inserted := 0
+            mut suppressed := 0
+            db_begin(db)
+            for bounce in parsed["bounces"] {
+                let existing := db_query(db,"SELECT id FROM bounces WHERE id=?",[bounce["bounce_id"]])
+                if len(existing) == 0 {
+                    db_execute(db,"INSERT INTO bounces (id,tenant_id,message_id,recipient,action,status,category,permanent,reason_code,suppression_action,raw_evidence_ref,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[bounce["bounce_id"],tenant_arg,bounce["original_message_id"],bounce["recipient"],bounce["action"],bounce["status"],bounce["category"],bounce["permanent"],bounce["reason_code"],bounce["suppression_action"],evidence,at])
+                    mut next_state := "DEFERRED"
+                    mut event_type := "email.deferred"
+                    if bounce["permanent"] { next_state = "BOUNCED"; event_type = "email.bounced" }
+                    db_execute(db,"UPDATE messages SET state=? WHERE id=? AND tenant_id=?",[next_state,bounce["original_message_id"],tenant_arg])
+                    db_execute(db,"UPDATE queue SET state=?,lease_owner=NULL,lease_until=NULL WHERE message_id=?",[next_state,bounce["original_message_id"]])
+                    add_event(db,bounce["original_message_id"],tenant_arg,event_type,bounce["reason_code"],at)
+                    if bounce["suppression_action"] == "suppress_recipient" {
+                        db_execute(db,"INSERT OR REPLACE INTO suppressions (tenant_id,recipient,scope,reason,evidence_ref,created_at) VALUES (?,?,?,?,?,?)",[tenant_arg,bounce["recipient"],"tenant","hard_bounce",evidence,at])
+                        add_event(db,bounce["original_message_id"],tenant_arg,"email.suppressed","EMAIL_SUPPRESSION_CREATED",at)
+                        suppressed += 1
+                    }
+                    inserted += 1
+                }
+            }
+            db_commit(db)
+            emit(true,"feedback.ingest-dsn",{"report":parsed,"inserted":inserted,"suppressed":suppressed,"idempotent_replay":inserted == 0,"evidence_ref":evidence}); return
+        }
+        let parsed := arf_parse(raw,tenant_arg,evidence)
+        if parsed["ok"] == false { emit(false,"feedback.ingest-arf",parsed); return }
+        let complaint := parsed["complaint"]
+        let messages := db_query(db,"SELECT id,recipient FROM messages WHERE id=? AND tenant_id=?",[complaint["original_message_id"],tenant_arg])
+        if len(messages) != 1 || complaint["recipient_hash"] == "" || sha256(messages[0]["recipient"]) != complaint["recipient_hash"] { emit(false,"feedback.ingest-arf",{"code":"EMAIL_FEEDBACK_MESSAGE_BINDING_INVALID","complaint_id":complaint["complaint_id"]}); return }
+        let existing := db_query(db,"SELECT id FROM complaints WHERE id=?",[complaint["complaint_id"]])
+        if len(existing) == 1 { emit(true,"feedback.ingest-arf",{"complaint":complaint,"inserted":0,"suppressed":0,"idempotent_replay":true,"recipient_address_included":false,"evidence_ref":evidence}); return }
+        db_begin(db)
+        db_execute(db,"INSERT INTO complaints (id,tenant_id,message_id,source,feedback_type,recipient_hash,sending_domain,sender_ip,provider,raw_evidence_ref,suppression_action,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[complaint["complaint_id"],tenant_arg,complaint["original_message_id"],complaint["source"],complaint["feedback_type"],complaint["recipient_hash"],complaint["sending_domain"],complaint["sender_ip"],complaint["provider"],evidence,complaint["suppression_action"],at])
+        db_execute(db,"INSERT OR REPLACE INTO suppressions (tenant_id,recipient,scope,reason,evidence_ref,created_at) VALUES (?,?,?,?,?,?)",[tenant_arg,messages[0]["recipient"],"tenant","complaint",evidence,at])
+        db_execute(db,"UPDATE messages SET state='SUPPRESSED' WHERE id=? AND tenant_id=?",[complaint["original_message_id"],tenant_arg])
+        db_execute(db,"UPDATE queue SET state='SUPPRESSED',lease_owner=NULL,lease_until=NULL WHERE message_id=?",[complaint["original_message_id"]])
+        add_event(db,complaint["original_message_id"],tenant_arg,"email.complained","EMAIL_COMPLAINT_RECEIVED",at)
+        add_event(db,complaint["original_message_id"],tenant_arg,"email.suppressed","EMAIL_SUPPRESSION_CREATED",at)
+        db_commit(db)
+        emit(true,"feedback.ingest-arf",{"complaint":complaint,"inserted":1,"suppressed":1,"idempotent_replay":false,"recipient_address_included":false,"evidence_ref":evidence}); return
+    }
     if len(argv) < 3 { emit(false,"feedback",{"code":"EMAIL_USAGE_FEEDBACK_REQUIRED"}); return }
     let feedback_type := argv[1]
     let message_id := argv[2]
@@ -959,7 +1024,7 @@ func cmd_server(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback bounce|complaint <message-id>","queue status|lease|recover|apply-result|deliver-fixture","key list|rotate|verify|activate|retire","credential create|list|revoke","server start","server smtp-inbound (fixture only)","reputation [evaluate]","warmup status|evaluate","ip-pool list|create|inspect|assign"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf","queue status|lease|recover|apply-result|deliver-fixture","key list|rotate|verify|activate|retire","credential create|list|revoke","server start","server smtp-inbound (fixture only)","reputation [evaluate]","warmup status|evaluate","ip-pool list|create|inspect|assign"]})
 }
 
 let argv := args()

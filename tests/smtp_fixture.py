@@ -8,6 +8,7 @@ import hmac
 import json
 import socket
 import ssl
+import time
 from pathlib import Path
 
 
@@ -27,6 +28,7 @@ def main():
     parser.add_argument("--omit-starttls", action="store_true")
     parser.add_argument("--auth-username")
     parser.add_argument("--auth-password")
+    parser.add_argument("--hang-before-mail-response")
     args = parser.parse_args()
 
     transcript = []
@@ -100,6 +102,10 @@ def main():
     if not line.upper().startswith(b"MAIL FROM:<"):
         raise RuntimeError("expected MAIL FROM")
     transcript.append("MAIL_FROM")
+    if args.hang_before_mail_response:
+        Path(args.hang_before_mail_response).write_text("MAIL_FROM\n", encoding="ascii")
+        time.sleep(60)
+        raise RuntimeError("hang fixture unexpectedly resumed")
     secure.sendall(b"250 2.1.0 Sender accepted\r\n")
 
     line = read_line(reader)

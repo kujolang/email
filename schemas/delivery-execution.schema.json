@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/delivery-execution-v1.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "queue_attempt", "worker_id", "route", "plan_hash", "state", "started_at", "completed_at", "outcome", "evidence_ref"],
+  "properties": {
+    "id": {"type": "string", "minLength": 1},
+    "queue_attempt": {"type": "integer", "minimum": 1},
+    "worker_id": {"type": "string", "minLength": 1},
+    "route": {"type": "string", "minLength": 1},
+    "plan_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "state": {"enum": ["STARTED", "COMPLETED", "INTERRUPTED"]},
+    "started_at": {"type": "integer", "minimum": 0},
+    "completed_at": {"type": "integer", "minimum": 0},
+    "outcome": {"type": "object"},
+    "evidence_ref": {"type": "string", "pattern": "^evidence:delivery:"}
+  }
+}

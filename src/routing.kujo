@@ -1,4 +1,4 @@
-from src.core import canonical_domain, stable_id
+from src.core import canonical_domain, stable_id, queue_result_decision
 
 func routing_error(code) {
     return {"ok":false,"code":code,"schema":"dev.kujolang.email.delivery-route.v1"}
@@ -105,4 +105,20 @@ export func route_fallback_decision(stage, status_code, remote_acceptance_unknow
         return {"action":"relay","code":"EMAIL_ROUTE_RELAY_FALLBACK","duplicate_risk":false}
     }
     return {"action":"defer","code":"EMAIL_ROUTE_TEMPORARY_FAILURE","duplicate_risk":false}
+}
+
+export func route_delivery_outcome(message_id, prior_attempt, result, now_epoch) {
+    if type(result) != "dict" || has_key(result,"stage") == false || has_key(result,"code") == false || type(result["code"]) != "int" { return routing_error("EMAIL_ROUTE_RESULT_INVALID") }
+    if result["stage"] == "MESSAGE_DATA" && result["code"] == 0 {
+        return {"ok":true,"state":"QUARANTINED","event_type":"email.quarantined","code":"EMAIL_ROUTE_REMOTE_ACCEPTANCE_AMBIGUOUS","attempt":prior_attempt + 1,"next_attempt_at":0,"duplicate_risk":true}
+    }
+    mut status := result["code"]
+    if status == 0 { status = 451 }
+    if status < 200 || status > 599 { return routing_error("EMAIL_ROUTE_RESULT_INVALID") }
+    mut decision := queue_result_decision(message_id,prior_attempt,status,get(result,"enhanced_code",""),now_epoch)
+    decision["ok"] := true
+    decision["observed_status"] := result["code"]
+    decision["duplicate_risk"] := false
+    if result["code"] == 0 { decision["code"] := "EMAIL_ROUTE_TRANSPORT_DEFERRED" }
+    return decision
 }

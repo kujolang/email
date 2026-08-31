@@ -19,6 +19,8 @@ export KUJO_EMAIL_NOW=2026-08-31T00:00:00Z
 # Relay credentials are read only from an owner-only JSON file, never CLI arguments.
 ./bin/kujo-email relay add --name primary --host relay.example.net --port 587 --credential-file .email/relay-primary.json --apply
 ./bin/kujo-email route plan --destination customer.example --mode relay --relay-config primary
+# Sending remains opt-in and requires a currently owned queue lease.
+KUJO_EMAIL_ENABLE_LIVE_DELIVERY=1 ./bin/kujo-email queue deliver-relay --message-id em_msg_... --worker worker-1 --now-epoch 1788180000 --relay primary --apply
 ./bin/kujo-email send --from billing@example.com --to customer@example.net --kind transactional --subject Receipt --idempotency-key order-123
 ./bin/kujo-email credential create --name local-api --scopes email:send:transactional,email:message:read-own --secret-output-file .email/local-api.secret --apply
 ./bin/kujo-email webhook add --name inbound-app --url https://app.example.net/email/inbound --events email.inbound_parsed --secret-output-file .email/inbound-app.secret --apply

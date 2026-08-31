@@ -26,7 +26,7 @@ check passed: src/mta_sts.kujo
 Compiler optimization: 0 constants folded, 34 dead instructions removed, 0 peephole optimizations
 check passed: src/webhook.kujo
 ../kujo/target/debug/kujo check src/routing.kujo
-Compiler optimization: 1 constants folded, 41 dead instructions removed, 2 peephole optimizations
+Compiler optimization: 1 constants folded, 48 dead instructions removed, 2 peephole optimizations
 check passed: src/routing.kujo
 ../kujo/target/debug/kujo check src/relay.kujo
 Compiler optimization: 0 constants folded, 22 dead instructions removed, 0 peephole optimizations

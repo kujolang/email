@@ -149,4 +149,52 @@ if rg -q 'fixture-user|fixture-password' "${fixture_dir}/relay-transcript.json";
   exit 1
 fi
 
-echo "smtp interoperability tests: 30 passed"
+python3 "${repo_dir}/tests/smtp_fixture.py" \
+  --port-file "${fixture_dir}/durable-relay-port" \
+  --cert "${fixture_dir}/cert.pem" \
+  --key "${fixture_dir}/key.pem" \
+  --transcript "${fixture_dir}/durable-relay-transcript.json" \
+  --auth-username durable-user --auth-password durable-password &
+fixture_pid="$!"
+for _ in $(seq 1 100); do
+  [[ -s "${fixture_dir}/durable-relay-port" ]] && break
+  sleep 0.05
+done
+test -s "${fixture_dir}/durable-relay-port"
+durable_relay_port="$(<"${fixture_dir}/durable-relay-port")"
+durable_credential="${fixture_dir}/durable-relay.json"
+printf '%s\n' '{"username":"durable-user","password":"durable-password"}' >"${durable_credential}"
+chmod 600 "${durable_credential}"
+"${repo_dir}/bin/kujo-email" relay add --name durable-fixture --host 127.0.0.1 \
+  --port "${durable_relay_port}" --server-name localhost \
+  --credential-file "${durable_credential}" --apply >/dev/null
+durable_send="$("${repo_dir}/bin/kujo-email" send \
+  --from billing@example.com --to relay@example.net --kind transactional \
+  --subject Relay --text delivered --idempotency-key smtp-relay-durable-1)"
+durable_id="$(sed -n 's/.*"message_id": "\([^"]*\)".*/\1/p' <<<"${durable_send}")"
+"${repo_dir}/bin/kujo-email" queue recover --now-epoch 300 >/dev/null
+"${repo_dir}/bin/kujo-email" queue lease --worker durable-relay --now-epoch 300 --lease-seconds 60 >/dev/null
+live_denied="$(KUJO_EMAIL_ENABLE_LIVE_DELIVERY=1 "${repo_dir}/bin/kujo-email" queue deliver-relay \
+  --message-id "${durable_id}" --worker durable-relay --now-epoch 300 --relay durable-fixture --apply)"
+rg -q 'EMAIL_PRODUCTION_READINESS_REQUIRED' <<<"${live_denied}"
+rg -q '"network_attempted": false' <<<"${live_denied}"
+relay_plan="$(KUJO_EMAIL_ALLOW_RELAY_DELIVERY_FIXTURE=1 "${repo_dir}/bin/kujo-email" queue deliver-relay \
+  --message-id "${durable_id}" --worker durable-relay --now-epoch 300 \
+  --relay durable-fixture --ca-pem-path "${fixture_dir}/cert.pem")"
+rg -q 'queue.deliver-relay.plan' <<<"${relay_plan}"
+rg -q '"network_attempted": false' <<<"${relay_plan}"
+relay_delivery="$(KUJO_EMAIL_ALLOW_RELAY_DELIVERY_FIXTURE=1 "${repo_dir}/bin/kujo-email" queue deliver-relay \
+  --message-id "${durable_id}" --worker durable-relay --now-epoch 300 \
+  --relay durable-fixture --ca-pem-path "${fixture_dir}/cert.pem" --apply)"
+rg -q '"state": "DELIVERED"' <<<"${relay_delivery}"
+rg -q '"authenticated": true' <<<"${relay_delivery}"
+rg -q '"secret_material_included": false' <<<"${relay_delivery}"
+if rg -q 'durable-user|durable-password' <<<"${relay_delivery}"; then exit 1; fi
+wait "${fixture_pid}"
+fixture_pid=""
+rg -q '"authenticated": true' "${fixture_dir}/durable-relay-transcript.json"
+durable_trace="$("${repo_dir}/bin/kujo-email" trace "${durable_id}")"
+rg -q 'email.remote_accepted' <<<"${durable_trace}"
+rg -q 'EMAIL_RELAY_EXECUTION_STARTED' <<<"${durable_trace}"
+
+echo "smtp interoperability tests: 42 passed"

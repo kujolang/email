@@ -16,7 +16,7 @@ partial
 
 ## Commits
 
-- Loop engineering: Implement and evidence durable tenant-bound relay configuration with plan/apply, owner-only credential files, opaque references, secret-free output, and audited removal.
+- Loop engineering: Implement and evidence disabled-by-default durable authenticated relay execution with readiness gates, immutable pre-network records, atomic outcomes, ambiguous-delivery quarantine, and real process-kill recovery.
 
 ## Remaining
 

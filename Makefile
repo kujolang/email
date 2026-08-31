@@ -69,6 +69,7 @@ test:
 	KUJO_BIN=$(KUJO) bash tests/routing_integration.sh
 	$(KUJO) run tests/relay_test.kujo
 	KUJO_BIN=$(KUJO) bash tests/relay_integration.sh
+	KUJO_BIN=$(KUJO) bash tests/delivery_crash_recovery.sh
 
 smoke:
 	KUJO_EMAIL_STATE_DIR=.email-test KUJO_EMAIL_NOW=2026-08-31T00:00:00Z $(KUJO) run src/main.kujo -- init example.com

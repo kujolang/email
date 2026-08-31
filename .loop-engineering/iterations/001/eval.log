@@ -29,7 +29,7 @@ check passed: src/mta_sts.kujo
 Compiler optimization: 0 constants folded, 34 dead instructions removed, 0 peephole optimizations
 check passed: src/webhook.kujo
 ../kujo/target/debug/kujo check src/routing.kujo
-Compiler optimization: 1 constants folded, 41 dead instructions removed, 2 peephole optimizations
+Compiler optimization: 1 constants folded, 48 dead instructions removed, 2 peephole optimizations
 check passed: src/routing.kujo
 ../kujo/target/debug/kujo check src/relay.kujo
 Compiler optimization: 0 constants folded, 22 dead instructions removed, 0 peephole optimizations
@@ -106,7 +106,7 @@ dkim interoperability tests: 3 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/integration.sh
 integration tests: 91 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_interop.sh
-smtp interoperability tests: 30 passed
+smtp interoperability tests: 42 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_smtp_interop.sh
 inbound SMTP interoperability tests: 23 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_submission_interop.sh
@@ -148,13 +148,15 @@ webhook tests: 22 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/webhook_integration.sh
 webhook integration tests: 32 passed
 ../kujo/target/debug/kujo run tests/routing_test.kujo
-routing tests: 18 passed
+routing tests: 21 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/routing_integration.sh
 routing integration tests: 10 passed
 ../kujo/target/debug/kujo run tests/relay_test.kujo
 relay tests: 7 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/relay_integration.sh
 relay integration tests: 18 passed
+KUJO_BIN=../kujo/target/debug/kujo bash tests/delivery_crash_recovery.sh
+delivery crash recovery tests: 8 passed
 gate kujo_tests: pass
 
 ## gate: packwrite_validate

@@ -1,7 +1,7 @@
 # Context
 
-- objective: Implement and evidence durable tenant-bound relay configuration with plan/apply, owner-only credential files, opaque references, secret-free output, and audited removal.
-- git_head: 94301c3
+- objective: Implement and evidence disabled-by-default durable authenticated relay execution with readiness gates, immutable pre-network records, atomic outcomes, ambiguous-delivery quarantine, and real process-kill recovery.
+- git_head: bdaba6b
 - changed_files:
   - .loop-engineering/loop.yml
   - Makefile
@@ -10,10 +10,13 @@
   - docs/IMPLEMENTATION_REPORT.md
   - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
+  - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - eval.json
   - evidence/INDEX.md
-  - llms.txt
   - src/main.kujo
   - src/routing.kujo
+  - tests/routing_test.kujo
+  - tests/smtp_fixture.py
+  - tests/smtp_interop.sh
 - checklist_classification: checklist.tsv

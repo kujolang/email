@@ -84,4 +84,24 @@ plan, trace, and event outputs never include its path or values. Removing a
 relay requires an audit reason and deliberately leaves credential-file removal
 to the operator.
 
+Relay execution is disabled by default. Lease a message, inspect the delivery
+plan, then apply only with the explicit live gate:
+
+```bash
+./bin/kujo-email queue lease --worker worker-1 \
+  --now-epoch 1788180000 --lease-seconds 60
+KUJO_EMAIL_ENABLE_LIVE_DELIVERY=1 ./bin/kujo-email queue deliver-relay \
+  --message-id em_msg_... --worker worker-1 --now-epoch 1788180000 \
+  --relay primary
+KUJO_EMAIL_ENABLE_LIVE_DELIVERY=1 ./bin/kujo-email queue deliver-relay \
+  --message-id em_msg_... --worker worker-1 --now-epoch 1788180000 \
+  --relay primary --apply
+```
+
+Live mode refuses custom CA material. The fixture gate is loopback-only and
+cannot coexist with live mode. If a worker dies after recording network
+execution, `queue recover` quarantines the message rather than risking a
+duplicate. Operators must inspect trace/execution evidence before any manual
+resolution.
+
 Back up the SQLite database with a SQLite-consistent snapshot, not a raw copy during writes. Body/blob storage, restore drills, migrations, retention and node draining remain incomplete.

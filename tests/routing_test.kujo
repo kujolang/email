@@ -1,4 +1,4 @@
-from src.routing import mx_candidates, delivery_route_plan, route_fallback_decision
+from src.routing import mx_candidates, delivery_route_plan, route_fallback_decision, route_delivery_outcome
 
 let mx := mx_candidates([
     {"preference":20,"exchange":"mx2.example.net."},
@@ -31,4 +31,11 @@ assert(route_fallback_decision("RCPT_TO",550,false,true,true)["action"] == "term
 assert(route_fallback_decision("REMOTE_ACCEPTED",250,false,true,true)["action"] == "complete","remote acceptance complete")
 assert(route_fallback_decision("CONNECT",0,false,false,false)["action"] == "defer","exhaustion deferred")
 
-print("routing tests: 18 passed")
+let ambiguous := route_delivery_outcome("msg_1",0,{"stage":"MESSAGE_DATA","code":0,"enhanced_code":""},100)
+assert(ambiguous["state"] == "QUARANTINED" && ambiguous["duplicate_risk"],"ambiguous result quarantined")
+let connect_failure := route_delivery_outcome("msg_1",0,{"stage":"CONNECT","code":0,"enhanced_code":""},100)
+assert(connect_failure["state"] == "DEFERRED" && connect_failure["observed_status"] == 0,"pre-DATA failure deferred")
+let accepted := route_delivery_outcome("msg_1",0,{"stage":"REMOTE_ACCEPTED","code":250,"enhanced_code":"2.0.0"},100)
+assert(accepted["state"] == "DELIVERED" && accepted["duplicate_risk"] == false,"accepted result delivered")
+
+print("routing tests: 21 passed")

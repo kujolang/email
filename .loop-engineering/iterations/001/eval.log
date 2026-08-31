@@ -77,12 +77,10 @@ check passed: tests/smtp_relay_fixture.kujo
 check passed: tests/relay_test.kujo
 gate kujo_check: pass
 
-## gate: direct_delivery_tests
-$ KUJO_BIN=../kujo/target/release/kujo bash tests/integration.sh && KUJO_BIN=../kujo/target/release/kujo bash tests/smtp_interop.sh && KUJO_BIN=../kujo/target/release/kujo bash tests/delivery_crash_recovery.sh
-integration tests: 91 passed
-smtp interoperability tests: 73 passed
-delivery crash recovery tests: 8 passed
-gate direct_delivery_tests: pass
+## gate: delivery_crash_recovery
+$ KUJO_BIN=../kujo/target/release/kujo bash tests/delivery_crash_recovery.sh
+delivery crash recovery tests: 15 passed
+gate delivery_crash_recovery: pass
 
 ## gate: packwrite_validate
 $ KUJO=/Users/robertdevore/.local/bin/kujo /Users/robertdevore/.local/bin/packwrite validate

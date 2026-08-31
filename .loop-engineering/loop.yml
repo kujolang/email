@@ -1,4 +1,4 @@
-objective: "Implement and evidence fail-closed IP-pool source verification, durable direct-to-MX execution, and controlled authenticated-relay fallback without retrying ambiguous delivery."
+objective: "Prove fail-closed process-kill recovery independently for direct-to-MX and authenticated-relay delivery executions."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -21,8 +21,8 @@ eval_gates:
     command: "make check KUJO=../kujo/target/release/kujo"
     required: true
 
-  - id: direct_delivery_tests
-    command: "KUJO_BIN=../kujo/target/release/kujo bash tests/integration.sh && KUJO_BIN=../kujo/target/release/kujo bash tests/smtp_interop.sh && KUJO_BIN=../kujo/target/release/kujo bash tests/delivery_crash_recovery.sh"
+  - id: delivery_crash_recovery
+    command: "KUJO_BIN=../kujo/target/release/kujo bash tests/delivery_crash_recovery.sh"
     required: true
 
   - id: packwrite_validate

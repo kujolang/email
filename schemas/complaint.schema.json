@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/complaint-v1.json",
+  "type": "object",
+  "required": ["complaint_id", "tenant_id", "source", "feedback_type", "recipient_hash", "raw_evidence_ref", "suppression_action"],
+  "properties": {
+    "complaint_id": {"type": "string"},
+    "tenant_id": {"type": "string"},
+    "source": {"const": "arf"},
+    "feedback_type": {"enum": ["abuse", "fraud", "virus", "other"]},
+    "recipient_hash": {"type": "string", "pattern": "^$|^[a-f0-9]{64}$"},
+    "raw_evidence_ref": {"type": "string"},
+    "suppression_action": {"enum": ["suppress_recipient", "policy_review"]}
+  }
+}

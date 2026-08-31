@@ -1,0 +1,231 @@
+from src.core import stable_id, canonical_address
+from src.smtp import smtp_byte_length
+
+const FEEDBACK_MAX_REPORT_BYTES := 262144
+const FEEDBACK_MAX_LINE_BYTES := 1000
+const FEEDBACK_MAX_FIELD_BYTES := 8192
+const FEEDBACK_MAX_FIELDS := 200
+const FEEDBACK_MAX_RECIPIENTS := 100
+
+func feedback_error(code) {
+    return {"ok":false,"code":code,"schema":"dev.kujolang.email.feedback.v1"}
+}
+
+func feedback_field_name_valid(name) {
+    if name == "" || len(name) > 78 { return false }
+    let allowed := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-"
+    mut i := 0
+    while i < len(name) {
+        if index_of(allowed,substring(name,i,i + 1)) < 0 { return false }
+        i += 1
+    }
+    return true
+}
+
+func feedback_parse_fields(raw, require_nonempty) {
+    if smtp_byte_length(raw) > FEEDBACK_MAX_REPORT_BYTES { return feedback_error("FEEDBACK_REPORT_TOO_LARGE") }
+    let lines := split(raw,"\r\n")
+    mut unfolded := []
+    mut current := ""
+    for line in lines {
+        if smtp_byte_length(line) + 2 > FEEDBACK_MAX_LINE_BYTES { return feedback_error("FEEDBACK_LINE_TOO_LONG") }
+        if starts_with(line," ") || starts_with(line,"\t") {
+            if current == "" { return feedback_error("FEEDBACK_CONTINUATION_ORPHAN") }
+            current = current + " " + trim(line)
+            if smtp_byte_length(current) > FEEDBACK_MAX_FIELD_BYTES { return feedback_error("FEEDBACK_FIELD_TOO_LARGE") }
+        } else {
+            if current != "" { unfolded = push(unfolded,current) }
+            current = line
+        }
+    }
+    if current != "" { unfolded = push(unfolded,current) }
+    if require_nonempty && len(unfolded) == 0 { return feedback_error("FEEDBACK_FIELDS_REQUIRED") }
+    if len(unfolded) > FEEDBACK_MAX_FIELDS { return feedback_error("FEEDBACK_FIELD_COUNT_EXCEEDED") }
+    mut fields := []
+    for line in unfolded {
+        let separator := index_of(line,":")
+        if separator <= 0 { return feedback_error("FEEDBACK_FIELD_MALFORMED") }
+        let name := substring(line,0,separator)
+        if feedback_field_name_valid(name) == false { return feedback_error("FEEDBACK_FIELD_NAME_INVALID") }
+        let value := trim(substring(line,separator + 1,len(line)))
+        if smtp_byte_length(value) > FEEDBACK_MAX_FIELD_BYTES { return feedback_error("FEEDBACK_FIELD_TOO_LARGE") }
+        fields = push(fields,{"name":to_lower(name),"value":value})
+    }
+    return {"ok":true,"code":"FEEDBACK_FIELDS_PARSED","fields":fields}
+}
+
+func feedback_value(fields, name, fallback) {
+    let expected := to_lower(name)
+    for field in fields {
+        if field["name"] == expected { return field["value"] }
+    }
+    return fallback
+}
+
+func feedback_count(fields, name) {
+    let expected := to_lower(name)
+    mut count := 0
+    for field in fields {
+        if field["name"] == expected { count += 1 }
+    }
+    return count
+}
+
+func feedback_typed_value(value) {
+    let separator := index_of(value,";")
+    if separator < 0 { return trim(value) }
+    return trim(substring(value,separator + 1,len(value)))
+}
+
+func dsn_status_valid(status) {
+    let parts := split(status,".")
+    if len(parts) != 3 { return false }
+    mut i := 0
+    while i < 3 {
+        if parts[i] == "" { return false }
+        mut j := 0
+        while j < len(parts[i]) {
+            if index_of("0123456789",substring(parts[i],j,j + 1)) < 0 { return false }
+            j += 1
+        }
+        i += 1
+    }
+    return parts[0] == "2" || parts[0] == "4" || parts[0] == "5"
+}
+
+func dsn_classification(action, status) {
+    if action == "delayed" || starts_with(status,"4.") {
+        if starts_with(status,"4.7.") { return {"category":"reputation_rate","permanent":false,"suppression_action":"none","reason_code":"EMAIL_BOUNCE_REPUTATION_TEMPORARY"} }
+        if starts_with(status,"4.2.2") { return {"category":"quota","permanent":false,"suppression_action":"none","reason_code":"EMAIL_BOUNCE_QUOTA_TEMPORARY"} }
+        return {"category":"soft_temporary","permanent":false,"suppression_action":"none","reason_code":"EMAIL_BOUNCE_SOFT"}
+    }
+    if action == "failed" || starts_with(status,"5.") {
+        if starts_with(status,"5.1.") { return {"category":"hard_address","permanent":true,"suppression_action":"suppress_recipient","reason_code":"EMAIL_BOUNCE_HARD_ADDRESS"} }
+        if starts_with(status,"5.2.") { return {"category":"quota","permanent":true,"suppression_action":"policy_review","reason_code":"EMAIL_BOUNCE_QUOTA_PERMANENT"} }
+        if starts_with(status,"5.7.") { return {"category":"policy_content","permanent":true,"suppression_action":"none","reason_code":"EMAIL_BOUNCE_POLICY"} }
+        if starts_with(status,"5.6.") { return {"category":"content","permanent":true,"suppression_action":"none","reason_code":"EMAIL_BOUNCE_CONTENT"} }
+        if starts_with(status,"5.3.") || starts_with(status,"5.4.") { return {"category":"auth_configuration","permanent":true,"suppression_action":"none","reason_code":"EMAIL_BOUNCE_CONFIGURATION"} }
+        return {"category":"hard_permanent","permanent":true,"suppression_action":"policy_review","reason_code":"EMAIL_BOUNCE_HARD"}
+    }
+    return {"category":"delivery_success","permanent":false,"suppression_action":"none","reason_code":"EMAIL_DSN_DELIVERED"}
+}
+
+export func dsn_parse(report, tenant, evidence_ref) {
+    if smtp_byte_length(report) > FEEDBACK_MAX_REPORT_BYTES { return feedback_error("FEEDBACK_REPORT_TOO_LARGE") }
+    let blocks := split(report,"\r\n\r\n")
+    if len(blocks) < 2 { return feedback_error("DSN_RECIPIENT_BLOCK_REQUIRED") }
+    if len(blocks) - 1 > FEEDBACK_MAX_RECIPIENTS { return feedback_error("DSN_RECIPIENT_COUNT_EXCEEDED") }
+    let message_fields_result := feedback_parse_fields(blocks[0],true)
+    if message_fields_result["ok"] == false { return message_fields_result }
+    let message_fields := message_fields_result["fields"]
+    if feedback_count(message_fields,"original-envelope-id") > 1 || feedback_count(message_fields,"reporting-mta") > 1 { return feedback_error("DSN_SECURITY_FIELD_DUPLICATE") }
+    let original_message_id := feedback_value(message_fields,"original-envelope-id","")
+    let reporting_mta := feedback_typed_value(feedback_value(message_fields,"reporting-mta",""))
+    mut bounces := []
+    mut i := 1
+    while i < len(blocks) {
+        let recipient_result := feedback_parse_fields(blocks[i],true)
+        if recipient_result["ok"] == false { return recipient_result }
+        let fields := recipient_result["fields"]
+        if feedback_count(fields,"final-recipient") != 1 || feedback_count(fields,"action") != 1 || feedback_count(fields,"status") != 1 {
+            return feedback_error("DSN_REQUIRED_FIELD_INVALID")
+        }
+        let recipient := canonical_address(feedback_typed_value(feedback_value(fields,"final-recipient","")))
+        let action := to_lower(feedback_value(fields,"action",""))
+        let status := feedback_value(fields,"status","")
+        if recipient == "" || contains(recipient,"@") == false || (action != "failed" && action != "delayed" && action != "delivered" && action != "relayed" && action != "expanded") || dsn_status_valid(status) == false {
+            return feedback_error("DSN_REQUIRED_FIELD_INVALID")
+        }
+        let classification := dsn_classification(action,status)
+        let diagnostic := feedback_value(fields,"diagnostic-code","")
+        let remote_mta := feedback_typed_value(feedback_value(fields,"remote-mta",""))
+        bounces = push(bounces,{
+            "bounce_id":stable_id("bounce",evidence_ref + ":" + recipient + ":" + status),
+            "tenant_id":tenant,"original_message_id":original_message_id,"recipient":recipient,
+            "action":action,"status":status,"category":classification["category"],
+            "permanent":classification["permanent"],"reason_code":classification["reason_code"],
+            "suppression_action":classification["suppression_action"],"reporting_mta":reporting_mta,
+            "remote_mta":remote_mta,"diagnostic":diagnostic,"raw_evidence_ref":evidence_ref
+        })
+        i += 1
+    }
+    return {"ok":true,"code":"DSN_REPORT_PARSED","schema":"dev.kujolang.email.feedback.v1","bounces":bounces,"recipient_count":len(bounces),"raw_included":false}
+}
+
+func feedback_digits(value) {
+    if value == "" { return false }
+    mut i := 0
+    while i < len(value) {
+        if index_of("0123456789",substring(value,i,i + 1)) < 0 { return false }
+        i += 1
+    }
+    return true
+}
+
+func arf_ipv4_valid(value) {
+    let parts := split(value,".")
+    if len(parts) != 4 { return false }
+    for part in parts {
+        if feedback_digits(part) == false || len(part) > 3 || parse_int(part) > 255 { return false }
+    }
+    return true
+}
+
+func arf_ipv6_valid(value) {
+    if value == "" || len(value) > 45 || contains(value,".") { return false }
+    if starts_with(value,":") && starts_with(value,"::") == false { return false }
+    if ends_with(value,":") && ends_with(value,"::") == false { return false }
+    let compressed_at := index_of(value,"::")
+    if compressed_at >= 0 && index_of(substring(value,compressed_at + 2,len(value)),"::") >= 0 { return false }
+    let groups := split(value,":")
+    mut populated := 0
+    let allowed := "0123456789abcdefABCDEF"
+    for group in groups {
+        if group != "" {
+            if len(group) > 4 { return false }
+            mut i := 0
+            while i < len(group) {
+                if index_of(allowed,substring(group,i,i + 1)) < 0 { return false }
+                i += 1
+            }
+            populated += 1
+        }
+    }
+    if compressed_at >= 0 { return populated < 8 }
+    return populated == 8
+}
+
+func arf_source_ip_valid(value) {
+    if value == "" { return true }
+    return arf_ipv4_valid(value) || arf_ipv6_valid(value)
+}
+
+export func arf_parse(report, tenant, evidence_ref) {
+    let parsed := feedback_parse_fields(report,true)
+    if parsed["ok"] == false { return parsed }
+    let fields := parsed["fields"]
+    if feedback_count(fields,"feedback-type") != 1 { return feedback_error("ARF_FEEDBACK_TYPE_REQUIRED") }
+    let feedback_type := to_lower(feedback_value(fields,"feedback-type",""))
+    let valid_type := feedback_type == "abuse" || feedback_type == "fraud" || feedback_type == "virus" || feedback_type == "other"
+    if valid_type == false { return feedback_error("ARF_FEEDBACK_TYPE_INVALID") }
+    let source_ip := feedback_value(fields,"source-ip","")
+    if arf_source_ip_valid(source_ip) == false { return feedback_error("ARF_SOURCE_IP_INVALID") }
+    let recipient := canonical_address(feedback_typed_value(feedback_value(fields,"original-rcpt-to","")))
+    mut recipient_hash := ""
+    mut suppression_action := "policy_review"
+    if recipient != "" {
+        recipient_hash = sha256(recipient)
+        suppression_action = "suppress_recipient"
+    }
+    let original_message_id := feedback_value(fields,"original-message-id","")
+    let complaint_id := stable_id("complaint",evidence_ref + ":" + feedback_type + ":" + recipient_hash + ":" + original_message_id)
+    return {
+        "ok":true,"code":"ARF_REPORT_PARSED","schema":"dev.kujolang.email.feedback.v1",
+        "complaint":{"complaint_id":complaint_id,"tenant_id":tenant,"source":"arf","feedback_type":feedback_type,
+            "reported_at":feedback_value(fields,"arrival-date",""),"original_message_id":original_message_id,
+            "recipient_hash":recipient_hash,"sending_domain":feedback_value(fields,"reported-domain",""),
+            "sender_ip":source_ip,"provider":feedback_value(fields,"user-agent",""),
+            "raw_evidence_ref":evidence_ref,"suppression_action":suppression_action},
+        "recipient_address_included":false,"raw_included":false
+    }
+}

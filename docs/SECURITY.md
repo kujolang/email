@@ -12,6 +12,8 @@ DKIM selector rotation is fail-closed: new 2048-bit keys are written atomically 
 
 Inbound MIME metadata parsing now rejects oversized headers/lines/values, header and part floods, excessive nesting, duplicate interpretation-sensitive headers, unsupported transfer encodings, unterminated multipart bodies and traversal-style filenames. It never includes bodies in its normal result. It still operates on an already-bounded in-memory message and does not decode content, expand archives, scan malware, interpret charsets or sanitize HTML.
 
+DSN and ARF field parsers enforce report/line/field/recipient bounds, required singleton fields, enhanced-status syntax and source-IP syntax. ARF output hashes recipient identity and excludes both the raw report and recipient address; DSN output retains the recipient needed for suppression but references raw evidence externally. The parsers do not yet authenticate report origin or connect normalized actions to the durable suppression/reputation transaction.
+
 Incomplete controls: the SMTP session contract is not yet connected to a production socket listener, streaming DATA reader, connection timeouts/rate limits or crash-safe inbound queue. There is no production scheduler, webhook dispatcher, public HTTPS endpoint, concurrent API serving, DKIM inbound verifier/live backup-restore proof, complete cross-tenant authorization campaign, fuzz campaign or SMTP/MIME Workcell hostile-input proof. Therefore the current build is a foundation and must not face the Internet.
 
 ## Abuse model

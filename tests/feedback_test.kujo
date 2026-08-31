@@ -1,0 +1,41 @@
+from src.feedback import dsn_parse, arf_parse
+
+let dsn := dsn_parse("Reporting-MTA: dns; mx.remote.test\r\nOriginal-Envelope-Id: em_msg_123\r\n\r\nFinal-Recipient: rfc822; missing@example.net\r\nAction: failed\r\nStatus: 5.1.1\r\nRemote-MTA: dns; mx.example.net\r\nDiagnostic-Code: smtp; 550 5.1.1 user unknown\r\n\r\nFinal-Recipient: rfc822; delayed@example.net\r\nAction: delayed\r\nStatus: 4.7.28\r\nDiagnostic-Code: smtp; 421 rate limited","tenant-a","evidence:dsn:1")
+assert(dsn["ok"] && dsn["recipient_count"] == 2, "multi-recipient DSN parsed")
+assert(dsn["bounces"][0]["category"] == "hard_address", "invalid recipient classified")
+assert(dsn["bounces"][0]["suppression_action"] == "suppress_recipient", "hard address suppresses")
+assert(dsn["bounces"][0]["original_message_id"] == "em_msg_123", "envelope identity preserved")
+assert(dsn["bounces"][1]["category"] == "reputation_rate", "rate deferral classified")
+assert(dsn["bounces"][1]["permanent"] == false, "deferral nonterminal")
+assert(dsn["raw_included"] == false, "DSN raw omitted")
+
+let quota := dsn_parse("Reporting-MTA: dns; mx.remote.test\r\n\r\nFinal-Recipient: rfc822; full@example.net\r\nAction: failed\r\nStatus: 5.2.2","tenant-a","evidence:dsn:2")
+assert(quota["bounces"][0]["category"] == "quota", "quota classified")
+assert(quota["bounces"][0]["suppression_action"] == "policy_review", "quota does not silently suppress")
+
+let malformed_dsn := dsn_parse("Reporting-MTA: dns; mx.remote.test\r\n\r\nAction: failed\r\nStatus: 5.1.1","tenant-a","evidence:dsn:3")
+assert(malformed_dsn["ok"] == false && malformed_dsn["code"] == "DSN_REQUIRED_FIELD_INVALID", "DSN required fields fail closed")
+
+let bad_status := dsn_parse("Reporting-MTA: dns; mx.remote.test\r\n\r\nFinal-Recipient: rfc822; user@example.net\r\nAction: failed\r\nStatus: invalid","tenant-a","evidence:dsn:4")
+assert(bad_status["ok"] == false, "invalid enhanced status rejected")
+
+let arf := arf_parse("Feedback-Type: abuse\r\nUser-Agent: Example FBL\r\nArrival-Date: Thu, 31 Aug 2026 00:00:00 +0000\r\nOriginal-Mail-From: sender@example.com\r\nOriginal-Rcpt-To: rfc822; customer@example.net\r\nOriginal-Message-ID: em_msg_123\r\nSource-IP: 192.0.2.10\r\nReported-Domain: example.com","tenant-a","evidence:arf:1")
+assert(arf["ok"] && arf["complaint"]["feedback_type"] == "abuse", "ARF complaint parsed")
+assert(len(arf["complaint"]["recipient_hash"]) == 64, "recipient privacy hash emitted")
+assert(arf["recipient_address_included"] == false, "recipient address omitted")
+assert(arf["complaint"]["suppression_action"] == "suppress_recipient", "complaint suppression action")
+assert(arf["complaint"]["provider"] == "Example FBL", "provider evidence normalized")
+assert(arf["raw_included"] == false, "ARF raw omitted")
+
+let bad_type := arf_parse("Feedback-Type: unknown","tenant-a","evidence:arf:2")
+assert(bad_type["ok"] == false && bad_type["code"] == "ARF_FEEDBACK_TYPE_INVALID", "unknown ARF type rejected")
+let bad_ip := arf_parse("Feedback-Type: abuse\r\nSource-IP: not-an-ip","tenant-a","evidence:arf:3")
+assert(bad_ip["ok"] == false && bad_ip["code"] == "ARF_SOURCE_IP_INVALID", "invalid ARF source rejected")
+let punctuation_ip := arf_parse("Feedback-Type: abuse\r\nSource-IP: .","tenant-a","evidence:arf:punctuation")
+assert(punctuation_ip["ok"] == false && punctuation_ip["code"] == "ARF_SOURCE_IP_INVALID", "punctuation-only source rejected")
+let ipv6 := arf_parse("Feedback-Type: abuse\r\nSource-IP: 2001:db8::10","tenant-a","evidence:arf:ipv6")
+assert(ipv6["ok"] && ipv6["complaint"]["sender_ip"] == "2001:db8::10", "IPv6 source accepted")
+let duplicate_type := arf_parse("Feedback-Type: abuse\r\nFeedback-Type: fraud","tenant-a","evidence:arf:4")
+assert(duplicate_type["ok"] == false && duplicate_type["code"] == "ARF_FEEDBACK_TYPE_REQUIRED", "duplicate ARF type rejected")
+
+print("feedback tests: 23 passed")

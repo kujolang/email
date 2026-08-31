@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/bounce-v1.json",
+  "type": "object",
+  "required": ["bounce_id", "tenant_id", "recipient", "action", "status", "category", "permanent", "reason_code", "suppression_action", "raw_evidence_ref"],
+  "properties": {
+    "bounce_id": {"type": "string"},
+    "tenant_id": {"type": "string"},
+    "recipient": {"type": "string"},
+    "action": {"enum": ["failed", "delayed", "delivered", "relayed", "expanded"]},
+    "status": {"type": "string", "pattern": "^[245]\\.[0-9]+\\.[0-9]+$"},
+    "category": {"enum": ["hard_address", "hard_permanent", "soft_temporary", "quota", "reputation_rate", "policy_content", "content", "auth_configuration", "delivery_success"]},
+    "permanent": {"type": "boolean"},
+    "reason_code": {"type": "string"},
+    "suppression_action": {"enum": ["none", "suppress_recipient", "policy_review"]},
+    "raw_evidence_ref": {"type": "string"}
+  }
+}

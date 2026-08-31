@@ -9,7 +9,7 @@ Status is evidence-bounded as of 2026-08-31. `partial` means only the listed beh
 | RFC 2045–2049 MIME | required | partial | bounded multipart metadata parser with strict boundaries, depth/part/attachment limits, transfer-encoding allowlist, safe filenames and body-free hashes; streaming, decoding, charset and full parameter semantics incomplete |
 | RFC 6409 submission | required | partial | TLS-required AUTH handoff, post-STARTTLS reset and authenticated relay gate; no TLS listener |
 | RFC 4954 SMTP AUTH | required | partial | PLAIN/LOGIN mechanism handoff over established TLS; credential exchange/listener integration incomplete |
-| RFC 3461/3463 DSN/enhanced codes | required | partial | deterministic reply/enhanced-code classes and retry classes; DSN body parser incomplete |
+| RFC 3461/3463 DSN/enhanced codes | required | partial | bounded per-message/per-recipient field parser, required singleton fields, enhanced-code validation and deterministic bounce/suppression classification; MIME extraction, origin authentication and ingestion transaction incomplete |
 | RFC 3207 / RFC 8314 TLS | required | partial | verified TLS/STARTTLS Kujo primitives and deterministic SMTP STARTTLS plan; protocol worker/listener incomplete |
 | RFC 7208 SPF | required | partial | conservative desired record; resolver/evaluator incomplete |
 | RFC 6376 + RFC 8301 DKIM | required | partial | relaxed header/body canonicalization, RSA-SHA256 signing, From coverage, empty-body vector, exact DNS key matching, fail-closed selector lifecycle, signed SMTP wire, internal verification and independent OpenSSL verification pass; inbound parsing/DNS verification and live lifecycle proof incomplete |
@@ -20,6 +20,6 @@ Status is evidence-bounded as of 2026-08-31. `partial` means only the listed beh
 | RFC 8058 one-click unsubscribe | required for marketing/subscription | partial | policy gate; headers/HTTPS endpoint incomplete |
 | RFC 7672 DANE SMTP | optional | partial/deferred | DNSSEC-aware TLSA lookup exists; SMTP DANE verification/lifecycle remains deferred |
 | RFC 6531 SMTPUTF8 | optional | deferred | ASCII-only support is not yet enforced |
-| RFC 5965 ARF | required feedback input | deferred | canonical model planned; parser incomplete |
+| RFC 5965 ARF | required feedback input | partial | bounded feedback-field parser normalizes abuse/fraud/virus/other reports, validates source IP, hashes recipient identity and emits suppression action/evidence reference; MIME extraction and origin authentication incomplete |
 
 Primary specifications: https://www.rfc-editor.org/rfc/rfc5321, https://www.rfc-editor.org/rfc/rfc5322, https://www.rfc-editor.org/rfc/rfc6376, https://www.rfc-editor.org/rfc/rfc7208, https://www.rfc-editor.org/rfc/rfc7489, https://www.rfc-editor.org/rfc/rfc8058, https://www.rfc-editor.org/rfc/rfc8461, https://www.rfc-editor.org/rfc/rfc8460.

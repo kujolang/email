@@ -5,11 +5,14 @@ EVAL_REPO ?= /Users/robertdevore/2026/Kujolang/kujo-repos/eval
 check:
 	$(KUJO) check src/core.kujo
 	$(KUJO) check src/smtp.kujo
+	$(KUJO) check src/inbound_smtp.kujo
 	$(KUJO) check src/dkim.kujo
 	$(KUJO) check src/main.kujo
 	$(KUJO) check tests/core_test.kujo
 	$(KUJO) check tests/smtp_test.kujo
 	$(KUJO) check tests/dkim_test.kujo
+	$(KUJO) check tests/inbound_smtp_test.kujo
+	$(KUJO) check tests/open_relay_test.kujo
 
 test:
 	$(KUJO) run tests/core_test.kujo
@@ -18,6 +21,8 @@ test:
 	KUJO_BIN=$(KUJO) bash tests/integration.sh
 	KUJO_BIN=$(KUJO) bash tests/smtp_interop.sh
 	KUJO_BIN=$(KUJO) bash tests/api_integration.sh
+	$(KUJO) run tests/inbound_smtp_test.kujo
+	$(KUJO) run tests/open_relay_test.kujo
 
 smoke:
 	KUJO_EMAIL_STATE_DIR=.email-test KUJO_EMAIL_NOW=2026-08-31T00:00:00Z $(KUJO) run src/main.kujo -- init example.com

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/smtp-session-v1.json",
+  "type": "object",
+  "required": ["schema", "mode", "phase", "tls", "authenticated", "mail_from", "recipients", "command_count", "closed"],
+  "properties": {
+    "schema": {"const": "dev.kujolang.email.smtp-session.v1"},
+    "mode": {"enum": ["inbound", "submission", "invalid"]},
+    "phase": {"enum": ["CONNECTED", "GREETED", "TLS_PENDING", "AUTH_PENDING", "MAIL", "RCPT", "DATA", "CLOSED"]},
+    "tls": {"type": "boolean"},
+    "authenticated": {"type": "boolean"},
+    "mail_from": {"type": "string", "maxLength": 320},
+    "recipients": {"type": "array", "maxItems": 100, "items": {"type": "string", "maxLength": 320}},
+    "command_count": {"type": "integer", "minimum": 0, "maximum": 101},
+    "closed": {"type": "boolean"}
+  },
+  "additionalProperties": false
+}

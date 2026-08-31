@@ -8,7 +8,7 @@ An evidence-backed Kujo-native foundation was built and pushed to `kujolang/emai
 
 - PackWrite execution package preserving R01–R76 and six bounded phases.
 - Loop Engineering configuration and three recorded iterations.
-- Deterministic Kujo core for message policy, SMTP state/relay denial, retry jitter, provider grouping, DNS desired/live verification state, TLS host readiness, suppression decisions, Reputation Guard transitions and Doctor readiness.
+- Deterministic Kujo core for message policy, versioned inbound/submission SMTP state and relay denial, retry jitter, provider grouping, DNS desired/live verification state, TLS host readiness, suppression decisions, Reputation Guard transitions and Doctor readiness.
 - SQLite/WAL local state for domains, idempotent messages, queue entries, immutable delivery attempts, suppressions, scoped API credentials, schema migrations and immutable sequenced events.
 - Agent-first JSON CLI plus a loopback HTTP API for scoped submission, tenant-scoped trace and suppression checks.
 - OpenAPI 3.1, JSON Schemas, MCP scope manifest, Spec and Eval contracts.
@@ -39,7 +39,7 @@ Suppression is enforced before queue insertion. Hard-bounce feedback creates a s
 
 ## Inbound, delivery and scale
 
-SMTP state sequencing and relay denial are tested as pure deterministic logic. Reusable DNS resolution and STARTTLS/implicit-TLS mechanisms are implemented and tested in Kujo core, and Email integrates DNS/auth and host-TLS readiness. A bounded Kujo SMTP client is independently tested over verified STARTTLS and refuses capability downgrade; its CLI path is restricted to an explicit loopback fixture mode. Kujo-native relaxed DKIM canonicalization and RSA-SHA256 signing pass internal and independent OpenSSL verification. Selector rotation enforces mode-0600 private files, exact DNS publication verification, activation/grace ordering and audited retirement; delivery refuses a missing/ambiguous active selector and the independent SMTP fixture observes the DKIM header on wire. Production scheduling/listening, DKIM inbound verification/live lifecycle proof, direct MX routing, relay fallback, inbound MIME, webhooks, DSN/ARF/report parsing and malware adapters are incomplete. No Internet mail can leave the build.
+SMTP sequencing and relay authorization are tested as pure deterministic logic across inbound and submission modes. The state contract enforces command/recipient/DATA bounds, STARTTLS/AUTH ordering, post-upgrade reset and local-domain-only unauthenticated delivery; 25 state checks and a separate nine-scenario open-relay matrix pass. Reusable DNS resolution and STARTTLS/implicit-TLS mechanisms are implemented and tested in Kujo core, and Email integrates DNS/auth and host-TLS readiness. A bounded Kujo SMTP client is independently tested over verified STARTTLS and refuses capability downgrade; its CLI path is restricted to an explicit loopback fixture mode. Kujo-native relaxed DKIM canonicalization and RSA-SHA256 signing pass internal and independent OpenSSL verification. Selector rotation enforces mode-0600 private files, exact DNS publication verification, activation/grace ordering and audited retirement; delivery refuses a missing/ambiguous active selector and the independent SMTP fixture observes the DKIM header on wire. Production socket/listener and streaming DATA integration, scheduling, DKIM inbound verification/live lifecycle proof, direct MX routing, relay fallback, inbound MIME, webhooks, DSN/ARF/report parsing and malware adapters are incomplete. No Internet mail can leave the build.
 
 SQLite/WAL and transactional submission are implemented. Atomic single-node worker leases, result application, immutable attempt evidence and expired-lease logical recovery are tested. Process-kill and ambiguous-outbound recovery, blob retention, a complete migration runner, PostgreSQL/multi-node coordination, HA and rolling upgrades are incomplete and unclaimed.
 
@@ -58,11 +58,12 @@ Threat/abuse models, relay-negative logic, fail-closed policy, hashed/tenant-bou
 - Kujo checks: pass.
 - Deterministic core: 17 assertions pass.
 - SMTP wire contracts: 18 assertions pass.
+- Inbound SMTP state/security: 25 state/boundary assertions and 9 open-relay negative scenarios pass.
 - SMTP interoperability/security: 19 loopback checks pass, including verified TLS 1.3, post-upgrade EHLO, signed-wire DKIM and downgrade refusal.
 - DKIM: 16 Kujo assertions, 3 independent cryptographic checks and lifecycle integration checks pass, including the RFC relaxed empty-body vector, OpenSSL verification and mode-0600 key rotation ordering.
 - Integration: 45 checks pass, including credential plan/apply/private-file/revocation, idempotency, atomic lease ownership, bounded retry deferral, delivery-result persistence, lease-expiry recovery and hard-bounce pre-queue suppression.
 - HTTP API integration: 22 checks pass, including authentication, scopes, tenant-bound trace, idempotent replay, unknown-field/content-type rejection, secret revocation and 8 MiB body rejection.
-- Eval: 12/12 expanded foundation gates pass, including authenticated API and schema gates.
+- Eval: 14/14 expanded foundation gates pass, including SMTP session schema and open-relay gates.
 - Fence: 0 violations.
 - Muzzle: final verification success with preserved local log/report.
 - Workcell: no-network policy-fixture run `wc-ab175451594d4352a859ce7a92661dee` passed and manifest verification succeeded.

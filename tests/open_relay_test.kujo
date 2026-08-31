@@ -1,0 +1,46 @@
+from src.inbound_smtp import inbound_smtp_new, inbound_smtp_step
+
+let local_domains := ["example.com"]
+
+func mail_state(sender) {
+    mut state := inbound_smtp_new("inbound")
+    state = inbound_smtp_step(state,"EHLO attacker.test\r\n",local_domains)["state"]
+    return inbound_smtp_step(state,"MAIL FROM:<" + sender + ">\r\n",local_domains)["state"]
+}
+
+let no_transaction := inbound_smtp_step(inbound_smtp_new("inbound"),"RCPT TO:<victim@outside.test>\r\n",local_domains)
+assert(no_transaction["reply"] == 503, "relay without transaction denied")
+
+let ordinary := inbound_smtp_step(mail_state("sender@attacker.test"),"RCPT TO:<victim@outside.test>\r\n",local_domains)
+assert(ordinary["reply"] == 550 && ordinary["reason_code"] == "SMTP_RELAY_DENIED", "ordinary external relay denied")
+
+let forged_local_sender := inbound_smtp_step(mail_state("billing@example.com"),"RCPT TO:<victim@outside.test>\r\n",local_domains)
+assert(forged_local_sender["reply"] == 550, "forged local sender does not authorize relay")
+
+let null_sender := inbound_smtp_step(mail_state(""),"RCPT TO:<victim@outside.test>\r\n",local_domains)
+assert(null_sender["reply"] == 550, "null reverse path does not authorize relay")
+
+mut mixed := mail_state("sender@attacker.test")
+mixed = inbound_smtp_step(mixed,"RCPT TO:<inbox@example.com>\r\n",local_domains)["state"]
+let mixed_external := inbound_smtp_step(mixed,"RCPT TO:<victim@outside.test>\r\n",local_domains)
+assert(mixed_external["reply"] == 550, "local recipient does not authorize later external recipient")
+
+mut reset := mail_state("sender@attacker.test")
+reset = inbound_smtp_step(reset,"RSET\r\n",local_domains)["state"]
+let after_reset := inbound_smtp_step(reset,"RCPT TO:<victim@outside.test>\r\n",local_domains)
+assert(after_reset["reply"] == 503, "reset clears relay transaction")
+
+mut inbound_auth := inbound_smtp_new("inbound")
+inbound_auth = inbound_smtp_step(inbound_auth,"EHLO attacker.test\r\n",local_domains)["state"]
+let auth_attempt := inbound_smtp_step(inbound_auth,"AUTH PLAIN ignored\r\n",local_domains)
+assert(auth_attempt["reply"] == 538 && auth_attempt["state"]["authenticated"] == false, "inbound auth cannot grant relay")
+
+mut submission := inbound_smtp_new("submission")
+submission = inbound_smtp_step(submission,"EHLO attacker.test\r\n",local_domains)["state"]
+let unauthenticated_submission := inbound_smtp_step(submission,"MAIL FROM:<sender@attacker.test>\r\n",local_domains)
+assert(unauthenticated_submission["reply"] == 530, "submission requires authentication before envelope")
+
+let xclient := inbound_smtp_step(inbound_auth,"XCLIENT ADDR=127.0.0.1\r\n",local_domains)
+assert(xclient["reply"] == 500 && xclient["state"]["authenticated"] == false, "trust extension is not accepted")
+
+print("open relay tests: 9 passed")

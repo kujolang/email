@@ -1,0 +1,66 @@
+from src.inbound_smtp import inbound_smtp_new, inbound_smtp_step, inbound_smtp_tls_result, inbound_smtp_auth_result, inbound_smtp_accept_data
+
+let local_domains := ["example.com"]
+
+mut inbound := inbound_smtp_new("inbound")
+let premature := inbound_smtp_step(inbound,"MAIL FROM:<sender@remote.test>\r\n",local_domains)
+assert(premature["reply"] == 503, "mail requires greeting")
+inbound = inbound_smtp_step(inbound,"EHLO remote.test\r\n",local_domains)["state"]
+inbound = inbound_smtp_step(inbound,"MAIL FROM:<sender@remote.test>\r\n",local_domains)["state"]
+let relay := inbound_smtp_step(inbound,"RCPT TO:<victim@outside.test>\r\n",local_domains)
+assert(relay["reply"] == 550 && relay["reason_code"] == "SMTP_RELAY_DENIED", "unauthenticated relay denied")
+let local := inbound_smtp_step(inbound,"RCPT TO:<inbox@example.com>\r\n",local_domains)
+assert(local["reply"] == 250, "local inbound recipient accepted")
+inbound = local["state"]
+let data_ready := inbound_smtp_step(inbound,"DATA\r\n",local_domains)
+assert(data_ready["reply"] == 354 && data_ready["action"] == "receive_data", "data sequence accepted")
+let accepted := inbound_smtp_accept_data(data_ready["state"],"Subject: test\r\n\r\nhello\r\n..hidden\r\n.\r\n")
+assert(accepted["reply"] == 250 && accepted["action"] == "queue_message", "bounded data accepted")
+assert(contains(accepted["message"],"\r\n.hidden"), "dot unstuffed")
+assert(len(accepted["message_sha256"]) == 64, "message evidence hash")
+
+mut submission := inbound_smtp_new("submission")
+submission = inbound_smtp_step(submission,"EHLO app.example\r\n",local_domains)["state"]
+let clear_auth := inbound_smtp_step(submission,"AUTH PLAIN\r\n",local_domains)
+assert(clear_auth["reply"] == 538, "auth requires encryption")
+let unauthenticated_mail := inbound_smtp_step(submission,"MAIL FROM:<billing@example.com>\r\n",local_domains)
+assert(unauthenticated_mail["reply"] == 530, "submission mail requires auth")
+let starttls := inbound_smtp_step(submission,"STARTTLS\r\n",local_domains)
+assert(starttls["reply"] == 220 && starttls["action"] == "upgrade_tls", "starttls offered after greeting")
+submission = inbound_smtp_tls_result(starttls["state"],true)["state"]
+let auth_before_ehlo := inbound_smtp_step(submission,"AUTH PLAIN\r\n",local_domains)
+assert(auth_before_ehlo["reply"] == 538, "post tls greeting required")
+submission = inbound_smtp_step(submission,"EHLO app.example\r\n",local_domains)["state"]
+let auth_pending := inbound_smtp_step(submission,"AUTH PLAIN\r\n",local_domains)
+assert(auth_pending["reply"] == 334 && auth_pending["action"] == "authenticate", "auth delegated without parsing credentials")
+submission = inbound_smtp_auth_result(auth_pending["state"],true)["state"]
+assert(submission["authenticated"], "authentication result recorded")
+submission = inbound_smtp_step(submission,"MAIL FROM:<billing@example.com>\r\n",local_domains)["state"]
+let authorized_relay := inbound_smtp_step(submission,"RCPT TO:<customer@outside.test>\r\n",local_domains)
+assert(authorized_relay["reply"] == 250, "authenticated submission relay accepted")
+
+let malformed := inbound_smtp_step(inbound_smtp_new("inbound"),"EHLO no-crlf",local_domains)
+assert(malformed["reply"] == 500 && malformed["state"]["closed"], "unterminated command closes")
+let bad_path_state := inbound_smtp_step(inbound_smtp_new("inbound"),"EHLO remote.test\r\n",local_domains)["state"]
+let bad_path := inbound_smtp_step(bad_path_state,"MAIL FROM:sender@remote.test\r\n",local_domains)
+assert(bad_path["reply"] == 501, "path brackets required")
+
+let inbound_auth := inbound_smtp_step(bad_path_state,"AUTH PLAIN\r\n",local_domains)
+assert(inbound_auth["reply"] == 538, "inbound listener never authenticates relay")
+let rcpt_before_mail := inbound_smtp_step(bad_path_state,"RCPT TO:<inbox@example.com>\r\n",local_domains)
+assert(rcpt_before_mail["reply"] == 503, "recipient requires mail transaction")
+let oversized_command := inbound_smtp_step(inbound_smtp_new("inbound"),"EHLO " + repeat("x",510) + "\r\n",local_domains)
+assert(oversized_command["reply"] == 500 && oversized_command["state"]["closed"], "command byte bound closes")
+let failed_auth := inbound_smtp_auth_result(auth_pending["state"],false)
+assert(failed_auth["reply"] == 535 && failed_auth["state"]["authenticated"] == false, "failed auth stays unauthorized")
+let malformed_data := inbound_smtp_accept_data(data_ready["state"],"Subject: test\r\n\r\nunterminated")
+assert(malformed_data["reply"] == 554 && malformed_data["state"]["closed"], "unterminated data closes")
+let long_data := inbound_smtp_accept_data(data_ready["state"],repeat("x",999) + "\r\n.\r\n")
+assert(long_data["reply"] == 554 && long_data["reason_code"] == "SMTP_DATA_LINE_TOO_LONG", "data line byte bound enforced")
+let command_limited := inbound_smtp_step({
+    "schema":"dev.kujolang.email.smtp-session.v1","mode":"inbound","phase":"GREETED","tls":false,
+    "authenticated":false,"mail_from":"","recipients":[],"command_count":100,"closed":false
+},"NOOP\r\n",local_domains)
+assert(command_limited["reply"] == 421 && command_limited["state"]["closed"], "command count bound closes")
+
+print("inbound smtp tests: 25 passed")

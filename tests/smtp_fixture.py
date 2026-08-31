@@ -30,7 +30,8 @@ def main():
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     listener.bind(("127.0.0.1", 0))
     listener.listen(1)
-    listener.settimeout(10)
+    # Kujo's first VM/key-generation startup can exceed ten seconds on loaded CI hosts.
+    listener.settimeout(60)
     Path(args.port_file).write_text(str(listener.getsockname()[1]), encoding="ascii")
 
     connection, _ = listener.accept()

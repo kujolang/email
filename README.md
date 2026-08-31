@@ -1,6 +1,6 @@
 # Kujo Email
 
-Kujo-native, deterministic, agent-first email infrastructure foundation. This repository currently implements the safe local control/queue core and machine contracts; it is not production-ready and cannot send Internet mail.
+Kujo-native, deterministic, agent-first email infrastructure foundation. This repository currently implements the safe local control/queue core, bounded SMTP session policy and machine contracts; it is not production-ready and cannot send Internet mail.
 
 ## Quickstart
 

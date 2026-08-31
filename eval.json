@@ -10,11 +10,13 @@
     {"name":"CLI schema exists","check":"file_exists","params":{"path":"schemas/cli-envelope.schema.json"}},
     {"name":"API envelope schema exists","check":"file_exists","params":{"path":"schemas/api-envelope.schema.json"}},
     {"name":"Message submit schema exists","check":"file_exists","params":{"path":"schemas/message-submit.schema.json"}},
+    {"name":"SMTP session schema exists","check":"file_exists","params":{"path":"schemas/smtp-session.schema.json"}},
     {"name":"Threat model exists","check":"file_contains","params":{"path":"docs/SECURITY.md","expected":"## Threat model"}},
     {"name":"Gap report exists","check":"file_exists","params":{"path":"docs/KUJO_CAPABILITY_GAPS.md"}},
     {"name":"Traceability exists","check":"file_exists","params":{"path":"docs/TRACEABILITY.md"}},
     {"name":"No competing doctor command","check":"output_does_not_contain","params":{"command":"rg -n 'email doctor' README.md docs src || true","expected":"kujo email doctor"}},
     {"name":"Core integration","check":"command_succeeds","params":{"command":"bash tests/integration.sh"},"timeout_seconds":120},
-    {"name":"Authenticated API integration","check":"command_succeeds","params":{"command":"KUJO_BIN=../kujo/target/debug/kujo bash tests/api_integration.sh"},"timeout_seconds":180}
+    {"name":"Authenticated API integration","check":"command_succeeds","params":{"command":"KUJO_BIN=../kujo/target/debug/kujo bash tests/api_integration.sh"},"timeout_seconds":180},
+    {"name":"Open relay negative matrix","check":"command_succeeds","params":{"command":"../kujo/target/debug/kujo run tests/open_relay_test.kujo"},"timeout_seconds":120}
   ]
 }

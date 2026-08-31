@@ -4,11 +4,11 @@ Status is evidence-bounded as of 2026-08-31. `partial` means only the listed beh
 
 | Standard | Requirement | Status | Evidence / limitation |
 |---|---|---|---|
-| RFC 5321 SMTP | required | partial | explicit state transitions, bounded multiline reply parser/classifier, dot stuffing and deterministic STARTTLS delivery plan; no network worker/server |
+| RFC 5321 SMTP | required | partial | versioned inbound/submission state, separate relay authorization, command/recipient/DATA bounds, open-relay matrix, bounded reply parser, dot stuffing and deterministic STARTTLS delivery plan; no streaming network worker/server |
 | RFC 5322 Internet Message Format | required | partial | deterministic bounded text serializer with injection rejection, Message-ID, CRLF and size limits; general parser and full header model incomplete |
 | RFC 2045–2049 MIME | required | deferred | bounded parser not implemented |
-| RFC 6409 submission | required | partial | AUTH/relay separation model; no TLS listener |
-| RFC 4954 SMTP AUTH | required | partial | state contract only |
+| RFC 6409 submission | required | partial | TLS-required AUTH handoff, post-STARTTLS reset and authenticated relay gate; no TLS listener |
+| RFC 4954 SMTP AUTH | required | partial | PLAIN/LOGIN mechanism handoff over established TLS; credential exchange/listener integration incomplete |
 | RFC 3461/3463 DSN/enhanced codes | required | partial | deterministic reply/enhanced-code classes and retry classes; DSN body parser incomplete |
 | RFC 3207 / RFC 8314 TLS | required | partial | verified TLS/STARTTLS Kujo primitives and deterministic SMTP STARTTLS plan; protocol worker/listener incomplete |
 | RFC 7208 SPF | required | partial | conservative desired record; resolver/evaluator incomplete |

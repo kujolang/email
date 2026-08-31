@@ -1,0 +1,206 @@
+from src.core import canonical_address, canonical_domain, address_domain
+from src.smtp import smtp_byte_length
+
+const INBOUND_SMTP_MAX_COMMAND_BYTES := 512
+const INBOUND_SMTP_MAX_COMMANDS := 100
+const INBOUND_SMTP_MAX_RECIPIENTS := 100
+const INBOUND_SMTP_MAX_MESSAGE_BYTES := 26214400
+const INBOUND_SMTP_MAX_DATA_LINE_BYTES := 1000
+
+export func inbound_smtp_new(mode) {
+    mut selected := to_lower(trim(mode))
+    if selected != "inbound" && selected != "submission" { selected = "invalid" }
+    return {
+        "schema":"dev.kujolang.email.smtp-session.v1",
+        "mode":selected,
+        "phase":"CONNECTED",
+        "tls":false,
+        "authenticated":false,
+        "mail_from":"",
+        "recipients":[],
+        "command_count":0,
+        "closed":selected == "invalid"
+    }
+}
+
+func inbound_smtp_state(state, phase, tls, authenticated, mail_from, recipients, command_count, closed) {
+    return {
+        "schema":"dev.kujolang.email.smtp-session.v1",
+        "mode":state["mode"],
+        "phase":phase,
+        "tls":tls,
+        "authenticated":authenticated,
+        "mail_from":mail_from,
+        "recipients":recipients,
+        "command_count":command_count,
+        "closed":closed
+    }
+}
+
+func inbound_smtp_result(state, reply, enhanced, code, action) {
+    let successful := reply >= 200 && reply < 400
+    return {
+        "ok":successful,
+        "reply":reply,
+        "enhanced_code":enhanced,
+        "reason_code":code,
+        "action":action,
+        "state":state
+    }
+}
+
+func inbound_smtp_path(line, prefix, allow_empty) {
+    if starts_with(to_upper(line),prefix) == false { return {"ok":false,"address":"","code":"SMTP_PATH_PREFIX_INVALID"} }
+    let raw := trim(substring(line,len(prefix),len(line)))
+    if starts_with(raw,"<") == false { return {"ok":false,"address":"","code":"SMTP_PATH_BRACKETS_REQUIRED"} }
+    let close := index_of(raw,">")
+    if close < 1 { return {"ok":false,"address":"","code":"SMTP_PATH_BRACKETS_REQUIRED"} }
+    let suffix := trim(substring(raw,close + 1,len(raw)))
+    if suffix != "" { return {"ok":false,"address":"","code":"SMTP_PATH_PARAMETERS_UNSUPPORTED"} }
+    let address := canonical_address(substring(raw,1,close))
+    if address == "" && allow_empty { return {"ok":true,"address":"","code":"SMTP_PATH_VALID"} }
+    let parts := split(address,"@")
+    if len(parts) != 2 || parts[0] == "" || parts[1] == "" || len(address) > 320 {
+        return {"ok":false,"address":"","code":"SMTP_PATH_ADDRESS_INVALID"}
+    }
+    return {"ok":true,"address":address,"code":"SMTP_PATH_VALID"}
+}
+
+export func inbound_smtp_tls_result(state, success) {
+    if state["phase"] != "TLS_PENDING" {
+        return inbound_smtp_result(state,503,"5.5.1","SMTP_TLS_BAD_SEQUENCE","none")
+    }
+    if success == false {
+        let closed := inbound_smtp_state(state,"CLOSED",false,false,"",[],state["command_count"],true)
+        return inbound_smtp_result(closed,454,"4.7.0","SMTP_TLS_NEGOTIATION_FAILED","close")
+    }
+    let reset := inbound_smtp_state(state,"CONNECTED",true,false,"",[],state["command_count"],false)
+    return inbound_smtp_result(reset,220,"2.0.0","SMTP_TLS_ESTABLISHED","await_greeting")
+}
+
+export func inbound_smtp_auth_result(state, success) {
+    if state["phase"] != "AUTH_PENDING" {
+        return inbound_smtp_result(state,503,"5.5.1","SMTP_AUTH_BAD_SEQUENCE","none")
+    }
+    if success == false {
+        let reset := inbound_smtp_state(state,"GREETED",state["tls"],false,"",[],state["command_count"],false)
+        return inbound_smtp_result(reset,535,"5.7.8","SMTP_AUTH_INVALID","none")
+    }
+    let authenticated := inbound_smtp_state(state,"GREETED",state["tls"],true,"",[],state["command_count"],false)
+    return inbound_smtp_result(authenticated,235,"2.7.0","SMTP_AUTH_SUCCEEDED","none")
+}
+
+export func inbound_smtp_step(state, raw_line, local_domains) {
+    if state["closed"] { return inbound_smtp_result(state,421,"4.4.2","SMTP_SESSION_CLOSED","close") }
+    let count := state["command_count"] + 1
+    if count > INBOUND_SMTP_MAX_COMMANDS {
+        let closed := inbound_smtp_state(state,"CLOSED",state["tls"],state["authenticated"],"",[],count,true)
+        return inbound_smtp_result(closed,421,"4.7.0","SMTP_COMMAND_LIMIT_EXCEEDED","close")
+    }
+    if ends_with(raw_line,"\r\n") == false || smtp_byte_length(raw_line) > INBOUND_SMTP_MAX_COMMAND_BYTES {
+        let closed := inbound_smtp_state(state,"CLOSED",state["tls"],state["authenticated"],"",[],count,true)
+        return inbound_smtp_result(closed,500,"5.5.2","SMTP_COMMAND_MALFORMED","close")
+    }
+    let line := substring(raw_line,0,len(raw_line) - 2)
+    let upper := to_upper(line)
+    let current := inbound_smtp_state(state,state["phase"],state["tls"],state["authenticated"],state["mail_from"],state["recipients"],count,false)
+
+    if starts_with(upper,"EHLO ") || starts_with(upper,"HELO ") {
+        let argument := trim(substring(line,5,len(line)))
+        if argument == "" { return inbound_smtp_result(current,501,"5.5.2","SMTP_GREETING_ARGUMENT_REQUIRED","none") }
+        let greeted := inbound_smtp_state(state,"GREETED",state["tls"],false,"",[],count,false)
+        return inbound_smtp_result(greeted,250,"2.0.0","SMTP_GREETING_ACCEPTED","capabilities")
+    }
+    if upper == "NOOP" { return inbound_smtp_result(current,250,"2.0.0","SMTP_NOOP","none") }
+    if upper == "QUIT" {
+        let closed := inbound_smtp_state(state,"CLOSED",state["tls"],state["authenticated"],"",[],count,true)
+        return inbound_smtp_result(closed,221,"2.0.0","SMTP_BYE","close")
+    }
+    if upper == "RSET" {
+        if state["phase"] == "CONNECTED" || state["phase"] == "TLS_PENDING" || state["phase"] == "AUTH_PENDING" {
+            return inbound_smtp_result(current,503,"5.5.1","SMTP_BAD_SEQUENCE","none")
+        }
+        let reset := inbound_smtp_state(state,"GREETED",state["tls"],state["authenticated"],"",[],count,false)
+        return inbound_smtp_result(reset,250,"2.0.0","SMTP_RESET","none")
+    }
+    if upper == "STARTTLS" {
+        if state["phase"] != "GREETED" || state["tls"] {
+            return inbound_smtp_result(current,503,"5.5.1","SMTP_STARTTLS_BAD_SEQUENCE","none")
+        }
+        let pending := inbound_smtp_state(state,"TLS_PENDING",false,false,"",[],count,false)
+        return inbound_smtp_result(pending,220,"2.0.0","SMTP_STARTTLS_READY","upgrade_tls")
+    }
+    if starts_with(upper,"AUTH") {
+        if state["mode"] != "submission" || state["phase"] != "GREETED" || state["tls"] == false {
+            return inbound_smtp_result(current,538,"5.7.11","SMTP_AUTH_ENCRYPTION_REQUIRED","none")
+        }
+        let parts := split(upper," ")
+        if len(parts) < 2 || (parts[1] != "PLAIN" && parts[1] != "LOGIN") {
+            return inbound_smtp_result(current,504,"5.5.4","SMTP_AUTH_MECHANISM_UNSUPPORTED","none")
+        }
+        let pending := inbound_smtp_state(state,"AUTH_PENDING",true,false,"",[],count,false)
+        return inbound_smtp_result(pending,334,"3.7.0","SMTP_AUTH_CREDENTIALS_REQUIRED","authenticate")
+    }
+    if starts_with(upper,"MAIL FROM:") {
+        if state["phase"] != "GREETED" { return inbound_smtp_result(current,503,"5.5.1","SMTP_MAIL_BAD_SEQUENCE","none") }
+        if state["mode"] == "submission" && state["authenticated"] == false {
+            return inbound_smtp_result(current,530,"5.7.0","SMTP_AUTH_REQUIRED","none")
+        }
+        let path := inbound_smtp_path(line,"MAIL FROM:",true)
+        if path["ok"] == false { return inbound_smtp_result(current,501,"5.1.7",path["code"],"none") }
+        let mailed := inbound_smtp_state(state,"MAIL",state["tls"],state["authenticated"],path["address"],[],count,false)
+        return inbound_smtp_result(mailed,250,"2.1.0","SMTP_MAIL_ACCEPTED","none")
+    }
+    if starts_with(upper,"RCPT TO:") {
+        if state["phase"] != "MAIL" && state["phase"] != "RCPT" { return inbound_smtp_result(current,503,"5.5.1","SMTP_RCPT_BAD_SEQUENCE","none") }
+        if len(state["recipients"]) >= INBOUND_SMTP_MAX_RECIPIENTS { return inbound_smtp_result(current,452,"4.5.3","SMTP_RECIPIENT_LIMIT_EXCEEDED","none") }
+        let path := inbound_smtp_path(line,"RCPT TO:",false)
+        if path["ok"] == false { return inbound_smtp_result(current,501,"5.1.3",path["code"],"none") }
+        let recipient_domain := canonical_domain(address_domain(path["address"]))
+        let submission_relay := state["mode"] == "submission" && state["authenticated"]
+        let local_recipient := contains(local_domains,recipient_domain)
+        if submission_relay == false && local_recipient == false {
+            return inbound_smtp_result(current,550,"5.7.1","SMTP_RELAY_DENIED","none")
+        }
+        let recipients := push(state["recipients"],path["address"])
+        let accepted := inbound_smtp_state(state,"RCPT",state["tls"],state["authenticated"],state["mail_from"],recipients,count,false)
+        return inbound_smtp_result(accepted,250,"2.1.5","SMTP_RCPT_ACCEPTED","none")
+    }
+    if upper == "DATA" {
+        if state["phase"] != "RCPT" || len(state["recipients"]) == 0 { return inbound_smtp_result(current,503,"5.5.1","SMTP_DATA_BAD_SEQUENCE","none") }
+        let data := inbound_smtp_state(state,"DATA",state["tls"],state["authenticated"],state["mail_from"],state["recipients"],count,false)
+        return inbound_smtp_result(data,354,"3.0.0","SMTP_DATA_READY","receive_data")
+    }
+    return inbound_smtp_result(current,500,"5.5.2","SMTP_COMMAND_UNRECOGNIZED","none")
+}
+
+export func inbound_smtp_accept_data(state, raw) {
+    if state["phase"] != "DATA" { return inbound_smtp_result(state,503,"5.5.1","SMTP_DATA_BAD_SEQUENCE","none") }
+    if smtp_byte_length(raw) > INBOUND_SMTP_MAX_MESSAGE_BYTES + 5 {
+        let reset := inbound_smtp_state(state,"GREETED",state["tls"],state["authenticated"],"",[],state["command_count"],false)
+        return inbound_smtp_result(reset,552,"5.3.4","SMTP_MESSAGE_TOO_LARGE","none")
+    }
+    if ends_with(raw,"\r\n.\r\n") == false {
+        let closed := inbound_smtp_state(state,"CLOSED",state["tls"],state["authenticated"],"",[],state["command_count"],true)
+        return inbound_smtp_result(closed,554,"5.6.0","SMTP_DATA_MALFORMED","close")
+    }
+    let content := substring(raw,0,len(raw) - 5)
+    let lines := split(content,"\r\n")
+    mut unstuffed := []
+    for line in lines {
+        if smtp_byte_length(line) + 2 > INBOUND_SMTP_MAX_DATA_LINE_BYTES {
+            let reset := inbound_smtp_state(state,"GREETED",state["tls"],state["authenticated"],"",[],state["command_count"],false)
+            return inbound_smtp_result(reset,554,"5.6.0","SMTP_DATA_LINE_TOO_LONG","none")
+        }
+        if starts_with(line,"..") { unstuffed = push(unstuffed,substring(line,1,len(line))) }
+        else { unstuffed = push(unstuffed,line) }
+    }
+    let message := join(unstuffed,"\r\n")
+    let reset := inbound_smtp_state(state,"GREETED",state["tls"],state["authenticated"],"",[],state["command_count"],false)
+    let result := inbound_smtp_result(reset,250,"2.0.0","SMTP_MESSAGE_ACCEPTED","queue_message")
+    return {
+        "ok":result["ok"],"reply":result["reply"],"enhanced_code":result["enhanced_code"],
+        "reason_code":result["reason_code"],"action":result["action"],"state":result["state"],
+        "message":message,"message_size":smtp_byte_length(message),"message_sha256":sha256(message)
+    }
+}

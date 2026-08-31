@@ -15,6 +15,7 @@ assert(bounced["reason_code"] == "SMTP_REMOTE_RECIPIENT_INVALID", "recipient inv
 
 let incomplete := smtp_parse_reply("250-PIPELINING\r\n")
 assert(incomplete["valid"] && incomplete["complete"] == false, "continuation incomplete")
+assert(smtp_parse_reply("220 partial")["complete"] == false, "unterminated reply remains incomplete")
 
 let malformed := smtp_parse_reply("250/invalid\r\n")
 assert(malformed["valid"] == false, "invalid separator")
@@ -50,4 +51,4 @@ let plan_b := smtp_delivery_plan("m1", "MX.EXAMPLE.NET", "billing@example.com", 
 assert(plan_a["plan_hash"] == plan_b["plan_hash"], "delivery plan deterministic")
 assert(plan_a["commands"][1]["send"] == "STARTTLS", "starttls required")
 
-print("smtp tests: 17 passed")
+print("smtp tests: 18 passed")

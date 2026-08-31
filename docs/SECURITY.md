@@ -6,9 +6,9 @@ Assets are tenant data, credentials, DKIM keys, queue integrity, sending reputat
 
 Threats include open relay, credential/key theft, cross-tenant access, DNS takeover/misconfiguration, SMTP/MIME parser exploit, slowloris and resource exhaustion, queue flooding, attachment/decompression bombs, SSRF/DNS rebinding, command/path/log injection, secret leakage, TLS downgrade/certificate mismatch, replay/forged webhooks, unauthorized unsuppression, reputation poisoning, provider credential abuse and supply-chain compromise.
 
-Implemented controls include deterministic relay denial in the SMTP state contract, authenticated submission gate, bounded SMTP replies, header-injection rejection, dot stuffing, byte-accurate message/reply limits, pre-queue suppression, fail-closed message-kind/consent/unsubscribe policy, stable reason codes, SQLite transactions/WAL, idempotent submission identity, scoped MCP manifest, private state exclusion, body-free trace, local-only delivery and readiness gates that block incomplete SMTP/DKIM.
+Implemented controls include deterministic relay denial in the SMTP state contract, authenticated submission gate, bounded and partial-read-safe SMTP replies, header-injection rejection, dot stuffing, byte-accurate message/reply limits, mandatory exact STARTTLS advertisement, certificate/hostname verification, post-upgrade EHLO, downgrade refusal, pre-queue suppression, fail-closed message-kind/consent/unsubscribe policy, stable reason codes, SQLite transactions/WAL, idempotent submission identity, scoped MCP manifest, private state exclusion, body-free trace, loopback-only fixture delivery and readiness gates that block Internet SMTP/DKIM.
 
-Incomplete controls: no production SMTP network listener/worker, MIME parser, webhook dispatcher, credential store, DKIM signer, tenant authorization middleware, fuzz campaign or SMTP/MIME Workcell hostile-input proof. Therefore the current build is a foundation and must not face the Internet.
+Incomplete controls: no production SMTP network listener/scheduler, MIME parser, webhook dispatcher, credential store, DKIM signer, tenant authorization middleware, fuzz campaign or SMTP/MIME Workcell hostile-input proof. Therefore the current build is a foundation and must not face the Internet.
 
 ## Abuse model
 

@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fixture_dir="$(mktemp -d)"
+fixture_pid=""
+cleanup() {
+  if [[ -n "${fixture_pid}" ]] && kill -0 "${fixture_pid}" 2>/dev/null; then
+    kill "${fixture_pid}" 2>/dev/null || true
+  fi
+  rm -rf "${fixture_dir}"
+}
+trap cleanup EXIT
+
+export KUJO_BIN="${KUJO_BIN:-/Users/robertdevore/.local/bin/kujo}"
+export KUJO_EMAIL_STATE_DIR="${fixture_dir}/state"
+export KUJO_EMAIL_NOW="2026-08-31T00:00:00Z"
+export KUJO_EMAIL_WIRE_DATE="Mon, 31 Aug 2026 00:00:00 +0000"
+export KUJO_EMAIL_ALLOW_FIXTURE_DELIVERY=1
+
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+  -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost" \
+  -keyout "${fixture_dir}/key.pem" -out "${fixture_dir}/cert.pem" \
+  >"${fixture_dir}/openssl.log" 2>&1
+
+python3 "${repo_dir}/tests/smtp_fixture.py" \
+  --port-file "${fixture_dir}/port" \
+  --cert "${fixture_dir}/cert.pem" \
+  --key "${fixture_dir}/key.pem" \
+  --transcript "${fixture_dir}/transcript.json" &
+fixture_pid="$!"
+
+for _ in $(seq 1 100); do
+  [[ -s "${fixture_dir}/port" ]] && break
+  sleep 0.05
+done
+test -s "${fixture_dir}/port"
+fixture_port="$(<"${fixture_dir}/port")"
+
+send_out="$("${repo_dir}/bin/kujo-email" send \
+  --from billing@example.com --to customer@example.net --kind transactional \
+  --subject Receipt --text $'first\n.hidden' --idempotency-key smtp-interop-1)"
+message_id="$(sed -n 's/.*"message_id": "\([^"]*\)".*/\1/p' <<<"${send_out}")"
+test -n "${message_id}"
+
+"${repo_dir}/bin/kujo-email" queue lease --worker smtp-fixture --now-epoch 100 --lease-seconds 60 >/dev/null
+delivery_out="$("${repo_dir}/bin/kujo-email" queue deliver-fixture \
+  --message-id "${message_id}" --worker smtp-fixture --now-epoch 100 \
+  --host 127.0.0.1 --port "${fixture_port}" --server-name localhost \
+  --ca-pem-path "${fixture_dir}/cert.pem")"
+rg -q '"ok": true' <<<"${delivery_out}"
+rg -q '"tls": true' <<<"${delivery_out}"
+rg -q '"body_included": false' <<<"${delivery_out}"
+rg -q '"code": 250' <<<"${delivery_out}"
+
+"${repo_dir}/bin/kujo-email" queue apply-result \
+  --message-id "${message_id}" --worker smtp-fixture \
+  --status-code 250 --enhanced-code 2.0.0 --now-epoch 100 >/dev/null
+
+wait "${fixture_pid}"
+fixture_pid=""
+rg -q '"commands": \["EHLO", "STARTTLS", "EHLO_TLS", "MAIL_FROM", "RCPT_TO", "DATA", "MESSAGE_DATA", "QUIT"\]' "${fixture_dir}/transcript.json"
+trace_out="$("${repo_dir}/bin/kujo-email" trace "${message_id}")"
+rg -q 'email.remote_accepted' <<<"${trace_out}"
+
+python3 "${repo_dir}/tests/smtp_fixture.py" \
+  --port-file "${fixture_dir}/downgrade-port" \
+  --cert "${fixture_dir}/cert.pem" \
+  --key "${fixture_dir}/key.pem" \
+  --transcript "${fixture_dir}/downgrade-transcript.json" \
+  --omit-starttls &
+fixture_pid="$!"
+for _ in $(seq 1 100); do
+  [[ -s "${fixture_dir}/downgrade-port" ]] && break
+  sleep 0.05
+done
+test -s "${fixture_dir}/downgrade-port"
+downgrade_port="$(<"${fixture_dir}/downgrade-port")"
+
+downgrade_send="$("${repo_dir}/bin/kujo-email" send \
+  --from billing@example.com --to downgrade@example.net --kind transactional \
+  --subject Downgrade --text blocked --idempotency-key smtp-downgrade-1)"
+downgrade_id="$(sed -n 's/.*"message_id": "\([^"]*\)".*/\1/p' <<<"${downgrade_send}")"
+"${repo_dir}/bin/kujo-email" queue lease --worker smtp-downgrade --now-epoch 200 --lease-seconds 60 >/dev/null
+set +e
+downgrade_out="$("${repo_dir}/bin/kujo-email" queue deliver-fixture \
+  --message-id "${downgrade_id}" --worker smtp-downgrade --now-epoch 200 \
+  --host 127.0.0.1 --port "${downgrade_port}" --server-name localhost \
+  --ca-pem-path "${fixture_dir}/cert.pem")"
+downgrade_exit="$?"
+set -e
+test "${downgrade_exit}" -eq 0
+rg -q '"ok": false' <<<"${downgrade_out}"
+rg -q 'SMTP_STARTTLS_REQUIRED' <<<"${downgrade_out}"
+wait "${fixture_pid}"
+fixture_pid=""
+rg -q '"commands": \["EHLO"\]' "${fixture_dir}/downgrade-transcript.json"
+
+echo "smtp interoperability tests: 17 passed"

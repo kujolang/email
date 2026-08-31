@@ -11,7 +11,8 @@
 | Eval | 9/9 pass for foundation suite | `.eval-results/summary.json` |
 | Kujo DNS runtime | bounded MX/TXT/PTR/TLSA, DNSSEC proof and capability tests pass | `kujolang/kujo` commit `5d9fdc2` |
 | Kujo TLS runtime | verified client/server/STARTTLS round trip, stream-consumption and capability tests pass | `kujolang/kujo` commit `32df023` |
-| SMTP wire contracts | 17 assertions for multiline replies, enhanced classification, bounds, injection rejection, dot stuffing, deterministic serialization/plans | `tests/smtp_test.kujo` |
+| SMTP wire contracts | 18 assertions for multiline/partial replies, enhanced classification, bounds, injection rejection, dot stuffing, deterministic serialization/plans | `tests/smtp_test.kujo` |
+| SMTP interoperability | 17 checks prove Kujo client -> independent Python fixture, verified TLS 1.3, STARTTLS/post-upgrade EHLO, bounded DATA, remote acceptance, body-free output and downgrade refusal | `tests/smtp_interop.sh`, `tests/smtp_fixture.py` |
 | Muzzle verification | final success | `.muzzle/reports/verify-1788150479760-bda9c950139a46c192dbc83a742792ea.md` (local generated evidence) |
 | Fence | pass, 0 violations | `fence.toml`; command evidence in session/RunLedger note |
 | Workcell | isolated, no-network hostile-policy fixture pass; manifest verified | local run `wc-ab175451594d4352a859ce7a92661dee` and `workcell.json` |

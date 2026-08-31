@@ -59,6 +59,7 @@ export func smtp_parse_reply(raw) {
     if smtp_byte_length(raw) > SMTP_MAX_REPLY_BYTES {
         return {"valid":false,"complete":true,"code":0,"enhanced_code":"","reason_code":"SMTP_REPLY_TOO_LARGE","lines":[]}
     }
+    let wire_terminated := ends_with(raw, "\r\n")
     let normalized := replace(replace(raw, "\r\n", "\n"), "\r", "\n")
     let candidates := split(normalized, "\n")
     mut lines := []
@@ -101,7 +102,7 @@ export func smtp_parse_reply(raw) {
             if message == "" { message = part } else { message = message + "\n" + part }
         }
     }
-    if terminal_seen == false {
+    if terminal_seen == false || wire_terminated == false {
         return {"valid":true,"complete":false,"code":parse_int(expected_code),"enhanced_code":"","reason_code":"SMTP_REPLY_INCOMPLETE","lines":lines}
     }
     let code := parse_int(expected_code)
@@ -199,4 +200,132 @@ export func smtp_delivery_plan(message_id, mx_host, sender, recipient, require_s
         "commands": commands,
         "plan_hash": sha256(to_json(commands))
     }
+}
+
+func smtp_transport_send(stream, tls_enabled, data) {
+    mut sent := 0
+    if tls_enabled { sent = tls_send(stream, data) }
+    else { sent = tcp_send(stream, data) }
+    if type(sent) == "error" {
+        return {"ok":false,"reason_code":"SMTP_TRANSPORT_WRITE_FAILED"}
+    }
+    return {"ok":true,"bytes":sent}
+}
+
+func smtp_transport_receive(stream, tls_enabled) {
+    mut received := ""
+    if tls_enabled { received = tls_receive(stream, 4096) }
+    else { received = tcp_receive(stream, 4096) }
+    if type(received) == "error" {
+        return {"ok":false,"reason_code":"SMTP_TRANSPORT_READ_FAILED","data":""}
+    }
+    if type(received) != "string" {
+        return {"ok":false,"reason_code":"SMTP_TRANSPORT_NON_TEXT_REPLY","data":""}
+    }
+    return {"ok":true,"reason_code":"SMTP_TRANSPORT_READ","data":received}
+}
+
+export func smtp_receive_reply(stream, tls_enabled) {
+    mut raw := ""
+    mut reads := 0
+    while reads < SMTP_MAX_REPLY_LINES {
+        let chunk := smtp_transport_receive(stream, tls_enabled)
+        if chunk["ok"] == false {
+            return {"valid":false,"complete":true,"code":0,"enhanced_code":"","reason_code":chunk["reason_code"],"lines":[]}
+        }
+        if chunk["data"] == "" {
+            return {"valid":false,"complete":true,"code":0,"enhanced_code":"","reason_code":"SMTP_TRANSPORT_EOF","lines":[]}
+        }
+        raw = raw + chunk["data"]
+        let parsed := smtp_parse_reply(raw)
+        if parsed["complete"] { return parsed }
+        reads += 1
+    }
+    return {"valid":false,"complete":true,"code":0,"enhanced_code":"","reason_code":"SMTP_REPLY_READ_LIMIT","lines":[]}
+}
+
+func smtp_send_command(stream, tls_enabled, command) {
+    let write := smtp_transport_send(stream, tls_enabled, command + "\r\n")
+    if write["ok"] == false {
+        return {"valid":false,"complete":true,"code":0,"enhanced_code":"","reason_code":write["reason_code"],"lines":[]}
+    }
+    return smtp_receive_reply(stream, tls_enabled)
+}
+
+func smtp_has_capability(reply, capability) {
+    let wanted := to_upper(capability)
+    for line in reply["lines"] {
+        if len(line) >= 4 {
+            let parts := split(trim(substring(line, 4, len(line))), " ")
+            if len(parts) > 0 && to_upper(parts[0]) == wanted { return true }
+        }
+    }
+    return false
+}
+
+func smtp_expect(reply, expected, stage) {
+    if reply["valid"] == false || reply["complete"] == false {
+        return {"ok":false,"stage":stage,"code":reply["code"],"enhanced_code":reply["enhanced_code"],"reason_code":reply["reason_code"]}
+    }
+    if reply["code"] != expected {
+        return {"ok":false,"stage":stage,"code":reply["code"],"enhanced_code":reply["enhanced_code"],"reason_code":reply["reason_code"]}
+    }
+    return {"ok":true,"stage":stage,"code":reply["code"],"enhanced_code":reply["enhanced_code"],"reason_code":reply["reason_code"]}
+}
+
+func smtp_deliver_message(stream, tls_enabled, message, envelope_sender, envelope_recipient) {
+    let mail := smtp_expect(smtp_send_command(stream, tls_enabled, "MAIL FROM:<" + canonical_address(envelope_sender) + ">"), 250, "MAIL_FROM")
+    if mail["ok"] == false { return mail }
+    let recipient := smtp_send_command(stream, tls_enabled, "RCPT TO:<" + canonical_address(envelope_recipient) + ">")
+    if recipient["valid"] == false || recipient["code"] < 200 || recipient["code"] >= 300 {
+        return {"ok":false,"stage":"RCPT_TO","code":recipient["code"],"enhanced_code":recipient["enhanced_code"],"reason_code":recipient["reason_code"]}
+    }
+    let data := smtp_expect(smtp_send_command(stream, tls_enabled, "DATA"), 354, "DATA")
+    if data["ok"] == false { return data }
+    let write := smtp_transport_send(stream, tls_enabled, message["wire"])
+    if write["ok"] == false { return {"ok":false,"stage":"MESSAGE_DATA","code":0,"enhanced_code":"","reason_code":write["reason_code"]} }
+    let accepted := smtp_receive_reply(stream, tls_enabled)
+    if accepted["valid"] == false || accepted["code"] < 200 || accepted["code"] >= 300 {
+        return {"ok":false,"stage":"MESSAGE_DATA","code":accepted["code"],"enhanced_code":accepted["enhanced_code"],"reason_code":accepted["reason_code"]}
+    }
+    return {"ok":true,"stage":"REMOTE_ACCEPTED","code":accepted["code"],"enhanced_code":accepted["enhanced_code"],"reason_code":accepted["reason_code"]}
+}
+
+export func smtp_client_deliver(host, port, server_name, message, require_starttls, ca_pem) {
+    let plain := tcp_connect(host, port)
+    if type(plain) == "error" {
+        return {"ok":false,"stage":"CONNECT","code":0,"enhanced_code":"","reason_code":"SMTP_CONNECT_FAILED","tls":false}
+    }
+    let greeting := smtp_expect(smtp_receive_reply(plain, false), 220, "GREETING")
+    if greeting["ok"] == false { tcp_close(plain); return greeting }
+    let ehlo_reply := smtp_send_command(plain, false, "EHLO kujo-email.local")
+    let ehlo := smtp_expect(ehlo_reply, 250, "EHLO")
+    if ehlo["ok"] == false { tcp_close(plain); return ehlo }
+
+    if require_starttls {
+        if smtp_has_capability(ehlo_reply, "STARTTLS") == false {
+            tcp_close(plain)
+            return {"ok":false,"stage":"STARTTLS","code":0,"enhanced_code":"","reason_code":"SMTP_STARTTLS_REQUIRED","tls":false}
+        }
+        let starttls := smtp_expect(smtp_send_command(plain, false, "STARTTLS"), 220, "STARTTLS")
+        if starttls["ok"] == false { tcp_close(plain); return starttls }
+        mut tls := plain
+        if ca_pem == "" { tls = tls_upgrade_client(plain, server_name) }
+        else { tls = tls_upgrade_client(plain, server_name, {"ca_pem":ca_pem}) }
+        if type(tls) == "error" {
+            return {"ok":false,"stage":"TLS_HANDSHAKE","code":0,"enhanced_code":"","reason_code":"SMTP_TLS_VERIFICATION_FAILED","tls":false}
+        }
+        let secure_ehlo := smtp_expect(smtp_send_command(tls, true, "EHLO kujo-email.local"), 250, "EHLO_TLS")
+        if secure_ehlo["ok"] == false { tls_close(tls); return secure_ehlo }
+        let result := smtp_deliver_message(tls, true, message, message["envelope_from"], message["envelope_to"])
+        smtp_send_command(tls, true, "QUIT")
+        let info := tls_info(tls)
+        tls_close(tls)
+        return {"ok":result["ok"],"stage":result["stage"],"code":result["code"],"enhanced_code":result["enhanced_code"],"reason_code":result["reason_code"],"tls":true,"tls_info":info}
+    }
+
+    let result := smtp_deliver_message(plain, false, message, message["envelope_from"], message["envelope_to"])
+    smtp_send_command(plain, false, "QUIT")
+    tcp_close(plain)
+    return {"ok":result["ok"],"stage":result["stage"],"code":result["code"],"enhanced_code":result["enhanced_code"],"reason_code":result["reason_code"],"tls":false}
 }

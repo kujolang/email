@@ -1,4 +1,5 @@
 from src.core import canonical_domain, canonical_address, stable_id, address_domain, provider_group, message_policy, suppression_decision, dns_desired, dns_auth_readiness, tls_readiness, doctor_state, queue_result_decision
+from src.smtp import smtp_serialize_message, smtp_client_deliver
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -287,6 +288,54 @@ func cmd_queue(db, argv) {
         db_commit(db)
         emit(true,"queue.apply-result",{"message_id":message_id,"decision":decision,"evidence_ref":evidence}); return
     }
+    if selected_action == "deliver-fixture" {
+        let message_id := arg_value(argv,"--message-id","")
+        let worker := arg_value(argv,"--worker","")
+        let host := arg_value(argv,"--host","127.0.0.1")
+        let port := parse_int(arg_value(argv,"--port","0"))
+        let server_name := arg_value(argv,"--server-name","localhost")
+        let ca_pem_path := arg_value(argv,"--ca-pem-path","")
+        let now_epoch := parse_int(arg_value(argv,"--now-epoch","0"))
+        let plaintext := has_arg(argv,"--plaintext")
+        if env_or("KUJO_EMAIL_ALLOW_FIXTURE_DELIVERY","0") != "1" || (host != "127.0.0.1" && host != "localhost" && host != "::1") || port < 1 || port > 65535 {
+            emit(false,"queue.deliver-fixture",{"code":"EMAIL_FIXTURE_DELIVERY_DENIED"}); return
+        }
+        let rows := db_query(db,"SELECT q.*,m.tenant_id,m.kind,m.sender,m.recipient,m.subject,m.text_body,m.created_at FROM queue q JOIN messages m ON m.id=q.message_id WHERE q.message_id=?",[message_id])
+        if len(rows) == 0 { emit(false,"queue.deliver-fixture",{"code":"EMAIL_MESSAGE_UNKNOWN"}); return }
+        let row := rows[0]
+        if row["state"] != "SENDING" || row["lease_owner"] != worker || row["lease_until"] < now_epoch {
+            emit(false,"queue.deliver-fixture",{"code":"EMAIL_QUEUE_LEASE_NOT_OWNED"}); return
+        }
+        let serialized := smtp_serialize_message({
+            "from":row["sender"],
+            "to":row["recipient"],
+            "subject":row["subject"],
+            "text":row["text_body"],
+            "date":env_or("KUJO_EMAIL_WIRE_DATE","Thu, 01 Jan 1970 00:00:00 +0000"),
+            "id_seed":row["tenant_id"] + ":" + message_id
+        })
+        if serialized["ok"] == false { emit(false,"queue.deliver-fixture",serialized); return }
+        mut ca_pem := ""
+        if ca_pem_path != "" {
+            let ca_read := read_file(ca_pem_path)
+            if type(ca_read) == "error" { emit(false,"queue.deliver-fixture",{"code":"EMAIL_FIXTURE_CA_UNREADABLE"}); return }
+            ca_pem = ca_read
+        }
+        let result := smtp_client_deliver(host,port,server_name,{
+            "wire":serialized["wire"],
+            "envelope_from":row["sender"],
+            "envelope_to":row["recipient"]
+        },plaintext == false,ca_pem)
+        db_execute(db,"UPDATE messages SET wire_hash=? WHERE id=?",[serialized["sha256"],message_id])
+        let evidence := "evidence:smtp:" + stable_id("smtp",message_id + ":" + to_string(row["attempt"] + 1) + ":" + result["reason_code"])
+        emit(result["ok"],"queue.deliver-fixture",{
+            "message_id":message_id,
+            "result":result,
+            "wire_hash":serialized["sha256"],
+            "body_included":false,
+            "evidence_ref":evidence
+        }); return
+    }
     emit(false,"queue",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND"})
 }
 
@@ -339,7 +388,7 @@ func cmd_unsubscribe(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","suppression check|add|remove","feedback bounce|complaint <message-id>","unsubscribe --recipient <address> --token <opaque>","queue status|lease|recover|apply-result","reputation"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","suppression check|add|remove","feedback bounce|complaint <message-id>","unsubscribe --recipient <address> --token <opaque>","queue status|lease|recover|apply-result|deliver-fixture","reputation"]})
 }
 
 let argv := args()

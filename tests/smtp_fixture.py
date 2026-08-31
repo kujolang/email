@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Bounded, single-session STARTTLS SMTP interoperability fixture."""
+
+import argparse
+import hashlib
+import json
+import socket
+import ssl
+from pathlib import Path
+
+
+def read_line(reader, maximum=2048):
+    line = reader.readline(maximum + 1)
+    if len(line) > maximum or not line.endswith(b"\r\n"):
+        raise RuntimeError("invalid or oversized SMTP line")
+    return line
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port-file", required=True)
+    parser.add_argument("--cert", required=True)
+    parser.add_argument("--key", required=True)
+    parser.add_argument("--transcript", required=True)
+    parser.add_argument("--omit-starttls", action="store_true")
+    args = parser.parse_args()
+
+    transcript = []
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    listener.settimeout(10)
+    Path(args.port_file).write_text(str(listener.getsockname()[1]), encoding="ascii")
+
+    connection, _ = listener.accept()
+    connection.settimeout(5)
+    connection.sendall(b"220 localhost Kujo Email fixture\r\n")
+    reader = connection.makefile("rb")
+    line = read_line(reader)
+    if not line.upper().startswith(b"EHLO "):
+        raise RuntimeError("expected EHLO")
+    transcript.append("EHLO")
+    if args.omit_starttls:
+        connection.sendall(b"250-localhost\r\n250 PIPELINING\r\n")
+        if reader.read(1) != b"":
+            raise RuntimeError("client continued after STARTTLS was unavailable")
+        reader.close()
+        connection.close()
+        listener.close()
+        Path(args.transcript).write_text(
+            json.dumps({"commands": transcript, "starttls": False}, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        return
+    connection.sendall(b"250-localhost\r\n250-PIPELINING\r\n250 STARTTLS\r\n")
+    if read_line(reader).upper() != b"STARTTLS\r\n":
+        raise RuntimeError("expected STARTTLS")
+    transcript.append("STARTTLS")
+    connection.sendall(b"220 2.0.0 Ready to start TLS\r\n")
+    reader.close()
+
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(args.cert, args.key)
+    secure = context.wrap_socket(connection, server_side=True)
+    secure.settimeout(5)
+    reader = secure.makefile("rb")
+
+    line = read_line(reader)
+    if not line.upper().startswith(b"EHLO "):
+        raise RuntimeError("expected secure EHLO")
+    transcript.append("EHLO_TLS")
+    secure.sendall(b"250-localhost\r\n250 8BITMIME\r\n")
+
+    line = read_line(reader)
+    if not line.upper().startswith(b"MAIL FROM:<"):
+        raise RuntimeError("expected MAIL FROM")
+    transcript.append("MAIL_FROM")
+    secure.sendall(b"250 2.1.0 Sender accepted\r\n")
+
+    line = read_line(reader)
+    if not line.upper().startswith(b"RCPT TO:<"):
+        raise RuntimeError("expected RCPT TO")
+    transcript.append("RCPT_TO")
+    secure.sendall(b"250 2.1.5 Recipient accepted\r\n")
+
+    if read_line(reader).upper() != b"DATA\r\n":
+        raise RuntimeError("expected DATA")
+    transcript.append("DATA")
+    secure.sendall(b"354 End data with <CR><LF>.<CR><LF>\r\n")
+
+    digest = hashlib.sha256()
+    total = 0
+    while True:
+        line = read_line(reader, 1000)
+        total += len(line)
+        if total > 26_214_400:
+            raise RuntimeError("message exceeds fixture limit")
+        digest.update(line)
+        if line == b".\r\n":
+            break
+    transcript.append("MESSAGE_DATA")
+    secure.sendall(b"250 2.0.0 Message accepted\r\n")
+
+    if read_line(reader).upper() != b"QUIT\r\n":
+        raise RuntimeError("expected QUIT")
+    transcript.append("QUIT")
+    secure.sendall(b"221 2.0.0 Bye\r\n")
+    reader.close()
+    secure.close()
+    listener.close()
+    Path(args.transcript).write_text(
+        json.dumps({"commands": transcript, "wire_sha256": digest.hexdigest()}, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+
+if __name__ == "__main__":
+    main()

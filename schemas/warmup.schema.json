@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/warmup.schema.json",
+  "title": "Kujo Email warmup evaluation",
+  "type": "object",
+  "required": ["ok", "code", "schema", "state", "current_ceiling", "ceiling_per_hour", "policy_ceiling", "healthy", "next_criteria"],
+  "properties": {
+    "ok": {"const": true},
+    "code": {"type": "string", "pattern": "^WARMUP_"},
+    "schema": {"const": "dev.kujolang.email.reputation.v1"},
+    "state": {"enum": ["WARMING", "THROTTLED", "HEALTHY"]},
+    "current_ceiling": {"type": "integer", "minimum": 0},
+    "ceiling_per_hour": {"type": "integer", "minimum": 1},
+    "policy_ceiling": {"type": "integer", "minimum": 1},
+    "healthy": {"type": "boolean"},
+    "next_criteria": {"type": "object"}
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,55 @@
+from src.reputation import reputation_evaluate, warmup_evaluate, ip_pool_select, delivery_guard
+
+let policy := {"baseline_rate_per_hour":1000,"baseline_concurrency":20}
+let healthy_signals := {"attempted":1000,"accepted":990,"deferred":5,"hard_bounces":5,"complaints":0,"auth_failures":0,"prior_baseline_attempted":900,"healthy_windows":3,"freshness":"2026-08-31T00:00:00Z"}
+let healthy := reputation_evaluate("HEALTHY",healthy_signals,policy)
+assert(healthy["state"] == "HEALTHY" && healthy["limits"]["concurrency"] == 20, "healthy limits")
+assert(healthy["metrics"]["acceptance_ppm"] == 990000, "acceptance metric")
+let auth := reputation_evaluate("HEALTHY",{"attempted":100,"accepted":99,"deferred":0,"hard_bounces":0,"complaints":0,"auth_failures":1,"prior_baseline_attempted":100,"healthy_windows":0},policy)
+assert(auth["state"] == "QUARANTINED" && auth["manual_release_required"], "auth quarantine")
+assert(auth["limits"]["rate_per_hour"] == 0, "quarantine stops rate")
+let complaint := reputation_evaluate("HEALTHY",{"attempted":1000,"accepted":996,"deferred":0,"hard_bounces":1,"complaints":3,"auth_failures":0,"prior_baseline_attempted":1000,"healthy_windows":0},policy)
+assert(complaint["state"] == "QUARANTINED", "critical complaint quarantine")
+let degraded := reputation_evaluate("HEALTHY",{"attempted":1000,"accepted":940,"deferred":0,"hard_bounces":50,"complaints":1,"auth_failures":0,"prior_baseline_attempted":1000,"healthy_windows":0},policy)
+assert(degraded["state"] == "DEGRADED" && degraded["limits"]["rate_per_hour"] == 100, "bounce degradation")
+let throttled := reputation_evaluate("HEALTHY",{"attempted":1000,"accepted":750,"deferred":200,"hard_bounces":0,"complaints":0,"auth_failures":0,"prior_baseline_attempted":1000,"healthy_windows":0},policy)
+assert(throttled["state"] == "THROTTLED" && throttled["limits"]["concurrency"] == 5, "deferral throttle")
+let velocity := reputation_evaluate("HEALTHY",{"attempted":3000,"accepted":2999,"deferred":0,"hard_bounces":1,"complaints":0,"auth_failures":0,"prior_baseline_attempted":1000,"healthy_windows":0},policy)
+assert(velocity["state"] == "WATCH", "velocity watch")
+let recovery_hold := reputation_evaluate("DEGRADED",{"attempted":1000,"accepted":1000,"deferred":0,"hard_bounces":0,"complaints":0,"auth_failures":0,"prior_baseline_attempted":1000,"healthy_windows":2},policy)
+assert(recovery_hold["state"] == "WATCH", "conservative recovery hold")
+let recovery := reputation_evaluate("WATCH",healthy_signals,policy)
+assert(recovery["state"] == "HEALTHY", "recovery after healthy windows")
+let quarantine_hold := reputation_evaluate("QUARANTINED",healthy_signals,policy)
+assert(quarantine_hold["state"] == "QUARANTINED" && quarantine_hold["code"] == "REPUTATION_MANUAL_RELEASE_REQUIRED", "quarantine manual release")
+assert(reputation_evaluate("INVALID",healthy_signals,policy)["code"] == "REPUTATION_STATE_INVALID", "invalid state rejected")
+
+let warm_start := warmup_evaluate(0,1000,2,healthy["metrics"])
+assert(warm_start["ceiling_per_hour"] == 10 && warm_start["code"] == "WARMUP_ADVANCED", "warmup starts conservatively")
+let warm_advance := warmup_evaluate(100,1000,2,healthy["metrics"])
+assert(warm_advance["ceiling_per_hour"] == 200, "warmup doubles at most")
+let warm_hold := warmup_evaluate(100,1000,1,healthy["metrics"])
+assert(warm_hold["ceiling_per_hour"] == 100 && warm_hold["code"] == "WARMUP_HOLD", "warmup needs healthy windows")
+let warm_bad := warmup_evaluate(100,1000,0,throttled["metrics"])
+assert(warm_bad["ceiling_per_hour"] == 50 && warm_bad["state"] == "THROTTLED", "warmup regresses")
+let warm_done := warmup_evaluate(1000,1000,3,healthy["metrics"])
+assert(warm_done["state"] == "HEALTHY", "warmup ceiling reached")
+
+let pools := [
+    {"id":"marketing","tenant":"*","domain":"*","kind":"marketing","criticality":"*","priority":20,"state":"HEALTHY","ips":["192.0.2.20"]},
+    {"id":"critical","tenant":"tenant-a","domain":"example.com","kind":"critical_transactional","criticality":"critical","priority":10,"state":"HEALTHY","ips":["192.0.2.10"]},
+    {"id":"blocked","tenant":"tenant-a","domain":"example.com","kind":"critical_transactional","criticality":"critical","priority":1,"state":"QUARANTINED","ips":["192.0.2.1"]}
+]
+let pool := ip_pool_select(pools,"tenant-a","example.com","critical_transactional","critical")
+assert(pool["pool_id"] == "critical" && pool["auditable"], "critical pool isolated")
+assert(ip_pool_select(pools,"tenant-b","example.net","transactional","normal")["code"] == "IP_POOL_ROUTE_UNAVAILABLE", "missing pool fails closed")
+
+let warm_guard := {"ceiling_per_hour":200}
+assert(delivery_guard(healthy,warm_guard,10,1,false,true)["allowed"], "delivery allowed")
+assert(delivery_guard(healthy,warm_guard,200,1,false,true)["code"] == "DELIVERY_RATE_CEILING", "warmup rate enforced")
+assert(delivery_guard(healthy,warm_guard,10,20,false,true)["code"] == "DELIVERY_CONCURRENCY_CEILING", "concurrency enforced")
+assert(delivery_guard(auth,warm_guard,0,0,false,true)["code"] == "DELIVERY_REPUTATION_QUARANTINED", "quarantine enforced")
+assert(delivery_guard(healthy,warm_guard,0,0,true,true)["code"] == "DELIVERY_SUPPRESSED", "suppression first")
+assert(delivery_guard(healthy,warm_guard,0,0,false,false)["code"] == "DELIVERY_AUTH_NOT_READY", "authentication first")
+
+print("reputation tests: 26 passed")

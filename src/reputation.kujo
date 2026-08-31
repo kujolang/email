@@ -1,0 +1,121 @@
+func reputation_error(code) {
+    return {"ok":false,"code":code,"schema":"dev.kujolang.email.reputation.v1"}
+}
+
+func reputation_nonnegative(value) {
+    return type(value) == "int" && value >= 0
+}
+
+func reputation_ppm(count, denominator) {
+    if denominator <= 0 { return 0 }
+    return (count * 1000000) / denominator
+}
+
+func reputation_limits(state, baseline_rate, baseline_concurrency) {
+    mut rate := baseline_rate
+    mut concurrency := baseline_concurrency
+    if state == "NEW" { rate = min(rate,10); concurrency = 1 }
+    else if state == "WARMING" { rate = min(rate,100); concurrency = min(concurrency,2) }
+    else if state == "WATCH" { rate = max(1,rate / 2); concurrency = max(1,concurrency / 2) }
+    else if state == "THROTTLED" { rate = max(1,rate / 4); concurrency = max(1,concurrency / 4) }
+    else if state == "DEGRADED" { rate = max(1,rate / 10); concurrency = 1 }
+    else if state == "QUARANTINED" { rate = 0; concurrency = 0 }
+    return {"rate_per_hour":rate,"concurrency":concurrency}
+}
+
+export func reputation_evaluate(current_state, signals, policy) {
+    let states := ["NEW","WARMING","HEALTHY","WATCH","THROTTLED","DEGRADED","QUARANTINED"]
+    if contains(states,current_state) == false { return reputation_error("REPUTATION_STATE_INVALID") }
+    let fields := ["attempted","accepted","deferred","hard_bounces","complaints","auth_failures","prior_baseline_attempted","healthy_windows"]
+    for field in fields {
+        if has_key(signals,field) == false || reputation_nonnegative(signals[field]) == false { return reputation_error("REPUTATION_SIGNAL_INVALID") }
+    }
+    if has_key(policy,"baseline_rate_per_hour") == false || has_key(policy,"baseline_concurrency") == false || policy["baseline_rate_per_hour"] < 1 || policy["baseline_concurrency"] < 1 {
+        return reputation_error("REPUTATION_POLICY_INVALID")
+    }
+    let attempted := signals["attempted"]
+    let complaint_ppm := reputation_ppm(signals["complaints"],attempted)
+    let hard_bounce_ppm := reputation_ppm(signals["hard_bounces"],attempted)
+    let deferral_ppm := reputation_ppm(signals["deferred"],attempted)
+    let acceptance_ppm := reputation_ppm(signals["accepted"],attempted)
+    let baseline := signals["prior_baseline_attempted"]
+    mut velocity_percent := 100
+    if baseline > 0 { velocity_percent = (attempted * 100) / baseline }
+    mut next := "HEALTHY"
+    mut primary := "REPUTATION_HEALTHY"
+    mut reasons := []
+    mut manual_release := false
+    if signals["auth_failures"] > 0 {
+        next = "QUARANTINED"; primary = "REPUTATION_AUTH_FAILURE"; reasons = push(reasons,primary); manual_release = true
+    } else if complaint_ppm >= 3000 {
+        next = "QUARANTINED"; primary = "REPUTATION_COMPLAINT_CRITICAL"; reasons = push(reasons,primary); manual_release = true
+    } else if complaint_ppm >= 1000 || hard_bounce_ppm >= 50000 {
+        next = "DEGRADED"; primary = "REPUTATION_NEGATIVE_SIGNAL"; reasons = push(reasons,primary)
+    } else if deferral_ppm >= 200000 {
+        next = "THROTTLED"; primary = "REPUTATION_DEFERRAL_SPIKE"; reasons = push(reasons,primary)
+    } else if baseline > 0 && velocity_percent >= 300 {
+        next = "WATCH"; primary = "REPUTATION_VELOCITY_SPIKE"; reasons = push(reasons,primary)
+    } else if current_state == "NEW" {
+        next = "WARMING"; primary = "REPUTATION_WARMUP_REQUIRED"; reasons = push(reasons,primary)
+    } else if current_state == "QUARANTINED" {
+        next = "QUARANTINED"; primary = "REPUTATION_MANUAL_RELEASE_REQUIRED"; reasons = push(reasons,primary); manual_release = true
+    } else if current_state == "DEGRADED" || current_state == "THROTTLED" || current_state == "WATCH" {
+        if signals["healthy_windows"] < 3 {
+            next = "WATCH"; primary = "REPUTATION_CONSERVATIVE_RECOVERY"; reasons = push(reasons,primary)
+        }
+    }
+    if complaint_ppm > 0 && primary != "REPUTATION_COMPLAINT_CRITICAL" { reasons = push(reasons,"REPUTATION_COMPLAINT_OBSERVED") }
+    if hard_bounce_ppm > 0 && primary != "REPUTATION_NEGATIVE_SIGNAL" { reasons = push(reasons,"REPUTATION_HARD_BOUNCE_OBSERVED") }
+    if deferral_ppm > 0 && primary != "REPUTATION_DEFERRAL_SPIKE" { reasons = push(reasons,"REPUTATION_DEFERRAL_OBSERVED") }
+    let limits := reputation_limits(next,policy["baseline_rate_per_hour"],policy["baseline_concurrency"])
+    return {"ok":true,"code":primary,"schema":"dev.kujolang.email.reputation.v1","prior_state":current_state,"state":next,
+        "reason_codes":reasons,"manual_release_required":manual_release,"limits":limits,
+        "metrics":{"attempted":attempted,"acceptance_ppm":acceptance_ppm,"complaint_ppm":complaint_ppm,"hard_bounce_ppm":hard_bounce_ppm,"deferral_ppm":deferral_ppm,"velocity_percent":velocity_percent},
+        "signal_freshness":get(signals,"freshness","fixture")}
+}
+
+export func warmup_evaluate(current_ceiling, policy_ceiling, healthy_windows, metrics) {
+    if current_ceiling < 0 || policy_ceiling < 1 || healthy_windows < 0 { return reputation_error("WARMUP_INPUT_INVALID") }
+    let healthy := metrics["complaint_ppm"] < 1000 && metrics["hard_bounce_ppm"] < 20000 && metrics["deferral_ppm"] < 100000
+    mut ceiling := current_ceiling
+    mut state := "WARMING"
+    mut code := "WARMUP_HOLD"
+    if healthy == false {
+        ceiling = max(1,current_ceiling / 2)
+        state = "THROTTLED"
+        code = "WARMUP_SIGNAL_REGRESSION"
+    } else if healthy_windows >= 2 && current_ceiling < policy_ceiling {
+        ceiling = min(policy_ceiling,max(10,max(current_ceiling + 1,current_ceiling * 2)))
+        code = "WARMUP_ADVANCED"
+    } else if current_ceiling >= policy_ceiling {
+        ceiling = policy_ceiling
+        state = "HEALTHY"
+        code = "WARMUP_POLICY_CEILING_REACHED"
+    }
+    return {"ok":true,"code":code,"schema":"dev.kujolang.email.reputation.v1","state":state,"current_ceiling":current_ceiling,"ceiling_per_hour":ceiling,"policy_ceiling":policy_ceiling,"healthy":healthy,"next_criteria":{"healthy_windows_required":2,"complaint_ppm_below":1000,"hard_bounce_ppm_below":20000,"deferral_ppm_below":100000}}
+}
+
+export func ip_pool_select(pools, tenant, domain, kind, criticality) {
+    mut selected := null
+    for pool in pools {
+        let tenant_match := pool["tenant"] == "*" || pool["tenant"] == tenant
+        let domain_match := pool["domain"] == "*" || pool["domain"] == domain
+        let kind_match := pool["kind"] == "*" || pool["kind"] == kind
+        let criticality_match := pool["criticality"] == "*" || pool["criticality"] == criticality
+        if tenant_match && domain_match && kind_match && criticality_match && pool["state"] != "QUARANTINED" && len(pool["ips"]) > 0 {
+            if selected == null || pool["priority"] < selected["priority"] || (pool["priority"] == selected["priority"] && pool["id"] < selected["id"]) { selected = pool }
+        }
+    }
+    if selected == null { return reputation_error("IP_POOL_ROUTE_UNAVAILABLE") }
+    return {"ok":true,"code":"IP_POOL_SELECTED","schema":"dev.kujolang.email.reputation.v1","pool_id":selected["id"],"ips":selected["ips"],"reason_codes":["IP_POOL_POLICY_MATCH"],"auditable":true}
+}
+
+export func delivery_guard(reputation, warmup, sent_this_hour, inflight, suppressed, auth_ready) {
+    if suppressed { return {"allowed":false,"code":"DELIVERY_SUPPRESSED","schema":"dev.kujolang.email.reputation.v1"} }
+    if auth_ready == false { return {"allowed":false,"code":"DELIVERY_AUTH_NOT_READY","schema":"dev.kujolang.email.reputation.v1"} }
+    if reputation["state"] == "QUARANTINED" { return {"allowed":false,"code":"DELIVERY_REPUTATION_QUARANTINED","schema":"dev.kujolang.email.reputation.v1"} }
+    let rate_ceiling := min(reputation["limits"]["rate_per_hour"],warmup["ceiling_per_hour"])
+    if sent_this_hour >= rate_ceiling { return {"allowed":false,"code":"DELIVERY_RATE_CEILING","schema":"dev.kujolang.email.reputation.v1","retry_after_window":true} }
+    if inflight >= reputation["limits"]["concurrency"] { return {"allowed":false,"code":"DELIVERY_CONCURRENCY_CEILING","schema":"dev.kujolang.email.reputation.v1","retry_after_window":true} }
+    return {"allowed":true,"code":"DELIVERY_GUARD_ALLOWED","schema":"dev.kujolang.email.reputation.v1","rate_ceiling":rate_ceiling,"concurrency_ceiling":reputation["limits"]["concurrency"]}
+}

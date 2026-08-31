@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/reputation.schema.json",
+  "title": "Kujo Email reputation evaluation",
+  "type": "object",
+  "required": ["ok", "code", "schema", "prior_state", "state", "reason_codes", "manual_release_required", "limits", "metrics", "signal_freshness"],
+  "properties": {
+    "ok": {"const": true},
+    "code": {"type": "string", "pattern": "^REPUTATION_"},
+    "schema": {"const": "dev.kujolang.email.reputation.v1"},
+    "prior_state": {"enum": ["NEW", "WARMING", "HEALTHY", "WATCH", "THROTTLED", "DEGRADED", "QUARANTINED"]},
+    "state": {"enum": ["NEW", "WARMING", "HEALTHY", "WATCH", "THROTTLED", "DEGRADED", "QUARANTINED"]},
+    "reason_codes": {"type": "array", "items": {"type": "string", "pattern": "^REPUTATION_"}},
+    "manual_release_required": {"type": "boolean"},
+    "limits": {
+      "type": "object",
+      "required": ["rate_per_hour", "concurrency"],
+      "properties": {"rate_per_hour": {"type": "integer", "minimum": 0}, "concurrency": {"type": "integer", "minimum": 0}},
+      "additionalProperties": false
+    },
+    "metrics": {
+      "type": "object",
+      "required": ["attempted", "acceptance_ppm", "complaint_ppm", "hard_bounce_ppm", "deferral_ppm", "velocity_percent"],
+      "properties": {
+        "attempted": {"type": "integer", "minimum": 0},
+        "acceptance_ppm": {"type": "integer", "minimum": 0},
+        "complaint_ppm": {"type": "integer", "minimum": 0},
+        "hard_bounce_ppm": {"type": "integer", "minimum": 0},
+        "deferral_ppm": {"type": "integer", "minimum": 0},
+        "velocity_percent": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    },
+    "signal_freshness": {"type": "string"}
+  },
+  "additionalProperties": false
+}

@@ -18,6 +18,8 @@
     {"name":"DMARC analysis schema exists","check":"file_exists","params":{"path":"schemas/dmarc-analysis.schema.json"}},
     {"name":"Unsubscribe schema exists","check":"file_exists","params":{"path":"schemas/unsubscribe.schema.json"}},
     {"name":"Inbound message schema exists","check":"file_exists","params":{"path":"schemas/inbound-message.schema.json"}},
+    {"name":"Reputation schema exists","check":"file_exists","params":{"path":"schemas/reputation.schema.json"}},
+    {"name":"Warmup schema exists","check":"file_exists","params":{"path":"schemas/warmup.schema.json"}},
     {"name":"Threat model exists","check":"file_contains","params":{"path":"docs/SECURITY.md","expected":"## Threat model"}},
     {"name":"Gap report exists","check":"file_exists","params":{"path":"docs/KUJO_CAPABILITY_GAPS.md"}},
     {"name":"Traceability exists","check":"file_exists","params":{"path":"docs/TRACEABILITY.md"}},
@@ -30,6 +32,7 @@
     {"name":"DSN and ARF normalization","check":"command_succeeds","params":{"command":"../kujo/target/debug/kujo run tests/feedback_test.kujo"},"timeout_seconds":120},
     {"name":"SPF and DMARC policy analysis","check":"command_succeeds","params":{"command":"../kujo/target/debug/kujo run tests/auth_policy_test.kujo"},"timeout_seconds":120},
     {"name":"One-click unsubscribe contract","check":"command_succeeds","params":{"command":"../kujo/target/debug/kujo run tests/unsubscribe_test.kujo"},"timeout_seconds":120},
-    {"name":"Inbound SMTP interoperability","check":"command_succeeds","params":{"command":"KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_smtp_interop.sh"},"timeout_seconds":120}
+    {"name":"Inbound SMTP interoperability","check":"command_succeeds","params":{"command":"KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_smtp_interop.sh"},"timeout_seconds":120},
+    {"name":"Reputation Guard and warmup","check":"command_succeeds","params":{"command":"../kujo/target/debug/kujo run tests/reputation_test.kujo"},"timeout_seconds":120}
   ]
 }

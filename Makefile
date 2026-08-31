@@ -11,6 +11,7 @@ check:
 	$(KUJO) check src/auth_policy.kujo
 	$(KUJO) check src/unsubscribe.kujo
 	$(KUJO) check src/smtp_server.kujo
+	$(KUJO) check src/reputation.kujo
 	$(KUJO) check src/dkim.kujo
 	$(KUJO) check src/main.kujo
 	$(KUJO) check tests/core_test.kujo
@@ -23,6 +24,7 @@ check:
 	$(KUJO) check tests/feedback_test.kujo
 	$(KUJO) check tests/auth_policy_test.kujo
 	$(KUJO) check tests/unsubscribe_test.kujo
+	$(KUJO) check tests/reputation_test.kujo
 
 test:
 	$(KUJO) run tests/core_test.kujo
@@ -39,6 +41,7 @@ test:
 	$(KUJO) run tests/feedback_test.kujo
 	$(KUJO) run tests/auth_policy_test.kujo
 	$(KUJO) run tests/unsubscribe_test.kujo
+	$(KUJO) run tests/reputation_test.kujo
 
 smoke:
 	KUJO_EMAIL_STATE_DIR=.email-test KUJO_EMAIL_NOW=2026-08-31T00:00:00Z $(KUJO) run src/main.kujo -- init example.com

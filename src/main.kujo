@@ -3,6 +3,7 @@ from src.smtp import smtp_header_safe, smtp_message_headers, smtp_serialize_mess
 from src.dkim import dkim_identifier_safe, dkim_domain_safe, dkim_public_key_value, dkim_dns_key_matches, dkim_sign
 from src.unsubscribe import unsubscribe_artifact, unsubscribe_request_validate
 from src.smtp_server import smtp_server_run
+from src.reputation import reputation_evaluate, warmup_evaluate
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -47,6 +48,8 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS api_credentials (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, secret_hash TEXT NOT NULL, scopes_json TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at TEXT NOT NULL, expires_at INTEGER NOT NULL DEFAULT 0, revoked_at TEXT, revoke_reason TEXT, last_used_at INTEGER NOT NULL DEFAULT 0, UNIQUE(tenant_id,name))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS unsubscribe_links (message_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, recipient TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, base_url TEXT NOT NULL, created_at TEXT NOT NULL, used_at TEXT, FOREIGN KEY(message_id) REFERENCES messages(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS inbound_messages (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, mail_from TEXT NOT NULL, recipients_json TEXT NOT NULL, peer_address TEXT NOT NULL, message_sha256 TEXT NOT NULL, message_size INTEGER NOT NULL, raw_path TEXT NOT NULL, mime_json TEXT NOT NULL, state TEXT NOT NULL, received_at TEXT NOT NULL)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS reputation_snapshots (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, destination TEXT NOT NULL, message_kind TEXT NOT NULL, prior_state TEXT NOT NULL, state TEXT NOT NULL, metrics_json TEXT NOT NULL, reason_codes_json TEXT NOT NULL, limits_json TEXT NOT NULL, manual_release_required INTEGER NOT NULL, created_at TEXT NOT NULL)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS warmup_states (tenant_id TEXT NOT NULL, domain TEXT NOT NULL, state TEXT NOT NULL, ceiling_per_hour INTEGER NOT NULL, policy_ceiling INTEGER NOT NULL, healthy_windows INTEGER NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(tenant_id,domain))", [])
     let message_columns := db_query(db, "PRAGMA table_info(messages)", [])
     mut has_text_body := false
     mut has_wire_hash := false
@@ -74,6 +77,7 @@ func open_db() {
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (3,'scoped-api-credentials','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (4,'one-click-unsubscribe','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (5,'bounded-inbound-smtp-fixture','1970-01-01T00:00:00Z')", [])
+    db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (6,'reputation-and-warmup-snapshots','1970-01-01T00:00:00Z')", [])
     return db
 }
 
@@ -400,8 +404,62 @@ func cmd_queue(db, argv) {
 }
 
 func cmd_reputation(db, argv) {
-    let rows := db_query(db,"SELECT domain,reputation_state,warming FROM domains ORDER BY domain",[])
-    emit(true,"reputation",{"domains":rows,"reason_codes":true,"external_signal_freshness":"unavailable"})
+    let tenant := arg_value(argv,"--tenant","default")
+    if len(argv) >= 2 && argv[1] == "evaluate" {
+        let domain := canonical_domain(arg_value(argv,"--domain",""))
+        let rows := db_query(db,"SELECT reputation_state FROM domains WHERE tenant_id=? AND domain=?",[tenant,domain])
+        if len(rows) != 1 { emit(false,"reputation.evaluate",{"code":"EMAIL_DOMAIN_UNKNOWN"}); return }
+        let signals := {
+            "attempted":parse_int(arg_value(argv,"--attempted","0")),"accepted":parse_int(arg_value(argv,"--accepted","0")),
+            "deferred":parse_int(arg_value(argv,"--deferred","0")),"hard_bounces":parse_int(arg_value(argv,"--hard-bounces","0")),
+            "complaints":parse_int(arg_value(argv,"--complaints","0")),"auth_failures":parse_int(arg_value(argv,"--auth-failures","0")),
+            "prior_baseline_attempted":parse_int(arg_value(argv,"--prior-baseline-attempted","0")),"healthy_windows":parse_int(arg_value(argv,"--healthy-windows","0")),
+            "freshness":arg_value(argv,"--signal-freshness","fixture")
+        }
+        let result := reputation_evaluate(rows[0]["reputation_state"],signals,{"baseline_rate_per_hour":parse_int(arg_value(argv,"--baseline-rate-per-hour","1000")),"baseline_concurrency":parse_int(arg_value(argv,"--baseline-concurrency","20"))})
+        if result["ok"] == false { emit(false,"reputation.evaluate",result); return }
+        if has_arg(argv,"--apply") == false { emit(true,"reputation.evaluate.plan",{"domain":domain,"result":result,"mutation_required":true}); return }
+        let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+        let destination := arg_value(argv,"--destination","all")
+        let kind := arg_value(argv,"--kind","all")
+        let snapshot_id := stable_id("rep",tenant + ":" + domain + ":" + destination + ":" + kind + ":" + at + ":" + to_json(result["metrics"]))
+        db_begin(db)
+        db_execute(db,"INSERT OR IGNORE INTO reputation_snapshots (id,tenant_id,domain,destination,message_kind,prior_state,state,metrics_json,reason_codes_json,limits_json,manual_release_required,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[snapshot_id,tenant,domain,destination,kind,result["prior_state"],result["state"],to_json(result["metrics"]),to_json(result["reason_codes"]),to_json(result["limits"]),result["manual_release_required"],at])
+        db_execute(db,"UPDATE domains SET reputation_state=? WHERE tenant_id=? AND domain=?",[result["state"],tenant,domain])
+        add_event(db,snapshot_id,tenant,"email.reputation_changed",result["code"],at)
+        db_commit(db)
+        emit(true,"reputation.evaluate",{"snapshot_id":snapshot_id,"domain":domain,"result":result,"applied":true}); return
+    }
+    let rows := db_query(db,"SELECT domain,reputation_state,warming FROM domains WHERE tenant_id=? ORDER BY domain",[tenant])
+    let snapshots := db_query(db,"SELECT id,domain,destination,message_kind,prior_state,state,metrics_json,reason_codes_json,limits_json,manual_release_required,created_at FROM reputation_snapshots WHERE tenant_id=? ORDER BY created_at,id",[tenant])
+    emit(true,"reputation",{"domains":rows,"snapshots":snapshots,"reason_codes":true,"external_signal_freshness":"unavailable"})
+}
+
+func cmd_warmup(db, argv) {
+    let tenant := arg_value(argv,"--tenant","default")
+    if len(argv) < 2 || argv[1] == "status" {
+        let rows := db_query(db,"SELECT domain,state,ceiling_per_hour,policy_ceiling,healthy_windows,updated_at FROM warmup_states WHERE tenant_id=? ORDER BY domain",[tenant])
+        emit(true,"warmup.status",{"states":rows}); return
+    }
+    if argv[1] != "evaluate" { emit(false,"warmup",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND"}); return }
+    let domain := canonical_domain(arg_value(argv,"--domain",""))
+    let domains := db_query(db,"SELECT domain FROM domains WHERE tenant_id=? AND domain=?",[tenant,domain])
+    if len(domains) != 1 { emit(false,"warmup.evaluate",{"code":"EMAIL_DOMAIN_UNKNOWN"}); return }
+    let prior := db_query(db,"SELECT ceiling_per_hour,healthy_windows FROM warmup_states WHERE tenant_id=? AND domain=?",[tenant,domain])
+    mut current_ceiling := 0
+    if len(prior) == 1 { current_ceiling = prior[0]["ceiling_per_hour"] }
+    let healthy_windows := parse_int(arg_value(argv,"--healthy-windows","0"))
+    let metrics := {"complaint_ppm":parse_int(arg_value(argv,"--complaint-ppm","0")),"hard_bounce_ppm":parse_int(arg_value(argv,"--hard-bounce-ppm","0")),"deferral_ppm":parse_int(arg_value(argv,"--deferral-ppm","0"))}
+    let result := warmup_evaluate(current_ceiling,parse_int(arg_value(argv,"--policy-ceiling","1000")),healthy_windows,metrics)
+    if result["ok"] == false { emit(false,"warmup.evaluate",result); return }
+    if has_arg(argv,"--apply") == false { emit(true,"warmup.evaluate.plan",{"domain":domain,"result":result,"mutation_required":true}); return }
+    let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+    db_begin(db)
+    db_execute(db,"INSERT OR REPLACE INTO warmup_states (tenant_id,domain,state,ceiling_per_hour,policy_ceiling,healthy_windows,updated_at) VALUES (?,?,?,?,?,?,?)",[tenant,domain,result["state"],result["ceiling_per_hour"],result["policy_ceiling"],healthy_windows,at])
+    db_execute(db,"UPDATE domains SET warming=? WHERE tenant_id=? AND domain=?",[result["state"] != "HEALTHY",tenant,domain])
+    add_event(db,stable_id("warmup",tenant + ":" + domain),tenant,"email.warmup_changed",result["code"],at)
+    db_commit(db)
+    emit(true,"warmup.evaluate",{"domain":domain,"result":result,"applied":true})
 }
 
 func cmd_inbound(db, argv) {
@@ -774,7 +832,7 @@ func cmd_server(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback bounce|complaint <message-id>","queue status|lease|recover|apply-result|deliver-fixture","key list|rotate|verify|activate|retire","credential create|list|revoke","server start","server smtp-inbound (fixture only)","reputation"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback bounce|complaint <message-id>","queue status|lease|recover|apply-result|deliver-fixture","key list|rotate|verify|activate|retire","credential create|list|revoke","server start","server smtp-inbound (fixture only)","reputation [evaluate]","warmup status|evaluate"]})
 }
 
 let argv := args()
@@ -794,6 +852,7 @@ if len(argv) == 0 { print_help() } else {
     else if command == "feedback" { cmd_feedback(db,argv) }
     else if command == "unsubscribe" { cmd_unsubscribe(db,argv) }
     else if command == "inbound" { cmd_inbound(db,argv) }
+    else if command == "warmup" { cmd_warmup(db,argv) }
     else if command == "key" { cmd_key(db,argv) }
     else if command == "credential" { cmd_credential(db,argv) }
     else if command == "server" { cmd_server(db,argv) }

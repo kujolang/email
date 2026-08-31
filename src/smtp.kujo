@@ -1,0 +1,202 @@
+from src.core import stable_id, canonical_address, address_domain
+
+const SMTP_MAX_REPLY_BYTES := 65536
+const SMTP_MAX_REPLY_LINES := 100
+const SMTP_MAX_LINE_BYTES := 510
+const SMTP_MAX_MESSAGE_BYTES := 26214400
+
+func smtp_byte_length(value) {
+    let encoded := encode_base64(value)
+    mut padding := 0
+    if ends_with(encoded, "==") { padding = 2 }
+    else if ends_with(encoded, "=") { padding = 1 }
+    return (len(encoded) / 4) * 3 - padding
+}
+
+func smtp_digits(value) {
+    if len(value) == 0 { return false }
+    mut i := 0
+    while i < len(value) {
+        if index_of("0123456789", substring(value, i, i + 1)) < 0 { return false }
+        i += 1
+    }
+    return true
+}
+
+func smtp_enhanced_code(value) {
+    let words := split(trim(value), " ")
+    if len(words) == 0 { return "" }
+    let candidate := words[0]
+    let parts := split(candidate, ".")
+    if len(parts) != 3 { return "" }
+    if smtp_digits(parts[0]) == false || smtp_digits(parts[1]) == false || smtp_digits(parts[2]) == false { return "" }
+    return candidate
+}
+
+export func smtp_classify_reply(code, enhanced_code) {
+    if code >= 200 && code < 300 {
+        return {"action":"accepted","category":"success","reason_code":"SMTP_REMOTE_ACCEPTED","terminal":true}
+    }
+    if code >= 400 && code < 500 {
+        mut reason := "SMTP_REMOTE_TEMPORARY"
+        if starts_with(enhanced_code, "4.7.") { reason = "SMTP_REMOTE_POLICY_DEFERRAL" }
+        if starts_with(enhanced_code, "4.2.2") { reason = "SMTP_REMOTE_MAILBOX_FULL_TEMPORARY" }
+        return {"action":"defer","category":"temporary","reason_code":reason,"terminal":false}
+    }
+    if code >= 500 && code < 600 {
+        mut reason := "SMTP_REMOTE_PERMANENT"
+        if starts_with(enhanced_code, "5.1.1") { reason = "SMTP_REMOTE_RECIPIENT_INVALID" }
+        if starts_with(enhanced_code, "5.7.") { reason = "SMTP_REMOTE_POLICY_REJECTED" }
+        return {"action":"bounce","category":"permanent","reason_code":reason,"terminal":true}
+    }
+    return {"action":"protocol_error","category":"invalid","reason_code":"SMTP_REPLY_CODE_INVALID","terminal":true}
+}
+
+export func smtp_parse_reply(raw) {
+    if len(raw) == 0 {
+        return {"valid":false,"complete":false,"code":0,"enhanced_code":"","reason_code":"SMTP_REPLY_EMPTY","lines":[]}
+    }
+    if smtp_byte_length(raw) > SMTP_MAX_REPLY_BYTES {
+        return {"valid":false,"complete":true,"code":0,"enhanced_code":"","reason_code":"SMTP_REPLY_TOO_LARGE","lines":[]}
+    }
+    let normalized := replace(replace(raw, "\r\n", "\n"), "\r", "\n")
+    let candidates := split(normalized, "\n")
+    mut lines := []
+    for line in candidates {
+        if line != "" { lines = push(lines, line) }
+    }
+    if len(lines) == 0 {
+        return {"valid":false,"complete":false,"code":0,"enhanced_code":"","reason_code":"SMTP_REPLY_EMPTY","lines":[]}
+    }
+    if len(lines) > SMTP_MAX_REPLY_LINES {
+        return {"valid":false,"complete":true,"code":0,"enhanced_code":"","reason_code":"SMTP_REPLY_TOO_MANY_LINES","lines":[]}
+    }
+    mut expected_code := ""
+    mut terminal_seen := false
+    mut message := ""
+    for line in lines {
+        if terminal_seen {
+            return {"valid":false,"complete":true,"code":0,"enhanced_code":"","reason_code":"SMTP_REPLY_TRAILING_DATA","lines":lines}
+        }
+        if smtp_byte_length(line) > SMTP_MAX_LINE_BYTES {
+            return {"valid":false,"complete":true,"code":0,"enhanced_code":"","reason_code":"SMTP_REPLY_LINE_TOO_LONG","lines":lines}
+        }
+        if len(line) < 3 || smtp_digits(substring(line, 0, 3)) == false {
+            return {"valid":false,"complete":true,"code":0,"enhanced_code":"","reason_code":"SMTP_REPLY_MALFORMED","lines":lines}
+        }
+        let code_text := substring(line, 0, 3)
+        if expected_code == "" { expected_code = code_text }
+        if code_text != expected_code {
+            return {"valid":false,"complete":true,"code":0,"enhanced_code":"","reason_code":"SMTP_REPLY_CODE_MISMATCH","lines":lines}
+        }
+        if len(line) == 3 {
+            terminal_seen = true
+        } else {
+            let separator := substring(line, 3, 4)
+            if separator != "-" && separator != " " {
+                return {"valid":false,"complete":true,"code":0,"enhanced_code":"","reason_code":"SMTP_REPLY_SEPARATOR_INVALID","lines":lines}
+            }
+            if separator == " " { terminal_seen = true }
+            let part := substring(line, 4, len(line))
+            if message == "" { message = part } else { message = message + "\n" + part }
+        }
+    }
+    if terminal_seen == false {
+        return {"valid":true,"complete":false,"code":parse_int(expected_code),"enhanced_code":"","reason_code":"SMTP_REPLY_INCOMPLETE","lines":lines}
+    }
+    let code := parse_int(expected_code)
+    let enhanced := smtp_enhanced_code(message)
+    let classification := smtp_classify_reply(code, enhanced)
+    return {
+        "valid": true,
+        "complete": true,
+        "code": code,
+        "enhanced_code": enhanced,
+        "message": message,
+        "action": classification["action"],
+        "category": classification["category"],
+        "reason_code": classification["reason_code"],
+        "terminal": classification["terminal"],
+        "lines": lines
+    }
+}
+
+export func smtp_header_safe(value) {
+    return contains(value, "\r") == 0 && contains(value, "\n") == 0 && smtp_byte_length(value) <= 998
+}
+
+export func smtp_dot_stuff(body) {
+    let normalized := replace(replace(body, "\r\n", "\n"), "\r", "\n")
+    let lines := split(normalized, "\n")
+    mut stuffed := []
+    for line in lines {
+        if starts_with(line, ".") { stuffed = push(stuffed, "." + line) }
+        else { stuffed = push(stuffed, line) }
+    }
+    return join(stuffed, "\r\n")
+}
+
+export func smtp_serialize_message(message) {
+    let sender := canonical_address(message["from"])
+    let recipient := canonical_address(message["to"])
+    let subject := message["subject"]
+    let body := message["text"]
+    let date := message["date"]
+    let seed := message["id_seed"]
+    if sender == "" || recipient == "" || address_domain(sender) == "" || address_domain(recipient) == "" || smtp_header_safe(sender) == false || smtp_header_safe(recipient) == false {
+        return {"ok":false,"code":"SMTP_MESSAGE_ADDRESS_INVALID"}
+    }
+    if smtp_header_safe(subject) == false || smtp_header_safe(date) == false || smtp_header_safe(seed) == false {
+        return {"ok":false,"code":"SMTP_MESSAGE_HEADER_INJECTION"}
+    }
+    let message_id := "<" + stable_id("wire", seed) + "@" + address_domain(sender) + ">"
+    let headers := [
+        "Date: " + date,
+        "From: <" + sender + ">",
+        "To: <" + recipient + ">",
+        "Subject: " + subject,
+        "Message-ID: " + message_id,
+        "MIME-Version: 1.0",
+        "Content-Type: text/plain; charset=UTF-8",
+        "Content-Transfer-Encoding: 8bit"
+    ]
+    let wire := join(headers, "\r\n") + "\r\n\r\n" + smtp_dot_stuff(body) + "\r\n.\r\n"
+    let wire_size := smtp_byte_length(wire)
+    if wire_size > SMTP_MAX_MESSAGE_BYTES { return {"ok":false,"code":"SMTP_MESSAGE_TOO_LARGE"} }
+    return {
+        "ok": true,
+        "code": "SMTP_MESSAGE_SERIALIZED",
+        "message_id": message_id,
+        "wire": wire,
+        "size": wire_size,
+        "sha256": sha256(wire)
+    }
+}
+
+export func smtp_delivery_plan(message_id, mx_host, sender, recipient, require_starttls) {
+    let host := to_lower(trim(mx_host))
+    if host == "" || smtp_header_safe(sender) == false || smtp_header_safe(recipient) == false {
+        return {"ok":false,"code":"SMTP_DELIVERY_PLAN_INVALID"}
+    }
+    let commands := [
+        {"expect":220,"send":"EHLO kujo-email.local","code":"SMTP_PLAN_EHLO"},
+        {"expect":250,"send":"STARTTLS","required":require_starttls,"code":"SMTP_PLAN_STARTTLS"},
+        {"expect":220,"send":"<TLS_UPGRADE>","required":require_starttls,"code":"SMTP_PLAN_TLS_UPGRADE"},
+        {"expect":250,"send":"EHLO kujo-email.local","code":"SMTP_PLAN_EHLO_TLS"},
+        {"expect":250,"send":"MAIL FROM:<" + canonical_address(sender) + ">","code":"SMTP_PLAN_MAIL_FROM"},
+        {"expect":250,"send":"RCPT TO:<" + canonical_address(recipient) + ">","code":"SMTP_PLAN_RCPT_TO"},
+        {"expect":354,"send":"DATA","code":"SMTP_PLAN_DATA"},
+        {"expect":250,"send":"<MESSAGE_DATA>","code":"SMTP_PLAN_BODY"},
+        {"expect":221,"send":"QUIT","code":"SMTP_PLAN_QUIT"}
+    ]
+    return {
+        "ok": true,
+        "schema": "dev.kujolang.email.smtp-delivery-plan.v1",
+        "message_id": message_id,
+        "mx_host": host,
+        "port": 25,
+        "require_starttls": require_starttls,
+        "commands": commands,
+        "plan_hash": sha256(to_json(commands))
+    }
+}

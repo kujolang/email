@@ -1,0 +1,53 @@
+from src.smtp import smtp_parse_reply, smtp_classify_reply, smtp_header_safe, smtp_dot_stuff, smtp_serialize_message, smtp_delivery_plan
+
+let multiline := smtp_parse_reply("250-mail.example Hello\r\n250-PIPELINING\r\n250 STARTTLS\r\n")
+assert(multiline["valid"] && multiline["complete"], "multiline reply complete")
+assert(multiline["code"] == 250, "multiline reply code")
+assert(multiline["action"] == "accepted", "2xx accepted")
+
+let deferred := smtp_parse_reply("421 4.7.28 Rate limited\r\n")
+assert(deferred["enhanced_code"] == "4.7.28", "enhanced code")
+assert(deferred["reason_code"] == "SMTP_REMOTE_POLICY_DEFERRAL", "policy deferral")
+
+let bounced := smtp_parse_reply("550 5.1.1 User unknown\r\n")
+assert(bounced["action"] == "bounce", "5xx bounce")
+assert(bounced["reason_code"] == "SMTP_REMOTE_RECIPIENT_INVALID", "recipient invalid")
+
+let incomplete := smtp_parse_reply("250-PIPELINING\r\n")
+assert(incomplete["valid"] && incomplete["complete"] == false, "continuation incomplete")
+
+let malformed := smtp_parse_reply("250/invalid\r\n")
+assert(malformed["valid"] == false, "invalid separator")
+
+assert(smtp_header_safe("safe subject"), "safe header")
+assert(smtp_header_safe("unsafe\r\nBcc: victim@example.net") == false, "header injection blocked")
+assert(smtp_dot_stuff("first\n.hidden\n..double") == "first\r\n..hidden\r\n...double", "dot stuffing")
+
+let serialized := smtp_serialize_message({
+    "from":"billing@example.com",
+    "to":"customer@example.net",
+    "subject":"Receipt",
+    "text":"first\n.hidden",
+    "date":"Mon, 31 Aug 2026 00:00:00 +0000",
+    "id_seed":"tenant:order-123"
+})
+assert(serialized["ok"], "message serialized")
+assert(contains(serialized["wire"], "\r\n..hidden\r\n.\r\n"), "wire dot stuffed and terminated")
+assert(len(serialized["sha256"]) == 64, "wire hash")
+
+let injection := smtp_serialize_message({
+    "from":"billing@example.com",
+    "to":"customer@example.net",
+    "subject":"Receipt\r\nBcc: victim@example.net",
+    "text":"body",
+    "date":"Mon, 31 Aug 2026 00:00:00 +0000",
+    "id_seed":"tenant:order-124"
+})
+assert(injection["code"] == "SMTP_MESSAGE_HEADER_INJECTION", "serializer injection blocked")
+
+let plan_a := smtp_delivery_plan("m1", "MX.EXAMPLE.NET", "billing@example.com", "customer@example.net", true)
+let plan_b := smtp_delivery_plan("m1", "MX.EXAMPLE.NET", "billing@example.com", "customer@example.net", true)
+assert(plan_a["plan_hash"] == plan_b["plan_hash"], "delivery plan deterministic")
+assert(plan_a["commands"][1]["send"] == "STARTTLS", "starttls required")
+
+print("smtp tests: 17 passed")

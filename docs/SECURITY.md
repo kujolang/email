@@ -6,11 +6,10 @@ Assets are tenant data, credentials, DKIM keys, queue integrity, sending reputat
 
 Threats include open relay, credential/key theft, cross-tenant access, DNS takeover/misconfiguration, SMTP/MIME parser exploit, slowloris and resource exhaustion, queue flooding, attachment/decompression bombs, SSRF/DNS rebinding, command/path/log injection, secret leakage, TLS downgrade/certificate mismatch, replay/forged webhooks, unauthorized unsuppression, reputation poisoning, provider credential abuse and supply-chain compromise.
 
-Implemented controls include deterministic relay denial in the SMTP state contract, authenticated submission gate, pre-queue suppression, fail-closed message-kind/consent/unsubscribe policy, stable reason codes, SQLite transactions/WAL, idempotent submission identity, scoped MCP manifest, private state exclusion, body-free trace, local-only delivery and readiness gates that block incomplete TLS/DNS/DKIM.
+Implemented controls include deterministic relay denial in the SMTP state contract, authenticated submission gate, bounded SMTP replies, header-injection rejection, dot stuffing, byte-accurate message/reply limits, pre-queue suppression, fail-closed message-kind/consent/unsubscribe policy, stable reason codes, SQLite transactions/WAL, idempotent submission identity, scoped MCP manifest, private state exclusion, body-free trace, local-only delivery and readiness gates that block incomplete SMTP/DKIM.
 
-Incomplete controls: no production SMTP listener, TLS socket, MIME parser, webhook dispatcher, credential store, DKIM signer, tenant authorization middleware, fuzz campaign or Workcell hostile-input proof. Therefore the current build is a foundation and must not face the Internet.
+Incomplete controls: no production SMTP network listener/worker, MIME parser, webhook dispatcher, credential store, DKIM signer, tenant authorization middleware, fuzz campaign or SMTP/MIME Workcell hostile-input proof. Therefore the current build is a foundation and must not face the Internet.
 
 ## Abuse model
 
 Authentication alone does not make an authorized sender safe. The design requires per-key/tenant/domain/destination quotas, new-credential ceilings, velocity anomaly checks, complaint/bounce-triggered throttling, From-domain enforcement, pool isolation and auditable revocation. Only deterministic Guard transition policy is implemented; enforcement counters and operator workflow are incomplete.
-

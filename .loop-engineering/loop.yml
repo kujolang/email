@@ -1,4 +1,4 @@
-objective: "Implement and evidence deterministic direct-MX and authenticated relay fallback planning with null/implicit MX semantics and ambiguous-acceptance quarantine."
+objective: "Implement and evidence a source-bound SMTP relay transport that requires verified STARTTLS and authentication before the envelope transaction without exposing credentials."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2

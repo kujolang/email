@@ -37,6 +37,7 @@ check:
 	$(KUJO) check tests/mta_sts_test.kujo
 	$(KUJO) check tests/webhook_test.kujo
 	$(KUJO) check tests/routing_test.kujo
+	$(KUJO) check tests/smtp_relay_fixture.kujo
 
 test:
 	$(KUJO) run tests/core_test.kujo

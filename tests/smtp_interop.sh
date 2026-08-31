@@ -114,4 +114,39 @@ wait "${fixture_pid}"
 fixture_pid=""
 rg -q '"commands": \["EHLO"\]' "${fixture_dir}/downgrade-transcript.json"
 
-echo "smtp interoperability tests: 24 passed"
+python3 "${repo_dir}/tests/smtp_fixture.py" \
+  --port-file "${fixture_dir}/relay-port" \
+  --cert "${fixture_dir}/cert.pem" \
+  --key "${fixture_dir}/key.pem" \
+  --transcript "${fixture_dir}/relay-transcript.json" \
+  --auth-username fixture-user --auth-password fixture-password &
+fixture_pid="$!"
+for _ in $(seq 1 100); do
+  [[ -s "${fixture_dir}/relay-port" ]] && break
+  sleep 0.05
+done
+test -s "${fixture_dir}/relay-port"
+relay_port="$(<"${fixture_dir}/relay-port")"
+set +e
+relay_out="$(KUJO_EMAIL_RELAY_FIXTURE_CA="${fixture_dir}/cert.pem" \
+  KUJO_EMAIL_RELAY_FIXTURE_PORT="${relay_port}" \
+  KUJO_EMAIL_RELAY_FIXTURE_USERNAME=fixture-user \
+  KUJO_EMAIL_RELAY_FIXTURE_PASSWORD=fixture-password \
+  "${KUJO_BIN}" run "${repo_dir}/tests/smtp_relay_fixture.kujo")"
+relay_exit="$?"
+set -e
+if [[ "${relay_exit}" -ne 0 ]]; then
+  echo "${relay_out}" >&2
+  exit "${relay_exit}"
+fi
+rg -q 'smtp relay fixture: 6 passed' <<<"${relay_out}"
+wait "${fixture_pid}"
+fixture_pid=""
+rg -q '"commands": \["EHLO", "STARTTLS", "EHLO_TLS", "AUTH_LOGIN", "MAIL_FROM", "RCPT_TO", "DATA", "MESSAGE_DATA", "QUIT"\]' "${fixture_dir}/relay-transcript.json"
+rg -q '"authenticated": true' "${fixture_dir}/relay-transcript.json"
+if rg -q 'fixture-user|fixture-password' "${fixture_dir}/relay-transcript.json"; then
+  echo "relay fixture leaked credentials" >&2
+  exit 1
+fi
+
+echo "smtp interoperability tests: 30 passed"

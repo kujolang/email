@@ -1,4 +1,4 @@
-from src.smtp import smtp_parse_reply, smtp_classify_reply, smtp_header_safe, smtp_dot_stuff, smtp_serialize_message, smtp_delivery_plan, smtp_client_deliver_bound
+from src.smtp import smtp_parse_reply, smtp_classify_reply, smtp_header_safe, smtp_dot_stuff, smtp_serialize_message, smtp_delivery_plan, smtp_client_deliver_bound, smtp_client_deliver_relay
 
 let multiline := smtp_parse_reply("250-mail.example Hello\r\n250-PIPELINING\r\n250 STARTTLS\r\n")
 assert(multiline["valid"] && multiline["complete"], "multiline reply complete")
@@ -65,5 +65,7 @@ let plan_b := smtp_delivery_plan("m1", "MX.EXAMPLE.NET", "billing@example.com", 
 assert(plan_a["plan_hash"] == plan_b["plan_hash"], "delivery plan deterministic")
 assert(plan_a["commands"][1]["send"] == "STARTTLS", "starttls required")
 assert(smtp_client_deliver_bound("127.0.0.1",25,"localhost",{},true,"","")["reason_code"] == "SMTP_SOURCE_IP_REQUIRED", "source-bound delivery requires source IP")
+assert(smtp_client_deliver_relay("127.0.0.1",587,"localhost",{},"","","","secret")["reason_code"] == "SMTP_RELAY_CREDENTIAL_INVALID", "relay username required")
+assert(smtp_client_deliver_relay("127.0.0.1",587,"localhost",{},"","","user\nname","secret")["reason_code"] == "SMTP_RELAY_CREDENTIAL_INVALID", "relay username injection rejected")
 
-print("smtp tests: 22 passed")
+print("smtp tests: 24 passed")

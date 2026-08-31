@@ -2,7 +2,9 @@
 """Bounded, single-session STARTTLS SMTP interoperability fixture."""
 
 import argparse
+import base64
 import hashlib
+import hmac
 import json
 import socket
 import ssl
@@ -23,6 +25,8 @@ def main():
     parser.add_argument("--key", required=True)
     parser.add_argument("--transcript", required=True)
     parser.add_argument("--omit-starttls", action="store_true")
+    parser.add_argument("--auth-username")
+    parser.add_argument("--auth-password")
     args = parser.parse_args()
 
     transcript = []
@@ -72,7 +76,25 @@ def main():
     if not line.upper().startswith(b"EHLO "):
         raise RuntimeError("expected secure EHLO")
     transcript.append("EHLO_TLS")
-    secure.sendall(b"250-localhost\r\n250 8BITMIME\r\n")
+    if args.auth_username is not None or args.auth_password is not None:
+        if not args.auth_username or not args.auth_password:
+            raise RuntimeError("both relay fixture credentials are required")
+        secure.sendall(b"250-localhost\r\n250-AUTH LOGIN\r\n250 8BITMIME\r\n")
+        if read_line(reader).upper() != b"AUTH LOGIN\r\n":
+            raise RuntimeError("expected AUTH LOGIN")
+        secure.sendall(b"334 VXNlcm5hbWU6\r\n")
+        supplied_username = base64.b64decode(read_line(reader).strip(), validate=True).decode("utf-8")
+        secure.sendall(b"334 UGFzc3dvcmQ6\r\n")
+        supplied_password = base64.b64decode(read_line(reader).strip(), validate=True).decode("utf-8")
+        if not hmac.compare_digest(supplied_username, args.auth_username) or not hmac.compare_digest(
+            supplied_password, args.auth_password
+        ):
+            secure.sendall(b"535 5.7.8 Authentication credentials invalid\r\n")
+            raise RuntimeError("relay authentication failed")
+        transcript.append("AUTH_LOGIN")
+        secure.sendall(b"235 2.7.0 Authentication successful\r\n")
+    else:
+        secure.sendall(b"250-localhost\r\n250 8BITMIME\r\n")
 
     line = read_line(reader)
     if not line.upper().startswith(b"MAIL FROM:<"):
@@ -127,7 +149,7 @@ def main():
     secure.close()
     listener.close()
     Path(args.transcript).write_text(
-        json.dumps({"commands": transcript, "dkim_signature_present": dkim_signature_present, "list_unsubscribe_present": list_unsubscribe_present, "one_click_present": one_click_present, "visible_unsubscribe_present": visible_unsubscribe_present, "wire_sha256": digest.hexdigest()}, sort_keys=True) + "\n",
+        json.dumps({"commands": transcript, "authenticated": args.auth_username is not None, "dkim_signature_present": dkim_signature_present, "list_unsubscribe_present": list_unsubscribe_present, "one_click_present": one_click_present, "visible_unsubscribe_present": visible_unsubscribe_present, "wire_sha256": digest.hexdigest()}, sort_keys=True) + "\n",
         encoding="utf-8",
     )
 

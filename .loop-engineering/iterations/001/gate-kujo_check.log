@@ -2,7 +2,7 @@
 Compiler optimization: 0 constants folded, 104 dead instructions removed, 0 peephole optimizations
 check passed: src/core.kujo
 ../kujo/target/debug/kujo check src/smtp.kujo
-Compiler optimization: 0 constants folded, 122 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 141 dead instructions removed, 0 peephole optimizations
 check passed: src/smtp.kujo
 ../kujo/target/debug/kujo check src/inbound_smtp.kujo
 Compiler optimization: 0 constants folded, 104 dead instructions removed, 0 peephole optimizations
@@ -82,3 +82,5 @@ check passed: tests/mta_sts_test.kujo
 check passed: tests/webhook_test.kujo
 ../kujo/target/debug/kujo check tests/routing_test.kujo
 check passed: tests/routing_test.kujo
+../kujo/target/debug/kujo check tests/smtp_relay_fixture.kujo
+check passed: tests/smtp_relay_fixture.kujo

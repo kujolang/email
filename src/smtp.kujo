@@ -290,6 +290,23 @@ func smtp_has_capability(reply, capability) {
     return false
 }
 
+func smtp_has_auth_mechanism(reply, mechanism) {
+    let wanted := to_upper(mechanism)
+    for line in reply["lines"] {
+        if len(line) >= 4 {
+            let parts := split(trim(substring(line,4,len(line)))," ")
+            if len(parts) >= 2 && to_upper(parts[0]) == "AUTH" {
+                mut i := 1
+                while i < len(parts) {
+                    if to_upper(parts[i]) == wanted { return true }
+                    i += 1
+                }
+            }
+        }
+    }
+    return false
+}
+
 func smtp_expect(reply, expected, stage) {
     if reply["valid"] == false || reply["complete"] == false {
         return {"ok":false,"stage":stage,"code":reply["code"],"enhanced_code":reply["enhanced_code"],"reason_code":reply["reason_code"]}
@@ -318,7 +335,14 @@ func smtp_deliver_message(stream, tls_enabled, message, envelope_sender, envelop
     return {"ok":true,"stage":"REMOTE_ACCEPTED","code":accepted["code"],"enhanced_code":accepted["enhanced_code"],"reason_code":accepted["reason_code"]}
 }
 
-func smtp_client_deliver_source(host, port, server_name, message, require_starttls, ca_pem, source_ip) {
+func smtp_relay_credentials_valid(auth) {
+    if type(auth) != "dict" || has_key(auth,"username") == false || has_key(auth,"password") == false || type(auth["username"]) != "string" || type(auth["password"]) != "string" { return false }
+    let username := auth["username"]
+    let password := auth["password"]
+    return len(username) > 0 && len(username) <= 1024 && len(password) > 0 && len(password) <= 4096 && contains(username,"\r") == 0 && contains(username,"\n") == 0
+}
+
+func smtp_client_deliver_source(host, port, server_name, message, require_starttls, ca_pem, source_ip, auth) {
     mut plain := null
     if source_ip == "" { plain = tcp_connect(host, port) }
     else { plain = tcp_connect_bound(host, port, source_ip) }
@@ -344,13 +368,39 @@ func smtp_client_deliver_source(host, port, server_name, message, require_startt
         if type(tls) == "error" {
             return {"ok":false,"stage":"TLS_HANDSHAKE","code":0,"enhanced_code":"","reason_code":"SMTP_TLS_VERIFICATION_FAILED","tls":false}
         }
-        let secure_ehlo := smtp_expect(smtp_send_command(tls, true, "EHLO kujo-email.local"), 250, "EHLO_TLS")
+        let secure_ehlo_reply := smtp_send_command(tls, true, "EHLO kujo-email.local")
+        let secure_ehlo := smtp_expect(secure_ehlo_reply, 250, "EHLO_TLS")
         if secure_ehlo["ok"] == false { tls_close(tls); return secure_ehlo }
+        if auth != null {
+            if smtp_relay_credentials_valid(auth) == false {
+                tls_close(tls)
+                return {"ok":false,"stage":"AUTH","code":0,"enhanced_code":"","reason_code":"SMTP_RELAY_CREDENTIAL_INVALID","tls":true,"authenticated":false,"source_ip":source_ip}
+            }
+            if smtp_has_capability(secure_ehlo_reply,"AUTH") == false || smtp_has_auth_mechanism(secure_ehlo_reply,"LOGIN") == false {
+                tls_close(tls)
+                return {"ok":false,"stage":"AUTH","code":0,"enhanced_code":"","reason_code":"SMTP_RELAY_AUTH_NOT_ADVERTISED","tls":true,"authenticated":false,"source_ip":source_ip}
+            }
+            let auth_start := smtp_expect(smtp_send_command(tls,true,"AUTH LOGIN"),334,"AUTH_USERNAME_CHALLENGE")
+            if auth_start["ok"] == false {
+                tls_close(tls)
+                return {"ok":false,"stage":"AUTH","code":auth_start["code"],"enhanced_code":auth_start["enhanced_code"],"reason_code":"SMTP_RELAY_AUTH_FAILED","tls":true,"authenticated":false,"source_ip":source_ip}
+            }
+            let auth_user := smtp_expect(smtp_send_command(tls,true,encode_base64(auth["username"])),334,"AUTH_PASSWORD_CHALLENGE")
+            if auth_user["ok"] == false {
+                tls_close(tls)
+                return {"ok":false,"stage":"AUTH","code":auth_user["code"],"enhanced_code":auth_user["enhanced_code"],"reason_code":"SMTP_RELAY_AUTH_FAILED","tls":true,"authenticated":false,"source_ip":source_ip}
+            }
+            let auth_password := smtp_expect(smtp_send_command(tls,true,encode_base64(auth["password"])),235,"AUTH")
+            if auth_password["ok"] == false {
+                tls_close(tls)
+                return {"ok":false,"stage":"AUTH","code":auth_password["code"],"enhanced_code":auth_password["enhanced_code"],"reason_code":"SMTP_RELAY_AUTH_FAILED","tls":true,"authenticated":false,"source_ip":source_ip}
+            }
+        }
         let result := smtp_deliver_message(tls, true, message, message["envelope_from"], message["envelope_to"])
         smtp_send_command(tls, true, "QUIT")
         let info := tls_info(tls)
         tls_close(tls)
-        return {"ok":result["ok"],"stage":result["stage"],"code":result["code"],"enhanced_code":result["enhanced_code"],"reason_code":result["reason_code"],"tls":true,"tls_info":info,"source_ip":source_ip}
+        return {"ok":result["ok"],"stage":result["stage"],"code":result["code"],"enhanced_code":result["enhanced_code"],"reason_code":result["reason_code"],"tls":true,"tls_info":info,"authenticated":auth != null,"source_ip":source_ip}
     }
 
     let result := smtp_deliver_message(plain, false, message, message["envelope_from"], message["envelope_to"])
@@ -360,10 +410,16 @@ func smtp_client_deliver_source(host, port, server_name, message, require_startt
 }
 
 export func smtp_client_deliver(host, port, server_name, message, require_starttls, ca_pem) {
-    return smtp_client_deliver_source(host,port,server_name,message,require_starttls,ca_pem,"")
+    return smtp_client_deliver_source(host,port,server_name,message,require_starttls,ca_pem,"",null)
 }
 
 export func smtp_client_deliver_bound(host, port, server_name, message, require_starttls, ca_pem, source_ip) {
     if trim(source_ip) == "" { return {"ok":false,"stage":"CONNECT","code":0,"enhanced_code":"","reason_code":"SMTP_SOURCE_IP_REQUIRED","tls":false,"source_ip":""} }
-    return smtp_client_deliver_source(host,port,server_name,message,require_starttls,ca_pem,trim(source_ip))
+    return smtp_client_deliver_source(host,port,server_name,message,require_starttls,ca_pem,trim(source_ip),null)
+}
+
+export func smtp_client_deliver_relay(host, port, server_name, message, ca_pem, source_ip, username, password) {
+    let auth := {"username":username,"password":password}
+    if smtp_relay_credentials_valid(auth) == false { return {"ok":false,"stage":"AUTH","code":0,"enhanced_code":"","reason_code":"SMTP_RELAY_CREDENTIAL_INVALID","tls":false,"authenticated":false,"source_ip":trim(source_ip)} }
+    return smtp_client_deliver_source(host,port,server_name,message,true,ca_pem,trim(source_ip),auth)
 }

@@ -1,0 +1,27 @@
+from src.smtp import smtp_serialize_message, smtp_client_deliver_relay
+
+let serialized := smtp_serialize_message({
+    "from":"billing@example.com",
+    "to":"customer@example.net",
+    "subject":"Relay fixture",
+    "text":"authenticated relay",
+    "date":"Mon, 31 Aug 2026 00:00:00 +0000",
+    "id_seed":"relay-fixture"
+})
+assert(serialized["ok"],"relay fixture serialized")
+let ca_pem := read_file(env_or("KUJO_EMAIL_RELAY_FIXTURE_CA",""))
+assert(type(ca_pem) == "string","relay fixture CA readable")
+let result := smtp_client_deliver_relay(
+    "127.0.0.1",
+    parse_int(env_or("KUJO_EMAIL_RELAY_FIXTURE_PORT","0")),
+    "localhost",
+    {"wire":serialized["wire"],"envelope_from":"billing@example.com","envelope_to":"customer@example.net"},
+    ca_pem,
+    "127.0.0.1",
+    env_or("KUJO_EMAIL_RELAY_FIXTURE_USERNAME",""),
+    env_or("KUJO_EMAIL_RELAY_FIXTURE_PASSWORD","")
+)
+assert(result["ok"] && result["authenticated"],"relay fixture authenticated")
+assert(result["tls"] && result["source_ip"] == "127.0.0.1","relay fixture TLS and source binding")
+assert(result["code"] == 250 && result["stage"] == "REMOTE_ACCEPTED","relay fixture remote accepted")
+print("smtp relay fixture: 6 passed")

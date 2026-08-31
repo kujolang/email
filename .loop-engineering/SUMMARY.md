@@ -16,7 +16,7 @@ partial
 
 ## Commits
 
-- Loop engineering: Implement and evidence deterministic direct-MX and authenticated relay fallback planning with null/implicit MX semantics and ambiguous-acceptance quarantine.
+- Loop engineering: Implement and evidence a source-bound SMTP relay transport that requires verified STARTTLS and authentication before the envelope transaction without exposing credentials.
 
 ## Remaining
 

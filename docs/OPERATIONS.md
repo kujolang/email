@@ -58,6 +58,9 @@ Inspect transport selection without sending:
 The plan orders MX targets deterministically and hashes every route choice.
 Null MX terminates the route. Relay fallback is never authorized after an
 ambiguous DATA outcome. This command is read-only; live direct/relay delivery
-remains disabled until the production worker and credentials are complete.
+remains disabled until the production worker and relay configuration are
+complete. The underlying relay client requires verified STARTTLS and scoped
+credentials, authenticates before the envelope transaction, and will not
+downgrade to unauthenticated relay.
 
 Back up the SQLite database with a SQLite-consistent snapshot, not a raw copy during writes. Body/blob storage, restore drills, migrations, retention and node draining remain incomplete.

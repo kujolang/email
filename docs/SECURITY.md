@@ -18,4 +18,4 @@ Incomplete controls: the listener is serial/loopback-only, DATA remains bounded 
 
 ## Abuse model
 
-Authentication alone does not make an authorized sender safe. The design requires per-key/tenant/domain/destination quotas, new-credential ceilings, velocity anomaly checks, complaint/bounce-triggered throttling, From-domain enforcement, pool isolation and auditable revocation. Only deterministic Guard transition policy is implemented; enforcement counters and operator workflow are incomplete.
+Authentication alone does not make an authorized sender safe. The design requires per-key/tenant/domain/destination quotas, new-credential ceilings, velocity anomaly checks, complaint/bounce-triggered throttling, From-domain enforcement, pool isolation and auditable revocation. Deterministic Guard transitions plus domain-hour rate, concurrency, warmup and quarantine enforcement are implemented in queue leasing; per-key/tenant/destination counters, production source-IP binding and operator workflow remain incomplete.

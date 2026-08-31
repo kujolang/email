@@ -48,10 +48,10 @@ pool_conflict="$("${repo_dir}/bin/kujo-email" ip-pool create --name critical --i
 rg -q 'EMAIL_IP_POOL_CONFLICT' <<<"${pool_conflict}"
 pool_inspect="$("${repo_dir}/bin/kujo-email" ip-pool inspect --pool "${pool_id}")"
 rg -q '192.0.2.10' <<<"${pool_inspect}"
-pool_assign_plan="$("${repo_dir}/bin/kujo-email" ip-pool assign --pool critical --kind transactional)"
+pool_assign_plan="$("${repo_dir}/bin/kujo-email" ip-pool assign --pool critical --kind transactional --criticality normal)"
 rg -q 'ip-pool.assign.plan' <<<"${pool_assign_plan}"
 rg -q '"kind": "transactional"' <<<"${pool_assign_plan}"
-pool_assign="$("${repo_dir}/bin/kujo-email" ip-pool assign --pool critical --kind transactional --apply)"
+pool_assign="$("${repo_dir}/bin/kujo-email" ip-pool assign --pool critical --kind transactional --criticality normal --apply)"
 rg -q 'IP_POOL_ASSIGNMENT_CHANGED' "${state_dir}/email.db" 2>/dev/null || rg -q '"applied": true' <<<"${pool_assign}"
 pool_list="$("${repo_dir}/bin/kujo-email" ip-pool list)"
 rg -q '"message_kind": "transactional"' <<<"${pool_list}"
@@ -109,6 +109,7 @@ rg -q '"production_send_enabled": false' <<<"${doctor_out}"
 send_out="$("${repo_dir}/bin/kujo-email" send --from billing@example.com --to customer@gmail.com --kind transactional --subject Receipt --idempotency-key order-123)"
 message_id="$(sed -n 's/.*"message_id": "\([^"]*\)".*/\1/p' <<<"${send_out}")"
 test -n "${message_id}"
+rg -q "${pool_id}" <<<"${send_out}"
 
 replay_out="$("${repo_dir}/bin/kujo-email" send --from billing@example.com --to customer@gmail.com --kind transactional --subject Receipt --idempotency-key order-123)"
 rg -q '"idempotent_replay": true' <<<"${replay_out}"
@@ -147,9 +148,14 @@ rg -q 'EMAIL_SUPPRESSED_HARD_BOUNCE' <<<"${suppressed_out}"
 
 trace_out="$("${repo_dir}/bin/kujo-email" trace "${message_id}")"
 rg -q 'email.bounced' <<<"${trace_out}"
+rg -q 'email.route_changed' <<<"${trace_out}"
 rg -q '"body_included": false' <<<"${trace_out}"
 
 marketing_out="$("${repo_dir}/bin/kujo-email" send --from news@example.com --to other@example.net --kind marketing --subject News --idempotency-key campaign-1)"
 rg -q 'EMAIL_POLICY_CONSENT_REQUIRED' <<<"${marketing_out}"
 
-echo "integration tests: 74 passed"
+"${repo_dir}/bin/kujo-email" reputation evaluate --domain example.com --attempted 100 --accepted 99 --deferred 0 --hard-bounces 0 --complaints 0 --auth-failures 1 --prior-baseline-attempted 100 --healthy-windows 0 --apply >/dev/null
+guard_denied="$("${repo_dir}/bin/kujo-email" queue lease --worker worker-guard --now-epoch 10000 --lease-seconds 60)"
+rg -q 'DELIVERY_REPUTATION_QUARANTINED' <<<"${guard_denied}"
+
+echo "integration tests: 77 passed"

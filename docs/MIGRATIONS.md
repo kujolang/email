@@ -10,4 +10,6 @@ Migration 3, `scoped-api-credentials`, adds tenant-bound credential identifiers,
 
 Migration 7, `ip-pools-and-policy-assignment`, adds stable tenant-scoped pool identities and separate validated address rows. Pool assignment updates selectors in place and preserves the pool identity and evidence history.
 
+Migration 8, `message-ip-pool-selection`, adds the immutable selected pool identity to accepted message metadata so queue, trace and future transport workers share one routing decision.
+
 Before schema v1 is declared stable, replace the remaining opportunistic `CREATE TABLE IF NOT EXISTS` bootstrap with a fully ordered migration runner. Interrupted-migration tests must preserve queued messages, suppressions and reputation. Rolling upgrades require mixed-version read compatibility and node drain semantics. These gates are incomplete.

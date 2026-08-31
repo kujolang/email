@@ -1,0 +1,59 @@
+from src.tls_report import tls_report_parse
+
+let fixture := {
+    "organization-name":"Example Receiver",
+    "date-range":{"start-datetime":"2026-08-30T00:00:00Z","end-datetime":"2026-08-31T00:00:00Z"},
+    "contact-info":"mailto:tlsrpt@example.net","report-id":"report-2026-08-30",
+    "policies":[
+        {
+            "policy":{"policy-type":"sts","policy-string":["version: STSv1","mode: enforce"],"policy-domain":"Example.COM.","mx-host":["mail.example.com"]},
+            "summary":{"total-successful-session-count":98,"total-failure-session-count":2},
+            "failure-details":[
+                {"result-type":"certificate-host-mismatch","sending-mta-ip":"192.0.2.1","receiving-ip":"198.51.100.2","receiving-mx-hostname":"mail.example.com","failed-session-count":1},
+                {"result-type":"future-result-type","failure-reason-code":"provider detail","failed-session-count":1}
+            ]
+        },
+        {
+            "policy":{"policy-type":"no-policy-found","policy-string":[],"policy-domain":"other.test","mx-host":[]},
+            "summary":{"total-successful-session-count":5,"total-failure-session-count":0},"failure-details":[]
+        }
+    ]
+}
+
+let parsed := tls_report_parse(to_json(fixture),"tenant-a","evidence:tls-rpt:1")
+let fixture_json := to_json(fixture)
+assert(parsed["ok"] && parsed["code"] == "TLS_REPORT_PARSED", "TLS-RPT parsed")
+assert(parsed["report"]["total_successful_session_count"] == 103 && parsed["report"]["total_failed_session_count"] == 2, "session totals normalized")
+assert(parsed["report"]["policies"][0]["policy_domain"] == "example.com", "policy domain canonicalized")
+assert(parsed["report"]["policies"][0]["failure_details"][0]["result_type"] == "certificate-host-mismatch", "known result normalized")
+assert(parsed["report"]["policies"][0]["failure_details"][1]["result_type"] == "other", "unknown result forward compatible")
+assert(parsed["report"]["policies"][0]["failure_details"][1]["raw_result_type"] == "future-result-type", "unknown result evidence preserved")
+assert(parsed["raw_included"] == false && parsed["report"]["raw_evidence_ref"] == "evidence:tls-rpt:1", "raw report omitted")
+let replay := tls_report_parse(to_json(fixture),"tenant-a","evidence:tls-rpt:1")
+assert(replay["report"]["report_id"] == parsed["report"]["report_id"], "stable report identity")
+assert(replay["report"]["policies"][0]["failure_details"][0]["failure_id"] == parsed["report"]["policies"][0]["failure_details"][0]["failure_id"], "stable failure identity")
+
+assert(tls_report_parse("not-json","t","e")["code"] == "TLS_REPORT_JSON_INVALID", "invalid JSON rejected")
+assert(tls_report_parse("{}","t","e")["code"] == "TLS_REPORT_REQUIRED_FIELD", "required report fields enforced")
+mut changed := parse_json(to_json(fixture))
+changed["date-range"] := {"start-datetime":"2026-09-01T00:00:00Z","end-datetime":"2026-08-31T00:00:00Z"}
+assert(tls_report_parse(to_json(changed),"t","e")["code"] == "TLS_REPORT_DATE_RANGE_INVALID", "date range ordered")
+changed = parse_json(to_json(fixture)); changed["policies"] := []
+assert(tls_report_parse(to_json(changed),"t","e")["code"] == "TLS_REPORT_POLICY_COUNT_INVALID", "policy required")
+let invalid_policy := replace(fixture_json,"\"policy-type\":\"sts\"","\"policy-type\":\"invented\"")
+assert(tls_report_parse(invalid_policy,"t","e")["code"] == "TLS_REPORT_POLICY_FIELD_INVALID", "policy type allowlisted")
+let negative_count := replace(fixture_json,"\"total-failure-session-count\":2","\"total-failure-session-count\":-1")
+assert(tls_report_parse(negative_count,"t","e")["code"] == "TLS_REPORT_POLICY_FIELD_INVALID", "negative counts rejected")
+let zero_detail := replace(fixture_json,"\"failed-session-count\":1","\"failed-session-count\":0")
+assert(tls_report_parse(zero_detail,"t","e")["code"] == "TLS_REPORT_FAILURE_FIELD_INVALID", "zero detail count rejected")
+let low_total := replace(fixture_json,"\"total-failure-session-count\":2","\"total-failure-session-count\":1")
+assert(tls_report_parse(low_total,"t","e")["code"] == "TLS_REPORT_FAILURE_TOTAL_INVALID", "detail totals bounded")
+changed = parse_json(to_json(fixture)); changed["organization-name"] := "bad\norganization"
+assert(tls_report_parse(to_json(changed),"t","e")["code"] == "TLS_REPORT_FIELD_INVALID", "control lines rejected")
+let invalid_array := replace(fixture_json,"\"mx-host\":[\"mail.example.com\"]","\"mx-host\":\"mail.example.com\"")
+assert(tls_report_parse(invalid_array,"t","e")["code"] == "TLS_REPORT_POLICY_FIELD_INVALID", "array types enforced")
+let missing_failure_count := replace(fixture_json,"\"failed-session-count\":1","\"unexpected-count\":1")
+assert(tls_report_parse(missing_failure_count,"t","e")["code"] == "TLS_REPORT_FAILURE_REQUIRED_FIELD", "failure required fields enforced")
+assert(tls_report_parse(repeat("x",1048577),"t","e")["code"] == "TLS_REPORT_TOO_LARGE", "report bytes bounded")
+
+print("TLS report tests: 20 passed")

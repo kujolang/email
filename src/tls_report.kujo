@@ -1,0 +1,195 @@
+from src.smtp import smtp_byte_length
+from src.core import stable_id, canonical_domain
+
+const TLS_REPORT_MAX_BYTES := 1048576
+const TLS_REPORT_MAX_POLICIES := 100
+const TLS_REPORT_MAX_FAILURE_DETAILS := 1000
+const TLS_REPORT_MAX_STRINGS := 100
+const TLS_REPORT_MAX_STRING_BYTES := 8192
+
+func tls_report_error(code) {
+    return {"ok":false,"code":code,"schema":"dev.kujolang.email.tls-report.v1"}
+}
+
+func tls_report_string(value, required, max_bytes) {
+    if type(value) != "string" { return {"ok":false,"value":""} }
+    let cleaned := trim(value)
+    if (required && cleaned == "") || smtp_byte_length(cleaned) > max_bytes || contains(cleaned,"\r") || contains(cleaned,"\n") {
+        return {"ok":false,"value":""}
+    }
+    return {"ok":true,"value":cleaned}
+}
+
+func tls_report_count(value) {
+    if type(value) != "int" || value < 0 { return {"ok":false,"value":0} }
+    return {"ok":true,"value":value}
+}
+
+func tls_report_string_array(value, required) {
+    if type(value) != "array" || len(value) > TLS_REPORT_MAX_STRINGS || (required && len(value) == 0) {
+        return {"ok":false,"values":[]}
+    }
+    mut values := []
+    for item in value {
+        let parsed := tls_report_string(item,true,TLS_REPORT_MAX_STRING_BYTES)
+        if parsed["ok"] == false { return {"ok":false,"values":[]} }
+        values = push(values,parsed["value"])
+    }
+    return {"ok":true,"values":values}
+}
+
+func tls_report_result_type(value) {
+    let known := [
+        "starttls-not-supported","certificate-host-mismatch","certificate-expired",
+        "certificate-not-trusted","validation-failure","tlsa-invalid","dnssec-invalid",
+        "dane-required","certificate-revoked","unsupported-certificate"
+    ]
+    if contains(known,value) { return value }
+    return "other"
+}
+
+func tls_report_domain(value) {
+    mut domain := canonical_domain(value)
+    if ends_with(domain,".") { domain = substring(domain,0,len(domain) - 1) }
+    if domain == "" || len(domain) > 253 || starts_with(domain,".") || ends_with(domain,".") || contains(domain,"..") { return "" }
+    let labels := split(domain,".")
+    for label in labels {
+        if label == "" || len(label) > 63 || starts_with(label,"-") || ends_with(label,"-") { return "" }
+        mut i := 0
+        while i < len(label) {
+            if index_of("abcdefghijklmnopqrstuvwxyz0123456789-",substring(label,i,i + 1)) < 0 { return "" }
+            i += 1
+        }
+    }
+    return domain
+}
+
+func tls_report_failure(detail, tenant, report_id, policy_index, detail_index, evidence_ref) {
+    if type(detail) != "dict" { return tls_report_error("TLS_REPORT_FAILURE_REQUIRED_FIELD") }
+    let detail_keys := keys(detail)
+    if contains(detail_keys,"result-type") == false { return tls_report_error("TLS_REPORT_FAILURE_REQUIRED_FIELD") }
+    if contains(detail_keys,"failed-session-count") == false { return tls_report_error("TLS_REPORT_FAILURE_REQUIRED_FIELD") }
+    let raw_result := tls_report_string(detail["result-type"],true,128)
+    let failed := tls_report_count(detail["failed-session-count"])
+    if raw_result["ok"] == false || failed["ok"] == false || failed["value"] == 0 {
+        return tls_report_error("TLS_REPORT_FAILURE_FIELD_INVALID")
+    }
+    mut normalized := {
+        "failure_id":stable_id("tlsfail",tenant + ":" + report_id + ":" + to_string(policy_index) + ":" + to_string(detail_index)),
+        "result_type":tls_report_result_type(raw_result["value"]),"raw_result_type":raw_result["value"],
+        "failed_session_count":failed["value"],"sending_mta_ip":"","receiving_ip":"",
+        "receiving_mx_hostname":"","receiving_mx_helo":"","additional_information":"",
+        "failure_reason_code":"","raw_evidence_ref":evidence_ref
+    }
+    let fields := [
+        {"source":"sending-mta-ip","target":"sending_mta_ip","max":128},
+        {"source":"receiving-ip","target":"receiving_ip","max":128},
+        {"source":"receiving-mx-hostname","target":"receiving_mx_hostname","max":253},
+        {"source":"receiving-mx-helo","target":"receiving_mx_helo","max":253},
+        {"source":"additional-information","target":"additional_information","max":TLS_REPORT_MAX_STRING_BYTES},
+        {"source":"failure-reason-code","target":"failure_reason_code","max":TLS_REPORT_MAX_STRING_BYTES}
+    ]
+    for field in fields {
+        if has_key(detail,field["source"]) {
+            let parsed := tls_report_string(detail[field["source"]],false,field["max"])
+            if parsed["ok"] == false { return tls_report_error("TLS_REPORT_FAILURE_FIELD_INVALID") }
+            normalized[field["target"]] := parsed["value"]
+        }
+    }
+    return {"ok":true,"failure":normalized}
+}
+
+export func tls_report_parse(raw, tenant, evidence_ref) {
+    if smtp_byte_length(raw) > TLS_REPORT_MAX_BYTES { return tls_report_error("TLS_REPORT_TOO_LARGE") }
+    mut report := null
+    try { report = parse_json(raw) }
+    except error { return tls_report_error("TLS_REPORT_JSON_INVALID") }
+    if type(report) != "dict" { return tls_report_error("TLS_REPORT_REQUIRED_FIELD") }
+    let report_keys := keys(report)
+    if contains(report_keys,"organization-name") == false { return tls_report_error("TLS_REPORT_REQUIRED_FIELD") }
+    if contains(report_keys,"date-range") == false { return tls_report_error("TLS_REPORT_REQUIRED_FIELD") }
+    if contains(report_keys,"contact-info") == false { return tls_report_error("TLS_REPORT_REQUIRED_FIELD") }
+    if contains(report_keys,"report-id") == false { return tls_report_error("TLS_REPORT_REQUIRED_FIELD") }
+    if contains(report_keys,"policies") == false { return tls_report_error("TLS_REPORT_REQUIRED_FIELD") }
+    let organization := tls_report_string(report["organization-name"],true,256)
+    let contact := tls_report_string(report["contact-info"],true,2048)
+    let external_id := tls_report_string(report["report-id"],true,256)
+    if organization["ok"] == false || contact["ok"] == false || external_id["ok"] == false { return tls_report_error("TLS_REPORT_FIELD_INVALID") }
+    let range := report["date-range"]
+    if type(range) != "dict" { return tls_report_error("TLS_REPORT_DATE_RANGE_INVALID") }
+    if has_key(range,"start-datetime") == false { return tls_report_error("TLS_REPORT_DATE_RANGE_INVALID") }
+    if has_key(range,"end-datetime") == false { return tls_report_error("TLS_REPORT_DATE_RANGE_INVALID") }
+    let starts_at := tls_report_string(range["start-datetime"],true,64)
+    let ends_at := tls_report_string(range["end-datetime"],true,64)
+    if starts_at["ok"] == false || ends_at["ok"] == false || starts_at["value"] >= ends_at["value"] { return tls_report_error("TLS_REPORT_DATE_RANGE_INVALID") }
+    if type(report["policies"]) != "array" || len(report["policies"]) == 0 || len(report["policies"]) > TLS_REPORT_MAX_POLICIES {
+        return tls_report_error("TLS_REPORT_POLICY_COUNT_INVALID")
+    }
+    let normalized_report_id := stable_id("tlsrpt",tenant + ":" + external_id["value"] + ":" + starts_at["value"] + ":" + ends_at["value"])
+    mut policies := []
+    mut total_success := 0
+    mut total_failure := 0
+    mut policy_index := 0
+    for item in report["policies"] {
+        if type(item) != "dict" { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
+        if has_key(item,"policy") == false { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
+        if has_key(item,"summary") == false { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
+        let policy := item["policy"]
+        let summary := item["summary"]
+        if type(policy) != "dict" || type(summary) != "dict" { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
+        if has_key(policy,"policy-type") == false { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
+        if has_key(policy,"policy-domain") == false { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
+        if has_key(policy,"policy-string") == false { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
+        if has_key(policy,"mx-host") == false { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
+        if has_key(summary,"total-successful-session-count") == false { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
+        if has_key(summary,"total-failure-session-count") == false { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
+        let policy_type := tls_report_string(policy["policy-type"],true,64)
+        let policy_domain_value := tls_report_string(policy["policy-domain"],true,253)
+        mut policy_domain := ""
+        if policy_domain_value["ok"] { policy_domain = tls_report_domain(policy_domain_value["value"]) }
+        let policy_strings := tls_report_string_array(policy["policy-string"],false)
+        let mx_hosts := tls_report_string_array(policy["mx-host"],false)
+        let success := tls_report_count(summary["total-successful-session-count"])
+        let failure := tls_report_count(summary["total-failure-session-count"])
+        if policy_type["ok"] == false { return tls_report_error("TLS_REPORT_POLICY_FIELD_INVALID") }
+        if policy_domain_value["ok"] == false { return tls_report_error("TLS_REPORT_POLICY_FIELD_INVALID") }
+        let policy_type_valid := policy_type["value"] == "tlsa" || policy_type["value"] == "sts" || policy_type["value"] == "no-policy-found"
+        if policy_type_valid == false { return tls_report_error("TLS_REPORT_POLICY_FIELD_INVALID") }
+        if policy_domain == "" { return tls_report_error("TLS_REPORT_POLICY_FIELD_INVALID") }
+        if policy_strings["ok"] == false { return tls_report_error("TLS_REPORT_POLICY_FIELD_INVALID") }
+        if mx_hosts["ok"] == false { return tls_report_error("TLS_REPORT_POLICY_FIELD_INVALID") }
+        if success["ok"] == false { return tls_report_error("TLS_REPORT_POLICY_FIELD_INVALID") }
+        if failure["ok"] == false { return tls_report_error("TLS_REPORT_POLICY_FIELD_INVALID") }
+        mut details := []
+        if has_key(item,"failure-details") {
+            if type(item["failure-details"]) != "array" || len(item["failure-details"]) > TLS_REPORT_MAX_FAILURE_DETAILS { return tls_report_error("TLS_REPORT_FAILURE_COUNT_INVALID") }
+            mut detail_total := 0
+            mut detail_index := 0
+            for detail in item["failure-details"] {
+                let parsed_detail := tls_report_failure(detail,tenant,normalized_report_id,policy_index,detail_index,evidence_ref)
+                if parsed_detail["ok"] == false { return parsed_detail }
+                detail_total += parsed_detail["failure"]["failed_session_count"]
+                details = push(details,parsed_detail["failure"])
+                detail_index += 1
+            }
+            if detail_total > failure["value"] { return tls_report_error("TLS_REPORT_FAILURE_TOTAL_INVALID") }
+        }
+        policies = push(policies,{
+            "policy_index":policy_index,"policy_type":policy_type["value"],"policy_domain":policy_domain,
+            "policy_strings":policy_strings["values"],"mx_hosts":mx_hosts["values"],
+            "successful_session_count":success["value"],"failed_session_count":failure["value"],"failure_details":details
+        })
+        total_success += success["value"]
+        total_failure += failure["value"]
+        policy_index += 1
+    }
+    return {
+        "ok":true,"code":"TLS_REPORT_PARSED","schema":"dev.kujolang.email.tls-report.v1",
+        "report":{"report_id":normalized_report_id,"tenant_id":tenant,"external_report_id":external_id["value"],
+            "organization_name":organization["value"],"contact_info":contact["value"],
+            "starts_at":starts_at["value"],"ends_at":ends_at["value"],"policies":policies,
+            "total_successful_session_count":total_success,"total_failed_session_count":total_failure,
+            "raw_evidence_ref":evidence_ref},
+        "raw_included":false
+    }
+}

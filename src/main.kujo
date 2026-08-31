@@ -6,6 +6,7 @@ from src.smtp_server import smtp_server_run
 from src.reputation import reputation_evaluate, warmup_evaluate, ip_pool_definition, ip_pool_select, delivery_guard
 from src.feedback import dsn_parse, arf_parse
 from src.credential_auth import credential_authenticate
+from src.tls_report import tls_report_parse
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -57,6 +58,8 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS bounces (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, message_id TEXT NOT NULL, recipient TEXT NOT NULL, action TEXT NOT NULL, status TEXT NOT NULL, category TEXT NOT NULL, permanent INTEGER NOT NULL, reason_code TEXT NOT NULL, suppression_action TEXT NOT NULL, raw_evidence_ref TEXT NOT NULL, created_at TEXT NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS complaints (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, message_id TEXT NOT NULL, source TEXT NOT NULL, feedback_type TEXT NOT NULL, recipient_hash TEXT NOT NULL, sending_domain TEXT NOT NULL, sender_ip TEXT NOT NULL, provider TEXT NOT NULL, raw_evidence_ref TEXT NOT NULL, suppression_action TEXT NOT NULL, created_at TEXT NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_submissions (message_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, credential_id TEXT NOT NULL, peer_address TEXT NOT NULL, message_sha256 TEXT NOT NULL, message_size INTEGER NOT NULL, raw_path TEXT NOT NULL, received_at TEXT NOT NULL, FOREIGN KEY(message_id) REFERENCES messages(id), FOREIGN KEY(credential_id) REFERENCES api_credentials(id))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS tls_reports (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, external_report_id TEXT NOT NULL, organization_name TEXT NOT NULL, contact_info TEXT NOT NULL, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL, successful_sessions INTEGER NOT NULL, failed_sessions INTEGER NOT NULL, raw_evidence_ref TEXT NOT NULL, raw_path TEXT NOT NULL, parsed_json TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,external_report_id,starts_at,ends_at))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS tls_report_failures (id TEXT PRIMARY KEY, report_id TEXT NOT NULL, policy_index INTEGER NOT NULL, policy_type TEXT NOT NULL, policy_domain TEXT NOT NULL, result_type TEXT NOT NULL, raw_result_type TEXT NOT NULL, failed_sessions INTEGER NOT NULL, normalized_json TEXT NOT NULL, raw_evidence_ref TEXT NOT NULL, FOREIGN KEY(report_id) REFERENCES tls_reports(id))", [])
     let message_columns := db_query(db, "PRAGMA table_info(messages)", [])
     mut has_text_body := false
     mut has_wire_hash := false
@@ -92,6 +95,7 @@ func open_db() {
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (8,'message-ip-pool-selection','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (9,'normalized-feedback-ingestion','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (10,'authenticated-smtp-submission','1970-01-01T00:00:00Z')", [])
+    db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (11,'normalized-tls-reports','1970-01-01T00:00:00Z')", [])
     return db
 }
 
@@ -619,7 +623,49 @@ func cmd_feedback(db, argv) {
     if len(argv) >= 2 && argv[1] == "list" {
         let bounces := db_query(db,"SELECT id,message_id,recipient,action,status,category,permanent,reason_code,suppression_action,raw_evidence_ref,created_at FROM bounces WHERE tenant_id=? ORDER BY created_at,id",[tenant_arg])
         let complaints := db_query(db,"SELECT id,message_id,source,feedback_type,recipient_hash,sending_domain,sender_ip,provider,raw_evidence_ref,suppression_action,created_at FROM complaints WHERE tenant_id=? ORDER BY created_at,id",[tenant_arg])
-        emit(true,"feedback.list",{"bounces":bounces,"complaints":complaints,"raw_included":false}); return
+        let tls_reports := db_query(db,"SELECT id,external_report_id,organization_name,contact_info,starts_at,ends_at,successful_sessions,failed_sessions,raw_evidence_ref,created_at FROM tls_reports WHERE tenant_id=? ORDER BY starts_at,id",[tenant_arg])
+        let tls_failures := db_query(db,"SELECT f.id,f.report_id,f.policy_index,f.policy_type,f.policy_domain,f.result_type,f.raw_result_type,f.failed_sessions,f.raw_evidence_ref FROM tls_report_failures f JOIN tls_reports r ON r.id=f.report_id WHERE r.tenant_id=? ORDER BY f.report_id,f.policy_index,f.id",[tenant_arg])
+        emit(true,"feedback.list",{"bounces":bounces,"complaints":complaints,"tls_reports":tls_reports,"tls_failures":tls_failures,"raw_included":false}); return
+    }
+    if len(argv) >= 2 && argv[1] == "ingest-tls-rpt" {
+        let path := arg_value(argv,"--file","")
+        if path == "" { emit(false,"feedback.ingest-tls-rpt",{"code":"EMAIL_FEEDBACK_FILE_REQUIRED"}); return }
+        let raw := read_file(path)
+        if type(raw) == "error" { emit(false,"feedback.ingest-tls-rpt",{"code":"EMAIL_FEEDBACK_FILE_UNREADABLE"}); return }
+        let raw_hash := sha256(raw)
+        let evidence := "evidence:tls-rpt:" + raw_hash
+        let parsed := tls_report_parse(raw,tenant_arg,evidence)
+        if parsed["ok"] == false { emit(false,"feedback.ingest-tls-rpt",parsed); return }
+        let report := parsed["report"]
+        for policy in report["policies"] {
+            let domains := db_query(db,"SELECT domain FROM domains WHERE tenant_id=? AND domain=?",[tenant_arg,policy["policy_domain"]])
+            if len(domains) != 1 { emit(false,"feedback.ingest-tls-rpt",{"code":"EMAIL_TLS_REPORT_DOMAIN_BINDING_INVALID","policy_domain":policy["policy_domain"]}); return }
+        }
+        let existing := db_query(db,"SELECT id,raw_evidence_ref FROM tls_reports WHERE id=?",[report["report_id"]])
+        if len(existing) == 1 {
+            if existing[0]["raw_evidence_ref"] != evidence { emit(false,"feedback.ingest-tls-rpt",{"code":"EMAIL_TLS_REPORT_IDENTITY_CONFLICT","report_id":report["report_id"],"raw_included":false}); return }
+            emit(true,"feedback.ingest-tls-rpt",{"report":report,"inserted":0,"failure_details_inserted":0,"idempotent_replay":true,"raw_included":false,"evidence_ref":evidence}); return
+        }
+        let evidence_dir := env_or("KUJO_EMAIL_STATE_DIR",".email") + "/evidence"
+        if path_exists(evidence_dir) == false { create_dir(evidence_dir) }
+        let tls_evidence_dir := evidence_dir + "/tls-rpt"
+        if path_exists(tls_evidence_dir) == false { create_dir(tls_evidence_dir) }
+        let raw_path := tls_evidence_dir + "/" + raw_hash + ".json"
+        let receipt := io_write_private_file(raw_path,raw,384)
+        if type(receipt) == "error" { emit(false,"feedback.ingest-tls-rpt",{"code":"EMAIL_TLS_REPORT_EVIDENCE_WRITE_FAILED"}); return }
+        let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+        mut failure_count := 0
+        db_begin(db)
+        db_execute(db,"INSERT INTO tls_reports (id,tenant_id,external_report_id,organization_name,contact_info,starts_at,ends_at,successful_sessions,failed_sessions,raw_evidence_ref,raw_path,parsed_json,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",[report["report_id"],tenant_arg,report["external_report_id"],report["organization_name"],report["contact_info"],report["starts_at"],report["ends_at"],report["total_successful_session_count"],report["total_failed_session_count"],evidence,raw_path,to_json(report),at])
+        for policy in report["policies"] {
+            for failure in policy["failure_details"] {
+                db_execute(db,"INSERT INTO tls_report_failures (id,report_id,policy_index,policy_type,policy_domain,result_type,raw_result_type,failed_sessions,normalized_json,raw_evidence_ref) VALUES (?,?,?,?,?,?,?,?,?,?)",[failure["failure_id"],report["report_id"],policy["policy_index"],policy["policy_type"],policy["policy_domain"],failure["result_type"],failure["raw_result_type"],failure["failed_session_count"],to_json(failure),evidence])
+                failure_count += 1
+            }
+        }
+        add_event(db,report["report_id"],tenant_arg,"email.tls_report_received","EMAIL_TLS_REPORT_NORMALIZED",at)
+        db_commit(db)
+        emit(true,"feedback.ingest-tls-rpt",{"report":report,"inserted":1,"failure_details_inserted":failure_count,"idempotent_replay":false,"raw_included":false,"evidence_ref":evidence}); return
     }
     if len(argv) >= 2 && (argv[1] == "ingest-dsn" || argv[1] == "ingest-arf") {
         let path := arg_value(argv,"--file","")
@@ -1021,7 +1067,7 @@ func cmd_server(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf","queue status|lease|recover|apply-result|deliver-fixture","key list|rotate|verify|activate|retire","credential create|list|revoke","server start","server smtp-inbound|smtp-submission (fixture only)","reputation [evaluate]","warmup status|evaluate","ip-pool list|create|inspect|assign"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-tls-rpt","queue status|lease|recover|apply-result|deliver-fixture","key list|rotate|verify|activate|retire","credential create|list|revoke","server start","server smtp-inbound|smtp-submission (fixture only)","reputation [evaluate]","warmup status|evaluate","ip-pool list|create|inspect|assign"]})
 }
 
 let argv := args()

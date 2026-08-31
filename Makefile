@@ -9,6 +9,7 @@ check:
 	$(KUJO) check src/mime.kujo
 	$(KUJO) check src/feedback.kujo
 	$(KUJO) check src/credential_auth.kujo
+	$(KUJO) check src/tls_report.kujo
 	$(KUJO) check src/auth_policy.kujo
 	$(KUJO) check src/unsubscribe.kujo
 	$(KUJO) check src/smtp_server.kujo
@@ -26,6 +27,7 @@ check:
 	$(KUJO) check tests/auth_policy_test.kujo
 	$(KUJO) check tests/unsubscribe_test.kujo
 	$(KUJO) check tests/reputation_test.kujo
+	$(KUJO) check tests/tls_report_test.kujo
 
 test:
 	$(KUJO) run tests/core_test.kujo
@@ -44,6 +46,8 @@ test:
 	$(KUJO) run tests/auth_policy_test.kujo
 	$(KUJO) run tests/unsubscribe_test.kujo
 	$(KUJO) run tests/reputation_test.kujo
+	$(KUJO) run tests/tls_report_test.kujo
+	KUJO_BIN=$(KUJO) bash tests/tls_report_integration.sh
 
 smoke:
 	KUJO_EMAIL_STATE_DIR=.email-test KUJO_EMAIL_NOW=2026-08-31T00:00:00Z $(KUJO) run src/main.kujo -- init example.com

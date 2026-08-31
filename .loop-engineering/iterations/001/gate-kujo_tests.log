@@ -31,3 +31,7 @@ auth policy tests: 33 passed
 unsubscribe tests: 24 passed
 ../kujo/target/debug/kujo run tests/reputation_test.kujo
 reputation tests: 31 passed
+../kujo/target/debug/kujo run tests/tls_report_test.kujo
+TLS report tests: 20 passed
+KUJO_BIN=../kujo/target/debug/kujo bash tests/tls_report_integration.sh
+TLS report integration tests: 19 passed

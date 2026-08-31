@@ -1,21 +1,15 @@
 # Context
 
-- objective: Implement and evidence TLS-required SMTP submission authentication with scoped tenant credentials and relay authorization.
-- git_head: 7d95ba5
+- objective: Implement and evidence bounded RFC 8460 TLS report normalization, tenant-bound persistence, and private raw evidence.
+- git_head: a304d91
 - changed_files:
   - .loop-engineering/loop.yml
   - Makefile
-  - README.md
   - docs/ARCHITECTURE.md
   - docs/IMPLEMENTATION_REPORT.md
-  - docs/KUJO_CAPABILITY_GAPS.md
-  - docs/PRODUCTION_READINESS.md
   - docs/RFC_MATRIX.md
   - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - eval.json
-  - src/inbound_smtp.kujo
   - src/main.kujo
-  - src/smtp_server.kujo
-  - tests/inbound_smtp_test.kujo
 - checklist_classification: checklist.tsv

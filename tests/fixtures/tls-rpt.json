@@ -1,0 +1,32 @@
+{
+  "organization-name": "Example Receiver",
+  "date-range": {
+    "start-datetime": "2026-08-30T00:00:00Z",
+    "end-datetime": "2026-08-31T00:00:00Z"
+  },
+  "contact-info": "mailto:tlsrpt@example.net",
+  "report-id": "report-2026-08-30",
+  "policies": [
+    {
+      "policy": {
+        "policy-type": "sts",
+        "policy-string": ["version: STSv1", "mode: enforce"],
+        "policy-domain": "example.com",
+        "mx-host": ["mail.example.com"]
+      },
+      "summary": {
+        "total-successful-session-count": 98,
+        "total-failure-session-count": 2
+      },
+      "failure-details": [
+        {
+          "result-type": "certificate-host-mismatch",
+          "sending-mta-ip": "192.0.2.1",
+          "receiving-ip": "198.51.100.2",
+          "receiving-mx-hostname": "mail.example.com",
+          "failed-session-count": 2
+        }
+      ]
+    }
+  ]
+}

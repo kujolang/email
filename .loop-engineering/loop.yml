@@ -1,4 +1,4 @@
-objective: "Implement and evidence TLS-required SMTP submission authentication with scoped tenant credentials and relay authorization."
+objective: "Implement and evidence bounded RFC 8460 TLS report normalization, tenant-bound persistence, and private raw evidence."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2

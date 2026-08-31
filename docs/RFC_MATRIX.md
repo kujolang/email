@@ -16,7 +16,7 @@ Status is evidence-bounded as of 2026-08-31. `partial` means only the listed beh
 | RFC 7489 DMARC | required | partial | deterministic singleton/tag/policy/alignment-mode validation plus strict/relaxed DKIM/SPF alignment evaluation using an explicit organizational-domain input; Public Suffix List derivation, discovery and aggregate report parser incomplete |
 | RFC 8617 ARC | optional | deferred | not implemented |
 | RFC 8461 MTA-STS | required | partial | desired DNS; HTTPS policy service incomplete |
-| RFC 8460 TLS-RPT | required | partial | desired DNS; report parser incomplete |
+| RFC 8460 TLS-RPT | required | partial | desired DNS plus bounded JSON normalization, tenant-domain binding, immutable summary/failure persistence, private raw evidence and idempotent fixture ingestion; authenticated public endpoint and operational feedback loop incomplete |
 | RFC 8058 one-click unsubscribe | required for marketing/subscription | partial | automatic signed HTTPS capability URL, both required headers on independently observed signed SMTP wire, exact bounded form POST, immediate idempotent suppression and immutable events; public HTTPS deployment, visible body link and managed signing-key rotation incomplete |
 | RFC 7672 DANE SMTP | optional | partial/deferred | DNSSEC-aware TLSA lookup exists; SMTP DANE verification/lifecycle remains deferred |
 | RFC 6531 SMTPUTF8 | optional | deferred | ASCII-only support is not yet enforced |

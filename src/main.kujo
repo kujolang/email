@@ -10,6 +10,7 @@ from src.tls_report import tls_report_parse
 from src.mta_sts import mta_sts_policy
 from src.webhook import webhook_destination, webhook_event_types, webhook_delivery_artifact, webhook_retry_decision, webhook_transport_classify
 from src.routing import delivery_route_plan
+from src.relay import relay_definition, relay_credentials_load
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -66,6 +67,7 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS audit_records (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, actor_credential_id TEXT NOT NULL, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, reason TEXT NOT NULL, evidence_ref TEXT NOT NULL, occurred_at TEXT NOT NULL, FOREIGN KEY(actor_credential_id) REFERENCES api_credentials(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS webhooks (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, url TEXT NOT NULL, event_types_json TEXT NOT NULL, secret_path TEXT NOT NULL, fingerprint TEXT NOT NULL, state TEXT NOT NULL, fixture_loopback INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(tenant_id,name))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS webhook_deliveries (id TEXT PRIMARY KEY, webhook_id TEXT NOT NULL, event_id TEXT NOT NULL, tenant_id TEXT NOT NULL, state TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, lease_owner TEXT, lease_until INTEGER, next_attempt_at INTEGER NOT NULL DEFAULT 0, last_status INTEGER NOT NULL DEFAULT 0, last_reason_code TEXT, last_evidence_ref TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(webhook_id,event_id), FOREIGN KEY(webhook_id) REFERENCES webhooks(id), FOREIGN KEY(event_id) REFERENCES events(id))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS relays (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL, server_name TEXT NOT NULL, credential_path TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(tenant_id,name))", [])
     db_execute(db, "CREATE INDEX IF NOT EXISTS webhook_deliveries_due_idx ON webhook_deliveries(state,next_attempt_at,id)", [])
     let message_columns := db_query(db, "PRAGMA table_info(messages)", [])
     mut has_text_body := false
@@ -105,6 +107,7 @@ func open_db() {
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (11,'normalized-tls-reports','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (12,'audited-suppression-removal','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (13,'signed-webhook-delivery','1970-01-01T00:00:00Z')", [])
+    db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (14,'authenticated-relay-config','1970-01-01T00:00:00Z')", [])
     return db
 }
 
@@ -1076,6 +1079,70 @@ func cmd_webhook(db, argv) {
     emit(false,"webhook",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND"})
 }
 
+func relay_public_row(row) {
+    return {
+        "id":row["id"],"tenant_id":row["tenant_id"],"name":row["name"],"host":row["host"],"port":row["port"],
+        "server_name":row["server_name"],"require_starttls":true,"auth_mechanism":"LOGIN",
+        "credential_ref":"relay:" + row["id"],"state":row["state"],"created_at":row["created_at"],"updated_at":row["updated_at"],
+        "secret_material_included":false
+    }
+}
+
+func cmd_relay(db, argv) {
+    let tenant := arg_value(argv,"--tenant","default")
+    if len(argv) < 2 || argv[1] == "list" {
+        let rows := db_query(db,"SELECT id,tenant_id,name,host,port,server_name,state,created_at,updated_at FROM relays WHERE tenant_id=? ORDER BY name,id",[tenant])
+        mut relays := []
+        for row in rows { relays = push(relays,relay_public_row(row)) }
+        emit(true,"relay.list",{"relays":relays,"secret_material_included":false}); return
+    }
+    let action := argv[1]
+    let name := arg_value(argv,"--name","")
+    if action == "add" {
+        let definition := relay_definition(tenant,name,arg_value(argv,"--host",""),parse_int(arg_value(argv,"--port","587")),arg_value(argv,"--server-name",arg_value(argv,"--host","")))
+        if definition["ok"] == false { emit(false,"relay.add",definition); return }
+        let credential_path := arg_value(argv,"--credential-file","")
+        let credential := relay_credentials_load(credential_path)
+        if credential["ok"] == false { emit(false,"relay.add",credential); return }
+        let existing := db_query(db,"SELECT id,tenant_id,name,host,port,server_name,credential_path,state,created_at,updated_at FROM relays WHERE tenant_id=? AND name=?",[tenant,name])
+        if len(existing) == 1 {
+            let exact := existing[0]["host"] == definition["host"] && existing[0]["port"] == definition["port"] && existing[0]["server_name"] == definition["server_name"] && existing[0]["credential_path"] == credential_path
+            if exact { emit(true,"relay.add",{"relay":relay_public_row(existing[0]),"applied":true,"idempotent_replay":true,"secret_material_included":false}); return }
+            emit(false,"relay.add",{"code":"EMAIL_RELAY_CONFIG_CONFLICT","relay_id":existing[0]["id"],"secret_material_included":false}); return
+        }
+        let plan := {"relay":definition,"credential_valid":true,"mutation_required":true,"secret_material_included":false}
+        if has_arg(argv,"--apply") == false { emit(true,"relay.add.plan",plan); return }
+        let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+        db_begin(db)
+        db_execute(db,"INSERT INTO relays (id,tenant_id,name,host,port,server_name,credential_path,state,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",[definition["relay_id"],tenant,name,definition["host"],definition["port"],definition["server_name"],credential_path,"ACTIVE",at,at])
+        add_event(db,definition["relay_id"],tenant,"email.route_changed","EMAIL_RELAY_CONFIG_CREATED",at)
+        db_commit(db)
+        let rows := db_query(db,"SELECT id,tenant_id,name,host,port,server_name,state,created_at,updated_at FROM relays WHERE id=? AND tenant_id=?",[definition["relay_id"],tenant])
+        emit(true,"relay.add",{"relay":relay_public_row(rows[0]),"applied":true,"idempotent_replay":false,"evidence_ref":"evidence:relay:" + definition["relay_id"],"secret_material_included":false}); return
+    }
+    let rows := db_query(db,"SELECT id,tenant_id,name,host,port,server_name,credential_path,state,created_at,updated_at FROM relays WHERE tenant_id=? AND name=?",[tenant,name])
+    if len(rows) != 1 { emit(false,"relay." + action,{"code":"EMAIL_RELAY_UNKNOWN","secret_material_included":false}); return }
+    if action == "show" {
+        let credential := relay_credentials_load(rows[0]["credential_path"])
+        emit(credential["ok"],"relay.show",{"relay":relay_public_row(rows[0]),"credential_ready":credential["ok"],"credential_reason_code":credential["code"],"secret_material_included":false}); return
+    }
+    if action == "remove" {
+        let reason := arg_value(argv,"--reason","")
+        if reason == "" || len(reason) > 500 || contains(reason,"\r") > 0 || contains(reason,"\n") > 0 { emit(false,"relay.remove",{"code":"EMAIL_RELAY_REMOVE_REASON_REQUIRED","secret_material_included":false}); return }
+        mut plan := {"relay_id":rows[0]["id"],"name":name,"mutation_required":true,"credential_file_removed":false,"audit_reason_recorded":true,"secret_material_included":false}
+        if has_arg(argv,"--apply") == false { emit(true,"relay.remove.plan",plan); return }
+        let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+        db_begin(db)
+        db_execute(db,"DELETE FROM relays WHERE id=? AND tenant_id=?",[rows[0]["id"],tenant])
+        add_event(db,rows[0]["id"],tenant,"email.route_changed","EMAIL_RELAY_CONFIG_REMOVED",at)
+        db_commit(db)
+        plan["applied"] := true
+        plan["evidence_ref"] := "evidence:relay:" + rows[0]["id"]
+        emit(true,"relay.remove",plan); return
+    }
+    emit(false,"relay",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND","secret_material_included":false})
+}
+
 func cmd_route(db, argv) {
     if len(argv) < 2 || argv[1] != "plan" { emit(false,"route",{"code":"EMAIL_USAGE_ROUTE_PLAN_REQUIRED"}); return }
     let tenant := arg_value(argv,"--tenant","default")
@@ -1098,9 +1165,15 @@ func cmd_route(db, argv) {
         mx_records = dns["records"]
         observation = {"status":dns["status"],"dnssec_status":dns["dnssec_status"],"fixture":false}
     }
-    let relay := {
+    mut relay := {
         "host":arg_value(argv,"--relay-host",""),"port":parse_int(arg_value(argv,"--relay-port","587")),
         "auth_required":has_arg(argv,"--relay-no-auth") == false,"credential_ref":arg_value(argv,"--relay-credential-ref","")
+    }
+    let relay_config := arg_value(argv,"--relay-config","")
+    if relay_config != "" {
+        let relay_rows := db_query(db,"SELECT id,host,port,server_name,state FROM relays WHERE tenant_id=? AND name=?",[tenant,relay_config])
+        if len(relay_rows) != 1 || relay_rows[0]["state"] != "ACTIVE" { emit(false,"route.plan",{"code":"EMAIL_RELAY_UNKNOWN","secret_material_included":false}); return }
+        relay = {"host":relay_rows[0]["host"],"port":relay_rows[0]["port"],"auth_required":true,"credential_ref":"relay:" + relay_rows[0]["id"]}
     }
     mut plan := delivery_route_plan(message_id,destination,mode,mx_records,relay,source_ip)
     if plan["ok"] == false { emit(false,"route.plan",plan); return }
@@ -1108,6 +1181,7 @@ func cmd_route(db, argv) {
     plan["tenant_id"] := tenant
     plan["mutation_required"] := false
     plan["message_sent"] := false
+    plan["secret_material_included"] := false
     emit(true,"route.plan",plan)
 }
 
@@ -1296,7 +1370,7 @@ func cmd_server(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-tls-rpt","queue status|lease|recover|apply-result|deliver-fixture","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server smtp-inbound|smtp-submission (fixture only)","reputation [evaluate]","warmup status|evaluate","ip-pool list|create|inspect|assign"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-tls-rpt","queue status|lease|recover|apply-result|deliver-fixture","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server smtp-inbound|smtp-submission (fixture only)","reputation [evaluate]","warmup status|evaluate","ip-pool list|create|inspect|assign"]})
 }
 
 let argv := args()
@@ -1321,6 +1395,7 @@ if len(argv) == 0 { print_help() } else {
     else if command == "key" { cmd_key(db,argv) }
     else if command == "credential" { cmd_credential(db,argv) }
     else if command == "webhook" { cmd_webhook(db,argv) }
+    else if command == "relay" { cmd_relay(db,argv) }
     else if command == "route" { cmd_route(db,argv) }
     else if command == "server" { cmd_server(db,argv) }
     else if command == "help" || command == "--help" { print_help() }

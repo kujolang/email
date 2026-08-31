@@ -31,6 +31,9 @@ check passed: src/webhook.kujo
 ../kujo/target/debug/kujo check src/routing.kujo
 Compiler optimization: 1 constants folded, 41 dead instructions removed, 2 peephole optimizations
 check passed: src/routing.kujo
+../kujo/target/debug/kujo check src/relay.kujo
+Compiler optimization: 0 constants folded, 22 dead instructions removed, 0 peephole optimizations
+check passed: src/relay.kujo
 ../kujo/target/debug/kujo check src/auth_policy.kujo
 Compiler optimization: 0 constants folded, 118 dead instructions removed, 0 peephole optimizations
 check passed: src/auth_policy.kujo
@@ -87,6 +90,8 @@ check passed: tests/webhook_test.kujo
 check passed: tests/routing_test.kujo
 ../kujo/target/debug/kujo check tests/smtp_relay_fixture.kujo
 check passed: tests/smtp_relay_fixture.kujo
+../kujo/target/debug/kujo check tests/relay_test.kujo
+check passed: tests/relay_test.kujo
 gate kujo_check: pass
 
 ## gate: kujo_tests
@@ -146,6 +151,10 @@ webhook integration tests: 32 passed
 routing tests: 18 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/routing_integration.sh
 routing integration tests: 10 passed
+../kujo/target/debug/kujo run tests/relay_test.kujo
+relay tests: 7 passed
+KUJO_BIN=../kujo/target/debug/kujo bash tests/relay_integration.sh
+relay integration tests: 18 passed
 gate kujo_tests: pass
 
 ## gate: packwrite_validate

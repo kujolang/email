@@ -1,17 +1,19 @@
 # Context
 
-- objective: Implement and evidence a source-bound SMTP relay transport that requires verified STARTTLS and authentication before the envelope transaction without exposing credentials.
-- git_head: e6aa42f
+- objective: Implement and evidence durable tenant-bound relay configuration with plan/apply, owner-only credential files, opaque references, secret-free output, and audited removal.
+- git_head: 94301c3
 - changed_files:
   - .loop-engineering/loop.yml
   - Makefile
+  - README.md
   - docs/ARCHITECTURE.md
   - docs/IMPLEMENTATION_REPORT.md
   - docs/OPERATIONS.md
+  - docs/PRODUCTION_READINESS.md
   - docs/TRACEABILITY.md
+  - eval.json
   - evidence/INDEX.md
-  - src/smtp.kujo
-  - tests/smtp_fixture.py
-  - tests/smtp_interop.sh
-  - tests/smtp_test.kujo
+  - llms.txt
+  - src/main.kujo
+  - src/routing.kujo
 - checklist_classification: checklist.tsv

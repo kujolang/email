@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/relay-v1.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "tenant_id", "name", "host", "port", "server_name", "require_starttls", "auth_mechanism", "credential_ref", "state", "created_at", "updated_at", "secret_material_included"],
+  "properties": {
+    "id": {"type": "string", "minLength": 1},
+    "tenant_id": {"type": "string", "minLength": 1},
+    "name": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,100}$"},
+    "host": {"type": "string", "minLength": 1, "maxLength": 253},
+    "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+    "server_name": {"type": "string", "minLength": 1, "maxLength": 253},
+    "require_starttls": {"const": true},
+    "auth_mechanism": {"const": "LOGIN"},
+    "credential_ref": {"type": "string", "pattern": "^relay:"},
+    "state": {"enum": ["ACTIVE", "DISABLED"]},
+    "created_at": {"type": "string"},
+    "updated_at": {"type": "string"},
+    "secret_material_included": {"const": false}
+  }
+}

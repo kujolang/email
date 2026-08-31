@@ -4,13 +4,13 @@ func routing_error(code) {
     return {"ok":false,"code":code,"schema":"dev.kujolang.email.delivery-route.v1"}
 }
 
-func routing_domain(value) {
+export func routing_domain(value) {
     mut host := canonical_domain(value)
     while ends_with(host,".") && len(host) > 0 { host = substring(host,0,len(host) - 1) }
     return host
 }
 
-func route_host_valid(value) {
+export func route_host_valid(value) {
     let host := routing_domain(value)
     if host == "" || len(host) > 253 || contains(host," ") || contains(host,"\r") || contains(host,"\n") { return false }
     return true

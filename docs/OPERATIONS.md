@@ -63,4 +63,25 @@ complete. The underlying relay client requires verified STARTTLS and scoped
 credentials, authenticates before the envelope transaction, and will not
 downgrade to unauthenticated relay.
 
+Configure an authenticated relay without passing credentials through process
+arguments. Create an owner-only (`0600`) JSON file with exactly `username` and
+`password`, then use plan/apply:
+
+```bash
+./bin/kujo-email relay add --name primary --host relay.example.net \
+  --port 587 --server-name relay.example.net \
+  --credential-file .email/relay-primary.json
+./bin/kujo-email relay add --name primary --host relay.example.net \
+  --port 587 --server-name relay.example.net \
+  --credential-file .email/relay-primary.json --apply
+./bin/kujo-email relay show --name primary
+./bin/kujo-email route plan --destination customer.example \
+  --mode relay --relay-config primary
+```
+
+The file must be a regular non-symlink file no larger than 8 KiB. List, show,
+plan, trace, and event outputs never include its path or values. Removing a
+relay requires an audit reason and deliberately leaves credential-file removal
+to the operator.
+
 Back up the SQLite database with a SQLite-consistent snapshot, not a raw copy during writes. Body/blob storage, restore drills, migrations, retention and node draining remain incomplete.

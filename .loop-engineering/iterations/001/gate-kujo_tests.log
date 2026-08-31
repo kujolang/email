@@ -53,3 +53,7 @@ webhook integration tests: 32 passed
 routing tests: 18 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/routing_integration.sh
 routing integration tests: 10 passed
+../kujo/target/debug/kujo run tests/relay_test.kujo
+relay tests: 7 passed
+KUJO_BIN=../kujo/target/debug/kujo bash tests/relay_integration.sh
+relay integration tests: 18 passed

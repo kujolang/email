@@ -13,6 +13,7 @@ check:
 	$(KUJO) check src/mta_sts.kujo
 	$(KUJO) check src/webhook.kujo
 	$(KUJO) check src/routing.kujo
+	$(KUJO) check src/relay.kujo
 	$(KUJO) check src/auth_policy.kujo
 	$(KUJO) check src/unsubscribe.kujo
 	$(KUJO) check src/smtp_server.kujo
@@ -38,6 +39,7 @@ check:
 	$(KUJO) check tests/webhook_test.kujo
 	$(KUJO) check tests/routing_test.kujo
 	$(KUJO) check tests/smtp_relay_fixture.kujo
+	$(KUJO) check tests/relay_test.kujo
 
 test:
 	$(KUJO) run tests/core_test.kujo
@@ -65,6 +67,8 @@ test:
 	KUJO_BIN=$(KUJO) bash tests/webhook_integration.sh
 	$(KUJO) run tests/routing_test.kujo
 	KUJO_BIN=$(KUJO) bash tests/routing_integration.sh
+	$(KUJO) run tests/relay_test.kujo
+	KUJO_BIN=$(KUJO) bash tests/relay_integration.sh
 
 smoke:
 	KUJO_EMAIL_STATE_DIR=.email-test KUJO_EMAIL_NOW=2026-08-31T00:00:00Z $(KUJO) run src/main.kujo -- init example.com

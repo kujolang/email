@@ -1,0 +1,13 @@
+from src.relay import relay_definition, relay_credentials_load
+
+let first := relay_definition("tenant-a","primary","RELAY.EXAMPLE.NET.",587,"RELAY.EXAMPLE.NET")
+let second := relay_definition("tenant-a","primary","relay.example.net",587,"relay.example.net")
+assert(first["ok"] && first["relay_id"] == second["relay_id"],"relay identity deterministic")
+assert(first["host"] == "relay.example.net" && first["require_starttls"],"relay host normalized and TLS fixed")
+assert(first["auth_mechanism"] == "LOGIN" && first["credential_ref"] != "","relay auth modeled")
+assert(first["secret_material_included"] == false,"relay definition secret free")
+assert(relay_definition("tenant-a","bad name","relay.example.net",587,"relay.example.net")["ok"] == false,"relay name bounded")
+assert(relay_definition("tenant-a","primary","127.0.0.1",0,"relay.example.net")["ok"] == false,"relay port bounded")
+assert(relay_credentials_load("/definitely/missing/relay.json")["code"] == "EMAIL_RELAY_CREDENTIAL_FILE_UNSAFE","missing credential denied")
+
+print("relay tests: 7 passed")

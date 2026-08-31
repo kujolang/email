@@ -16,7 +16,7 @@ partial
 
 ## Commits
 
-- Loop engineering: Implement and evidence a source-bound SMTP relay transport that requires verified STARTTLS and authentication before the envelope transaction without exposing credentials.
+- Loop engineering: Implement and evidence durable tenant-bound relay configuration with plan/apply, owner-only credential files, opaque references, secret-free output, and audited removal.
 
 ## Remaining
 

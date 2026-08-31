@@ -16,6 +16,9 @@ export KUJO_EMAIL_NOW=2026-08-31T00:00:00Z
 ./bin/kujo-email host check --domain example.com --port 465
 ./bin/kujo-email doctor --domain example.com --deep
 ./bin/kujo-email route plan --destination customer.example --mode direct
+# Relay credentials are read only from an owner-only JSON file, never CLI arguments.
+./bin/kujo-email relay add --name primary --host relay.example.net --port 587 --credential-file .email/relay-primary.json --apply
+./bin/kujo-email route plan --destination customer.example --mode relay --relay-config primary
 ./bin/kujo-email send --from billing@example.com --to customer@example.net --kind transactional --subject Receipt --idempotency-key order-123
 ./bin/kujo-email credential create --name local-api --scopes email:send:transactional,email:message:read-own --secret-output-file .email/local-api.secret --apply
 ./bin/kujo-email webhook add --name inbound-app --url https://app.example.net/email/inbound --events email.inbound_parsed --secret-output-file .email/inbound-app.secret --apply

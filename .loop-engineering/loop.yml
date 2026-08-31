@@ -1,4 +1,4 @@
-objective: "Implement and evidence a source-bound SMTP relay transport that requires verified STARTTLS and authentication before the envelope transaction without exposing credentials."
+objective: "Implement and evidence durable tenant-bound relay configuration with plan/apply, owner-only credential files, opaque references, secret-free output, and audited removal."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2

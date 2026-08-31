@@ -1,0 +1,44 @@
+from src.core import stable_id
+from src.routing import routing_domain, route_host_valid
+
+func relay_error(code) {
+    return {"ok":false,"code":code,"schema":"dev.kujolang.email.relay.v1","secret_material_included":false}
+}
+
+func relay_name_valid(value) {
+    if type(value) != "string" || len(value) < 1 || len(value) > 100 { return false }
+    mut i := 0
+    while i < len(value) {
+        if index_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-",substring(value,i,i + 1)) < 0 { return false }
+        i += 1
+    }
+    return true
+}
+
+export func relay_definition(tenant, name, host, port, server_name) {
+    let normalized_host := routing_domain(host)
+    let normalized_server_name := routing_domain(server_name)
+    if tenant == "" || relay_name_valid(name) == false { return relay_error("EMAIL_RELAY_IDENTITY_INVALID") }
+    if route_host_valid(normalized_host) == false || route_host_valid(normalized_server_name) == false || type(port) != "int" || port < 1 || port > 65535 { return relay_error("EMAIL_RELAY_DESTINATION_INVALID") }
+    let relay_id := stable_id("relay",tenant + ":" + name)
+    return {
+        "ok":true,"code":"EMAIL_RELAY_CONFIG_VALID","schema":"dev.kujolang.email.relay.v1",
+        "relay_id":relay_id,"tenant_id":tenant,"name":name,"host":normalized_host,"port":port,
+        "server_name":normalized_server_name,"require_starttls":true,"auth_mechanism":"LOGIN",
+        "credential_ref":"relay:" + relay_id,"secret_material_included":false
+    }
+}
+
+export func relay_credentials_load(path) {
+    if type(path) != "string" || path == "" || path_exists(path) == false || path_is_symlink(path) { return relay_error("EMAIL_RELAY_CREDENTIAL_FILE_UNSAFE") }
+    mut metadata := null
+    try { metadata = io_file_metadata(path) }
+    except error { return relay_error("EMAIL_RELAY_CREDENTIAL_FILE_UNSAFE") }
+    if type(metadata) != "dict" || metadata["is_file"] == false || metadata["size"] < 2 || metadata["size"] > 8192 || has_key(metadata,"mode") == false || metadata["mode"] != 384 { return relay_error("EMAIL_RELAY_CREDENTIAL_FILE_UNSAFE") }
+    mut parsed := null
+    try { parsed = parse_json(read_file(path)) }
+    except error { return relay_error("EMAIL_RELAY_CREDENTIAL_FILE_INVALID") }
+    if type(parsed) != "dict" || len(keys(parsed)) != 2 || has_key(parsed,"username") == false || has_key(parsed,"password") == false || type(parsed["username"]) != "string" || type(parsed["password"]) != "string" { return relay_error("EMAIL_RELAY_CREDENTIAL_FILE_INVALID") }
+    if len(parsed["username"]) < 1 || len(parsed["username"]) > 1024 || len(parsed["password"]) < 1 || len(parsed["password"]) > 4096 || contains(parsed["username"],"\r") > 0 || contains(parsed["username"],"\n") > 0 { return relay_error("EMAIL_RELAY_CREDENTIAL_FILE_INVALID") }
+    return {"ok":true,"code":"EMAIL_RELAY_CREDENTIAL_READY","username":parsed["username"],"password":parsed["password"],"secret_material_included":true}
+}

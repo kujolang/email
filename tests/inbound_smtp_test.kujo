@@ -44,6 +44,12 @@ assert(malformed["reply"] == 500 && malformed["state"]["closed"], "unterminated 
 let bad_path_state := inbound_smtp_step(inbound_smtp_new("inbound"),"EHLO remote.test\r\n",local_domains)["state"]
 let bad_path := inbound_smtp_step(bad_path_state,"MAIL FROM:sender@remote.test\r\n",local_domains)
 assert(bad_path["reply"] == 501, "path brackets required")
+let sized_mail := inbound_smtp_step(bad_path_state,"MAIL FROM:<sender@remote.test> SIZE=1024 BODY=8BITMIME\r\n",local_domains)
+assert(sized_mail["reply"] == 250, "bounded MAIL parameters accepted")
+let oversized_mail := inbound_smtp_step(bad_path_state,"MAIL FROM:<sender@remote.test> SIZE=26214401\r\n",local_domains)
+assert(oversized_mail["reply"] == 552 && oversized_mail["reason_code"] == "SMTP_MESSAGE_TOO_LARGE", "declared oversized message rejected")
+let unknown_parameter := inbound_smtp_step(bad_path_state,"MAIL FROM:<sender@remote.test> SMTPUTF8\r\n",local_domains)
+assert(unknown_parameter["reason_code"] == "SMTP_PATH_PARAMETERS_UNSUPPORTED", "unsupported MAIL parameter rejected")
 
 let inbound_auth := inbound_smtp_step(bad_path_state,"AUTH PLAIN\r\n",local_domains)
 assert(inbound_auth["reply"] == 538, "inbound listener never authenticates relay")
@@ -63,4 +69,4 @@ let command_limited := inbound_smtp_step({
 },"NOOP\r\n",local_domains)
 assert(command_limited["reply"] == 421 && command_limited["state"]["closed"], "command count bound closes")
 
-print("inbound smtp tests: 25 passed")
+print("inbound smtp tests: 28 passed")

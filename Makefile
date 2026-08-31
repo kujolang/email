@@ -10,6 +10,7 @@ check:
 	$(KUJO) check src/feedback.kujo
 	$(KUJO) check src/auth_policy.kujo
 	$(KUJO) check src/unsubscribe.kujo
+	$(KUJO) check src/smtp_server.kujo
 	$(KUJO) check src/dkim.kujo
 	$(KUJO) check src/main.kujo
 	$(KUJO) check tests/core_test.kujo
@@ -29,6 +30,7 @@ test:
 	KUJO_BIN=$(KUJO) bash tests/dkim_test.sh
 	KUJO_BIN=$(KUJO) bash tests/integration.sh
 	KUJO_BIN=$(KUJO) bash tests/smtp_interop.sh
+	KUJO_BIN=$(KUJO) bash tests/inbound_smtp_interop.sh
 	KUJO_BIN=$(KUJO) bash tests/api_integration.sh
 	$(KUJO) run tests/inbound_smtp_test.kujo
 	$(KUJO) run tests/open_relay_test.kujo

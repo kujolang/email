@@ -1,0 +1,163 @@
+from src.core import stable_id, address_domain, canonical_domain
+from src.inbound_smtp import inbound_smtp_new, inbound_smtp_step, inbound_smtp_tls_result, inbound_smtp_accept_data
+from src.mime import mime_parse_message
+from src.smtp import smtp_byte_length
+
+const SMTP_SERVER_READ_CHUNK := 4096
+const SMTP_SERVER_MAX_BUFFER := 26220000
+
+func smtp_server_reply(result) {
+    return to_string(result["reply"]) + " " + result["enhanced_code"] + " " + result["reason_code"] + "\r\n"
+}
+
+func smtp_server_send(client, secure, tls_on, value) {
+    if tls_on { return tls_send(secure,value) }
+    return tcp_send(client,value)
+}
+
+func smtp_server_receive(client, secure, tls_on) {
+    if tls_on { return tls_receive(secure,SMTP_SERVER_READ_CHUNK) }
+    return tcp_receive(client,SMTP_SERVER_READ_CHUNK)
+}
+
+func smtp_server_close(client, secure, tls_on) {
+    if tls_on { return tls_close(secure) }
+    return tcp_close(client)
+}
+
+func smtp_server_capabilities(host, tls_on) {
+    mut lines := ["250-" + host,"250-SIZE 26214400","250-8BITMIME","250-PIPELINING"]
+    if tls_on == false { lines = push(lines,"250-STARTTLS") }
+    lines = push(lines,"250 HELP")
+    return join(lines,"\r\n") + "\r\n"
+}
+
+func smtp_server_add_event(db, message_id, tenant, sequence, event_type, reason_code, at) {
+    let event_id := stable_id("evt",message_id + ":" + to_string(sequence) + ":" + event_type)
+    let evidence := "evidence:event:" + event_id
+    db_execute(db,"INSERT OR IGNORE INTO events (id,message_id,tenant_id,sequence,event_type,reason_code,evidence_ref,occurred_at) VALUES (?,?,?,?,?,?,?,?)",[event_id,message_id,tenant,sequence,event_type,reason_code,evidence,at])
+    return evidence
+}
+
+func smtp_server_persist(db, state_dir, state, raw, peer_address, at) {
+    mut tenant := ""
+    for recipient in state["recipients"] {
+        let domain := canonical_domain(address_domain(recipient))
+        let rows := db_query(db,"SELECT tenant_id FROM domains WHERE domain=?",[domain])
+        if len(rows) != 1 { return {"ok":false,"code":"SMTP_RECIPIENT_DOMAIN_UNKNOWN"} }
+        if tenant == "" { tenant = rows[0]["tenant_id"] }
+        else if tenant != rows[0]["tenant_id"] { return {"ok":false,"code":"SMTP_CROSS_TENANT_TRANSACTION_DENIED"} }
+    }
+    let parsed := mime_parse_message(raw)
+    if parsed["ok"] == false { return {"ok":false,"code":parsed["code"]} }
+    let message_hash := sha256(raw)
+    let counts := db_query(db,"SELECT COUNT(*) AS count FROM inbound_messages WHERE message_sha256=? AND tenant_id=?",[message_hash,tenant])
+    let message_id := stable_id("inbound",tenant + ":" + message_hash + ":" + to_string(counts[0]["count"] + 1))
+    let inbound_dir := state_dir + "/inbound"
+    if path_exists(inbound_dir) == false { create_dir(inbound_dir) }
+    let raw_path := inbound_dir + "/" + message_id + ".eml"
+    let receipt := io_write_private_file(raw_path,raw,384)
+    if type(receipt) == "error" { return {"ok":false,"code":"SMTP_INBOUND_EVIDENCE_WRITE_FAILED"} }
+    db_begin(db)
+    db_execute(db,"INSERT INTO inbound_messages (id,tenant_id,mail_from,recipients_json,peer_address,message_sha256,message_size,raw_path,mime_json,state,received_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",[message_id,tenant,state["mail_from"],to_json(state["recipients"]),peer_address,message_hash,smtp_byte_length(raw),raw_path,to_json(parsed),"RECEIVED",at])
+    smtp_server_add_event(db,message_id,tenant,1,"email.accepted","EMAIL_INBOUND_SMTP_ACCEPTED",at)
+    let evidence := smtp_server_add_event(db,message_id,tenant,2,"email.inbound_parsed","EMAIL_INBOUND_MIME_PARSED",at)
+    db_commit(db)
+    return {"ok":true,"code":"SMTP_MESSAGE_ACCEPTED","message_id":message_id,"evidence_ref":evidence,"body_included":false}
+}
+
+func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domains, host, read_timeout_ms, write_timeout_ms, at) {
+    let info := tcp_info(client)
+    if type(info) == "error" { tcp_close(client); return {"ok":false,"code":"SMTP_PEER_INFO_FAILED"} }
+    if tcp_set_timeouts(client,read_timeout_ms,write_timeout_ms) != true { tcp_close(client); return {"ok":false,"code":"SMTP_TIMEOUT_POLICY_FAILED"} }
+    let peer_address := info["peer_address"]
+    mut state := inbound_smtp_new("inbound")
+    mut buffer := ""
+    mut tls_on := false
+    mut secure := null
+    mut accepted := 0
+    smtp_server_send(client,secure,tls_on,"220 " + host + " ESMTP Kujo Email\r\n")
+    loop {
+        if state["closed"] { break }
+        if state["phase"] == "DATA" {
+            mut terminator := index_of(buffer,"\r\n.\r\n")
+            while terminator < 0 && smtp_byte_length(buffer) <= SMTP_SERVER_MAX_BUFFER {
+                let chunk := smtp_server_receive(client,secure,tls_on)
+                if type(chunk) != "string" || chunk == "" { state["closed"] := true; break }
+                buffer = buffer + chunk
+                terminator = index_of(buffer,"\r\n.\r\n")
+            }
+            if state["closed"] { break }
+            if terminator < 0 || smtp_byte_length(buffer) > SMTP_SERVER_MAX_BUFFER {
+                smtp_server_send(client,secure,tls_on,"552 5.3.4 SMTP_MESSAGE_TOO_LARGE\r\n")
+                break
+            }
+            let data_end := terminator + 5
+            let raw_data := substring(buffer,0,data_end)
+            buffer = substring(buffer,data_end,len(buffer))
+            let envelope_state := state
+            let data_result := inbound_smtp_accept_data(state,raw_data)
+            state = data_result["state"]
+            if data_result["ok"] {
+                let persisted := smtp_server_persist(db,state_dir,envelope_state,data_result["message"],peer_address,at)
+                if persisted["ok"] { accepted += 1; smtp_server_send(client,secure,tls_on,"250 2.0.0 SMTP_MESSAGE_ACCEPTED\r\n") }
+                else { smtp_server_send(client,secure,tls_on,"554 5.6.0 " + persisted["code"] + "\r\n") }
+            } else { smtp_server_send(client,secure,tls_on,smtp_server_reply(data_result)) }
+        } else {
+            let line_end := index_of(buffer,"\r\n")
+            if line_end < 0 {
+                if smtp_byte_length(buffer) > 512 { smtp_server_send(client,secure,tls_on,"500 5.5.2 SMTP_LINE_TOO_LONG\r\n"); break }
+                let chunk := smtp_server_receive(client,secure,tls_on)
+                if type(chunk) != "string" || chunk == "" { break }
+                buffer = buffer + chunk
+            } else {
+                let raw_line := substring(buffer,0,line_end + 2)
+                buffer = substring(buffer,line_end + 2,len(buffer))
+                let result := inbound_smtp_step(state,raw_line,local_domains)
+                state = result["state"]
+                if result["action"] == "capabilities" {
+                    smtp_server_send(client,secure,tls_on,smtp_server_capabilities(host,tls_on))
+                } else if result["action"] == "upgrade_tls" {
+                    smtp_server_send(client,secure,tls_on,smtp_server_reply(result))
+                    if buffer != "" { break }
+                    secure = tls_upgrade_server(client,acceptor)
+                    if type(secure) == "error" { state = inbound_smtp_tls_result(state,false)["state"]; break }
+                    tls_on = true
+                    state = inbound_smtp_tls_result(state,true)["state"]
+                } else {
+                    smtp_server_send(client,secure,tls_on,smtp_server_reply(result))
+                }
+            }
+        }
+    }
+    smtp_server_close(client,secure,tls_on)
+    return {"ok":true,"code":"SMTP_CONNECTION_CLOSED","accepted_messages":accepted,"peer_address":peer_address}
+}
+
+export func smtp_server_run(db, config) {
+    let host := config["host"]
+    let port := config["port"]
+    let max_connections := config["max_connections"]
+    if (host != "127.0.0.1" && host != "localhost" && host != "::1") || port < 1 || port > 65535 || max_connections < 1 || max_connections > 1000 {
+        return {"ok":false,"code":"SMTP_FIXTURE_SERVER_CONFIG_INVALID"}
+    }
+    let acceptor := tls_acceptor(config["certificate_path"],config["private_key_path"],{"min_version":"1.2"})
+    if type(acceptor) == "error" { return {"ok":false,"code":"SMTP_TLS_ACCEPTOR_INVALID"} }
+    let domains := db_query(db,"SELECT domain FROM domains ORDER BY domain",[])
+    mut local_domains := []
+    for row in domains { local_domains = push(local_domains,row["domain"]) }
+    if len(local_domains) == 0 { return {"ok":false,"code":"SMTP_LOCAL_DOMAIN_REQUIRED"} }
+    let listener := tcp_listen(host,port)
+    if type(listener) == "error" { return {"ok":false,"code":"SMTP_LISTENER_BIND_FAILED"} }
+    mut connections := []
+    mut i := 0
+    while i < max_connections {
+        let client := tcp_accept(listener)
+        if type(client) == "error" { tcp_close(listener); return {"ok":false,"code":"SMTP_ACCEPT_FAILED","connections":connections} }
+        let result := smtp_server_handle_connection(db,config["state_dir"],client,acceptor,local_domains,config["smtp_host"],config["read_timeout_ms"],config["write_timeout_ms"],config["now"])
+        connections = push(connections,result)
+        i += 1
+    }
+    tcp_close(listener)
+    return {"ok":true,"code":"SMTP_FIXTURE_SERVER_COMPLETE","connections":connections,"production":false}
+}

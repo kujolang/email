@@ -2,6 +2,7 @@ from src.core import canonical_domain, canonical_address, stable_id, address_dom
 from src.smtp import smtp_header_safe, smtp_message_headers, smtp_serialize_message, smtp_client_deliver
 from src.dkim import dkim_identifier_safe, dkim_domain_safe, dkim_public_key_value, dkim_dns_key_matches, dkim_sign
 from src.unsubscribe import unsubscribe_artifact, unsubscribe_request_validate
+from src.smtp_server import smtp_server_run
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -45,6 +46,7 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS dkim_keys (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, selector TEXT NOT NULL, state TEXT NOT NULL, public_key_pem TEXT NOT NULL, public_value TEXT NOT NULL, private_key_path TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at TEXT NOT NULL, verified_at TEXT, activated_at TEXT, retired_at TEXT, retire_reason TEXT, UNIQUE(tenant_id,domain,selector), FOREIGN KEY(domain) REFERENCES domains(domain))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS api_credentials (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, secret_hash TEXT NOT NULL, scopes_json TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at TEXT NOT NULL, expires_at INTEGER NOT NULL DEFAULT 0, revoked_at TEXT, revoke_reason TEXT, last_used_at INTEGER NOT NULL DEFAULT 0, UNIQUE(tenant_id,name))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS unsubscribe_links (message_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, recipient TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, base_url TEXT NOT NULL, created_at TEXT NOT NULL, used_at TEXT, FOREIGN KEY(message_id) REFERENCES messages(id))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS inbound_messages (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, mail_from TEXT NOT NULL, recipients_json TEXT NOT NULL, peer_address TEXT NOT NULL, message_sha256 TEXT NOT NULL, message_size INTEGER NOT NULL, raw_path TEXT NOT NULL, mime_json TEXT NOT NULL, state TEXT NOT NULL, received_at TEXT NOT NULL)", [])
     let message_columns := db_query(db, "PRAGMA table_info(messages)", [])
     mut has_text_body := false
     mut has_wire_hash := false
@@ -71,6 +73,7 @@ func open_db() {
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (2,'dkim-key-lifecycle','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (3,'scoped-api-credentials','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (4,'one-click-unsubscribe','1970-01-01T00:00:00Z')", [])
+    db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (5,'bounded-inbound-smtp-fixture','1970-01-01T00:00:00Z')", [])
     return db
 }
 
@@ -401,6 +404,24 @@ func cmd_reputation(db, argv) {
     emit(true,"reputation",{"domains":rows,"reason_codes":true,"external_signal_freshness":"unavailable"})
 }
 
+func cmd_inbound(db, argv) {
+    if len(argv) < 2 { emit(false,"inbound",{"code":"EMAIL_USAGE_INBOUND_ACTION_REQUIRED"}); return }
+    let action := argv[1]
+    let tenant := arg_value(argv,"--tenant","default")
+    if action == "list" {
+        let rows := db_query(db,"SELECT id,mail_from,recipients_json,peer_address,message_sha256,message_size,state,received_at FROM inbound_messages WHERE tenant_id=? ORDER BY received_at,id",[tenant])
+        emit(true,"inbound.list",{"messages":rows,"body_included":false}); return
+    }
+    if action == "show" {
+        if len(argv) < 3 { emit(false,"inbound.show",{"code":"EMAIL_USAGE_MESSAGE_ID_REQUIRED"}); return }
+        let rows := db_query(db,"SELECT id,mail_from,recipients_json,peer_address,message_sha256,message_size,mime_json,state,received_at FROM inbound_messages WHERE tenant_id=? AND id=?",[tenant,argv[2]])
+        if len(rows) != 1 { emit(false,"inbound.show",{"code":"EMAIL_INBOUND_MESSAGE_UNKNOWN"}); return }
+        let row := rows[0]
+        emit(true,"inbound.show",{"message":{"id":row["id"],"mail_from":row["mail_from"],"recipients":parse_json(row["recipients_json"]),"peer_address":row["peer_address"],"message_sha256":row["message_sha256"],"message_size":row["message_size"],"mime":parse_json(row["mime_json"]),"state":row["state"],"received_at":row["received_at"]},"raw_evidence_ref":"evidence:inbound:" + row["id"],"body_included":false}); return
+    }
+    emit(false,"inbound",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND"})
+}
+
 func cmd_feedback(db, argv) {
     if len(argv) < 3 { emit(false,"feedback",{"code":"EMAIL_USAGE_FEEDBACK_REQUIRED"}); return }
     let feedback_type := argv[1]
@@ -671,6 +692,18 @@ func api_trace_data(db, tenant, message_id) {
 }
 
 func cmd_server(db, argv) {
+    if len(argv) >= 2 && argv[1] == "smtp-inbound" {
+        if env_or("KUJO_EMAIL_ALLOW_SMTP_FIXTURE","0") != "1" { emit(false,"server.smtp-inbound",{"code":"SMTP_FIXTURE_SERVER_DENIED","production":false}); return }
+        let state_dir := env_or("KUJO_EMAIL_STATE_DIR",".email")
+        let result := smtp_server_run(db,{
+            "host":arg_value(argv,"--host","127.0.0.1"),"port":parse_int(arg_value(argv,"--port","0")),
+            "smtp_host":arg_value(argv,"--smtp-host","mail.localhost"),"max_connections":parse_int(arg_value(argv,"--max-connections","1")),
+            "certificate_path":arg_value(argv,"--certificate-path",""),"private_key_path":arg_value(argv,"--private-key-path",""),
+            "read_timeout_ms":parse_int(arg_value(argv,"--read-timeout-ms","30000")),"write_timeout_ms":parse_int(arg_value(argv,"--write-timeout-ms","30000")),
+            "state_dir":state_dir,"now":env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+        })
+        emit(result["ok"],"server.smtp-inbound",result); return
+    }
     if len(argv) < 2 || argv[1] != "start" { emit(false,"server",{"code":"EMAIL_USAGE_SERVER_START_REQUIRED"}); return }
     let host := arg_value(argv,"--host","127.0.0.1")
     let port := parse_int(arg_value(argv,"--port","8787"))
@@ -741,7 +774,7 @@ func cmd_server(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","suppression check|add|remove","feedback bounce|complaint <message-id>","queue status|lease|recover|apply-result|deliver-fixture","key list|rotate|verify|activate|retire","credential create|list|revoke","server start","reputation"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback bounce|complaint <message-id>","queue status|lease|recover|apply-result|deliver-fixture","key list|rotate|verify|activate|retire","credential create|list|revoke","server start","server smtp-inbound (fixture only)","reputation"]})
 }
 
 let argv := args()
@@ -760,6 +793,7 @@ if len(argv) == 0 { print_help() } else {
     else if command == "reputation" { cmd_reputation(db,argv) }
     else if command == "feedback" { cmd_feedback(db,argv) }
     else if command == "unsubscribe" { cmd_unsubscribe(db,argv) }
+    else if command == "inbound" { cmd_inbound(db,argv) }
     else if command == "key" { cmd_key(db,argv) }
     else if command == "credential" { cmd_credential(db,argv) }
     else if command == "server" { cmd_server(db,argv) }

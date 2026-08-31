@@ -1,4 +1,4 @@
-from src.inbound_smtp import inbound_smtp_new, inbound_smtp_step, inbound_smtp_tls_result, inbound_smtp_auth_result, inbound_smtp_accept_data
+from src.inbound_smtp import inbound_smtp_new, inbound_smtp_step, inbound_smtp_tls_result, inbound_smtp_auth_result, inbound_smtp_sender_result, inbound_smtp_accept_data
 
 let local_domains := ["example.com"]
 
@@ -36,8 +36,12 @@ assert(auth_pending["reply"] == 334 && auth_pending["action"] == "authenticate",
 submission = inbound_smtp_auth_result(auth_pending["state"],true)["state"]
 assert(submission["authenticated"], "authentication result recorded")
 submission = inbound_smtp_step(submission,"MAIL FROM:<billing@example.com>\r\n",local_domains)["state"]
+let sender_allowed := inbound_smtp_sender_result(submission,true)
+assert(sender_allowed["reply"] == 250 && sender_allowed["state"]["authenticated"], "authorized sender retains authenticated transaction")
 let authorized_relay := inbound_smtp_step(submission,"RCPT TO:<customer@outside.test>\r\n",local_domains)
 assert(authorized_relay["reply"] == 250, "authenticated submission relay accepted")
+let sender_denied := inbound_smtp_sender_result(submission,false)
+assert(sender_denied["reply"] == 553 && sender_denied["state"]["phase"] == "GREETED" && sender_denied["state"]["authenticated"], "unauthorized sender resets transaction but preserves authentication")
 
 let malformed := inbound_smtp_step(inbound_smtp_new("inbound"),"EHLO no-crlf",local_domains)
 assert(malformed["reply"] == 500 && malformed["state"]["closed"], "unterminated command closes")
@@ -69,4 +73,4 @@ let command_limited := inbound_smtp_step({
 },"NOOP\r\n",local_domains)
 assert(command_limited["reply"] == 421 && command_limited["state"]["closed"], "command count bound closes")
 
-print("inbound smtp tests: 28 passed")
+print("inbound smtp tests: 30 passed")

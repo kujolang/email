@@ -115,6 +115,15 @@ export func inbound_smtp_auth_result(state, success) {
     return inbound_smtp_result(authenticated,235,"2.7.0","SMTP_AUTH_SUCCEEDED","none")
 }
 
+export func inbound_smtp_sender_result(state, success) {
+    if state["mode"] != "submission" || state["phase"] != "MAIL" || state["authenticated"] == false {
+        return inbound_smtp_result(state,503,"5.5.1","SMTP_SENDER_AUTHORIZATION_BAD_SEQUENCE","none")
+    }
+    if success { return inbound_smtp_result(state,250,"2.1.0","SMTP_MAIL_ACCEPTED","none") }
+    let reset := inbound_smtp_state(state,"GREETED",state["tls"],true,"",[],state["command_count"],false)
+    return inbound_smtp_result(reset,553,"5.7.1","SMTP_SENDER_IDENTITY_UNAUTHORIZED","none")
+}
+
 export func inbound_smtp_step(state, raw_line, local_domains) {
     if state["closed"] { return inbound_smtp_result(state,421,"4.4.2","SMTP_SESSION_CLOSED","close") }
     let count := state["command_count"] + 1

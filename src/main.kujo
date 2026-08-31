@@ -5,6 +5,7 @@ from src.unsubscribe import unsubscribe_artifact, unsubscribe_request_validate
 from src.smtp_server import smtp_server_run
 from src.reputation import reputation_evaluate, warmup_evaluate, ip_pool_definition, ip_pool_select, delivery_guard
 from src.feedback import dsn_parse, arf_parse
+from src.credential_auth import credential_authenticate
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -55,6 +56,7 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS ip_pool_addresses (pool_id TEXT NOT NULL, address TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(pool_id,address), FOREIGN KEY(pool_id) REFERENCES ip_pools(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS bounces (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, message_id TEXT NOT NULL, recipient TEXT NOT NULL, action TEXT NOT NULL, status TEXT NOT NULL, category TEXT NOT NULL, permanent INTEGER NOT NULL, reason_code TEXT NOT NULL, suppression_action TEXT NOT NULL, raw_evidence_ref TEXT NOT NULL, created_at TEXT NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS complaints (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, message_id TEXT NOT NULL, source TEXT NOT NULL, feedback_type TEXT NOT NULL, recipient_hash TEXT NOT NULL, sending_domain TEXT NOT NULL, sender_ip TEXT NOT NULL, provider TEXT NOT NULL, raw_evidence_ref TEXT NOT NULL, suppression_action TEXT NOT NULL, created_at TEXT NOT NULL)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_submissions (message_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, credential_id TEXT NOT NULL, peer_address TEXT NOT NULL, message_sha256 TEXT NOT NULL, message_size INTEGER NOT NULL, raw_path TEXT NOT NULL, received_at TEXT NOT NULL, FOREIGN KEY(message_id) REFERENCES messages(id), FOREIGN KEY(credential_id) REFERENCES api_credentials(id))", [])
     let message_columns := db_query(db, "PRAGMA table_info(messages)", [])
     mut has_text_body := false
     mut has_wire_hash := false
@@ -89,6 +91,7 @@ func open_db() {
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (7,'ip-pools-and-policy-assignment','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (8,'message-ip-pool-selection','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (9,'normalized-feedback-ingestion','1970-01-01T00:00:00Z')", [])
+    db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (10,'authenticated-smtp-submission','1970-01-01T00:00:00Z')", [])
     return db
 }
 
@@ -910,16 +913,7 @@ func api_authenticate(db, req, required_scope, now_epoch) {
     let secret := parts[1]
     let secret_parts := split(secret,".")
     if len(secret_parts) != 2 || starts_with(secret_parts[0],"em_cred_") == false { return {"ok":false,"status":401,"code":"EMAIL_AUTH_INVALID"} }
-    let rows := db_query(db,"SELECT id,tenant_id,secret_hash,scopes_json,expires_at,revoked_at FROM api_credentials WHERE id=?",[secret_parts[0]])
-    if len(rows) != 1 { return {"ok":false,"status":401,"code":"EMAIL_AUTH_INVALID"} }
-    let credential := rows[0]
-    if credential["revoked_at"] != null { return {"ok":false,"status":401,"code":"EMAIL_AUTH_REVOKED"} }
-    if credential["expires_at"] > 0 && credential["expires_at"] <= now_epoch { return {"ok":false,"status":401,"code":"EMAIL_AUTH_EXPIRED"} }
-    if verify_password(secret,credential["secret_hash"]) == false { return {"ok":false,"status":401,"code":"EMAIL_AUTH_INVALID"} }
-    let scopes := parse_json(credential["scopes_json"])
-    if contains(scopes,required_scope) == false { return {"ok":false,"status":403,"code":"EMAIL_AUTH_SCOPE_DENIED","required_scope":required_scope} }
-    db_execute(db,"UPDATE api_credentials SET last_used_at=? WHERE id=?",[now_epoch,credential["id"]])
-    return {"ok":true,"status":200,"code":"EMAIL_AUTHORIZED","tenant_id":credential["tenant_id"],"credential_id":credential["id"]}
+    return credential_authenticate(db,secret_parts[0],secret,[required_scope],now_epoch)
 }
 
 func api_parse_json(body) {
@@ -942,17 +936,20 @@ func api_trace_data(db, tenant, message_id) {
 }
 
 func cmd_server(db, argv) {
-    if len(argv) >= 2 && argv[1] == "smtp-inbound" {
-        if env_or("KUJO_EMAIL_ALLOW_SMTP_FIXTURE","0") != "1" { emit(false,"server.smtp-inbound",{"code":"SMTP_FIXTURE_SERVER_DENIED","production":false}); return }
+    if len(argv) >= 2 && (argv[1] == "smtp-inbound" || argv[1] == "smtp-submission") {
+        let server_command := argv[1]
+        let mode := replace(server_command,"smtp-","")
+        if env_or("KUJO_EMAIL_ALLOW_SMTP_FIXTURE","0") != "1" { emit(false,"server." + server_command,{"code":"SMTP_FIXTURE_SERVER_DENIED","production":false}); return }
         let state_dir := env_or("KUJO_EMAIL_STATE_DIR",".email")
         let result := smtp_server_run(db,{
+            "mode":mode,
             "host":arg_value(argv,"--host","127.0.0.1"),"port":parse_int(arg_value(argv,"--port","0")),
             "smtp_host":arg_value(argv,"--smtp-host","mail.localhost"),"max_connections":parse_int(arg_value(argv,"--max-connections","1")),
             "certificate_path":arg_value(argv,"--certificate-path",""),"private_key_path":arg_value(argv,"--private-key-path",""),
             "read_timeout_ms":parse_int(arg_value(argv,"--read-timeout-ms","30000")),"write_timeout_ms":parse_int(arg_value(argv,"--write-timeout-ms","30000")),
-            "state_dir":state_dir,"now":env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+            "state_dir":state_dir,"now":env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"),"now_epoch":to_int(now())
         })
-        emit(result["ok"],"server.smtp-inbound",result); return
+        emit(result["ok"],"server." + server_command,result); return
     }
     if len(argv) < 2 || argv[1] != "start" { emit(false,"server",{"code":"EMAIL_USAGE_SERVER_START_REQUIRED"}); return }
     let host := arg_value(argv,"--host","127.0.0.1")
@@ -1024,7 +1021,7 @@ func cmd_server(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf","queue status|lease|recover|apply-result|deliver-fixture","key list|rotate|verify|activate|retire","credential create|list|revoke","server start","server smtp-inbound (fixture only)","reputation [evaluate]","warmup status|evaluate","ip-pool list|create|inspect|assign"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf","queue status|lease|recover|apply-result|deliver-fixture","key list|rotate|verify|activate|retire","credential create|list|revoke","server start","server smtp-inbound|smtp-submission (fixture only)","reputation [evaluate]","warmup status|evaluate","ip-pool list|create|inspect|assign"]})
 }
 
 let argv := args()

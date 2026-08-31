@@ -34,6 +34,7 @@
     {"name":"SPF and DMARC policy analysis","check":"command_succeeds","params":{"command":"../kujo/target/debug/kujo run tests/auth_policy_test.kujo"},"timeout_seconds":120},
     {"name":"One-click unsubscribe contract","check":"command_succeeds","params":{"command":"../kujo/target/debug/kujo run tests/unsubscribe_test.kujo"},"timeout_seconds":120},
     {"name":"Inbound SMTP interoperability","check":"command_succeeds","params":{"command":"KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_smtp_interop.sh"},"timeout_seconds":120},
+    {"name":"Authenticated SMTP submission interoperability","check":"command_succeeds","params":{"command":"KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_submission_interop.sh"},"timeout_seconds":120},
     {"name":"Reputation Guard, warmup and IP pools","check":"command_succeeds","params":{"command":"../kujo/target/debug/kujo run tests/reputation_test.kujo"},"timeout_seconds":120}
   ]
 }

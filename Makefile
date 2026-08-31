@@ -8,6 +8,7 @@ check:
 	$(KUJO) check src/inbound_smtp.kujo
 	$(KUJO) check src/mime.kujo
 	$(KUJO) check src/feedback.kujo
+	$(KUJO) check src/credential_auth.kujo
 	$(KUJO) check src/auth_policy.kujo
 	$(KUJO) check src/unsubscribe.kujo
 	$(KUJO) check src/smtp_server.kujo
@@ -33,6 +34,7 @@ test:
 	KUJO_BIN=$(KUJO) bash tests/integration.sh
 	KUJO_BIN=$(KUJO) bash tests/smtp_interop.sh
 	KUJO_BIN=$(KUJO) bash tests/inbound_smtp_interop.sh
+	KUJO_BIN=$(KUJO) bash tests/smtp_submission_interop.sh
 	KUJO_BIN=$(KUJO) bash tests/api_integration.sh
 	$(KUJO) run tests/inbound_smtp_test.kujo
 	$(KUJO) run tests/open_relay_test.kujo

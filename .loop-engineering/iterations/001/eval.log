@@ -5,11 +5,32 @@ $ make check KUJO=../kujo/target/debug/kujo
 Compiler optimization: 0 constants folded, 104 dead instructions removed, 0 peephole optimizations
 check passed: src/core.kujo
 ../kujo/target/debug/kujo check src/smtp.kujo
-Compiler optimization: 0 constants folded, 112 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 118 dead instructions removed, 0 peephole optimizations
 check passed: src/smtp.kujo
 ../kujo/target/debug/kujo check src/inbound_smtp.kujo
-Compiler optimization: 0 constants folded, 86 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 104 dead instructions removed, 0 peephole optimizations
 check passed: src/inbound_smtp.kujo
+../kujo/target/debug/kujo check src/mime.kujo
+Compiler optimization: 0 constants folded, 93 dead instructions removed, 0 peephole optimizations
+check passed: src/mime.kujo
+../kujo/target/debug/kujo check src/feedback.kujo
+Compiler optimization: 0 constants folded, 112 dead instructions removed, 0 peephole optimizations
+check passed: src/feedback.kujo
+../kujo/target/debug/kujo check src/credential_auth.kujo
+Compiler optimization: 0 constants folded, 13 dead instructions removed, 0 peephole optimizations
+check passed: src/credential_auth.kujo
+../kujo/target/debug/kujo check src/auth_policy.kujo
+Compiler optimization: 0 constants folded, 118 dead instructions removed, 0 peephole optimizations
+check passed: src/auth_policy.kujo
+../kujo/target/debug/kujo check src/unsubscribe.kujo
+Compiler optimization: 0 constants folded, 33 dead instructions removed, 0 peephole optimizations
+check passed: src/unsubscribe.kujo
+../kujo/target/debug/kujo check src/smtp_server.kujo
+Compiler optimization: 0 constants folded, 113 dead instructions removed, 0 peephole optimizations
+check passed: src/smtp_server.kujo
+../kujo/target/debug/kujo check src/reputation.kujo
+Compiler optimization: 0 constants folded, 65 dead instructions removed, 0 peephole optimizations
+check passed: src/reputation.kujo
 ../kujo/target/debug/kujo check src/dkim.kujo
 Compiler optimization: 0 constants folded, 44 dead instructions removed, 0 peephole optimizations
 check passed: src/dkim.kujo
@@ -25,6 +46,18 @@ check passed: tests/dkim_test.kujo
 check passed: tests/inbound_smtp_test.kujo
 ../kujo/target/debug/kujo check tests/open_relay_test.kujo
 check passed: tests/open_relay_test.kujo
+../kujo/target/debug/kujo check tests/mime_test.kujo
+check passed: tests/mime_test.kujo
+../kujo/target/debug/kujo check tests/mime_parse_fixture.kujo
+check passed: tests/mime_parse_fixture.kujo
+../kujo/target/debug/kujo check tests/feedback_test.kujo
+check passed: tests/feedback_test.kujo
+../kujo/target/debug/kujo check tests/auth_policy_test.kujo
+check passed: tests/auth_policy_test.kujo
+../kujo/target/debug/kujo check tests/unsubscribe_test.kujo
+check passed: tests/unsubscribe_test.kujo
+../kujo/target/debug/kujo check tests/reputation_test.kujo
+check passed: tests/reputation_test.kujo
 gate kujo_check: pass
 
 ## gate: kujo_tests
@@ -32,20 +65,36 @@ $ make test KUJO=../kujo/target/debug/kujo
 ../kujo/target/debug/kujo run tests/core_test.kujo
 core tests: 17 passed
 ../kujo/target/debug/kujo run tests/smtp_test.kujo
-smtp tests: 18 passed
+smtp tests: 21 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/dkim_test.sh
 dkim tests: 16 passed
 dkim interoperability tests: 3 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/integration.sh
-integration tests: 45 passed
+integration tests: 91 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_interop.sh
-smtp interoperability tests: 19 passed
+smtp interoperability tests: 21 passed
+KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_smtp_interop.sh
+inbound SMTP interoperability tests: 23 passed
+KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_submission_interop.sh
+SMTP submission interoperability tests: 32 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/api_integration.sh
-api integration tests: 22 passed
+api integration tests: 35 passed
 ../kujo/target/debug/kujo run tests/inbound_smtp_test.kujo
-inbound smtp tests: 25 passed
+inbound smtp tests: 30 passed
 ../kujo/target/debug/kujo run tests/open_relay_test.kujo
 open relay tests: 9 passed
+../kujo/target/debug/kujo run tests/mime_test.kujo
+mime tests: 19 passed
+KUJO_BIN=../kujo/target/debug/kujo python3 tests/mime_interop.py
+mime interoperability tests: 16 passed
+../kujo/target/debug/kujo run tests/feedback_test.kujo
+feedback tests: 23 passed
+../kujo/target/debug/kujo run tests/auth_policy_test.kujo
+auth policy tests: 33 passed
+../kujo/target/debug/kujo run tests/unsubscribe_test.kujo
+unsubscribe tests: 24 passed
+../kujo/target/debug/kujo run tests/reputation_test.kujo
+reputation tests: 31 passed
 gate kujo_tests: pass
 
 ## gate: packwrite_validate

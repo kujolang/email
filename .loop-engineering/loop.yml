@@ -1,4 +1,4 @@
-objective: "Verify and evidence the bounded inbound SMTP session policy and open-relay release gate."
+objective: "Implement and evidence TLS-required SMTP submission authentication with scoped tenant credentials and relay authorization."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2

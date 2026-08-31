@@ -16,7 +16,7 @@ partial
 
 ## Commits
 
-- Loop engineering: Verify and evidence the bounded inbound SMTP session policy and open-relay release gate.
+- Loop engineering: Implement and evidence TLS-required SMTP submission authentication with scoped tenant credentials and relay authorization.
 
 ## Remaining
 

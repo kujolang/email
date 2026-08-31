@@ -9,7 +9,7 @@ An evidence-backed Kujo-native foundation was built and pushed to `kujolang/emai
 - PackWrite execution package preserving R01–R76 and six bounded phases.
 - Loop Engineering configuration and three recorded iterations.
 - Deterministic Kujo core for message policy, SMTP state/relay denial, retry jitter, provider grouping, DNS desired/live verification state, TLS host readiness, suppression decisions, Reputation Guard transitions and Doctor readiness.
-- SQLite/WAL local state for domains, idempotent messages, queue entries, suppressions and immutable sequenced events.
+- SQLite/WAL local state for domains, idempotent messages, queue entries, immutable delivery attempts, suppressions, schema migrations and immutable sequenced events.
 - Agent-first JSON CLI for init, DNS plan, Doctor, local submit, trace, suppression, queue, reputation, bounce/complaint feedback and unsubscribe.
 - OpenAPI 3.1, JSON Schemas, MCP scope manifest, Spec and Eval contracts.
 - Dated primary-source provider matrix, RFC matrix, threat/abuse model, capability-gap report, architecture, data model, operations, migration, performance, dependency, Triple-Win, traceability and readiness documents.
@@ -41,7 +41,7 @@ Suppression is enforced before queue insertion. Hard-bounce feedback creates a s
 
 SMTP state sequencing and relay denial are tested as pure deterministic logic. Reusable DNS resolution and STARTTLS/implicit-TLS mechanisms are implemented and tested in Kujo core, and Email integrates DNS/auth and host-TLS readiness. Network SMTP protocol workers, DKIM, direct MX, relay fallback, inbound MIME, webhooks, DSN/ARF/report parsing and malware adapters are incomplete. No Internet mail can leave the build.
 
-SQLite/WAL and transactional submission are implemented. Worker leases, crash recovery, blob retention, migrations, PostgreSQL/multi-node coordination, HA and rolling upgrades are incomplete and unclaimed.
+SQLite/WAL and transactional submission are implemented. Atomic single-node worker leases, result application, immutable attempt evidence and expired-lease logical recovery are tested. Process-kill and ambiguous-outbound recovery, blob retention, a complete migration runner, PostgreSQL/multi-node coordination, HA and rolling upgrades are incomplete and unclaimed.
 
 ## Standards and providers
 
@@ -56,8 +56,9 @@ Threat/abuse models, relay-negative logic, fail-closed policy, scope manifest, l
 - PackWrite: valid, zero warnings.
 - Spec: strict valid, zero warnings.
 - Kujo checks: pass.
-- Deterministic core: 14 assertions pass.
-- Integration: 9 checks pass, including idempotency and hard-bounce pre-queue suppression.
+- Deterministic core: 17 assertions pass.
+- SMTP wire contracts: 17 assertions pass.
+- Integration: 21 checks pass, including idempotency, atomic lease ownership, bounded retry deferral, delivery-result persistence, lease-expiry recovery and hard-bounce pre-queue suppression.
 - Eval: 9/9 foundation gates pass.
 - Fence: 0 violations.
 - Muzzle: final verification success with preserved local log/report.
@@ -66,7 +67,7 @@ Threat/abuse models, relay-negative logic, fail-closed policy, scope manifest, l
 
 ## Known limitations and deferred items
 
-All production-critical limitations are listed in `docs/PRODUCTION_READINESS.md` and mapped in `docs/TRACEABILITY.md`. The reusable Kujo TLS/STARTTLS/certificate and DNS record blockers are resolved. The most important remaining blockers are production SMTP protocol engines, DKIM/SPF/DMARC and MIME/report parsing, queue recovery, credentials, provider integrations, fuzz/interoperability/crash/load evidence and SDK/server completion.
+All production-critical limitations are listed in `docs/PRODUCTION_READINESS.md` and mapped in `docs/TRACEABILITY.md`. The reusable Kujo TLS/STARTTLS/certificate and DNS record blockers and the first durable single-node queue lease/recovery slice are resolved. The most important remaining blockers are production SMTP protocol engines, DKIM/SPF/DMARC and MIME/report parsing, process-kill/ambiguous-outbound recovery, credentials, provider integrations, fuzz/interoperability/load evidence and SDK/server completion.
 
 ## Evidence index
 

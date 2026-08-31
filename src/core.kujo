@@ -69,6 +69,27 @@ export func retry_decision(message_id, attempt, status_code, enhanced_code, now_
     return {"action": "defer", "code": "EMAIL_SMTP_TEMPORARY", "delay_seconds": base + jitter, "next_attempt_at": now_epoch + base + jitter}
 }
 
+export func queue_result_decision(message_id, attempt, status_code, enhanced_code, now_epoch) {
+    let retry := retry_decision(message_id, attempt, status_code, enhanced_code, now_epoch)
+    if retry["action"] == "complete" {
+        return {"state":"DELIVERED","event_type":"email.remote_accepted","code":retry["code"],"next_attempt_at":0,"attempt":attempt + 1}
+    }
+    if retry["action"] == "defer" {
+        return {"state":"DEFERRED","event_type":"email.deferred","code":retry["code"],"next_attempt_at":retry["next_attempt_at"],"attempt":attempt + 1,"delay_seconds":retry["delay_seconds"]}
+    }
+    if retry["action"] == "bounce" {
+        return {"state":"BOUNCED","event_type":"email.bounced","code":retry["code"],"next_attempt_at":0,"attempt":attempt + 1}
+    }
+    return {"state":"EXPIRED","event_type":"email.rejected","code":retry["code"],"next_attempt_at":0,"attempt":attempt + 1}
+}
+
+export func lease_recovery_decision(state, lease_until, now_epoch) {
+    if state == "SENDING" && lease_until <= now_epoch {
+        return {"recover":true,"state":"DEFERRED","code":"EMAIL_QUEUE_LEASE_EXPIRED"}
+    }
+    return {"recover":false,"state":state,"code":"EMAIL_QUEUE_LEASE_ACTIVE"}
+}
+
 export func reputation_transition(current, complaint_ppm, hard_bounce_ppm, deferral_ppm, auth_failure_ppm) {
     if auth_failure_ppm > 0 { return {"state": "QUARANTINED", "code": "REPUTATION_AUTH_FAILURE"} }
     if complaint_ppm >= 3000 { return {"state": "QUARANTINED", "code": "REPUTATION_COMPLAINT_CRITICAL"} }

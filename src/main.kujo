@@ -1,4 +1,4 @@
-from src.core import canonical_domain, canonical_address, stable_id, address_domain, provider_group, message_policy, suppression_decision, dns_desired, dns_auth_readiness, tls_readiness, doctor_state
+from src.core import canonical_domain, canonical_address, stable_id, address_domain, provider_group, message_policy, suppression_decision, dns_desired, dns_auth_readiness, tls_readiness, doctor_state, queue_result_decision
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -33,10 +33,31 @@ func open_db() {
     db_query(db, "PRAGMA journal_mode=WAL", [])
     db_execute(db, "PRAGMA foreign_keys=ON", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS domains (tenant_id TEXT NOT NULL, domain TEXT PRIMARY KEY, host TEXT NOT NULL, dns_verified INTEGER NOT NULL DEFAULT 0, dkim_verified INTEGER NOT NULL DEFAULT 0, tls_ready INTEGER NOT NULL DEFAULT 0, open_relay_safe INTEGER NOT NULL DEFAULT 1, warming INTEGER NOT NULL DEFAULT 1, reputation_state TEXT NOT NULL DEFAULT 'NEW', created_at TEXT NOT NULL)", [])
-    db_execute(db, "CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, kind TEXT NOT NULL, sender TEXT NOT NULL, recipient TEXT NOT NULL, subject TEXT NOT NULL, state TEXT NOT NULL, provider TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,idempotency_key))", [])
-    db_execute(db, "CREATE TABLE IF NOT EXISTS queue (message_id TEXT PRIMARY KEY, state TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, lease_owner TEXT, lease_until INTEGER, next_attempt_at INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(message_id) REFERENCES messages(id))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, kind TEXT NOT NULL, sender TEXT NOT NULL, recipient TEXT NOT NULL, subject TEXT NOT NULL, text_body TEXT NOT NULL DEFAULT '', wire_hash TEXT, state TEXT NOT NULL, provider TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,idempotency_key))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS queue (message_id TEXT PRIMARY KEY, state TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, lease_owner TEXT, lease_until INTEGER, next_attempt_at INTEGER NOT NULL DEFAULT 0, last_reason_code TEXT, last_evidence_ref TEXT, FOREIGN KEY(message_id) REFERENCES messages(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS suppressions (tenant_id TEXT NOT NULL, recipient TEXT NOT NULL, scope TEXT NOT NULL, reason TEXT NOT NULL, evidence_ref TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(tenant_id,recipient,scope))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, message_id TEXT, tenant_id TEXT NOT NULL, sequence INTEGER NOT NULL, event_type TEXT NOT NULL, reason_code TEXT NOT NULL, evidence_ref TEXT NOT NULL, occurred_at TEXT NOT NULL, UNIQUE(message_id,sequence))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS message_attempts (id TEXT PRIMARY KEY, message_id TEXT NOT NULL, attempt INTEGER NOT NULL, worker_id TEXT NOT NULL, route TEXT NOT NULL, response_code INTEGER NOT NULL, enhanced_code TEXT NOT NULL, reason_code TEXT NOT NULL, evidence_ref TEXT NOT NULL, started_at INTEGER NOT NULL, completed_at INTEGER NOT NULL, UNIQUE(message_id,attempt), FOREIGN KEY(message_id) REFERENCES messages(id))", [])
+    let message_columns := db_query(db, "PRAGMA table_info(messages)", [])
+    mut has_text_body := false
+    mut has_wire_hash := false
+    for column in message_columns {
+        if column["name"] == "text_body" { has_text_body = true }
+        if column["name"] == "wire_hash" { has_wire_hash = true }
+    }
+    if has_text_body == false { db_execute(db, "ALTER TABLE messages ADD COLUMN text_body TEXT NOT NULL DEFAULT ''", []) }
+    if has_wire_hash == false { db_execute(db, "ALTER TABLE messages ADD COLUMN wire_hash TEXT", []) }
+    let queue_columns := db_query(db, "PRAGMA table_info(queue)", [])
+    mut has_last_reason := false
+    mut has_last_evidence := false
+    for column in queue_columns {
+        if column["name"] == "last_reason_code" { has_last_reason = true }
+        if column["name"] == "last_evidence_ref" { has_last_evidence = true }
+    }
+    if has_last_reason == false { db_execute(db, "ALTER TABLE queue ADD COLUMN last_reason_code TEXT", []) }
+    if has_last_evidence == false { db_execute(db, "ALTER TABLE queue ADD COLUMN last_evidence_ref TEXT", []) }
+    db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (1,'durable-queue-attempts','1970-01-01T00:00:00Z')", [])
     return db
 }
 
@@ -146,6 +167,7 @@ func cmd_send(db, argv) {
     let recipient := canonical_address(arg_value(argv, "--to", ""))
     let kind := arg_value(argv, "--kind", "transactional")
     let subject := arg_value(argv, "--subject", "")
+    let text_body := arg_value(argv, "--text", "")
     let idem := arg_value(argv, "--idempotency-key", "")
     let consent := has_arg(argv, "--consent")
     let unsubscribe := has_arg(argv, "--unsubscribe")
@@ -161,7 +183,7 @@ func cmd_send(db, argv) {
     let message_id := stable_id("msg",tenant + ":" + idem)
     let provider := provider_group(address_domain(recipient))
     db_begin(db)
-    db_execute(db, "INSERT INTO messages (id,tenant_id,idempotency_key,kind,sender,recipient,subject,state,provider,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)", [message_id,tenant,idem,kind,sender,recipient,subject,"QUEUED",provider,at])
+    db_execute(db, "INSERT INTO messages (id,tenant_id,idempotency_key,kind,sender,recipient,subject,text_body,state,provider,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)", [message_id,tenant,idem,kind,sender,recipient,subject,text_body,"QUEUED",provider,at])
     db_execute(db, "INSERT INTO queue (message_id,state,next_attempt_at) VALUES (?,?,?)", [message_id,"QUEUED",0])
     add_event(db,message_id,tenant,"email.accepted","EMAIL_ACCEPTED",at)
     add_event(db,message_id,tenant,"email.policy_passed",policy["code"],at)
@@ -201,8 +223,71 @@ func cmd_suppression(db, argv) {
 }
 
 func cmd_queue(db, argv) {
-    let state_rows := db_query(db,"SELECT state,COUNT(*) AS count FROM queue GROUP BY state ORDER BY state",[])
-    emit(true,"queue.status",{"states":state_rows,"leases":"crash-safe-schema-present","delivery_enabled":false})
+    let action := "status"
+    mut selected_action := action
+    if len(argv) > 1 { selected_action = argv[1] }
+    if selected_action == "status" {
+        let state_rows := db_query(db,"SELECT state,COUNT(*) AS count FROM queue GROUP BY state ORDER BY state",[])
+        emit(true,"queue.status",{"states":state_rows,"leases":"durable","delivery_enabled":false}); return
+    }
+    if selected_action == "lease" {
+        let worker := arg_value(argv,"--worker","")
+        let now_epoch := parse_int(arg_value(argv,"--now-epoch","0"))
+        let lease_seconds := parse_int(arg_value(argv,"--lease-seconds","60"))
+        if worker == "" || lease_seconds < 5 || lease_seconds > 3600 {
+            emit(false,"queue.lease",{"code":"EMAIL_QUEUE_LEASE_INVALID"}); return
+        }
+        let leased := db_query(db, "UPDATE queue SET state='SENDING', lease_owner=?, lease_until=? WHERE message_id=(SELECT message_id FROM queue WHERE state IN ('QUEUED','DEFERRED') AND next_attempt_at<=? AND (lease_until IS NULL OR lease_until<=?) ORDER BY next_attempt_at,message_id LIMIT 1) AND state IN ('QUEUED','DEFERRED') AND (lease_until IS NULL OR lease_until<=?) RETURNING message_id,state,attempt,lease_owner,lease_until,next_attempt_at", [worker,now_epoch + lease_seconds,now_epoch,now_epoch,now_epoch])
+        if len(leased) == 0 { emit(true,"queue.lease",{"leased":false,"code":"EMAIL_QUEUE_EMPTY"}); return }
+        let message_id := leased[0]["message_id"]
+        let messages := db_query(db,"SELECT id,tenant_id,kind,sender,recipient,subject,text_body,provider FROM messages WHERE id=?",[message_id])
+        db_execute(db,"UPDATE messages SET state='SENDING' WHERE id=?",[message_id])
+        add_event(db,message_id,messages[0]["tenant_id"],"email.sending","EMAIL_QUEUE_LEASED",env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
+        emit(true,"queue.lease",{"leased":true,"lease":leased[0],"message":messages[0]}); return
+    }
+    if selected_action == "recover" {
+        let now_epoch := parse_int(arg_value(argv,"--now-epoch","0"))
+        let expired := db_query(db,"SELECT q.message_id,m.tenant_id FROM queue q JOIN messages m ON m.id=q.message_id WHERE q.state='SENDING' AND q.lease_until<=? ORDER BY q.message_id",[now_epoch])
+        db_begin(db)
+        for row in expired {
+            db_execute(db,"UPDATE queue SET state='DEFERRED',lease_owner=NULL,lease_until=NULL,next_attempt_at=?,last_reason_code='EMAIL_QUEUE_LEASE_EXPIRED' WHERE message_id=? AND state='SENDING'",[now_epoch,row["message_id"]])
+            db_execute(db,"UPDATE messages SET state='DEFERRED' WHERE id=?",[row["message_id"]])
+            add_event(db,row["message_id"],row["tenant_id"],"email.deferred","EMAIL_QUEUE_LEASE_EXPIRED",env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
+        }
+        db_commit(db)
+        emit(true,"queue.recover",{"recovered":len(expired),"code":"EMAIL_QUEUE_RECOVERY_COMPLETE"}); return
+    }
+    if selected_action == "apply-result" {
+        let message_id := arg_value(argv,"--message-id","")
+        let worker := arg_value(argv,"--worker","")
+        let status_code := parse_int(arg_value(argv,"--status-code","0"))
+        let enhanced_code := arg_value(argv,"--enhanced-code","")
+        let now_epoch := parse_int(arg_value(argv,"--now-epoch","0"))
+        if status_code < 200 || status_code > 599 {
+            emit(false,"queue.apply-result",{"code":"EMAIL_SMTP_RESULT_INVALID"}); return
+        }
+        let rows := db_query(db,"SELECT q.*,m.tenant_id,m.recipient FROM queue q JOIN messages m ON m.id=q.message_id WHERE q.message_id=?",[message_id])
+        if len(rows) == 0 { emit(false,"queue.apply-result",{"code":"EMAIL_MESSAGE_UNKNOWN"}); return }
+        let row := rows[0]
+        if row["state"] != "SENDING" || row["lease_owner"] != worker || row["lease_until"] < now_epoch {
+            emit(false,"queue.apply-result",{"code":"EMAIL_QUEUE_LEASE_NOT_OWNED"}); return
+        }
+        let decision := queue_result_decision(message_id,row["attempt"],status_code,enhanced_code,now_epoch)
+        let attempt_id := stable_id("attempt",message_id + ":" + to_string(decision["attempt"]))
+        let evidence := "evidence:attempt:" + attempt_id
+        db_begin(db)
+        db_execute(db,"INSERT INTO message_attempts (id,message_id,attempt,worker_id,route,response_code,enhanced_code,reason_code,evidence_ref,started_at,completed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",[attempt_id,message_id,decision["attempt"],worker,"fixture",status_code,enhanced_code,decision["code"],evidence,now_epoch,now_epoch])
+        db_execute(db,"UPDATE queue SET state=?,attempt=?,lease_owner=NULL,lease_until=NULL,next_attempt_at=?,last_reason_code=?,last_evidence_ref=? WHERE message_id=?",[decision["state"],decision["attempt"],decision["next_attempt_at"],decision["code"],evidence,message_id])
+        db_execute(db,"UPDATE messages SET state=? WHERE id=?",[decision["state"],message_id])
+        add_event(db,message_id,row["tenant_id"],decision["event_type"],decision["code"],env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
+        if decision["state"] == "BOUNCED" && starts_with(enhanced_code,"5.1.1") {
+            db_execute(db,"INSERT OR REPLACE INTO suppressions (tenant_id,recipient,scope,reason,evidence_ref,created_at) VALUES (?,?,?,?,?,?)",[row["tenant_id"],row["recipient"],"tenant","hard_bounce",evidence,env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")])
+            add_event(db,message_id,row["tenant_id"],"email.suppressed","EMAIL_SUPPRESSION_CREATED",env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
+        }
+        db_commit(db)
+        emit(true,"queue.apply-result",{"message_id":message_id,"decision":decision,"evidence_ref":evidence}); return
+    }
+    emit(false,"queue",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND"})
 }
 
 func cmd_reputation(db, argv) {
@@ -254,7 +339,7 @@ func cmd_unsubscribe(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","suppression check|add|remove","feedback bounce|complaint <message-id>","unsubscribe --recipient <address> --token <opaque>","queue status","reputation"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","suppression check|add|remove","feedback bounce|complaint <message-id>","unsubscribe --recipient <address> --token <opaque>","queue status|lease|recover|apply-result","reputation"]})
 }
 
 let argv := args()

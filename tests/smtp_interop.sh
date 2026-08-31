@@ -41,6 +41,8 @@ test -s "${fixture_dir}/port"
 fixture_port="$(<"${fixture_dir}/port")"
 
 "${repo_dir}/bin/kujo-email" init example.com >/dev/null
+pool_out="$("${repo_dir}/bin/kujo-email" ip-pool create --name marketing-fixture --ip 127.0.0.1 --domain example.com --kind marketing --criticality normal --priority 1 --apply)"
+pool_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["pool_id"])' <<<"${pool_out}")"
 dkim_out="$("${repo_dir}/bin/kujo-email" key rotate --domain example.com --selector k1)"
 dkim_record="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["dns"]["value"])' <<<"${dkim_out}")"
 "${repo_dir}/bin/kujo-email" key verify --domain example.com --selector k1 --fixture-record "${dkim_record}" >/dev/null
@@ -62,6 +64,8 @@ rg -q '"tls": true' <<<"${delivery_out}"
 rg -q '"body_included": false' <<<"${delivery_out}"
 rg -q '"code": 250' <<<"${delivery_out}"
 rg -q '"selector": "k1"' <<<"${delivery_out}"
+rg -q '"source_ip": "127.0.0.1"' <<<"${delivery_out}"
+rg -q "\"ip_pool_id\": \"${pool_id}\"" <<<"${delivery_out}"
 
 "${repo_dir}/bin/kujo-email" queue apply-result \
   --message-id "${message_id}" --worker smtp-fixture \
@@ -110,4 +114,4 @@ wait "${fixture_pid}"
 fixture_pid=""
 rg -q '"commands": \["EHLO"\]' "${fixture_dir}/downgrade-transcript.json"
 
-echo "smtp interoperability tests: 22 passed"
+echo "smtp interoperability tests: 24 passed"

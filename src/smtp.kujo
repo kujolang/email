@@ -318,10 +318,12 @@ func smtp_deliver_message(stream, tls_enabled, message, envelope_sender, envelop
     return {"ok":true,"stage":"REMOTE_ACCEPTED","code":accepted["code"],"enhanced_code":accepted["enhanced_code"],"reason_code":accepted["reason_code"]}
 }
 
-export func smtp_client_deliver(host, port, server_name, message, require_starttls, ca_pem) {
-    let plain := tcp_connect(host, port)
+func smtp_client_deliver_source(host, port, server_name, message, require_starttls, ca_pem, source_ip) {
+    mut plain := null
+    if source_ip == "" { plain = tcp_connect(host, port) }
+    else { plain = tcp_connect_bound(host, port, source_ip) }
     if type(plain) == "error" {
-        return {"ok":false,"stage":"CONNECT","code":0,"enhanced_code":"","reason_code":"SMTP_CONNECT_FAILED","tls":false}
+        return {"ok":false,"stage":"CONNECT","code":0,"enhanced_code":"","reason_code":"SMTP_CONNECT_FAILED","tls":false,"source_ip":source_ip}
     }
     let greeting := smtp_expect(smtp_receive_reply(plain, false), 220, "GREETING")
     if greeting["ok"] == false { tcp_close(plain); return greeting }
@@ -348,11 +350,20 @@ export func smtp_client_deliver(host, port, server_name, message, require_startt
         smtp_send_command(tls, true, "QUIT")
         let info := tls_info(tls)
         tls_close(tls)
-        return {"ok":result["ok"],"stage":result["stage"],"code":result["code"],"enhanced_code":result["enhanced_code"],"reason_code":result["reason_code"],"tls":true,"tls_info":info}
+        return {"ok":result["ok"],"stage":result["stage"],"code":result["code"],"enhanced_code":result["enhanced_code"],"reason_code":result["reason_code"],"tls":true,"tls_info":info,"source_ip":source_ip}
     }
 
     let result := smtp_deliver_message(plain, false, message, message["envelope_from"], message["envelope_to"])
     smtp_send_command(plain, false, "QUIT")
     tcp_close(plain)
-    return {"ok":result["ok"],"stage":result["stage"],"code":result["code"],"enhanced_code":result["enhanced_code"],"reason_code":result["reason_code"],"tls":false}
+    return {"ok":result["ok"],"stage":result["stage"],"code":result["code"],"enhanced_code":result["enhanced_code"],"reason_code":result["reason_code"],"tls":false,"source_ip":source_ip}
+}
+
+export func smtp_client_deliver(host, port, server_name, message, require_starttls, ca_pem) {
+    return smtp_client_deliver_source(host,port,server_name,message,require_starttls,ca_pem,"")
+}
+
+export func smtp_client_deliver_bound(host, port, server_name, message, require_starttls, ca_pem, source_ip) {
+    if trim(source_ip) == "" { return {"ok":false,"stage":"CONNECT","code":0,"enhanced_code":"","reason_code":"SMTP_SOURCE_IP_REQUIRED","tls":false,"source_ip":""} }
+    return smtp_client_deliver_source(host,port,server_name,message,require_starttls,ca_pem,trim(source_ip))
 }

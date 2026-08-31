@@ -1,4 +1,4 @@
-from src.smtp import smtp_parse_reply, smtp_classify_reply, smtp_header_safe, smtp_dot_stuff, smtp_serialize_message, smtp_delivery_plan
+from src.smtp import smtp_parse_reply, smtp_classify_reply, smtp_header_safe, smtp_dot_stuff, smtp_serialize_message, smtp_delivery_plan, smtp_client_deliver_bound
 
 let multiline := smtp_parse_reply("250-mail.example Hello\r\n250-PIPELINING\r\n250 STARTTLS\r\n")
 assert(multiline["valid"] && multiline["complete"], "multiline reply complete")
@@ -64,5 +64,6 @@ let plan_a := smtp_delivery_plan("m1", "MX.EXAMPLE.NET", "billing@example.com", 
 let plan_b := smtp_delivery_plan("m1", "MX.EXAMPLE.NET", "billing@example.com", "customer@example.net", true)
 assert(plan_a["plan_hash"] == plan_b["plan_hash"], "delivery plan deterministic")
 assert(plan_a["commands"][1]["send"] == "STARTTLS", "starttls required")
+assert(smtp_client_deliver_bound("127.0.0.1",25,"localhost",{},true,"","")["reason_code"] == "SMTP_SOURCE_IP_REQUIRED", "source-bound delivery requires source IP")
 
-print("smtp tests: 21 passed")
+print("smtp tests: 22 passed")

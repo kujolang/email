@@ -1,14 +1,14 @@
 ../kujo/target/debug/kujo run tests/core_test.kujo
 core tests: 17 passed
 ../kujo/target/debug/kujo run tests/smtp_test.kujo
-smtp tests: 21 passed
+smtp tests: 22 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/dkim_test.sh
 dkim tests: 16 passed
 dkim interoperability tests: 3 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/integration.sh
 integration tests: 91 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_interop.sh
-smtp interoperability tests: 22 passed
+smtp interoperability tests: 24 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_smtp_interop.sh
 inbound SMTP interoperability tests: 23 passed
 KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_submission_interop.sh

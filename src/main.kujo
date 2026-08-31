@@ -1,5 +1,5 @@
 from src.core import canonical_domain, canonical_address, stable_id, address_domain, provider_group, message_policy, suppression_decision, dns_desired, dns_auth_readiness, tls_readiness, doctor_state, queue_result_decision
-from src.smtp import smtp_header_safe, smtp_message_headers, smtp_serialize_message, smtp_client_deliver
+from src.smtp import smtp_header_safe, smtp_message_headers, smtp_serialize_message, smtp_client_deliver, smtp_client_deliver_bound
 from src.dkim import dkim_identifier_safe, dkim_domain_safe, dkim_public_key_value, dkim_dns_key_matches, dkim_sign
 from src.unsubscribe import unsubscribe_artifact, unsubscribe_request_validate
 from src.smtp_server import smtp_server_run
@@ -437,7 +437,7 @@ func cmd_queue(db, argv) {
         if env_or("KUJO_EMAIL_ALLOW_FIXTURE_DELIVERY","0") != "1" || (host != "127.0.0.1" && host != "localhost" && host != "::1") || port < 1 || port > 65535 {
             emit(false,"queue.deliver-fixture",{"code":"EMAIL_FIXTURE_DELIVERY_DENIED"}); return
         }
-        let rows := db_query(db,"SELECT q.*,m.tenant_id,m.kind,m.sender,m.recipient,m.subject,m.text_body,m.created_at FROM queue q JOIN messages m ON m.id=q.message_id WHERE q.message_id=?",[message_id])
+        let rows := db_query(db,"SELECT q.*,m.tenant_id,m.kind,m.sender,m.recipient,m.subject,m.text_body,m.ip_pool_id,m.created_at FROM queue q JOIN messages m ON m.id=q.message_id WHERE q.message_id=?",[message_id])
         if len(rows) == 0 { emit(false,"queue.deliver-fixture",{"code":"EMAIL_MESSAGE_UNKNOWN"}); return }
         let row := rows[0]
         if row["state"] != "SENDING" || row["lease_owner"] != worker || row["lease_until"] < now_epoch {
@@ -481,11 +481,20 @@ func cmd_queue(db, argv) {
             if type(ca_read) == "error" { emit(false,"queue.deliver-fixture",{"code":"EMAIL_FIXTURE_CA_UNREADABLE"}); return }
             ca_pem = ca_read
         }
-        let result := smtp_client_deliver(host,port,server_name,{
+        let delivery_message := {
             "wire":serialized["wire"],
             "envelope_from":row["sender"],
             "envelope_to":row["recipient"]
-        },plaintext == false,ca_pem)
+        }
+        mut source_ip := ""
+        if row["ip_pool_id"] != null {
+            let source_rows := db_query(db,"SELECT a.address FROM ip_pool_addresses a JOIN ip_pools p ON p.id=a.pool_id WHERE a.pool_id=? AND p.tenant_id=? AND a.state='ACTIVE' AND p.state='ACTIVE' ORDER BY a.address",[row["ip_pool_id"],row["tenant_id"]])
+            if len(source_rows) == 0 { emit(false,"queue.deliver-fixture",{"code":"DELIVERY_IP_POOL_SOURCE_UNAVAILABLE","ip_pool_id":row["ip_pool_id"]}); return }
+            source_ip = source_rows[0]["address"]
+        }
+        mut result := null
+        if source_ip == "" { result = smtp_client_deliver(host,port,server_name,delivery_message,plaintext == false,ca_pem) }
+        else { result = smtp_client_deliver_bound(host,port,server_name,delivery_message,plaintext == false,ca_pem,source_ip) }
         db_execute(db,"UPDATE messages SET wire_hash=? WHERE id=?",[serialized["sha256"],message_id])
         let evidence := "evidence:smtp:" + stable_id("smtp",message_id + ":" + to_string(row["attempt"] + 1) + ":" + result["reason_code"])
         emit(result["ok"],"queue.deliver-fixture",{
@@ -493,6 +502,7 @@ func cmd_queue(db, argv) {
             "result":result,
             "wire_hash":serialized["sha256"],
             "dkim":{"selector":active_key["selector"],"fingerprint":active_key["fingerprint"],"body_hash":signed["body_hash"]},
+            "ip_pool_id":row["ip_pool_id"],"source_ip":source_ip,
             "body_included":false,
             "evidence_ref":evidence
         }); return

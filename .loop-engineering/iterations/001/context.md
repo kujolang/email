@@ -1,25 +1,19 @@
 # Context
 
-- objective: Implement and evidence durable tenant-bound signed webhook routing with replay protection, deterministic retries, dead-letter state, inbound SMTP routing, and SSRF/DNS-rebinding/redirect controls.
-- git_head: d8b3bbf
+- objective: Implement and evidence deterministic IP-pool enforcement at the outbound SMTP socket through a reusable Kujo source-bound TCP primitive.
+- git_head: 82dd514
 - changed_files:
   - .loop-engineering/loop.yml
-  - .muzzle/workflows/verify.sh
-  - AGENTS.md
-  - Makefile
   - README.md
   - docs/ARCHITECTURE.md
   - docs/IMPLEMENTATION_REPORT.md
   - docs/KUJO_CAPABILITY_GAPS.md
-  - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
   - docs/SECURITY.md
   - docs/TRACEABILITY.md
-  - eval.json
   - evidence/INDEX.md
-  - llms.txt
-  - mcp/mcp.manifest.json
-  - schemas/event.schema.json
   - src/main.kujo
-  - src/smtp_server.kujo
+  - src/smtp.kujo
+  - tests/smtp_interop.sh
+  - tests/smtp_test.kujo
 - checklist_classification: checklist.tsv

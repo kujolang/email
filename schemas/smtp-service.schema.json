@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/smtp-service.schema.json",
+  "title": "Kujo Email bounded concurrent SMTP service result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ok", "code", "mode", "handled_connections", "accepted_messages", "rejected_connections", "max_concurrency", "limits", "workers", "connections", "production_ready"],
+  "properties": {
+    "ok": { "type": "boolean" },
+    "code": { "const": "SMTP_SERVICE_COMPLETE" },
+    "mode": { "enum": ["inbound", "submission"] },
+    "handled_connections": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+    "accepted_messages": { "type": "integer", "minimum": 0 },
+    "rejected_connections": { "type": "integer", "minimum": 0 },
+    "max_concurrency": { "type": "integer", "minimum": 1, "maximum": 128 },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["connections_per_ip", "connections_per_minute", "session_seconds"],
+      "properties": {
+        "connections_per_ip": { "type": "integer", "minimum": 1, "maximum": 128 },
+        "connections_per_minute": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "session_seconds": { "type": "integer", "minimum": 1, "maximum": 3600 }
+      }
+    },
+    "workers": { "type": "array", "maxItems": 128, "items": { "type": "object" } },
+    "connections": { "type": "array", "maxItems": 1000000, "items": { "type": "object" } },
+    "production_ready": { "const": false }
+  }
+}

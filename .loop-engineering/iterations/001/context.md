@@ -1,7 +1,24 @@
 # Context
 
-- objective: Implement and evidence a signed external open-relay challenge and receipt gate that is required by Doctor and live delivery readiness.
-- git_head: 378f086
+- objective: Implement and evidence bounded concurrent STARTTLS inbound and authenticated-submission services with socket-derived per-IP admission and isolated durable worker state.
+- git_head: 2c9b714
 - changed_files:
+  - .loop-engineering/loop.yml
   - .loop-engineering/verify-evidence.py
+  - Makefile
+  - README.md
+  - docs/ARCHITECTURE.md
+  - docs/IMPLEMENTATION_REPORT.md
+  - docs/KUJO_CAPABILITY_GAPS.md
+  - docs/MIGRATIONS.md
+  - docs/OPERATIONS.md
+  - docs/PRODUCTION_READINESS.md
+  - docs/RFC_MATRIX.md
+  - docs/SECURITY.md
+  - docs/TRACEABILITY.md
+  - eval.json
+  - evidence/INDEX.md
+  - specs/email-v1.spec.json
+  - src/main.kujo
+  - src/smtp_server.kujo
 - checklist_classification: checklist.tsv

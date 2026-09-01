@@ -1,4 +1,4 @@
-objective: "Implement and evidence a signed external open-relay challenge and receipt gate that is required by Doctor and live delivery readiness."
+objective: "Implement and evidence bounded concurrent STARTTLS inbound and authenticated-submission services with socket-derived per-IP admission and isolated durable worker state."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -21,8 +21,8 @@ eval_gates:
     command: "make check KUJO=../kujo/target/release/kujo"
     required: true
 
-  - id: signed_external_open_relay
-    command: "../kujo/target/release/kujo run tests/open_relay_receipt_test.kujo && KUJO_BIN=../kujo/target/release/kujo bash tests/open_relay_integration.sh"
+  - id: bounded_concurrent_smtp_services
+    command: "KUJO_BIN=../kujo/target/release/kujo bash tests/smtp_concurrent_service.sh"
     required: true
 
   - id: spec_validate

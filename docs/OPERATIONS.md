@@ -16,6 +16,27 @@ export KUJO_EMAIL_NOW=2026-08-31T00:00:00Z
 
 `dns verify` performs bounded MX/SPF/DKIM/DMARC/MTA-STS/TLS-RPT lookups and only promotes the stored gates when the required records match the configured host. `host check` performs mandatory hostname/certificate verification and only promotes TLS readiness after a TLS 1.2+ handshake with a certificate fingerprint. Doctor remains DNS_PENDING/SECURITY_FAILED/AUTH_INCOMPLETE while any required observation is missing. `queue deliver-fixture` is denied unless `KUJO_EMAIL_ALLOW_FIXTURE_DELIVERY=1` and the destination is loopback; it exists only for deterministic interoperability evidence. Live direct and relay workers remain disabled by default and require a fresh signed external open-relay receipt in addition to their other readiness gates.
 
+The bounded concurrent SMTP services are separately gated and still report
+`production_ready: false`. A bounded fixture run can collect per-connection
+results, while an unbounded supervised run must leave result collection off:
+
+```bash
+KUJO_EMAIL_ENABLE_SMTP_SERVICE=1 ./bin/kujo-email server smtp-inbound-service \
+  --host 127.0.0.1 --port 2525 --smtp-host mail.example.com \
+  --max-concurrency 32 --max-connections-per-ip 8 \
+  --max-connections-per-minute 60 --max-session-seconds 300 \
+  --certificate-path .email/tls/certificate.pem \
+  --private-key-path .email/tls/private-key.pem
+```
+
+Use `smtp-submission-service` for authenticated submission. `--max-connections
+0` runs until the external service supervisor stops the process;
+`--collect-results` is rejected for that unbounded mode. Each worker owns a
+SQLite/WAL connection, connection leases expire after the configured session
+ceiling, and socket-derived peer IPs drive active/rate admission. The current
+service has no graceful drain protocol, certificate reload, streamed DATA or
+live public-listener proof, so it must not be exposed as a production MTA.
+
 Provision an external relay probe key and issue a bounded challenge using plan/apply:
 
 ```bash

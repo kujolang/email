@@ -22,6 +22,13 @@ freshness columns. It resets all legacy relay-safe values once. Existing
 domains remain unsafe until a fresh exact-bound external receipt is verified;
 expired or missing evidence cannot satisfy Doctor or live delivery.
 
+Migration 22, `bounded-concurrent-smtp-services`, adds expiring active
+connection leases and retained one-hour admission observations keyed by
+service and socket-derived peer IP. Clean connections remove their leases;
+crashed workers leave only bounded leases that expire after the configured
+maximum session window. The migration does not enable a listener;
+`KUJO_EMAIL_ENABLE_SMTP_SERVICE=1` remains an explicit operator gate.
+
 Migration 18, `dmarc-aggregate-reports`, adds immutable tenant-bound report summaries and normalized per-source records. Raw XML is stored separately as mode-0600 evidence; ordinary list and ingestion receipts remain raw-content-free.
 
 Migration 19, `destination-reputation-signal-ledger`, adds immutable, deduplicated reputation facts keyed by tenant, sending domain, destination group and message kind. Delivery attempts, permanent DSNs, ARF complaints and DMARC failures from explicitly configured source IPs feed bounded observed-window evaluation without changing existing snapshot contracts.

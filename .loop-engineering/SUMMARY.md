@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_check, signed_external_open_relay, spec_validate, preserved_evidence, packwrite_validate, diff_check
+- passed: kujo_check, bounded_concurrent_smtp_services, spec_validate, preserved_evidence, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence a signed external open-relay challenge and receipt gate that is required by Doctor and live delivery readiness.
+- Loop engineering: Implement and evidence bounded concurrent STARTTLS inbound and authenticated-submission services with socket-derived per-IP admission and isolated durable worker state.
 
 ## Remaining
 

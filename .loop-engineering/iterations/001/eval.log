@@ -97,11 +97,10 @@ check passed: tests/open_relay_probe_result_test.kujo
 check passed: tools/open_relay_probe.kujo
 gate kujo_check: pass
 
-## gate: signed_external_open_relay
-$ ../kujo/target/release/kujo run tests/open_relay_receipt_test.kujo && KUJO_BIN=../kujo/target/release/kujo bash tests/open_relay_integration.sh
-open relay receipt tests: 8 passed
-open relay readiness integration tests: 44 passed
-gate signed_external_open_relay: pass
+## gate: bounded_concurrent_smtp_services
+$ KUJO_BIN=../kujo/target/release/kujo bash tests/smtp_concurrent_service.sh
+bounded concurrent SMTP service tests: 27 passed
+gate bounded_concurrent_smtp_services: pass
 
 ## gate: spec_validate
 $ KUJO_BIN=../kujo/target/release/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json

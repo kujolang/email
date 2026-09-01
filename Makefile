@@ -89,6 +89,7 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/dmarc_report_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/compressed_dmarc_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/open_relay_integration.sh
+	KUJO_BIN=$(KUJO) bash tests/smtp_concurrent_service.sh
 
 smoke:
 	KUJO_EMAIL_STATE_DIR=.email-test KUJO_EMAIL_NOW=2026-08-31T00:00:00Z $(KUJO) run src/main.kujo -- init example.com

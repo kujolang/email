@@ -318,3 +318,111 @@ export func smtp_server_run(db, config) {
     tcp_close(listener)
     return {"ok":true,"code":"SMTP_FIXTURE_SERVER_COMPLETE","mode":mode,"connections":connections,"production":false}
 }
+
+async func smtp_server_service_worker(listener, config, acceptor, local_domains, quota, worker_id) {
+    let worker_db := db_connect("sqlite",config["database_path"])
+    if type(worker_db) == "error" { return {"ok":false,"code":"SMTP_SERVICE_DATABASE_OPEN_FAILED","worker_id":worker_id,"handled":0,"connections":[]} }
+    db_query(worker_db,"PRAGMA journal_mode=WAL",[])
+    db_execute(worker_db,"PRAGMA foreign_keys=ON",[])
+    db_query(worker_db,"PRAGMA busy_timeout=5000",[])
+    mut handled := 0
+    mut accepted := 0
+    mut rejected := 0
+    mut connections := []
+    while quota == 0 || handled < quota {
+        let client := tcp_accept(listener)
+        if type(client) == "error" {
+            return {"ok":false,"code":"SMTP_ACCEPT_FAILED","worker_id":worker_id,"handled":handled,"accepted_messages":accepted,"connections":connections}
+        }
+        let now_epoch := to_int(now())
+        mut observed_at := config["now"]
+        if observed_at == "" { observed_at = format_date(now_epoch,"YYYY-MM-DDTHH:mm:ssZ") }
+        let info := tcp_info(client)
+        mut result := {"ok":false,"code":"SMTP_PEER_INFO_FAILED","accepted_messages":0,"peer_address":""}
+        if type(info) == "error" { tcp_close(client) }
+        else {
+            let service_id := config["mode"] + ":" + config["host"] + ":" + to_string(config["port"])
+            let peer_ip := get(info,"peer_ip","")
+            let peer_address := get(info,"peer_address","")
+            let lease_id := stable_id("smtp_connection",service_id + ":" + peer_address + ":" + to_string(now_epoch) + ":" + to_string(worker_id) + ":" + to_string(handled))
+            db_begin(worker_db)
+            db_execute(worker_db,"DELETE FROM smtp_connection_leases WHERE expires_at<=?",[now_epoch])
+            db_execute(worker_db,"DELETE FROM smtp_connection_events WHERE observed_epoch<?",[max(0,now_epoch - 3600)])
+            let active := db_query(worker_db,"SELECT COUNT(*) AS count FROM smtp_connection_leases WHERE service_id=? AND peer_ip=?",[service_id,peer_ip])[0]["count"]
+            let recent := db_query(worker_db,"SELECT COUNT(*) AS count FROM smtp_connection_events WHERE service_id=? AND peer_ip=? AND admitted=1 AND observed_epoch>?",[service_id,peer_ip,max(0,now_epoch - 60)])[0]["count"]
+            mut admission_code := "SMTP_CONNECTION_ADMITTED"
+            if peer_ip == "" { admission_code = "SMTP_PEER_IDENTITY_REQUIRED" }
+            else if active >= config["max_connections_per_ip"] { admission_code = "SMTP_CONNECTION_CONCURRENCY_LIMIT" }
+            else if recent >= config["max_connections_per_minute"] { admission_code = "SMTP_CONNECTION_RATE_LIMIT" }
+            let admitted := admission_code == "SMTP_CONNECTION_ADMITTED"
+            let event_id := stable_id("smtp_connection_event",lease_id + ":" + admission_code)
+            db_execute(worker_db,"INSERT INTO smtp_connection_events (id,service_id,peer_ip,peer_address,admitted,reason_code,observed_epoch) VALUES (?,?,?,?,?,?,?)",[event_id,service_id,peer_ip,peer_address,admitted,admission_code,now_epoch])
+            if admitted { db_execute(worker_db,"INSERT INTO smtp_connection_leases (id,service_id,peer_ip,peer_address,worker_id,started_at,expires_at) VALUES (?,?,?,?,?,?,?)",[lease_id,service_id,peer_ip,peer_address,to_string(worker_id),now_epoch,now_epoch + config["max_session_seconds"]]) }
+            db_commit(worker_db)
+            if admitted {
+                result = smtp_server_handle_connection(worker_db,config["state_dir"],client,acceptor,local_domains,config["smtp_host"],config["mode"],config["read_timeout_ms"],config["write_timeout_ms"],observed_at,now_epoch)
+                db_execute(worker_db,"DELETE FROM smtp_connection_leases WHERE id=?",[lease_id])
+            } else {
+                smtp_server_send(client,null,false,"421 4.7.0 " + admission_code + "\r\n")
+                tcp_close(client)
+                result = {"ok":false,"code":admission_code,"accepted_messages":0,"peer_address":peer_address}
+                rejected += 1
+            }
+        }
+        handled += 1
+        accepted += get(result,"accepted_messages",0)
+        if config["collect_results"] { connections = push(connections,result) }
+    }
+    return {"ok":true,"code":"SMTP_SERVICE_WORKER_COMPLETE","worker_id":worker_id,"handled":handled,"accepted_messages":accepted,"rejected_connections":rejected,"connections":connections}
+}
+
+export func smtp_server_run_service(db, config) {
+    let host := config["host"]
+    let port := config["port"]
+    let max_connections := config["max_connections"]
+    let max_concurrency := config["max_concurrency"]
+    let mode := config["mode"]
+    if (mode != "inbound" && mode != "submission") || host == "" || port < 1 || port > 65535 || max_connections < 0 || max_connections > 1000000 || max_concurrency < 1 || max_concurrency > 128 || config["max_connections_per_ip"] < 1 || config["max_connections_per_ip"] > 128 || config["max_connections_per_minute"] < 1 || config["max_connections_per_minute"] > 1000 || config["max_session_seconds"] < 1 || config["max_session_seconds"] > 3600 {
+        return {"ok":false,"code":"SMTP_SERVICE_CONFIG_INVALID"}
+    }
+    if max_connections == 0 && config["collect_results"] {
+        return {"ok":false,"code":"SMTP_SERVICE_UNBOUNDED_RESULTS_DENIED"}
+    }
+    let acceptor := tls_acceptor(config["certificate_path"],config["private_key_path"],{"min_version":"1.2"})
+    if type(acceptor) == "error" { return {"ok":false,"code":"SMTP_TLS_ACCEPTOR_INVALID"} }
+    let domains := db_query(db,"SELECT domain FROM domains ORDER BY domain",[])
+    mut local_domains := []
+    for row in domains { local_domains = push(local_domains,row["domain"]) }
+    if len(local_domains) == 0 { return {"ok":false,"code":"SMTP_LOCAL_DOMAIN_REQUIRED"} }
+    let listener := tcp_listen(host,port)
+    if type(listener) == "error" { return {"ok":false,"code":"SMTP_LISTENER_BIND_FAILED"} }
+    mut worker_count := max_concurrency
+    if max_connections > 0 && worker_count > max_connections { worker_count = max_connections }
+    mut workers := []
+    mut worker_index := 0
+    while worker_index < worker_count {
+        mut quota := 0
+        if max_connections > 0 {
+            quota = to_int(max_connections / worker_count)
+            if worker_index < max_connections % worker_count { quota += 1 }
+        }
+        workers = push(workers,smtp_server_service_worker(listener,config,acceptor,local_domains,quota,worker_index + 1))
+        worker_index += 1
+    }
+    let summaries := await promise_all(workers,worker_count)
+    tcp_close(listener)
+    mut connections := []
+    mut handled := 0
+    mut accepted := 0
+    mut rejected := 0
+    mut all_ok := true
+    for summary in summaries {
+        if summary["ok"] == false { all_ok = false }
+        handled += summary["handled"]
+        accepted += get(summary,"accepted_messages",0)
+        rejected += get(summary,"rejected_connections",0)
+        for connection in summary["connections"] { connections = push(connections,connection) }
+    }
+    if all_ok == false { return {"ok":false,"code":"SMTP_SERVICE_WORKER_FAILED","mode":mode,"handled_connections":handled,"accepted_messages":accepted,"rejected_connections":rejected,"workers":summaries,"connections":connections,"production_ready":false} }
+    return {"ok":true,"code":"SMTP_SERVICE_COMPLETE","mode":mode,"handled_connections":handled,"accepted_messages":accepted,"rejected_connections":rejected,"max_concurrency":worker_count,"limits":{"connections_per_ip":config["max_connections_per_ip"],"connections_per_minute":config["max_connections_per_minute"],"session_seconds":config["max_session_seconds"]},"workers":summaries,"connections":connections,"production_ready":false}
+}

@@ -31,7 +31,7 @@ CLI machine output uses `dev.kujolang.email.cli.v1`; HTTP responses use `dev.kuj
 
 The canonical ecosystem diagnostics namespace is `kujo doctor email`; current project-local `doctor` output implements its readiness model pending integration into the Kujo Doctor profile framework.
 
-The fixture-gated `server smtp-submission` profile provides real STARTTLS plus AUTH PLAIN/LOGIN interoperability on loopback. It authenticates the same scoped, revocable credentials as the HTTP API, requires `email:send:transactional`, binds the envelope sender to the credential tenant, applies suppression before queue insertion, and currently accepts one `text/plain` recipient per transaction. It remains a serial local evidence profile, not a public submission service.
+The fixture-gated `server smtp-submission` profile remains available for serial protocol fixtures. Explicitly enabled `server smtp-inbound-service` and `server smtp-submission-service` profiles use bounded concurrent Kujo workers, one SQLite/WAL connection per worker, socket-derived peer-IP admission, global concurrency ceilings, per-IP active/rate limits and expiring crash-safe connection leases. The submission service provides STARTTLS plus AUTH PLAIN/LOGIN, reuses scoped revocable credentials, binds the envelope sender to the tenant and applies suppression before queue insertion. Both services still report `production_ready: false`: DATA is memory-bounded rather than streamed, and certificate reload, pre-accept authentication/content stages, complete MIME/submission shapes and live public evidence remain incomplete.
 
 Open-relay readiness is fail closed. An operator pins a revocable external probe
 key, issues a one-hour `host relay-challenge`, runs

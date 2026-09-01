@@ -2,7 +2,7 @@ from src.core import canonical_domain, canonical_address, stable_id, address_dom
 from src.smtp import smtp_header_safe, smtp_message_headers, smtp_serialize_message, smtp_client_deliver, smtp_client_deliver_bound, smtp_client_deliver_relay
 from src.dkim import dkim_identifier_safe, dkim_domain_safe, dkim_public_key_value, dkim_dns_key_matches, dkim_sign
 from src.unsubscribe import unsubscribe_artifact, unsubscribe_request_validate
-from src.smtp_server import smtp_server_run
+from src.smtp_server import smtp_server_run, smtp_server_run_service
 from src.reputation import reputation_evaluate, warmup_evaluate, ip_pool_definition, ip_pool_select, delivery_guard
 from src.feedback import dsn_parse, arf_parse
 from src.credential_auth import credential_authenticate
@@ -78,8 +78,12 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS relay_probe_keys (probe_id TEXT PRIMARY KEY, public_key_pem TEXT NOT NULL, fingerprint TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, revoked_at TEXT, revoke_reason TEXT)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS open_relay_challenges (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL, probe_id TEXT NOT NULL, issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, idempotency_hash TEXT NOT NULL, challenge_json TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, used_at TEXT, UNIQUE(tenant_id,domain,idempotency_hash), FOREIGN KEY(probe_id) REFERENCES relay_probe_keys(probe_id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS open_relay_receipts (id TEXT PRIMARY KEY, challenge_id TEXT NOT NULL UNIQUE, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, probe_id TEXT NOT NULL, source_ip TEXT NOT NULL, observed_at INTEGER NOT NULL, valid_until INTEGER NOT NULL, evidence_ref TEXT NOT NULL, raw_path TEXT NOT NULL, receipt_json TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY(challenge_id) REFERENCES open_relay_challenges(id))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_connection_leases (id TEXT PRIMARY KEY, service_id TEXT NOT NULL, peer_ip TEXT NOT NULL, peer_address TEXT NOT NULL, worker_id TEXT NOT NULL, started_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_connection_events (id TEXT PRIMARY KEY, service_id TEXT NOT NULL, peer_ip TEXT NOT NULL, peer_address TEXT NOT NULL, admitted INTEGER NOT NULL, reason_code TEXT NOT NULL, observed_epoch INTEGER NOT NULL)", [])
     db_execute(db, "CREATE INDEX IF NOT EXISTS webhook_deliveries_due_idx ON webhook_deliveries(state,next_attempt_at,id)", [])
     db_execute(db, "CREATE INDEX IF NOT EXISTS reputation_signals_window_idx ON reputation_signals(tenant_id,domain,destination,message_kind,observed_epoch,signal_type)", [])
+    db_execute(db, "CREATE INDEX IF NOT EXISTS smtp_connection_leases_limit_idx ON smtp_connection_leases(service_id,peer_ip,expires_at)", [])
+    db_execute(db, "CREATE INDEX IF NOT EXISTS smtp_connection_events_rate_idx ON smtp_connection_events(service_id,peer_ip,admitted,observed_epoch)", [])
     let reputation_snapshot_columns := db_query(db, "PRAGMA table_info(reputation_snapshots)", [])
     mut has_reputation_source_key := false
     mut has_reputation_result_json := false
@@ -183,6 +187,7 @@ func open_db() {
         db_execute(db,"UPDATE domains SET open_relay_safe=0,open_relay_verified_at=0,open_relay_expires_at=0,open_relay_receipt_id=NULL",[])
         db_execute(db,"INSERT INTO schema_migrations (version,name,applied_at) VALUES (21,'signed-external-open-relay-readiness','1970-01-01T00:00:00Z')",[])
     }
+    db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (22,'bounded-concurrent-smtp-services','1970-01-01T00:00:00Z')",[])
     return db
 }
 
@@ -1936,19 +1941,29 @@ func api_trace_data(db, tenant, message_id) {
 }
 
 func cmd_server(db, argv) {
-    if len(argv) >= 2 && (argv[1] == "smtp-inbound" || argv[1] == "smtp-submission") {
+    if len(argv) >= 2 && (argv[1] == "smtp-inbound" || argv[1] == "smtp-submission" || argv[1] == "smtp-inbound-service" || argv[1] == "smtp-submission-service") {
         let server_command := argv[1]
-        let mode := replace(server_command,"smtp-","")
-        if env_or("KUJO_EMAIL_ALLOW_SMTP_FIXTURE","0") != "1" { emit(false,"server." + server_command,{"code":"SMTP_FIXTURE_SERVER_DENIED","production":false}); return }
+        let service_mode := ends_with(server_command,"-service")
+        let mode := replace(replace(server_command,"smtp-",""),"-service","")
+        if service_mode == false && env_or("KUJO_EMAIL_ALLOW_SMTP_FIXTURE","0") != "1" { emit(false,"server." + server_command,{"code":"SMTP_FIXTURE_SERVER_DENIED","production":false}); return }
+        if service_mode && env_or("KUJO_EMAIL_ENABLE_SMTP_SERVICE","0") != "1" { emit(false,"server." + server_command,{"code":"SMTP_SERVICE_DISABLED","production_ready":false}); return }
         let state_dir := env_or("KUJO_EMAIL_STATE_DIR",".email")
-        let result := smtp_server_run(db,{
+        mut max_connections_default := "1"
+        mut now_default := "1970-01-01T00:00:00Z"
+        if service_mode { max_connections_default = "0"; now_default = "" }
+        let config := {
             "mode":mode,
             "host":arg_value(argv,"--host","127.0.0.1"),"port":parse_int(arg_value(argv,"--port","0")),
-            "smtp_host":arg_value(argv,"--smtp-host","mail.localhost"),"max_connections":parse_int(arg_value(argv,"--max-connections","1")),
+            "smtp_host":arg_value(argv,"--smtp-host","mail.localhost"),"max_connections":parse_int(arg_value(argv,"--max-connections",max_connections_default)),
+            "max_concurrency":parse_int(arg_value(argv,"--max-concurrency","32")),"collect_results":has_arg(argv,"--collect-results"),
+            "max_connections_per_ip":parse_int(arg_value(argv,"--max-connections-per-ip","8")),"max_connections_per_minute":parse_int(arg_value(argv,"--max-connections-per-minute","60")),"max_session_seconds":parse_int(arg_value(argv,"--max-session-seconds","300")),
             "certificate_path":arg_value(argv,"--certificate-path",""),"private_key_path":arg_value(argv,"--private-key-path",""),
             "read_timeout_ms":parse_int(arg_value(argv,"--read-timeout-ms","30000")),"write_timeout_ms":parse_int(arg_value(argv,"--write-timeout-ms","30000")),
-            "state_dir":state_dir,"now":env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"),"now_epoch":to_int(now())
-        })
+            "state_dir":state_dir,"database_path":state_dir + "/email.db","now":env_or("KUJO_EMAIL_NOW",now_default),"now_epoch":to_int(now())
+        }
+        mut result := {"ok":false,"code":"SMTP_SERVER_MODE_INVALID"}
+        if service_mode { result = smtp_server_run_service(db,config) }
+        else { result = smtp_server_run(db,config) }
         emit(result["ok"],"server." + server_command,result); return
     }
     if len(argv) < 2 || argv[1] != "start" { emit(false,"server",{"code":"EMAIL_USAGE_SERVER_START_REQUIRED"}); return }
@@ -2088,7 +2103,7 @@ func cmd_server(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-tls-rpt|ingest-dmarc","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server smtp-inbound|smtp-submission (fixture only)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-tls-rpt|ingest-dmarc","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server smtp-inbound|smtp-submission (fixture only)","server smtp-inbound-service|smtp-submission-service (explicitly enabled, bounded concurrent)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
 }
 
 let argv := args()

@@ -12,7 +12,7 @@ from src.webhook import webhook_destination, webhook_event_types, webhook_delive
 from src.routing import delivery_route_plan, route_fallback_decision, route_delivery_outcome
 from src.relay import relay_definition, relay_credentials_load
 from src.dmarc_report import dmarc_aggregate_parse
-from src.compressed_report import compressed_xml_report_read
+from src.compressed_report import compressed_xml_report_read, compressed_xml_report_decode
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -1068,6 +1068,164 @@ func cmd_inbound(db, argv) {
     emit(false,"inbound",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND"})
 }
 
+func feedback_ingest_result(ok, status, data) {
+    return {"ok":ok,"status":status,"data":data}
+}
+
+func feedback_evidence_store(directory_name, artifact_hash, extension, artifact, failure_code) {
+    let evidence_dir := env_or("KUJO_EMAIL_STATE_DIR",".email") + "/evidence"
+    if path_exists(evidence_dir) && path_is_symlink(evidence_dir) { return {"ok":false,"code":failure_code} }
+    if path_exists(evidence_dir) == false { create_dir(evidence_dir) }
+    let report_dir := evidence_dir + "/" + directory_name
+    if path_exists(report_dir) && path_is_symlink(report_dir) { return {"ok":false,"code":failure_code} }
+    if path_exists(report_dir) == false { create_dir(report_dir) }
+    let artifact_path := report_dir + "/" + artifact_hash + extension
+    if path_exists(artifact_path) {
+        if path_is_symlink(artifact_path) || file_size(artifact_path) < 1 || file_size(artifact_path) > 4194304 { return {"ok":false,"code":failure_code} }
+        let metadata := io_file_metadata(artifact_path)
+        if type(metadata) == "error" || has_key(metadata,"mode") == false || metadata["mode"] != 384 { return {"ok":false,"code":failure_code} }
+        let existing := io_read_bytes(artifact_path,file_size(artifact_path))
+        if type(existing) == "error" || sha256(existing) != artifact_hash { return {"ok":false,"code":failure_code} }
+        return {"ok":true,"path":artifact_path,"existing":true}
+    }
+    let receipt := io_write_private_file(artifact_path,artifact,384)
+    if type(receipt) == "error" { return {"ok":false,"code":failure_code} }
+    return {"ok":true,"path":artifact_path,"existing":false}
+}
+
+func feedback_ingest_dmarc_decoded(db, tenant, decoded, at) {
+    if decoded["ok"] == false { return feedback_ingest_result(false,422,decoded) }
+    let parsed := dmarc_aggregate_parse(decoded["text"])
+    if parsed["ok"] == false { return feedback_ingest_result(false,422,parsed) }
+    let domains := db_query(db,"SELECT domain FROM domains WHERE tenant_id=? AND domain=?",[tenant,parsed["domain"]])
+    if len(domains) != 1 { return feedback_ingest_result(false,422,{"code":"EMAIL_DMARC_REPORT_DOMAIN_BINDING_INVALID","domain":parsed["domain"],"raw_included":false}) }
+    let existing := db_query(db,"SELECT id,raw_sha256,input_format,archive_entry,artifact_sha256,raw_evidence_ref FROM dmarc_reports WHERE id=?",[parsed["report_id"]])
+    mut report_summary := {"report_id":parsed["report_id"],"external_report_id":parsed["external_report_id"],"organization_name":parsed["organization_name"],"contact_email":parsed["contact_email"],"domain":parsed["domain"],"begin":parsed["begin"],"end":parsed["end"],"policy":parsed["policy"],"summary":parsed["summary"],"input_format":decoded["format"],"archive_entry":decoded["entry_name"],"normalized_xml_sha256":parsed["raw_sha256"],"artifact_sha256":decoded["artifact_sha256"],"raw_evidence_ref":decoded["artifact_evidence_ref"],"raw_content_included":false}
+    if len(existing) == 1 {
+        if existing[0]["raw_sha256"] != parsed["raw_sha256"] { return feedback_ingest_result(false,409,{"code":"EMAIL_DMARC_REPORT_IDENTITY_CONFLICT","report_id":parsed["report_id"],"raw_included":false}) }
+        report_summary["input_format"] := existing[0]["input_format"]
+        report_summary["archive_entry"] := existing[0]["archive_entry"]
+        report_summary["artifact_sha256"] := existing[0]["artifact_sha256"]
+        report_summary["raw_evidence_ref"] := existing[0]["raw_evidence_ref"]
+        return feedback_ingest_result(true,200,{"report":report_summary,"inserted":0,"records_inserted":0,"idempotent_replay":true,"raw_included":false,"evidence_ref":existing[0]["raw_evidence_ref"]})
+    }
+    mut artifact_extension := ".xml"
+    if decoded["format"] == "gzip" { artifact_extension = ".xml.gz" }
+    if decoded["format"] == "zip" { artifact_extension = ".zip" }
+    let stored := feedback_evidence_store("dmarc",decoded["artifact_sha256"],artifact_extension,decoded["artifact"],"EMAIL_DMARC_REPORT_EVIDENCE_WRITE_FAILED")
+    if stored["ok"] == false { return feedback_ingest_result(false,500,stored) }
+    mut records_inserted := 0
+    mut record_id := ""
+    db_begin(db)
+    db_execute(db,"INSERT INTO dmarc_reports (id,tenant_id,external_report_id,organization_name,contact_email,domain,begin_at,end_at,policy_json,summary_json,raw_sha256,artifact_sha256,input_format,archive_entry,raw_evidence_ref,raw_path,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",[parsed["report_id"],tenant,parsed["external_report_id"],parsed["organization_name"],parsed["contact_email"],parsed["domain"],parsed["begin"],parsed["end"],to_json(parsed["policy"]),to_json(parsed["summary"]),parsed["raw_sha256"],decoded["artifact_sha256"],decoded["format"],decoded["entry_name"],decoded["artifact_evidence_ref"],stored["path"],at])
+    for record in parsed["records"] {
+        record_id = stable_id("dmarc_record",parsed["report_id"] + ":" + to_string(record["index"]))
+        db_execute(db,"INSERT INTO dmarc_report_records (id,report_id,record_index,source_ip,source_scope,message_count,header_from,disposition,dkim_result,spf_result,normalized_json,raw_evidence_ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[record_id,parsed["report_id"],record["index"],record["source_ip"],record["source_scope"],record["count"],record["header_from"],record["disposition"],record["dkim"],record["spf"],to_json(record),decoded["artifact_evidence_ref"]])
+        if record["dkim"] == "fail" && record["spf"] == "fail" {
+            let owned_sources := db_query(db,"SELECT p.id FROM ip_pool_addresses a JOIN ip_pools p ON p.id=a.pool_id WHERE p.tenant_id=? AND p.state='ACTIVE' AND a.state='ACTIVE' AND a.address=? ORDER BY p.id",[tenant,record["source_ip"]])
+            if len(owned_sources) > 0 { reputation_signal_add(db,tenant,parsed["domain"],"all","all","auth_failures",record["count"],"dmarc_record",record_id,parsed["end"],"epoch:" + to_string(parsed["end"]),decoded["artifact_evidence_ref"]) }
+        }
+        records_inserted += 1
+    }
+    add_event(db,parsed["report_id"],tenant,"email.dmarc_report_received","EMAIL_DMARC_AGGREGATE_NORMALIZED",at)
+    db_commit(db)
+    return feedback_ingest_result(true,201,{"report":report_summary,"inserted":1,"records_inserted":records_inserted,"idempotent_replay":false,"raw_included":false,"evidence_ref":decoded["artifact_evidence_ref"]})
+}
+
+func feedback_ingest_tls_report(db, tenant, raw, at) {
+    let raw_hash := sha256(raw)
+    let evidence := "evidence:tls-rpt:" + raw_hash
+    let parsed := tls_report_parse(raw,tenant,evidence)
+    if parsed["ok"] == false { return feedback_ingest_result(false,422,parsed) }
+    let report := parsed["report"]
+    for policy in report["policies"] {
+        let domains := db_query(db,"SELECT domain FROM domains WHERE tenant_id=? AND domain=?",[tenant,policy["policy_domain"]])
+        if len(domains) != 1 { return feedback_ingest_result(false,422,{"code":"EMAIL_TLS_REPORT_DOMAIN_BINDING_INVALID","policy_domain":policy["policy_domain"]}) }
+    }
+    let existing := db_query(db,"SELECT id,raw_evidence_ref FROM tls_reports WHERE id=?",[report["report_id"]])
+    if len(existing) == 1 {
+        if existing[0]["raw_evidence_ref"] != evidence { return feedback_ingest_result(false,409,{"code":"EMAIL_TLS_REPORT_IDENTITY_CONFLICT","report_id":report["report_id"],"raw_included":false}) }
+        return feedback_ingest_result(true,200,{"report":report,"inserted":0,"failure_details_inserted":0,"idempotent_replay":true,"raw_included":false,"evidence_ref":evidence})
+    }
+    let stored := feedback_evidence_store("tls-rpt",raw_hash,".json",raw,"EMAIL_TLS_REPORT_EVIDENCE_WRITE_FAILED")
+    if stored["ok"] == false { return feedback_ingest_result(false,500,stored) }
+    mut failure_count := 0
+    db_begin(db)
+    db_execute(db,"INSERT INTO tls_reports (id,tenant_id,external_report_id,organization_name,contact_info,starts_at,ends_at,successful_sessions,failed_sessions,raw_evidence_ref,raw_path,parsed_json,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",[report["report_id"],tenant,report["external_report_id"],report["organization_name"],report["contact_info"],report["starts_at"],report["ends_at"],report["total_successful_session_count"],report["total_failed_session_count"],evidence,stored["path"],to_json(report),at])
+    for policy in report["policies"] {
+        for failure in policy["failure_details"] {
+            db_execute(db,"INSERT INTO tls_report_failures (id,report_id,policy_index,policy_type,policy_domain,result_type,raw_result_type,failed_sessions,normalized_json,raw_evidence_ref) VALUES (?,?,?,?,?,?,?,?,?,?)",[failure["failure_id"],report["report_id"],policy["policy_index"],policy["policy_type"],policy["policy_domain"],failure["result_type"],failure["raw_result_type"],failure["failed_session_count"],to_json(failure),evidence])
+            failure_count += 1
+        }
+    }
+    add_event(db,report["report_id"],tenant,"email.tls_report_received","EMAIL_TLS_REPORT_NORMALIZED",at)
+    db_commit(db)
+    return feedback_ingest_result(true,201,{"report":report,"inserted":1,"failure_details_inserted":failure_count,"idempotent_replay":false,"raw_included":false,"evidence_ref":evidence})
+}
+
+func feedback_ingest_dsn_report(db, tenant, raw, observed_epoch, at) {
+    let raw_hash := sha256(raw)
+    let evidence := "evidence:feedback:" + raw_hash
+    let parsed := dsn_parse(raw,tenant,evidence)
+    if parsed["ok"] == false { return feedback_ingest_result(false,422,parsed) }
+    for bounce in parsed["bounces"] {
+        let messages := db_query(db,"SELECT id,recipient FROM messages WHERE id=? AND tenant_id=?",[bounce["original_message_id"],tenant])
+        if len(messages) != 1 || messages[0]["recipient"] != bounce["recipient"] { return feedback_ingest_result(false,422,{"code":"EMAIL_FEEDBACK_MESSAGE_BINDING_INVALID","bounce_id":bounce["bounce_id"]}) }
+    }
+    let stored := feedback_evidence_store("feedback",raw_hash,".dsn",raw,"EMAIL_FEEDBACK_EVIDENCE_WRITE_FAILED")
+    if stored["ok"] == false { return feedback_ingest_result(false,500,stored) }
+    mut inserted := 0
+    mut suppressed := 0
+    db_begin(db)
+    for bounce in parsed["bounces"] {
+        let existing := db_query(db,"SELECT id FROM bounces WHERE id=?",[bounce["bounce_id"]])
+        if len(existing) == 0 {
+            db_execute(db,"INSERT INTO bounces (id,tenant_id,message_id,recipient,action,status,category,permanent,reason_code,suppression_action,raw_evidence_ref,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[bounce["bounce_id"],tenant,bounce["original_message_id"],bounce["recipient"],bounce["action"],bounce["status"],bounce["category"],bounce["permanent"],bounce["reason_code"],bounce["suppression_action"],evidence,at])
+            if bounce["permanent"] { reputation_signal_add_message(db,bounce["original_message_id"],"hard_bounces",1,"dsn_bounce",bounce["bounce_id"],observed_epoch,at,evidence) }
+            mut next_state := "DEFERRED"
+            mut event_type := "email.deferred"
+            if bounce["permanent"] { next_state = "BOUNCED"; event_type = "email.bounced" }
+            db_execute(db,"UPDATE messages SET state=? WHERE id=? AND tenant_id=?",[next_state,bounce["original_message_id"],tenant])
+            db_execute(db,"UPDATE queue SET state=?,lease_owner=NULL,lease_until=NULL WHERE message_id=?",[next_state,bounce["original_message_id"]])
+            add_event(db,bounce["original_message_id"],tenant,event_type,bounce["reason_code"],at)
+            if bounce["suppression_action"] == "suppress_recipient" {
+                db_execute(db,"INSERT OR REPLACE INTO suppressions (tenant_id,recipient,scope,reason,evidence_ref,created_at) VALUES (?,?,?,?,?,?)",[tenant,bounce["recipient"],"tenant","hard_bounce",evidence,at])
+                add_event(db,bounce["original_message_id"],tenant,"email.suppressed","EMAIL_SUPPRESSION_CREATED",at)
+                suppressed += 1
+            }
+            inserted += 1
+        }
+    }
+    db_commit(db)
+    mut status := 201
+    if inserted == 0 { status = 200 }
+    return feedback_ingest_result(true,status,{"report":parsed,"inserted":inserted,"suppressed":suppressed,"idempotent_replay":inserted == 0,"raw_included":false,"evidence_ref":evidence})
+}
+
+func feedback_ingest_arf_report(db, tenant, raw, observed_epoch, at) {
+    let raw_hash := sha256(raw)
+    let evidence := "evidence:feedback:" + raw_hash
+    let parsed := arf_parse(raw,tenant,evidence)
+    if parsed["ok"] == false { return feedback_ingest_result(false,422,parsed) }
+    let complaint := parsed["complaint"]
+    let messages := db_query(db,"SELECT id,recipient FROM messages WHERE id=? AND tenant_id=?",[complaint["original_message_id"],tenant])
+    if len(messages) != 1 || complaint["recipient_hash"] == "" || sha256(messages[0]["recipient"]) != complaint["recipient_hash"] { return feedback_ingest_result(false,422,{"code":"EMAIL_FEEDBACK_MESSAGE_BINDING_INVALID","complaint_id":complaint["complaint_id"]}) }
+    let stored := feedback_evidence_store("feedback",raw_hash,".arf",raw,"EMAIL_FEEDBACK_EVIDENCE_WRITE_FAILED")
+    if stored["ok"] == false { return feedback_ingest_result(false,500,stored) }
+    let existing := db_query(db,"SELECT id FROM complaints WHERE id=?",[complaint["complaint_id"]])
+    if len(existing) == 1 { return feedback_ingest_result(true,200,{"complaint":complaint,"inserted":0,"suppressed":0,"idempotent_replay":true,"recipient_address_included":false,"raw_included":false,"evidence_ref":evidence}) }
+    db_begin(db)
+    db_execute(db,"INSERT INTO complaints (id,tenant_id,message_id,source,feedback_type,recipient_hash,sending_domain,sender_ip,provider,raw_evidence_ref,suppression_action,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[complaint["complaint_id"],tenant,complaint["original_message_id"],complaint["source"],complaint["feedback_type"],complaint["recipient_hash"],complaint["sending_domain"],complaint["sender_ip"],complaint["provider"],evidence,complaint["suppression_action"],at])
+    reputation_signal_add_message(db,complaint["original_message_id"],"complaints",1,"arf_complaint",complaint["complaint_id"],observed_epoch,at,evidence)
+    db_execute(db,"INSERT OR REPLACE INTO suppressions (tenant_id,recipient,scope,reason,evidence_ref,created_at) VALUES (?,?,?,?,?,?)",[tenant,messages[0]["recipient"],"tenant","complaint",evidence,at])
+    db_execute(db,"UPDATE messages SET state='SUPPRESSED' WHERE id=? AND tenant_id=?",[complaint["original_message_id"],tenant])
+    db_execute(db,"UPDATE queue SET state='SUPPRESSED',lease_owner=NULL,lease_until=NULL WHERE message_id=?",[complaint["original_message_id"]])
+    add_event(db,complaint["original_message_id"],tenant,"email.complained","EMAIL_COMPLAINT_RECEIVED",at)
+    add_event(db,complaint["original_message_id"],tenant,"email.suppressed","EMAIL_SUPPRESSION_CREATED",at)
+    db_commit(db)
+    return feedback_ingest_result(true,201,{"complaint":complaint,"inserted":1,"suppressed":1,"idempotent_replay":false,"recipient_address_included":false,"raw_included":false,"evidence_ref":evidence})
+}
+
 func cmd_feedback(db, argv) {
     let tenant_arg := arg_value(argv,"--tenant","default")
     let observed_epoch := parse_int(arg_value(argv,"--observed-epoch",env_or("KUJO_EMAIL_NOW_EPOCH","0")))
@@ -1083,147 +1241,27 @@ func cmd_feedback(db, argv) {
     if len(argv) >= 2 && argv[1] == "ingest-dmarc" {
         let path := arg_value(argv,"--file","")
         if path == "" { emit(false,"feedback.ingest-dmarc",{"code":"EMAIL_FEEDBACK_FILE_REQUIRED"}); return }
-        let decoded := compressed_xml_report_read(path)
-        if decoded["ok"] == false { emit(false,"feedback.ingest-dmarc",decoded); return }
-        let raw := decoded["text"]
-        let parsed := dmarc_aggregate_parse(raw)
-        if parsed["ok"] == false { emit(false,"feedback.ingest-dmarc",parsed); return }
-        let domains := db_query(db,"SELECT domain FROM domains WHERE tenant_id=? AND domain=?",[tenant_arg,parsed["domain"]])
-        if len(domains) != 1 { emit(false,"feedback.ingest-dmarc",{"code":"EMAIL_DMARC_REPORT_DOMAIN_BINDING_INVALID","domain":parsed["domain"],"raw_included":false}); return }
-        let existing := db_query(db,"SELECT id,raw_sha256,input_format,archive_entry,artifact_sha256,raw_evidence_ref FROM dmarc_reports WHERE id=?",[parsed["report_id"]])
-        mut report_summary := {"report_id":parsed["report_id"],"external_report_id":parsed["external_report_id"],"organization_name":parsed["organization_name"],"contact_email":parsed["contact_email"],"domain":parsed["domain"],"begin":parsed["begin"],"end":parsed["end"],"policy":parsed["policy"],"summary":parsed["summary"],"input_format":decoded["format"],"archive_entry":decoded["entry_name"],"normalized_xml_sha256":parsed["raw_sha256"],"artifact_sha256":decoded["artifact_sha256"],"raw_evidence_ref":decoded["artifact_evidence_ref"],"raw_content_included":false}
-        if len(existing) == 1 {
-            if existing[0]["raw_sha256"] != parsed["raw_sha256"] { emit(false,"feedback.ingest-dmarc",{"code":"EMAIL_DMARC_REPORT_IDENTITY_CONFLICT","report_id":parsed["report_id"],"raw_included":false}); return }
-            report_summary["input_format"] := existing[0]["input_format"]
-            report_summary["archive_entry"] := existing[0]["archive_entry"]
-            report_summary["artifact_sha256"] := existing[0]["artifact_sha256"]
-            report_summary["raw_evidence_ref"] := existing[0]["raw_evidence_ref"]
-            emit(true,"feedback.ingest-dmarc",{"report":report_summary,"inserted":0,"records_inserted":0,"idempotent_replay":true,"raw_included":false,"evidence_ref":existing[0]["raw_evidence_ref"]}); return
-        }
-        let evidence_dir := env_or("KUJO_EMAIL_STATE_DIR",".email") + "/evidence"
-        if path_exists(evidence_dir) == false { create_dir(evidence_dir) }
-        let dmarc_evidence_dir := evidence_dir + "/dmarc"
-        if path_exists(dmarc_evidence_dir) == false { create_dir(dmarc_evidence_dir) }
-        mut artifact_extension := ".xml"
-        if decoded["format"] == "gzip" { artifact_extension = ".xml.gz" }
-        if decoded["format"] == "zip" { artifact_extension = ".zip" }
-        let raw_path := dmarc_evidence_dir + "/" + decoded["artifact_sha256"] + artifact_extension
-        let receipt := io_write_private_file(raw_path,decoded["artifact"],384)
-        if type(receipt) == "error" { emit(false,"feedback.ingest-dmarc",{"code":"EMAIL_DMARC_REPORT_EVIDENCE_WRITE_FAILED"}); return }
-        let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
-        mut records_inserted := 0
-        mut record_id := ""
-        db_begin(db)
-        db_execute(db,"INSERT INTO dmarc_reports (id,tenant_id,external_report_id,organization_name,contact_email,domain,begin_at,end_at,policy_json,summary_json,raw_sha256,artifact_sha256,input_format,archive_entry,raw_evidence_ref,raw_path,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",[parsed["report_id"],tenant_arg,parsed["external_report_id"],parsed["organization_name"],parsed["contact_email"],parsed["domain"],parsed["begin"],parsed["end"],to_json(parsed["policy"]),to_json(parsed["summary"]),parsed["raw_sha256"],decoded["artifact_sha256"],decoded["format"],decoded["entry_name"],decoded["artifact_evidence_ref"],raw_path,at])
-        for record in parsed["records"] {
-            record_id = stable_id("dmarc_record",parsed["report_id"] + ":" + to_string(record["index"]))
-            db_execute(db,"INSERT INTO dmarc_report_records (id,report_id,record_index,source_ip,source_scope,message_count,header_from,disposition,dkim_result,spf_result,normalized_json,raw_evidence_ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[record_id,parsed["report_id"],record["index"],record["source_ip"],record["source_scope"],record["count"],record["header_from"],record["disposition"],record["dkim"],record["spf"],to_json(record),decoded["artifact_evidence_ref"]])
-            if record["dkim"] == "fail" && record["spf"] == "fail" {
-                let owned_sources := db_query(db,"SELECT p.id FROM ip_pool_addresses a JOIN ip_pools p ON p.id=a.pool_id WHERE p.tenant_id=? AND p.state='ACTIVE' AND a.state='ACTIVE' AND a.address=? ORDER BY p.id",[tenant_arg,record["source_ip"]])
-                if len(owned_sources) > 0 { reputation_signal_add(db,tenant_arg,parsed["domain"],"all","all","auth_failures",record["count"],"dmarc_record",record_id,parsed["end"],"epoch:" + to_string(parsed["end"]),decoded["artifact_evidence_ref"]) }
-            }
-            records_inserted += 1
-        }
-        add_event(db,parsed["report_id"],tenant_arg,"email.dmarc_report_received","EMAIL_DMARC_AGGREGATE_NORMALIZED",at)
-        db_commit(db)
-        emit(true,"feedback.ingest-dmarc",{"report":report_summary,"inserted":1,"records_inserted":records_inserted,"idempotent_replay":false,"raw_included":false,"evidence_ref":decoded["artifact_evidence_ref"]}); return
+        let result := feedback_ingest_dmarc_decoded(db,tenant_arg,compressed_xml_report_read(path),env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
+        emit(result["ok"],"feedback.ingest-dmarc",result["data"]); return
     }
     if len(argv) >= 2 && argv[1] == "ingest-tls-rpt" {
         let path := arg_value(argv,"--file","")
         if path == "" { emit(false,"feedback.ingest-tls-rpt",{"code":"EMAIL_FEEDBACK_FILE_REQUIRED"}); return }
+        if path_exists(path) == false || path_is_symlink(path) || file_size(path) < 1 || file_size(path) > 4194304 { emit(false,"feedback.ingest-tls-rpt",{"code":"EMAIL_FEEDBACK_FILE_UNSAFE"}); return }
         let raw := read_file(path)
         if type(raw) == "error" { emit(false,"feedback.ingest-tls-rpt",{"code":"EMAIL_FEEDBACK_FILE_UNREADABLE"}); return }
-        let raw_hash := sha256(raw)
-        let evidence := "evidence:tls-rpt:" + raw_hash
-        let parsed := tls_report_parse(raw,tenant_arg,evidence)
-        if parsed["ok"] == false { emit(false,"feedback.ingest-tls-rpt",parsed); return }
-        let report := parsed["report"]
-        for policy in report["policies"] {
-            let domains := db_query(db,"SELECT domain FROM domains WHERE tenant_id=? AND domain=?",[tenant_arg,policy["policy_domain"]])
-            if len(domains) != 1 { emit(false,"feedback.ingest-tls-rpt",{"code":"EMAIL_TLS_REPORT_DOMAIN_BINDING_INVALID","policy_domain":policy["policy_domain"]}); return }
-        }
-        let existing := db_query(db,"SELECT id,raw_evidence_ref FROM tls_reports WHERE id=?",[report["report_id"]])
-        if len(existing) == 1 {
-            if existing[0]["raw_evidence_ref"] != evidence { emit(false,"feedback.ingest-tls-rpt",{"code":"EMAIL_TLS_REPORT_IDENTITY_CONFLICT","report_id":report["report_id"],"raw_included":false}); return }
-            emit(true,"feedback.ingest-tls-rpt",{"report":report,"inserted":0,"failure_details_inserted":0,"idempotent_replay":true,"raw_included":false,"evidence_ref":evidence}); return
-        }
-        let evidence_dir := env_or("KUJO_EMAIL_STATE_DIR",".email") + "/evidence"
-        if path_exists(evidence_dir) == false { create_dir(evidence_dir) }
-        let tls_evidence_dir := evidence_dir + "/tls-rpt"
-        if path_exists(tls_evidence_dir) == false { create_dir(tls_evidence_dir) }
-        let raw_path := tls_evidence_dir + "/" + raw_hash + ".json"
-        let receipt := io_write_private_file(raw_path,raw,384)
-        if type(receipt) == "error" { emit(false,"feedback.ingest-tls-rpt",{"code":"EMAIL_TLS_REPORT_EVIDENCE_WRITE_FAILED"}); return }
-        let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
-        mut failure_count := 0
-        db_begin(db)
-        db_execute(db,"INSERT INTO tls_reports (id,tenant_id,external_report_id,organization_name,contact_info,starts_at,ends_at,successful_sessions,failed_sessions,raw_evidence_ref,raw_path,parsed_json,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",[report["report_id"],tenant_arg,report["external_report_id"],report["organization_name"],report["contact_info"],report["starts_at"],report["ends_at"],report["total_successful_session_count"],report["total_failed_session_count"],evidence,raw_path,to_json(report),at])
-        for policy in report["policies"] {
-            for failure in policy["failure_details"] {
-                db_execute(db,"INSERT INTO tls_report_failures (id,report_id,policy_index,policy_type,policy_domain,result_type,raw_result_type,failed_sessions,normalized_json,raw_evidence_ref) VALUES (?,?,?,?,?,?,?,?,?,?)",[failure["failure_id"],report["report_id"],policy["policy_index"],policy["policy_type"],policy["policy_domain"],failure["result_type"],failure["raw_result_type"],failure["failed_session_count"],to_json(failure),evidence])
-                failure_count += 1
-            }
-        }
-        add_event(db,report["report_id"],tenant_arg,"email.tls_report_received","EMAIL_TLS_REPORT_NORMALIZED",at)
-        db_commit(db)
-        emit(true,"feedback.ingest-tls-rpt",{"report":report,"inserted":1,"failure_details_inserted":failure_count,"idempotent_replay":false,"raw_included":false,"evidence_ref":evidence}); return
+        let result := feedback_ingest_tls_report(db,tenant_arg,raw,env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
+        emit(result["ok"],"feedback.ingest-tls-rpt",result["data"]); return
     }
     if len(argv) >= 2 && (argv[1] == "ingest-dsn" || argv[1] == "ingest-arf") {
         let path := arg_value(argv,"--file","")
         if path == "" { emit(false,"feedback." + argv[1],{"code":"EMAIL_FEEDBACK_FILE_REQUIRED"}); return }
+        if path_exists(path) == false || path_is_symlink(path) || file_size(path) < 1 || file_size(path) > 4194304 { emit(false,"feedback." + argv[1],{"code":"EMAIL_FEEDBACK_FILE_UNSAFE"}); return }
         let raw := read_file(path)
         if type(raw) == "error" { emit(false,"feedback." + argv[1],{"code":"EMAIL_FEEDBACK_FILE_UNREADABLE"}); return }
-        let evidence := "evidence:feedback:" + sha256(raw)
-        let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
-        if argv[1] == "ingest-dsn" {
-            let parsed := dsn_parse(raw,tenant_arg,evidence)
-            if parsed["ok"] == false { emit(false,"feedback.ingest-dsn",parsed); return }
-            for bounce in parsed["bounces"] {
-                let messages := db_query(db,"SELECT id,recipient FROM messages WHERE id=? AND tenant_id=?",[bounce["original_message_id"],tenant_arg])
-                if len(messages) != 1 || messages[0]["recipient"] != bounce["recipient"] { emit(false,"feedback.ingest-dsn",{"code":"EMAIL_FEEDBACK_MESSAGE_BINDING_INVALID","bounce_id":bounce["bounce_id"]}); return }
-            }
-            mut inserted := 0
-            mut suppressed := 0
-            db_begin(db)
-            for bounce in parsed["bounces"] {
-                let existing := db_query(db,"SELECT id FROM bounces WHERE id=?",[bounce["bounce_id"]])
-                if len(existing) == 0 {
-                    db_execute(db,"INSERT INTO bounces (id,tenant_id,message_id,recipient,action,status,category,permanent,reason_code,suppression_action,raw_evidence_ref,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[bounce["bounce_id"],tenant_arg,bounce["original_message_id"],bounce["recipient"],bounce["action"],bounce["status"],bounce["category"],bounce["permanent"],bounce["reason_code"],bounce["suppression_action"],evidence,at])
-                    if bounce["permanent"] { reputation_signal_add_message(db,bounce["original_message_id"],"hard_bounces",1,"dsn_bounce",bounce["bounce_id"],observed_epoch,at,evidence) }
-                    mut next_state := "DEFERRED"
-                    mut event_type := "email.deferred"
-                    if bounce["permanent"] { next_state = "BOUNCED"; event_type = "email.bounced" }
-                    db_execute(db,"UPDATE messages SET state=? WHERE id=? AND tenant_id=?",[next_state,bounce["original_message_id"],tenant_arg])
-                    db_execute(db,"UPDATE queue SET state=?,lease_owner=NULL,lease_until=NULL WHERE message_id=?",[next_state,bounce["original_message_id"]])
-                    add_event(db,bounce["original_message_id"],tenant_arg,event_type,bounce["reason_code"],at)
-                    if bounce["suppression_action"] == "suppress_recipient" {
-                        db_execute(db,"INSERT OR REPLACE INTO suppressions (tenant_id,recipient,scope,reason,evidence_ref,created_at) VALUES (?,?,?,?,?,?)",[tenant_arg,bounce["recipient"],"tenant","hard_bounce",evidence,at])
-                        add_event(db,bounce["original_message_id"],tenant_arg,"email.suppressed","EMAIL_SUPPRESSION_CREATED",at)
-                        suppressed += 1
-                    }
-                    inserted += 1
-                }
-            }
-            db_commit(db)
-            emit(true,"feedback.ingest-dsn",{"report":parsed,"inserted":inserted,"suppressed":suppressed,"idempotent_replay":inserted == 0,"evidence_ref":evidence}); return
-        }
-        let parsed := arf_parse(raw,tenant_arg,evidence)
-        if parsed["ok"] == false { emit(false,"feedback.ingest-arf",parsed); return }
-        let complaint := parsed["complaint"]
-        let messages := db_query(db,"SELECT id,recipient FROM messages WHERE id=? AND tenant_id=?",[complaint["original_message_id"],tenant_arg])
-        if len(messages) != 1 || complaint["recipient_hash"] == "" || sha256(messages[0]["recipient"]) != complaint["recipient_hash"] { emit(false,"feedback.ingest-arf",{"code":"EMAIL_FEEDBACK_MESSAGE_BINDING_INVALID","complaint_id":complaint["complaint_id"]}); return }
-        let existing := db_query(db,"SELECT id FROM complaints WHERE id=?",[complaint["complaint_id"]])
-        if len(existing) == 1 { emit(true,"feedback.ingest-arf",{"complaint":complaint,"inserted":0,"suppressed":0,"idempotent_replay":true,"recipient_address_included":false,"evidence_ref":evidence}); return }
-        db_begin(db)
-        db_execute(db,"INSERT INTO complaints (id,tenant_id,message_id,source,feedback_type,recipient_hash,sending_domain,sender_ip,provider,raw_evidence_ref,suppression_action,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[complaint["complaint_id"],tenant_arg,complaint["original_message_id"],complaint["source"],complaint["feedback_type"],complaint["recipient_hash"],complaint["sending_domain"],complaint["sender_ip"],complaint["provider"],evidence,complaint["suppression_action"],at])
-        reputation_signal_add_message(db,complaint["original_message_id"],"complaints",1,"arf_complaint",complaint["complaint_id"],observed_epoch,at,evidence)
-        db_execute(db,"INSERT OR REPLACE INTO suppressions (tenant_id,recipient,scope,reason,evidence_ref,created_at) VALUES (?,?,?,?,?,?)",[tenant_arg,messages[0]["recipient"],"tenant","complaint",evidence,at])
-        db_execute(db,"UPDATE messages SET state='SUPPRESSED' WHERE id=? AND tenant_id=?",[complaint["original_message_id"],tenant_arg])
-        db_execute(db,"UPDATE queue SET state='SUPPRESSED',lease_owner=NULL,lease_until=NULL WHERE message_id=?",[complaint["original_message_id"]])
-        add_event(db,complaint["original_message_id"],tenant_arg,"email.complained","EMAIL_COMPLAINT_RECEIVED",at)
-        add_event(db,complaint["original_message_id"],tenant_arg,"email.suppressed","EMAIL_SUPPRESSION_CREATED",at)
-        db_commit(db)
-        emit(true,"feedback.ingest-arf",{"complaint":complaint,"inserted":1,"suppressed":1,"idempotent_replay":false,"recipient_address_included":false,"evidence_ref":evidence}); return
+        mut result := feedback_ingest_dsn_report(db,tenant_arg,raw,observed_epoch,env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
+        if argv[1] == "ingest-arf" { result = feedback_ingest_arf_report(db,tenant_arg,raw,observed_epoch,env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")) }
+        emit(result["ok"],"feedback." + argv[1],result["data"]); return
     }
     if len(argv) < 3 { emit(false,"feedback",{"code":"EMAIL_USAGE_FEEDBACK_REQUIRED"}); return }
     let feedback_type := argv[1]
@@ -1367,7 +1405,7 @@ func credential_scope_allowed(scope) {
     let allowed := [
         "email:send:transactional","email:send:marketing","email:message:read-own","email:domain:read",
         "email:reputation:read","email:ip-pool:read","email:ip-pool:write","email:queue:read","email:suppression:check","email:suppression:remove",
-        "email:dns:read","email:dns:write","email:key:rotate","email:doctor:read","email:tenant:admin"
+        "email:dns:read","email:dns:write","email:key:rotate","email:doctor:read","email:feedback:ingest","email:tenant:admin"
     ]
     return contains(allowed,scope)
 }
@@ -1684,6 +1722,38 @@ func api_parse_json(body) {
     except error { return {"ok":false,"code":"EMAIL_REQUEST_JSON_INVALID"} }
 }
 
+func api_feedback_artifact(payload, report_type) {
+    if type(payload) != "dict" || api_object_keys_allowed(payload,["artifact_base64","format","observed_epoch"]) == false { return {"ok":false,"status":422,"code":"EMAIL_FEEDBACK_INPUT_INVALID"} }
+    if has_key(payload,"artifact_base64") == false || has_key(payload,"format") == false || type(payload["artifact_base64"]) != "string" || type(payload["format"]) != "string" { return {"ok":false,"status":422,"code":"EMAIL_FEEDBACK_INPUT_INVALID"} }
+    let encoded := payload["artifact_base64"]
+    let format := to_lower(payload["format"])
+    if encoded == "" || len(encoded) > 5592408 { return {"ok":false,"status":413,"code":"EMAIL_FEEDBACK_ARTIFACT_LIMIT"} }
+    if (report_type == "dsn" || report_type == "arf") && format != "text" { return {"ok":false,"status":422,"code":"EMAIL_FEEDBACK_FORMAT_INVALID"} }
+    if report_type == "tls-rpt" && format != "json" { return {"ok":false,"status":422,"code":"EMAIL_FEEDBACK_FORMAT_INVALID"} }
+    if report_type == "dmarc" && format != "xml" && format != "gzip" && format != "zip" { return {"ok":false,"status":422,"code":"EMAIL_FEEDBACK_FORMAT_INVALID"} }
+    if report_type != "dsn" && report_type != "arf" && report_type != "tls-rpt" && report_type != "dmarc" { return {"ok":false,"status":404,"code":"EMAIL_FEEDBACK_TYPE_INVALID"} }
+    mut artifact := null
+    try { artifact = decode_base64(encoded) }
+    except error { return {"ok":false,"status":422,"code":"EMAIL_FEEDBACK_BASE64_INVALID"} }
+    if type(artifact) != "bytes" || encode_base64(artifact) != encoded { return {"ok":false,"status":422,"code":"EMAIL_FEEDBACK_BASE64_INVALID"} }
+    mut input_bytes := (len(encoded) / 4) * 3
+    if ends_with(encoded,"==") { input_bytes -= 2 }
+    else if ends_with(encoded,"=") { input_bytes -= 1 }
+    if input_bytes < 1 || input_bytes > 4194304 { return {"ok":false,"status":413,"code":"EMAIL_FEEDBACK_ARTIFACT_LIMIT"} }
+    mut observed_epoch := parse_int(env_or("KUJO_EMAIL_NOW_EPOCH","0"))
+    if has_key(payload,"observed_epoch") {
+        if type(payload["observed_epoch"]) != "int" { return {"ok":false,"status":422,"code":"EMAIL_FEEDBACK_OBSERVED_EPOCH_INVALID"} }
+        observed_epoch = payload["observed_epoch"]
+    }
+    if observed_epoch < 0 { return {"ok":false,"status":422,"code":"EMAIL_FEEDBACK_OBSERVED_EPOCH_INVALID"} }
+    mut raw := ""
+    if report_type != "dmarc" {
+        try { raw = decode_base64_utf8(encoded) }
+        except error { return {"ok":false,"status":422,"code":"EMAIL_FEEDBACK_UTF8_INVALID"} }
+    }
+    return {"ok":true,"artifact":artifact,"raw":raw,"format":format,"observed_epoch":observed_epoch,"input_bytes":input_bytes}
+}
+
 func api_object_keys_allowed(value, allowed) {
     for key in keys(value) {
         if contains(allowed,key) == false { return false }
@@ -1777,6 +1847,25 @@ func cmd_server(db, argv) {
         if auth["ok"] == false { return api_json_response(auth["status"],"api.messages.trace",false,auth,request_id) }
         let result := api_trace_data(db,auth["tenant_id"],req["params"]["message_id"])
         return api_json_response(result["status"],"api.messages.trace",result["ok"],result["data"],request_id)
+    })
+    server = server.route("POST","/v1/feedback/:report_type",func(req) {
+        let request_id := api_request_id(req)
+        let report_type := to_lower(req["params"]["report_type"])
+        let auth := api_authenticate(db,req,"email:feedback:ingest",to_int(now()))
+        if auth["ok"] == false { return api_json_response(auth["status"],"api.feedback.ingest",false,auth,request_id) }
+        let content_type := to_lower(api_request_header(req,"Content-Type"))
+        if starts_with(content_type,"application/json") == false { return api_json_response(415,"api.feedback.ingest",false,{"code":"EMAIL_REQUEST_CONTENT_TYPE_REQUIRED"},request_id) }
+        let parsed := api_parse_json(req["body"])
+        if parsed["ok"] == false { return api_json_response(400,"api.feedback.ingest",false,{"code":parsed["code"]},request_id) }
+        let artifact := api_feedback_artifact(parsed["value"],report_type)
+        if artifact["ok"] == false { return api_json_response(artifact["status"],"api.feedback.ingest",false,artifact,request_id) }
+        let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+        mut result := feedback_ingest_result(false,404,{"code":"EMAIL_FEEDBACK_TYPE_INVALID"})
+        if report_type == "dsn" { result = feedback_ingest_dsn_report(db,auth["tenant_id"],artifact["raw"],artifact["observed_epoch"],at) }
+        else if report_type == "arf" { result = feedback_ingest_arf_report(db,auth["tenant_id"],artifact["raw"],artifact["observed_epoch"],at) }
+        else if report_type == "tls-rpt" { result = feedback_ingest_tls_report(db,auth["tenant_id"],artifact["raw"],at) }
+        else if report_type == "dmarc" { result = feedback_ingest_dmarc_decoded(db,auth["tenant_id"],compressed_xml_report_decode(artifact["artifact"],artifact["format"]),at) }
+        return api_json_response(result["status"],"api.feedback.ingest",result["ok"],result["data"],request_id)
     })
     server = server.route("POST","/v1/suppressions/check",func(req) {
         let request_id := api_request_id(req)

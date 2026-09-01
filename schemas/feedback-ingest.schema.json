@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/feedback-ingest.schema.json",
+  "title": "Kujo Email authenticated feedback artifact request",
+  "type": "object",
+  "required": ["artifact_base64", "format"],
+  "properties": {
+    "artifact_base64": {
+      "type": "string",
+      "minLength": 4,
+      "maxLength": 5592408,
+      "pattern": "^[A-Za-z0-9+/]*={0,2}$",
+      "contentEncoding": "base64"
+    },
+    "format": {"enum": ["text", "json", "xml", "gzip", "zip"]},
+    "observed_epoch": {"type": "integer", "minimum": 0}
+  },
+  "additionalProperties": false
+}

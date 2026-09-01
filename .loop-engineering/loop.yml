@@ -1,4 +1,4 @@
-objective: "Implement and evidence bounded gzip and exact-single-file ZIP DMARC aggregate ingestion with strict expansion, entry, UTF-8, tenant and private-evidence controls."
+objective: "Implement and evidence canonical authenticated tenant-bound bounded feedback ingestion for DSN, ARF, TLS-RPT and DMARC through the HTTP control plane."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -21,8 +21,12 @@ eval_gates:
     command: "make check KUJO=../kujo/target/release/kujo"
     required: true
 
-  - id: compressed_dmarc_reports
-    command: "../kujo/target/release/kujo run tests/dmarc_report_test.kujo && KUJO_BIN=../kujo/target/release/kujo bash tests/dmarc_report_integration.sh && KUJO_BIN=../kujo/target/release/kujo bash tests/compressed_dmarc_integration.sh"
+  - id: authenticated_feedback_api
+    command: "KUJO_BIN=../kujo/target/release/kujo bash tests/feedback_api_integration.sh && KUJO_BIN=../kujo/target/release/kujo bash tests/api_integration.sh && KUJO_BIN=../kujo/target/release/kujo bash tests/integration.sh"
+    required: true
+
+  - id: preserved_evidence
+    command: "python3 -c 'import json; e=json.load(open(\".eval-results/summary.json\")); m=json.load(open(\".muzzle/reports/verify-1788292279604-8b3dd8f512454a8d84637154ea930d74.json\")); assert e[\"status\"] == \"PASS\" and e[\"passed\"] == 56 and e[\"total\"] == 56 and m[\"status\"] == \"success\"'"
     required: true
 
   - id: packwrite_validate

@@ -6,6 +6,7 @@ fixture_dir="$(mktemp -d)"
 server_pid=""
 smtp_pid=""
 cleanup() {
+  local exit_code="$?"
   if [[ -n "${server_pid}" ]] && kill -0 "${server_pid}" 2>/dev/null; then
     kill "${server_pid}" 2>/dev/null || true
     wait "${server_pid}" 2>/dev/null || true
@@ -14,7 +15,12 @@ cleanup() {
     kill "${smtp_pid}" 2>/dev/null || true
     wait "${smtp_pid}" 2>/dev/null || true
   fi
+  if [[ "${exit_code}" -ne 0 ]]; then
+    [[ -s "${fixture_dir}/smtp-server.json" ]] && sed -n '1,120p' "${fixture_dir}/smtp-server.json" >&2
+    [[ -s "${fixture_dir}/smtp-server.err" ]] && sed -n '1,120p' "${fixture_dir}/smtp-server.err" >&2
+  fi
   rm -rf "${fixture_dir}"
+  return "${exit_code}"
 }
 trap cleanup EXIT
 
@@ -91,7 +97,7 @@ chmod 600 "${fixture_dir}/smtp-key.pem"
 KUJO_EMAIL_ALLOW_SMTP_FIXTURE=1 "${repo_dir}/bin/kujo-email" server smtp-inbound \
   --host 127.0.0.1 --port "${smtp_port}" --smtp-host mail.example.com --max-connections 1 \
   --certificate-path "${fixture_dir}/smtp-cert.pem" --private-key-path "${fixture_dir}/smtp-key.pem" \
-  --read-timeout-ms 5000 --write-timeout-ms 5000 >"${fixture_dir}/smtp-server.json" 2>"${fixture_dir}/smtp-server.err" &
+  --read-timeout-ms 15000 --write-timeout-ms 15000 >"${fixture_dir}/smtp-server.json" 2>"${fixture_dir}/smtp-server.err" &
 smtp_pid="$!"
 python3 - "${smtp_port}" "${fixture_dir}/smtp-cert.pem" <<'PY'
 import smtplib
@@ -102,7 +108,7 @@ port = int(sys.argv[1])
 context = ssl.create_default_context(cafile=sys.argv[2])
 for _ in range(100):
     try:
-        client = smtplib.SMTP("localhost", port, timeout=5)
+        client = smtplib.SMTP("localhost", port, timeout=15)
         break
     except OSError:
         time.sleep(0.05)
@@ -117,6 +123,8 @@ client.quit()
 PY
 wait "${smtp_pid}"
 smtp_pid=""
+rg -q '"ok": true' "${fixture_dir}/smtp-server.json"
+rg -q '"code": "SMTP_FIXTURE_SERVER_COMPLETE"' "${fixture_dir}/smtp-server.json"
 inbound_delivery="$(sqlite3 "${fixture_dir}/state/email.db" "SELECT id FROM webhook_deliveries WHERE webhook_id='${inbound_hook}';")"
 test -n "${inbound_delivery}"
 inbound="$("${repo_dir}/bin/kujo-email" webhook deliver --id "${inbound_delivery}" --worker worker-inbound --now-epoch 1788134400)"

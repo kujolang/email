@@ -6,15 +6,16 @@
   "status":"in-progress",
   "scope":"Canonical models, durable queue/events, agent-first surfaces, protocol adapters, suppression/reputation, Doctor and evidence-backed hardening.",
   "non_goals":["Webmail or IMAP/JMAP mailbox hosting","LLM inference in protocol or security decisions","Unverified production claims"],
-  "acceptance_criteria":["Every R01-R76 requirement has an explicit disposition and evidence link","Open relay negative tests fail closed","Suppressed recipients are rejected before queue insertion","Repeated controlled inputs produce identical canonical outputs","Production direct delivery remains disabled until TLS, DNS, DKIM and host gates pass","Machine-only agent workflow passes without prose scraping"],
+  "acceptance_criteria":["Every R01-R76 requirement has an explicit disposition and evidence link","Open relay negative tests fail closed","Suppressed recipients are rejected before queue insertion","Repeated controlled inputs produce identical canonical outputs","Production direct delivery remains disabled until TLS, DNS, DKIM and host gates pass","Machine-only agent workflow passes without prose scraping","Feedback HTTP ingestion requires a dedicated tenant-bound scope and persists only bounded normalized reports with private raw evidence"],
   "eval_requirements":[
     {"description":"Kujo source parses and type-checks","check_type":"command_succeeds","params":{"command":"make check"}},
     {"description":"Deterministic core tests pass","check_type":"command_succeeds","params":{"command":"make test"}},
+    {"description":"Authenticated feedback API contract passes","check_type":"command_succeeds","params":{"command":"bash tests/feedback_api_integration.sh"}},
     {"description":"OpenAPI contract exists","check_type":"file_exists","params":{"path":"openapi/email-v1.yaml"}},
     {"description":"Readiness assessment exists","check_type":"file_exists","params":{"path":"docs/PRODUCTION_READINESS.md"}}
   ],
   "risks":[
-    {"risk":"Current Kujo has no verified first-class TLS socket or DNS record lookup primitive","severity":"critical","mitigation":"Implement reusable capability-gated Kujo runtime primitives before production network slices."},
+    {"risk":"Public concurrent TLS services and provider-origin authentication adapters are not implemented","severity":"critical","mitigation":"Keep the built-in API loopback-only and require a dedicated tenant scope while public service work remains fail closed."},
     {"risk":"Live Internet delivery and provider feedback require external infrastructure and credentials","severity":"high","mitigation":"Keep offline fixtures authoritative and require explicit human approval for live tests."}
   ],
   "review_expectations":["Verify claims from code, tests and evidence rather than documentation alone"],

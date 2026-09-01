@@ -1,4 +1,4 @@
-from src.compressed_report import compressed_xml_report_read
+from src.compressed_report import compressed_xml_report_read, compressed_xml_report_decode
 
 let gzip_path := env_or("KUJO_EMAIL_GZIP_FIXTURE","")
 let zip_path := env_or("KUJO_EMAIL_ZIP_FIXTURE","")
@@ -18,4 +18,7 @@ assert(contains(zip_report["text"],"<feedback>"), "ZIP XML recovered")
 assert(type(zip_report["artifact"]) == "bytes", "compressed artifact remains binary")
 assert(zip_report["raw_content_included"] == false, "machine metadata excludes raw marker")
 
-print("compressed report tests: 10 passed")
+let memory_report := compressed_xml_report_decode(zip_report["artifact"],"zip")
+assert(memory_report["ok"] && memory_report["artifact_sha256"] == zip_report["artifact_sha256"], "in-memory artifact contract")
+
+print("compressed report tests: 11 passed")

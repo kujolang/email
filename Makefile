@@ -1,7 +1,7 @@
 KUJO ?= kujo
 EVAL_REPO ?= /Users/robertdevore/2026/Kujolang/kujo-repos/eval
 
-.PHONY: check test smoke eval verify
+.PHONY: check unit test smoke eval verify
 check:
 	$(KUJO) check src/core.kujo
 	$(KUJO) check src/smtp.kujo
@@ -45,37 +45,40 @@ check:
 	$(KUJO) check tests/dmarc_report_test.kujo
 	$(KUJO) check tests/compressed_report_test.kujo
 
-test:
+unit:
 	$(KUJO) run tests/core_test.kujo
 	$(KUJO) run tests/smtp_test.kujo
+	$(KUJO) run tests/inbound_smtp_test.kujo
+	$(KUJO) run tests/open_relay_test.kujo
+	$(KUJO) run tests/mime_test.kujo
+	$(KUJO) run tests/feedback_test.kujo
+	$(KUJO) run tests/auth_policy_test.kujo
+	$(KUJO) run tests/unsubscribe_test.kujo
+	$(KUJO) run tests/reputation_test.kujo
+	$(KUJO) run tests/tls_report_test.kujo
+	$(KUJO) run tests/mta_sts_test.kujo
+	$(KUJO) run tests/webhook_test.kujo
+	$(KUJO) run tests/routing_test.kujo
+	$(KUJO) run tests/relay_test.kujo
+	$(KUJO) run tests/dmarc_report_test.kujo
+
+test: unit
 	KUJO_BIN=$(KUJO) bash tests/dkim_test.sh
 	KUJO_BIN=$(KUJO) bash tests/integration.sh
 	KUJO_BIN=$(KUJO) bash tests/smtp_interop.sh
 	KUJO_BIN=$(KUJO) bash tests/inbound_smtp_interop.sh
 	KUJO_BIN=$(KUJO) bash tests/smtp_submission_interop.sh
 	KUJO_BIN=$(KUJO) bash tests/api_integration.sh
-	$(KUJO) run tests/inbound_smtp_test.kujo
-	$(KUJO) run tests/open_relay_test.kujo
-	$(KUJO) run tests/mime_test.kujo
+	KUJO_BIN=$(KUJO) bash tests/feedback_api_integration.sh
 	KUJO_BIN=$(KUJO) python3 tests/mime_interop.py
-	$(KUJO) run tests/feedback_test.kujo
-	$(KUJO) run tests/auth_policy_test.kujo
-	$(KUJO) run tests/unsubscribe_test.kujo
-	$(KUJO) run tests/reputation_test.kujo
 	KUJO_BIN=$(KUJO) bash tests/reputation_observed_integration.sh
-	$(KUJO) run tests/tls_report_test.kujo
 	KUJO_BIN=$(KUJO) bash tests/tls_report_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/sdk_clients_test.sh
-	$(KUJO) run tests/mta_sts_test.kujo
 	KUJO_BIN=$(KUJO) bash tests/mta_sts_integration.sh
-	$(KUJO) run tests/webhook_test.kujo
 	KUJO_BIN=$(KUJO) bash tests/webhook_integration.sh
-	$(KUJO) run tests/routing_test.kujo
 	KUJO_BIN=$(KUJO) bash tests/routing_integration.sh
-	$(KUJO) run tests/relay_test.kujo
 	KUJO_BIN=$(KUJO) bash tests/relay_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/delivery_crash_recovery.sh
-	$(KUJO) run tests/dmarc_report_test.kujo
 	KUJO_BIN=$(KUJO) bash tests/dmarc_report_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/compressed_dmarc_integration.sh
 

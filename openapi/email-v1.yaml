@@ -47,6 +47,32 @@ paths:
         "401": {description: Missing, invalid, expired, or revoked credential}
         "403": {description: Scope denial}
         "404": {description: Message absent from the authenticated tenant}
+  /feedback/{report_type}:
+    post:
+      operationId: ingestFeedbackReport
+      security: [{bearerAuth: []}]
+      x-kujo-required-scope: email:feedback:ingest
+      parameters:
+        - in: path
+          name: report_type
+          required: true
+          schema: {enum: [dsn, arf, tls-rpt, dmarc]}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: ../schemas/feedback-ingest.schema.json}
+      responses:
+        "200": {description: Idempotent replay of an already normalized report}
+        "201": {description: Report normalized, tenant-bound and persisted with private raw evidence}
+        "400": {description: Malformed JSON}
+        "401": {description: Missing, invalid, expired, or revoked credential}
+        "403": {description: Feedback-ingestion scope denied}
+        "404": {description: Unknown report type}
+        "409": {description: Stable report identity conflicts with different content}
+        "413": {description: Encoded or decoded artifact exceeds the bounded limit}
+        "415": {description: Content-Type is not application/json}
+        "422": {description: Format, encoding, report, tenant, message, or recipient binding invalid}
   /suppressions/check:
     post:
       operationId: checkSuppression

@@ -1,0 +1,62 @@
+# HTTP API reference
+
+The canonical contract is `openapi/email-v1.yaml`. Every JSON response uses
+`dev.kujolang.email.api.v1`, includes a bounded `request_id`, and sets
+`Cache-Control: no-store` plus `X-Content-Type-Options: nosniff`.
+
+The built-in server listens only on loopback. It is a local control-plane
+surface, not a production TLS endpoint.
+
+## Authentication
+
+Except for health, one-click unsubscribe and MTA-STS policy retrieval, requests
+use `Authorization: Bearer <credential>`. Credentials are tenant-bound and
+require the endpoint's exact scope. The API never accepts a request-selected
+tenant. Missing/invalid/expired/revoked credentials return `401`; an otherwise
+valid credential without the required scope returns `403`.
+
+## Endpoints
+
+| Method and path | Scope | Contract |
+|---|---|---|
+| `GET /health` | none | Local process health only; not production readiness. |
+| `POST /v1/messages` | `email:send:transactional` or `email:send:marketing` | Idempotent, suppression-first bounded submission. Requires `Idempotency-Key`. |
+| `GET /v1/messages/{message_id}/trace` | `email:message:read-own` | Tenant-bound body-free lifecycle trace. |
+| `POST /v1/suppressions/check` | `email:suppression:check` | Deterministic suppression decision. |
+| `POST /v1/suppressions/remove` | `email:suppression:remove` | Privileged removal with mandatory audit reason. |
+| `POST /v1/feedback/{report_type}` | `email:feedback:ingest` | Bounded DSN, ARF, TLS-RPT or DMARC normalization and persistence. |
+| `POST /v1/unsubscribe/{token}` | capability token | Exact RFC 8058 one-click POST; idempotent suppression. |
+| `GET /.well-known/mta-sts.txt` | none | Host-bound deterministic MTA-STS policy when configured. |
+
+## Feedback request
+
+`report_type` is one of `dsn`, `arf`, `tls-rpt` or `dmarc`. The request is
+`application/json` and conforms to `schemas/feedback-ingest.schema.json`:
+
+```json
+{
+  "artifact_base64": "<canonical standard base64>",
+  "format": "gzip",
+  "observed_epoch": 1788134400
+}
+```
+
+DSN and ARF use `text`; TLS-RPT uses `json`; DMARC uses `xml`, `gzip` or `zip`.
+`observed_epoch` is optional and feeds deterministic reputation evidence for
+eligible complaint/bounce facts. Encoded and decoded inputs are independently
+bounded. ZIP must contain exactly one safe regular `.xml` entry. Unknown
+fields, tenant overrides, non-canonical base64, invalid UTF-8, unsafe archives,
+message/recipient mismatches and cross-tenant domains fail before mutation.
+
+New reports return `201`; intrinsic idempotent replay returns `200`; identity
+conflicts return `409`. Ordinary responses never contain raw artifacts or a
+plaintext complaint recipient. Original evidence is content-addressed and
+stored mode 0600.
+
+## Stable failure classes
+
+The `data.result.code` field is authoritative. HTTP status communicates the
+class: `400` malformed JSON, `401` authentication, `403` scope, `404` absent or
+unknown resource/type, `409` identity conflict, `413` size limit, `415` media
+type and `422` deterministic validation/policy/binding denial. Error payloads
+never contain credential secrets or raw report content.

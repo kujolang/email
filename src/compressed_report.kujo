@@ -13,20 +13,16 @@ func compressed_report_byte_length(value) {
     return (len(encoded) / 4) * 3 - padding
 }
 
-export func compressed_xml_report_read(path) {
-    if type(path) != "string" || path == "" || path_exists(path) == false || path_is_symlink(path) { return compressed_report_error("EMAIL_COMPRESSED_REPORT_FILE_UNSAFE") }
-    let input_size := file_size(path)
+export func compressed_xml_report_decode(artifact, requested_format) {
+    if type(artifact) != "bytes" { return compressed_report_error("EMAIL_COMPRESSED_REPORT_ARTIFACT_INVALID") }
+    let input_size := compressed_report_byte_length(artifact)
     if input_size < 1 || input_size > COMPRESSED_REPORT_MAX_INPUT_BYTES { return compressed_report_error("EMAIL_COMPRESSED_REPORT_INPUT_LIMIT") }
-    let lowered := to_lower(path)
-    mut format := "xml"
+    let format := to_lower(requested_format)
+    if format != "xml" && format != "gzip" && format != "zip" { return compressed_report_error("EMAIL_COMPRESSED_REPORT_FORMAT_INVALID") }
     mut entry_name := ""
-    mut artifact := null
     mut text := ""
     mut output_bytes := input_size
-    if ends_with(lowered,".gz") || ends_with(lowered,".gzip") {
-        format = "gzip"
-        artifact = io_read_bytes(path,input_size)
-        if type(artifact) == "error" { return compressed_report_error("EMAIL_COMPRESSED_REPORT_FILE_UNREADABLE") }
+    if format == "gzip" {
         mut decompressed := null
         try { decompressed = gzip_decompress(artifact,COMPRESSED_REPORT_MAX_OUTPUT_BYTES) }
         except error {
@@ -36,10 +32,7 @@ export func compressed_xml_report_read(path) {
         try { text = decode_base64_utf8(encode_base64(decompressed)) }
         except error { return compressed_report_error("EMAIL_COMPRESSED_REPORT_UTF8_INVALID") }
         output_bytes = compressed_report_byte_length(decompressed)
-    } else if ends_with(lowered,".zip") {
-        format = "zip"
-        artifact = io_read_bytes(path,input_size)
-        if type(artifact) == "error" { return compressed_report_error("EMAIL_COMPRESSED_REPORT_FILE_UNREADABLE") }
+    } else if format == "zip" {
         mut entry := null
         try { entry = zip_single_file_read(artifact,COMPRESSED_REPORT_MAX_OUTPUT_BYTES) }
         except error {
@@ -52,8 +45,6 @@ export func compressed_xml_report_read(path) {
         except error { return compressed_report_error("EMAIL_COMPRESSED_REPORT_UTF8_INVALID") }
         output_bytes = entry["uncompressed_bytes"]
     } else {
-        artifact = io_read_bytes(path,input_size)
-        if type(artifact) == "error" { return compressed_report_error("EMAIL_COMPRESSED_REPORT_FILE_UNREADABLE") }
         try { text = decode_base64_utf8(encode_base64(artifact)) }
         except error { return compressed_report_error("EMAIL_COMPRESSED_REPORT_UTF8_INVALID") }
     }
@@ -65,4 +56,17 @@ export func compressed_xml_report_read(path) {
         "artifact_sha256":artifact_sha256,"artifact_evidence_ref":"evidence:dmarc:" + artifact_sha256,
         "artifact":artifact,"text":text,"raw_content_included":false
     }
+}
+
+export func compressed_xml_report_read(path) {
+    if type(path) != "string" || path == "" || path_exists(path) == false || path_is_symlink(path) { return compressed_report_error("EMAIL_COMPRESSED_REPORT_FILE_UNSAFE") }
+    let input_size := file_size(path)
+    if input_size < 1 || input_size > COMPRESSED_REPORT_MAX_INPUT_BYTES { return compressed_report_error("EMAIL_COMPRESSED_REPORT_INPUT_LIMIT") }
+    let artifact := io_read_bytes(path,input_size)
+    if type(artifact) == "error" { return compressed_report_error("EMAIL_COMPRESSED_REPORT_FILE_UNREADABLE") }
+    let lowered := to_lower(path)
+    mut format := "xml"
+    if ends_with(lowered,".gz") || ends_with(lowered,".gzip") { format = "gzip" }
+    else if ends_with(lowered,".zip") { format = "zip" }
+    return compressed_xml_report_decode(artifact,format)
 }

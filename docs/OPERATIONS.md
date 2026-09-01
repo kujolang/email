@@ -65,6 +65,18 @@ mode-0600 evidence file while ordinary machine output exposes only hashes,
 format and a safe ZIP entry name. Authenticated mailbox/provider ingestion
 remains adapter work.
 
+Applications can submit DSN, ARF, TLS-RPT and DMARC artifacts through the same
+canonical transaction at `POST /v1/feedback/{dsn|arf|tls-rpt|dmarc}`. Create a
+credential containing only `email:feedback:ingest`; do not reuse ordinary send
+credentials. The JSON request contains `artifact_base64`, `format` (`text`,
+`json`, `xml`, `gzip` or `zip` as appropriate), and optional
+`observed_epoch`. The credential fixes the tenant and request-supplied tenant
+fields are rejected. Encoded and decoded input are independently bounded,
+ordinary responses are raw-free, replay is intrinsic to the normalized report
+identity, and original evidence is stored at mode 0600. The built-in server is
+still loopback-only; provider callbacks require a separately verified public
+TLS and provider-origin authentication adapter.
+
 Evaluate only immutable observed signals for a bounded destination/message-kind
 window. This is plan-only until `--apply` is explicit:
 

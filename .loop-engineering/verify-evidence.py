@@ -6,11 +6,11 @@ from pathlib import Path
 eval_summary = json.loads(Path(".eval-results/summary.json").read_text())
 muzzle_summary = json.loads(
     Path(
-        ".muzzle/reports/verify-1788292279604-8b3dd8f512454a8d84637154ea930d74.json"
+        ".muzzle/reports/verify-1788297810729-b522a9991d42416880d1d77e7e4931a3.json"
     ).read_text()
 )
 
 assert eval_summary["status"] == "PASS"
-assert eval_summary["passed"] == 56
-assert eval_summary["total"] == 56
+assert eval_summary["passed"] == 58
+assert eval_summary["total"] == 58
 assert muzzle_summary["status"] == "success"

@@ -1,20 +1,18 @@
 # Context
 
-- objective: Implement and evidence an immutable destination-aware reputation signal ledger with bounded observed-window evaluation and scoped scheduler enforcement.
-- git_head: bd673d4
+- objective: Implement and evidence bounded gzip and exact-single-file ZIP DMARC aggregate ingestion with strict expansion, entry, UTF-8, tenant and private-evidence controls.
+- git_head: 6b1510a
 - changed_files:
   - .loop-engineering/loop.yml
   - Makefile
   - docs/IMPLEMENTATION_REPORT.md
+  - docs/KUJO_CAPABILITY_GAPS.md
   - docs/MIGRATIONS.md
   - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
+  - docs/RFC_MATRIX.md
   - docs/TRACEABILITY.md
   - eval.json
   - evidence/INDEX.md
   - src/main.kujo
-  - src/reputation.kujo
-  - tests/dmarc_aggregate.fixture.xml
-  - tests/dmarc_report_integration.sh
-  - tests/reputation_test.kujo
 - checklist_classification: checklist.tsv

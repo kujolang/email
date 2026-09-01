@@ -22,6 +22,8 @@ check passed: src/routing.kujo
 check passed: src/relay.kujo
 ../kujo/target/release/kujo check src/dmarc_report.kujo
 check passed: src/dmarc_report.kujo
+../kujo/target/release/kujo check src/compressed_report.kujo
+check passed: src/compressed_report.kujo
 ../kujo/target/release/kujo check src/auth_policy.kujo
 check passed: src/auth_policy.kujo
 ../kujo/target/release/kujo check src/unsubscribe.kujo
@@ -76,3 +78,5 @@ check passed: tests/smtp_relay_fixture.kujo
 check passed: tests/relay_test.kujo
 ../kujo/target/release/kujo check tests/dmarc_report_test.kujo
 check passed: tests/dmarc_report_test.kujo
+../kujo/target/release/kujo check tests/compressed_report_test.kujo
+check passed: tests/compressed_report_test.kujo

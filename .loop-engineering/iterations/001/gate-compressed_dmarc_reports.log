@@ -1,0 +1,4 @@
+DMARC aggregate report tests: 23 passed
+DMARC aggregate integration tests: 17 passed
+compressed report tests: 10 passed
+compressed DMARC integration tests: 33 passed

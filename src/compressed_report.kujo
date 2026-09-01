@@ -1,0 +1,68 @@
+const COMPRESSED_REPORT_MAX_INPUT_BYTES := 4194304
+const COMPRESSED_REPORT_MAX_OUTPUT_BYTES := 4194304
+
+func compressed_report_error(code) {
+    return {"ok":false,"code":code,"schema":"dev.kujolang.email.compressed-report.v1","raw_content_included":false}
+}
+
+func compressed_report_byte_length(value) {
+    let encoded := encode_base64(value)
+    mut padding := 0
+    if ends_with(encoded,"==") { padding = 2 }
+    else if ends_with(encoded,"=") { padding = 1 }
+    return (len(encoded) / 4) * 3 - padding
+}
+
+export func compressed_xml_report_read(path) {
+    if type(path) != "string" || path == "" || path_exists(path) == false || path_is_symlink(path) { return compressed_report_error("EMAIL_COMPRESSED_REPORT_FILE_UNSAFE") }
+    let input_size := file_size(path)
+    if input_size < 1 || input_size > COMPRESSED_REPORT_MAX_INPUT_BYTES { return compressed_report_error("EMAIL_COMPRESSED_REPORT_INPUT_LIMIT") }
+    let lowered := to_lower(path)
+    mut format := "xml"
+    mut entry_name := ""
+    mut artifact := null
+    mut text := ""
+    mut output_bytes := input_size
+    if ends_with(lowered,".gz") || ends_with(lowered,".gzip") {
+        format = "gzip"
+        artifact = io_read_bytes(path,input_size)
+        if type(artifact) == "error" { return compressed_report_error("EMAIL_COMPRESSED_REPORT_FILE_UNREADABLE") }
+        mut decompressed := null
+        try { decompressed = gzip_decompress(artifact,COMPRESSED_REPORT_MAX_OUTPUT_BYTES) }
+        except error {
+            if contains(to_string(error),"output exceeds max_output_bytes") { return compressed_report_error("EMAIL_COMPRESSED_REPORT_OUTPUT_LIMIT") }
+            return compressed_report_error("EMAIL_COMPRESSED_REPORT_GZIP_INVALID")
+        }
+        try { text = decode_base64_utf8(encode_base64(decompressed)) }
+        except error { return compressed_report_error("EMAIL_COMPRESSED_REPORT_UTF8_INVALID") }
+        output_bytes = compressed_report_byte_length(decompressed)
+    } else if ends_with(lowered,".zip") {
+        format = "zip"
+        artifact = io_read_bytes(path,input_size)
+        if type(artifact) == "error" { return compressed_report_error("EMAIL_COMPRESSED_REPORT_FILE_UNREADABLE") }
+        mut entry := null
+        try { entry = zip_single_file_read(artifact,COMPRESSED_REPORT_MAX_OUTPUT_BYTES) }
+        except error {
+            if contains(to_string(error),"output exceeds max_output_bytes") { return compressed_report_error("EMAIL_COMPRESSED_REPORT_OUTPUT_LIMIT") }
+            return compressed_report_error("EMAIL_COMPRESSED_REPORT_ZIP_INVALID")
+        }
+        entry_name = entry["name"]
+        if ends_with(to_lower(entry_name),".xml") == false { return compressed_report_error("EMAIL_COMPRESSED_REPORT_ZIP_ENTRY_INVALID") }
+        try { text = decode_base64_utf8(encode_base64(entry["bytes"])) }
+        except error { return compressed_report_error("EMAIL_COMPRESSED_REPORT_UTF8_INVALID") }
+        output_bytes = entry["uncompressed_bytes"]
+    } else {
+        artifact = io_read_bytes(path,input_size)
+        if type(artifact) == "error" { return compressed_report_error("EMAIL_COMPRESSED_REPORT_FILE_UNREADABLE") }
+        try { text = decode_base64_utf8(encode_base64(artifact)) }
+        except error { return compressed_report_error("EMAIL_COMPRESSED_REPORT_UTF8_INVALID") }
+    }
+    if text == "" || output_bytes > COMPRESSED_REPORT_MAX_OUTPUT_BYTES { return compressed_report_error("EMAIL_COMPRESSED_REPORT_OUTPUT_LIMIT") }
+    let artifact_sha256 := sha256(artifact)
+    return {
+        "ok":true,"code":"EMAIL_COMPRESSED_REPORT_READY","schema":"dev.kujolang.email.compressed-report.v1",
+        "format":format,"entry_name":entry_name,"input_bytes":input_size,"output_bytes":output_bytes,"output_sha256":sha256(text),
+        "artifact_sha256":artifact_sha256,"artifact_evidence_ref":"evidence:dmarc:" + artifact_sha256,
+        "artifact":artifact,"text":text,"raw_content_included":false
+    }
+}

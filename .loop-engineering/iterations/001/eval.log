@@ -25,6 +25,8 @@ check passed: src/routing.kujo
 check passed: src/relay.kujo
 ../kujo/target/release/kujo check src/dmarc_report.kujo
 check passed: src/dmarc_report.kujo
+../kujo/target/release/kujo check src/compressed_report.kujo
+check passed: src/compressed_report.kujo
 ../kujo/target/release/kujo check src/auth_policy.kujo
 check passed: src/auth_policy.kujo
 ../kujo/target/release/kujo check src/unsubscribe.kujo
@@ -79,14 +81,17 @@ check passed: tests/smtp_relay_fixture.kujo
 check passed: tests/relay_test.kujo
 ../kujo/target/release/kujo check tests/dmarc_report_test.kujo
 check passed: tests/dmarc_report_test.kujo
+../kujo/target/release/kujo check tests/compressed_report_test.kujo
+check passed: tests/compressed_report_test.kujo
 gate kujo_check: pass
 
-## gate: reputation_observed_signals
-$ ../kujo/target/release/kujo run tests/reputation_test.kujo && KUJO_BIN=../kujo/target/release/kujo bash tests/reputation_observed_integration.sh && KUJO_BIN=../kujo/target/release/kujo bash tests/dmarc_report_integration.sh
-reputation tests: 33 passed
-observed reputation integration tests: 29 passed
+## gate: compressed_dmarc_reports
+$ ../kujo/target/release/kujo run tests/dmarc_report_test.kujo && KUJO_BIN=../kujo/target/release/kujo bash tests/dmarc_report_integration.sh && KUJO_BIN=../kujo/target/release/kujo bash tests/compressed_dmarc_integration.sh
+DMARC aggregate report tests: 23 passed
 DMARC aggregate integration tests: 17 passed
-gate reputation_observed_signals: pass
+compressed report tests: 10 passed
+compressed DMARC integration tests: 33 passed
+gate compressed_dmarc_reports: pass
 
 ## gate: packwrite_validate
 $ KUJO=/Users/robertdevore/.local/bin/kujo /Users/robertdevore/.local/bin/packwrite validate

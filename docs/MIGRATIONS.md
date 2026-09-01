@@ -20,6 +20,8 @@ Migration 18, `dmarc-aggregate-reports`, adds immutable tenant-bound report summ
 
 Migration 19, `destination-reputation-signal-ledger`, adds immutable, deduplicated reputation facts keyed by tenant, sending domain, destination group and message kind. Delivery attempts, permanent DSNs, ARF complaints and DMARC failures from explicitly configured source IPs feed bounded observed-window evaluation without changing existing snapshot contracts.
 
+Migration 20, `bounded-compressed-dmarc-reports`, records the original artifact hash, input format and safe ZIP entry name alongside the normalized XML hash. Existing rows remain compatible as uncompressed XML; migration never rewrites or deletes report evidence.
+
 Migration 9, `normalized-feedback-ingestion`, adds immutable normalized Bounce and Complaint rows. Complaint rows retain the recipient hash rather than a plaintext address; suppression resolves the address only through the tenant-bound original message.
 
 Before schema v1 is declared stable, replace the remaining opportunistic `CREATE TABLE IF NOT EXISTS` bootstrap with a fully ordered migration runner. Interrupted-migration tests must preserve queued messages, suppressions and reputation. Rolling upgrades require mixed-version read compatibility and node drain semantics. These gates are incomplete.

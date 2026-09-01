@@ -44,19 +44,26 @@ statuses enter `DEAD_LETTER`. Redirects are never followed. Production
 destinations must be HTTPS and cannot resolve to private/link-local addresses.
 The `KUJO_EMAIL_ALLOW_INSECURE_WEBHOOK_FIXTURE=1` loopback mode is test-only.
 
-Ingest an uncompressed DMARC aggregate XML report through the bounded local
-evidence path:
+Ingest a DMARC aggregate XML, gzip or exact single-file ZIP report through the
+bounded local evidence path:
 
 ```bash
 ./bin/kujo-email feedback ingest-dmarc --tenant default --file report.xml
+./bin/kujo-email feedback ingest-dmarc --tenant default --file report.xml.gz
+./bin/kujo-email feedback ingest-dmarc --tenant default --file report.zip
 ./bin/kujo-email feedback list --tenant default
 ```
 
-The report domain must belong to the tenant. Input is capped at 4 MiB and
-10,000 records; DTDs, entity declarations, CDATA and unknown/numeric entities
-are rejected rather than expanded. Raw XML is copied to a mode-0600 evidence
-file and is never returned in normal machine output. Gzip/ZIP extraction and
-authenticated mailbox/provider ingestion remain adapter work.
+The report domain must belong to the tenant. Compressed input and expanded XML
+are independently capped at 4 MiB. ZIP input must contain exactly one safe
+regular `.xml` entry; multiple entries, directories, symlinks and traversal
+names fail closed. Invalid gzip, invalid UTF-8 and expansion beyond the limit
+fail before parsing or evidence persistence. Parsing remains capped at 10,000
+records; DTDs, entity declarations, CDATA and unknown/numeric entities are
+rejected rather than expanded. The original XML/archive is copied to a
+mode-0600 evidence file while ordinary machine output exposes only hashes,
+format and a safe ZIP entry name. Authenticated mailbox/provider ingestion
+remains adapter work.
 
 Evaluate only immutable observed signals for a bounded destination/message-kind
 window. This is plan-only until `--apply` is explicit:

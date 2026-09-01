@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_check, reputation_observed_signals, packwrite_validate, diff_check
+- passed: kujo_check, compressed_dmarc_reports, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence an immutable destination-aware reputation signal ledger with bounded observed-window evaluation and scoped scheduler enforcement.
+- Loop engineering: Implement and evidence bounded gzip and exact-single-file ZIP DMARC aggregate ingestion with strict expansion, entry, UTF-8, tenant and private-evidence controls.
 
 ## Remaining
 

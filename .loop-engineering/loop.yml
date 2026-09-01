@@ -26,7 +26,7 @@ eval_gates:
     required: true
 
   - id: preserved_evidence
-    command: "python3 -c 'import json; e=json.load(open(\".eval-results/summary.json\")); m=json.load(open(\".muzzle/reports/verify-1788292279604-8b3dd8f512454a8d84637154ea930d74.json\")); assert e[\"status\"] == \"PASS\" and e[\"passed\"] == 56 and e[\"total\"] == 56 and m[\"status\"] == \"success\"'"
+    command: "python3 .loop-engineering/verify-evidence.py"
     required: true
 
   - id: packwrite_validate

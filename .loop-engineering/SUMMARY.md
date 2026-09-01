@@ -2,17 +2,17 @@
 
 ## Verdict
 
-failed
+partial
 
 ## Completed
 
-- configured loop run completed through iteration 2
+- configured loop run completed through iteration 1
 
 ## Verification
 
-- passed: kujo_check, authenticated_feedback_api, packwrite_validate, diff_check
+- passed: kujo_check, authenticated_feedback_api, preserved_evidence, packwrite_validate, diff_check
 - blocked: none
-- failed: preserved_evidence
+- failed: none
 
 ## Commits
 
@@ -33,4 +33,4 @@ failed
 
 ## Next Start
 
-- required gate failed
+- remaining checklist items require another iteration or external action

@@ -1,25 +1,7 @@
 # Context
 
 - objective: Implement and evidence canonical authenticated tenant-bound bounded feedback ingestion for DSN, ARF, TLS-RPT and DMARC through the HTTP control plane.
-- git_head: 6ce88f2
+- git_head: 7be7601
 - changed_files:
   - .loop-engineering/loop.yml
-  - .muzzle/workflows/verify.sh
-  - Makefile
-  - README.md
-  - docs/AGENT_CONTRACTS.md
-  - docs/IMPLEMENTATION_REPORT.md
-  - docs/OPERATIONS.md
-  - docs/PRODUCTION_READINESS.md
-  - docs/SECURITY.md
-  - docs/TRACEABILITY.md
-  - eval.json
-  - evidence/INDEX.md
-  - mcp/mcp.manifest.json
-  - openapi/email-v1.yaml
-  - specs/email-v1.spec.json
-  - src/compressed_report.kujo
-  - src/main.kujo
-  - tests/compressed_report_test.kujo
-  - tests/webhook_integration.sh
 - checklist_classification: checklist.tsv

@@ -14,7 +14,13 @@ Migration 8, `message-ip-pool-selection`, adds the immutable selected pool ident
 
 Migration 16, `ip-pool-source-verification`, records a local bind proof plus fail-closed IP scope classification for each source address. Existing addresses migrate unverified and cannot satisfy a production direct-delivery gate until explicitly verified.
 
-Migration 17, `fail-closed-open-relay-readiness`, resets legacy optimistic open-relay flags once and makes new domains unsafe until a future production listener's independent negative-relay check records evidence.
+Migration 17, `fail-closed-open-relay-readiness`, resets legacy optimistic open-relay flags once and makes new domains unsafe until an independent negative-relay check records evidence.
+
+Migration 21, `signed-external-open-relay-readiness`, adds pinned probe keys,
+bounded idempotent challenges, immutable signed receipts and domain receipt
+freshness columns. It resets all legacy relay-safe values once. Existing
+domains remain unsafe until a fresh exact-bound external receipt is verified;
+expired or missing evidence cannot satisfy Doctor or live delivery.
 
 Migration 18, `dmarc-aggregate-reports`, adds immutable tenant-bound report summaries and normalized per-source records. Raw XML is stored separately as mode-0600 evidence; ordinary list and ingestion receipts remain raw-content-free.
 

@@ -1,0 +1,12 @@
+from src.open_relay import open_relay_challenge
+
+let challenge := open_relay_challenge(
+    "example.com",
+    "127.0.0.1",
+    parse_int(env_or("KUJO_EMAIL_RELAY_FIXTURE_PORT","0")),
+    1000,
+    1600,
+    "0123456789abcdef0123456789abcdef"
+)
+assert(challenge["ok"],"fixture challenge valid")
+print(to_json(challenge))

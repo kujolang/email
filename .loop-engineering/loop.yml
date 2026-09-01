@@ -1,4 +1,4 @@
-objective: "Implement and evidence canonical authenticated tenant-bound bounded feedback ingestion for DSN, ARF, TLS-RPT and DMARC through the HTTP control plane."
+objective: "Implement and evidence a signed external open-relay challenge and receipt gate that is required by Doctor and live delivery readiness."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -21,8 +21,12 @@ eval_gates:
     command: "make check KUJO=../kujo/target/release/kujo"
     required: true
 
-  - id: authenticated_feedback_api
-    command: "KUJO_BIN=../kujo/target/release/kujo bash tests/feedback_api_integration.sh && KUJO_BIN=../kujo/target/release/kujo bash tests/api_integration.sh && KUJO_BIN=../kujo/target/release/kujo bash tests/integration.sh"
+  - id: signed_external_open_relay
+    command: "../kujo/target/release/kujo run tests/open_relay_receipt_test.kujo && KUJO_BIN=../kujo/target/release/kujo bash tests/open_relay_integration.sh"
+    required: true
+
+  - id: spec_validate
+    command: "KUJO_BIN=../kujo/target/release/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json"
     required: true
 
   - id: preserved_evidence

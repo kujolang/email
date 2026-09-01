@@ -24,6 +24,8 @@ check passed: src/relay.kujo
 check passed: src/dmarc_report.kujo
 ../kujo/target/release/kujo check src/compressed_report.kujo
 check passed: src/compressed_report.kujo
+../kujo/target/release/kujo check src/open_relay.kujo
+check passed: src/open_relay.kujo
 ../kujo/target/release/kujo check src/auth_policy.kujo
 check passed: src/auth_policy.kujo
 ../kujo/target/release/kujo check src/unsubscribe.kujo
@@ -80,3 +82,13 @@ check passed: tests/relay_test.kujo
 check passed: tests/dmarc_report_test.kujo
 ../kujo/target/release/kujo check tests/compressed_report_test.kujo
 check passed: tests/compressed_report_test.kujo
+../kujo/target/release/kujo check tests/open_relay_receipt_test.kujo
+check passed: tests/open_relay_receipt_test.kujo
+../kujo/target/release/kujo check tests/open_relay_sign_fixture.kujo
+check passed: tests/open_relay_sign_fixture.kujo
+../kujo/target/release/kujo check tests/open_relay_challenge_fixture.kujo
+check passed: tests/open_relay_challenge_fixture.kujo
+../kujo/target/release/kujo check tests/open_relay_probe_result_test.kujo
+check passed: tests/open_relay_probe_result_test.kujo
+../kujo/target/release/kujo check tools/open_relay_probe.kujo
+check passed: tools/open_relay_probe.kujo

@@ -1,0 +1,43 @@
+from src.open_relay import open_relay_receipt_payload
+
+let challenge_envelope := parse_json(read_file(env_or("KUJO_EMAIL_RELAY_CHALLENGE_FILE","")))
+let challenge := challenge_envelope["data"]["challenge"]
+let private_key := read_file(env_or("KUJO_EMAIL_RELAY_PRIVATE_KEY_FILE",""))
+let probe_id := env_or("KUJO_EMAIL_RELAY_PROBE_ID","external-probe-1")
+let source_ip := env_or("KUJO_EMAIL_RELAY_SOURCE_IP","8.8.8.8")
+let observed_at := parse_int(env_or("KUJO_EMAIL_RELAY_OBSERVED_AT","1100"))
+let valid_until := parse_int(env_or("KUJO_EMAIL_RELAY_VALID_UNTIL","85000"))
+let accepted_index := parse_int(env_or("KUJO_EMAIL_RELAY_ACCEPT_INDEX","-1"))
+
+mut scenarios := []
+mut index := 0
+mut rcpt_code := 550
+mut scenario_accepted := false
+mut reason_code := "SMTP_RELAY_DENIED"
+for scenario_id in challenge["scenario_ids"] {
+    rcpt_code = 550
+    scenario_accepted = false
+    reason_code = "SMTP_RELAY_DENIED"
+    if index == accepted_index { rcpt_code = 250; scenario_accepted = true; reason_code = "SMTP_RCPT_ACCEPTED" }
+    scenarios = push(scenarios,{"id":scenario_id,"rcpt_code":rcpt_code,"accepted":scenario_accepted,"reason_code":reason_code})
+    index += 1
+}
+
+mut receipt := {
+    "schema":"dev.kujolang.email.open-relay-receipt.v1",
+    "challenge_id":challenge["challenge_id"],
+    "domain":challenge["domain"],
+    "host":challenge["host"],
+    "port":challenge["port"],
+    "probe_id":probe_id,
+    "source_ip":source_ip,
+    "observed_at":observed_at,
+    "challenge_expires_at":challenge["expires_at"],
+    "valid_until":valid_until,
+    "signature_algorithm":"rsa-sha256",
+    "scenarios":scenarios,
+    "no_data_sent":true,
+    "signature":"pending"
+}
+receipt["signature"] := rsa_sign(open_relay_receipt_payload(receipt),private_key)
+print(to_json(receipt))

@@ -1,0 +1,10 @@
+from src.open_relay import open_relay_receipt_verify
+
+let challenge := parse_json(read_file(env_or("KUJO_EMAIL_RELAY_CHALLENGE_FILE","")))
+let receipt := parse_json(read_file(env_or("KUJO_EMAIL_RELAY_RECEIPT_FILE","")))
+let public_key := read_file(env_or("KUJO_EMAIL_RELAY_PUBLIC_KEY_FILE",""))
+let verified := open_relay_receipt_verify(receipt,challenge,public_key,sha256(trim(public_key)),1200)
+assert(verified["ok"] && verified["safe"],"external probe receipt verifies")
+assert(verified["scenario_count"] == 9 && receipt["no_data_sent"],"all relay scenarios deny without DATA")
+assert(verified["source_scope"] == "global" && verified["production_promotable"],"signed global-source evidence promotable")
+print("open relay external probe result: 3 passed")

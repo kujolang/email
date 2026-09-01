@@ -16,6 +16,7 @@ check:
 	$(KUJO) check src/relay.kujo
 	$(KUJO) check src/dmarc_report.kujo
 	$(KUJO) check src/compressed_report.kujo
+	$(KUJO) check src/open_relay.kujo
 	$(KUJO) check src/auth_policy.kujo
 	$(KUJO) check src/unsubscribe.kujo
 	$(KUJO) check src/smtp_server.kujo
@@ -44,12 +45,18 @@ check:
 	$(KUJO) check tests/relay_test.kujo
 	$(KUJO) check tests/dmarc_report_test.kujo
 	$(KUJO) check tests/compressed_report_test.kujo
+	$(KUJO) check tests/open_relay_receipt_test.kujo
+	$(KUJO) check tests/open_relay_sign_fixture.kujo
+	$(KUJO) check tests/open_relay_challenge_fixture.kujo
+	$(KUJO) check tests/open_relay_probe_result_test.kujo
+	$(KUJO) check tools/open_relay_probe.kujo
 
 unit:
 	$(KUJO) run tests/core_test.kujo
 	$(KUJO) run tests/smtp_test.kujo
 	$(KUJO) run tests/inbound_smtp_test.kujo
 	$(KUJO) run tests/open_relay_test.kujo
+	$(KUJO) run tests/open_relay_receipt_test.kujo
 	$(KUJO) run tests/mime_test.kujo
 	$(KUJO) run tests/feedback_test.kujo
 	$(KUJO) run tests/auth_policy_test.kujo
@@ -81,13 +88,14 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/delivery_crash_recovery.sh
 	KUJO_BIN=$(KUJO) bash tests/dmarc_report_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/compressed_dmarc_integration.sh
+	KUJO_BIN=$(KUJO) bash tests/open_relay_integration.sh
 
 smoke:
 	KUJO_EMAIL_STATE_DIR=.email-test KUJO_EMAIL_NOW=2026-08-31T00:00:00Z $(KUJO) run src/main.kujo -- init example.com
 	KUJO_EMAIL_STATE_DIR=.email-test KUJO_EMAIL_NOW=2026-08-31T00:00:00Z $(KUJO) run src/main.kujo -- doctor --domain example.com
 
 eval:
-	$(KUJO) run $(EVAL_REPO)/main.kujo run eval.json --output-dir .eval-results --json
+	KUJO_BIN=$(KUJO) $(KUJO) run $(EVAL_REPO)/main.kujo run eval.json --output-dir .eval-results --json
 
 verify: check test eval
 	git diff --check

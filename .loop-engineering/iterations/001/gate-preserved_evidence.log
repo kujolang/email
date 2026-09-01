@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  File "/Users/robertdevore/2026/Kujolang/kujo-repos/email/.loop-engineering/verify-evidence.py", line 14, in <module>
+    assert eval_summary["passed"] == 56
+AssertionError

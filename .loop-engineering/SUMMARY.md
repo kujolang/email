@@ -2,21 +2,21 @@
 
 ## Verdict
 
-partial
+failed
 
 ## Completed
 
-- configured loop run completed through iteration 1
+- configured loop run completed through iteration 2
 
 ## Verification
 
-- passed: kujo_check, authenticated_feedback_api, preserved_evidence, packwrite_validate, diff_check
+- passed: kujo_check, signed_external_open_relay, spec_validate, packwrite_validate, diff_check
 - blocked: none
-- failed: none
+- failed: preserved_evidence
 
 ## Commits
 
-- Loop engineering: Implement and evidence canonical authenticated tenant-bound bounded feedback ingestion for DSN, ARF, TLS-RPT and DMARC through the HTTP control plane.
+- Loop engineering: Implement and evidence a signed external open-relay challenge and receipt gate that is required by Doctor and live delivery readiness.
 
 ## Remaining
 
@@ -33,4 +33,4 @@ partial
 
 ## Next Start
 
-- remaining checklist items require another iteration or external action
+- required gate failed

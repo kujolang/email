@@ -6,11 +6,12 @@
   "status":"in-progress",
   "scope":"Canonical models, durable queue/events, agent-first surfaces, protocol adapters, suppression/reputation, Doctor and evidence-backed hardening.",
   "non_goals":["Webmail or IMAP/JMAP mailbox hosting","LLM inference in protocol or security decisions","Unverified production claims"],
-  "acceptance_criteria":["Every R01-R76 requirement has an explicit disposition and evidence link","Open relay negative tests fail closed","Suppressed recipients are rejected before queue insertion","Repeated controlled inputs produce identical canonical outputs","Production direct delivery remains disabled until TLS, DNS, DKIM and host gates pass","Machine-only agent workflow passes without prose scraping","Feedback HTTP ingestion requires a dedicated tenant-bound scope and persists only bounded normalized reports with private raw evidence"],
+  "acceptance_criteria":["Every R01-R76 requirement has an explicit disposition and evidence link","Open relay negative tests fail closed","Signed external open-relay readiness requires a fresh exact-bound receipt from an operator-pinned public probe that never sends DATA","Suppressed recipients are rejected before queue insertion","Repeated controlled inputs produce identical canonical outputs","Production direct delivery remains disabled until TLS, DNS, DKIM and host gates pass","Machine-only agent workflow passes without prose scraping","Feedback HTTP ingestion requires a dedicated tenant-bound scope and persists only bounded normalized reports with private raw evidence"],
   "eval_requirements":[
     {"description":"Kujo source parses and type-checks","check_type":"command_succeeds","params":{"command":"make check"}},
     {"description":"Deterministic core tests pass","check_type":"command_succeeds","params":{"command":"make test"}},
     {"description":"Authenticated feedback API contract passes","check_type":"command_succeeds","params":{"command":"bash tests/feedback_api_integration.sh"}},
+    {"description":"Signed external open-relay readiness contract passes","check_type":"command_succeeds","params":{"command":"bash tests/open_relay_integration.sh"}},
     {"description":"OpenAPI contract exists","check_type":"file_exists","params":{"path":"openapi/email-v1.yaml"}},
     {"description":"Readiness assessment exists","check_type":"file_exists","params":{"path":"docs/PRODUCTION_READINESS.md"}}
   ],

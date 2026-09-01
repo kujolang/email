@@ -33,6 +33,14 @@ The canonical ecosystem diagnostics namespace is `kujo doctor email`; current pr
 
 The fixture-gated `server smtp-submission` profile provides real STARTTLS plus AUTH PLAIN/LOGIN interoperability on loopback. It authenticates the same scoped, revocable credentials as the HTTP API, requires `email:send:transactional`, binds the envelope sender to the credential tenant, applies suppression before queue insertion, and currently accepts one `text/plain` recipient per transaction. It remains a serial local evidence profile, not a public submission service.
 
+Open-relay readiness is fail closed. An operator pins a revocable external probe
+key, issues a one-hour `host relay-challenge`, runs
+`tools/open_relay_probe.kujo` from a separately administered public host, and
+applies the exact signed receipt with `host relay-verify`. The probe exercises
+nine unauthenticated relay bypass cases without sending `DATA`; Doctor and live
+delivery require the immutable receipt to exist and remain within its 24-hour
+maximum lifetime. See `docs/OPERATIONS.md` for the plan/apply workflow.
+
 Tenant events can be routed through durable signed webhooks. Creation uses plan/apply and a mode-0600 secret file; deliveries carry a canonical body-free event, timestamp, idempotency key and HMAC signature. Worker leases, deterministic retries and dead-letter state are persistent. Production destinations require HTTPS, pinned public DNS answers, no redirects and a 64 KiB response ceiling. The current dispatcher is operator-invoked and not yet a supervised production worker.
 
 Live DNS, TLS, bounded HTTP/compression handling, socket metadata/timeouts/source binding, strict base64-to-UTF-8 credential decoding and SSRF-safe callback delivery require Kujo core commits `5d9fdc2`, `32df023`, `7e3cd9d`, `bd1fdd0`, `d7c7db2`, `64b3342`, `768e09d`, `d8882b2` and `ea4f173`, or a later release containing them. DKIM rotation creates a 2048-bit RSA key in a mode-0600 private file and returns only its public DNS plan/fingerprint; verification must pass before activation, prior active selectors enter a grace state, and retirement requires an audit reason. DNS verification is read-only. Host checking performs a verified implicit-TLS handshake and records only public negotiation metadata and certificate fingerprints.

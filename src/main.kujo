@@ -13,6 +13,7 @@ from src.routing import delivery_route_plan, route_fallback_decision, route_deli
 from src.relay import relay_definition, relay_credentials_load
 from src.dmarc_report import dmarc_aggregate_parse
 from src.compressed_report import compressed_xml_report_read, compressed_xml_report_decode
+from src.open_relay import open_relay_challenge, open_relay_receipt_verify
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -46,7 +47,7 @@ func open_db() {
     let db := db_connect("sqlite", state_dir + "/email.db")
     db_query(db, "PRAGMA journal_mode=WAL", [])
     db_execute(db, "PRAGMA foreign_keys=ON", [])
-    db_execute(db, "CREATE TABLE IF NOT EXISTS domains (tenant_id TEXT NOT NULL, domain TEXT PRIMARY KEY, host TEXT NOT NULL, dns_verified INTEGER NOT NULL DEFAULT 0, dkim_verified INTEGER NOT NULL DEFAULT 0, tls_ready INTEGER NOT NULL DEFAULT 0, open_relay_safe INTEGER NOT NULL DEFAULT 0, warming INTEGER NOT NULL DEFAULT 1, reputation_state TEXT NOT NULL DEFAULT 'NEW', created_at TEXT NOT NULL)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS domains (tenant_id TEXT NOT NULL, domain TEXT PRIMARY KEY, host TEXT NOT NULL, dns_verified INTEGER NOT NULL DEFAULT 0, dkim_verified INTEGER NOT NULL DEFAULT 0, tls_ready INTEGER NOT NULL DEFAULT 0, open_relay_safe INTEGER NOT NULL DEFAULT 0, open_relay_verified_at INTEGER NOT NULL DEFAULT 0, open_relay_expires_at INTEGER NOT NULL DEFAULT 0, open_relay_receipt_id TEXT, warming INTEGER NOT NULL DEFAULT 1, reputation_state TEXT NOT NULL DEFAULT 'NEW', created_at TEXT NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, kind TEXT NOT NULL, sender TEXT NOT NULL, recipient TEXT NOT NULL, subject TEXT NOT NULL, text_body TEXT NOT NULL DEFAULT '', wire_hash TEXT, ip_pool_id TEXT, state TEXT NOT NULL, provider TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,idempotency_key))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS queue (message_id TEXT PRIMARY KEY, state TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, lease_owner TEXT, lease_until INTEGER, next_attempt_at INTEGER NOT NULL DEFAULT 0, last_reason_code TEXT, last_evidence_ref TEXT, FOREIGN KEY(message_id) REFERENCES messages(id))", [])
@@ -74,6 +75,9 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS webhook_deliveries (id TEXT PRIMARY KEY, webhook_id TEXT NOT NULL, event_id TEXT NOT NULL, tenant_id TEXT NOT NULL, state TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, lease_owner TEXT, lease_until INTEGER, next_attempt_at INTEGER NOT NULL DEFAULT 0, last_status INTEGER NOT NULL DEFAULT 0, last_reason_code TEXT, last_evidence_ref TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(webhook_id,event_id), FOREIGN KEY(webhook_id) REFERENCES webhooks(id), FOREIGN KEY(event_id) REFERENCES events(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS relays (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL, server_name TEXT NOT NULL, credential_path TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(tenant_id,name))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS delivery_executions (id TEXT PRIMARY KEY, message_id TEXT NOT NULL, queue_attempt INTEGER NOT NULL, worker_id TEXT NOT NULL, route TEXT NOT NULL, plan_hash TEXT NOT NULL, state TEXT NOT NULL, started_at INTEGER NOT NULL, completed_at INTEGER NOT NULL DEFAULT 0, outcome_json TEXT NOT NULL DEFAULT '{}', evidence_ref TEXT NOT NULL, UNIQUE(message_id,queue_attempt), FOREIGN KEY(message_id) REFERENCES messages(id))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS relay_probe_keys (probe_id TEXT PRIMARY KEY, public_key_pem TEXT NOT NULL, fingerprint TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, revoked_at TEXT, revoke_reason TEXT)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS open_relay_challenges (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL, probe_id TEXT NOT NULL, issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, idempotency_hash TEXT NOT NULL, challenge_json TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, used_at TEXT, UNIQUE(tenant_id,domain,idempotency_hash), FOREIGN KEY(probe_id) REFERENCES relay_probe_keys(probe_id))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS open_relay_receipts (id TEXT PRIMARY KEY, challenge_id TEXT NOT NULL UNIQUE, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, probe_id TEXT NOT NULL, source_ip TEXT NOT NULL, observed_at INTEGER NOT NULL, valid_until INTEGER NOT NULL, evidence_ref TEXT NOT NULL, raw_path TEXT NOT NULL, receipt_json TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY(challenge_id) REFERENCES open_relay_challenges(id))", [])
     db_execute(db, "CREATE INDEX IF NOT EXISTS webhook_deliveries_due_idx ON webhook_deliveries(state,next_attempt_at,id)", [])
     db_execute(db, "CREATE INDEX IF NOT EXISTS reputation_signals_window_idx ON reputation_signals(tenant_id,domain,destination,message_kind,observed_epoch,signal_type)", [])
     let reputation_snapshot_columns := db_query(db, "PRAGMA table_info(reputation_snapshots)", [])
@@ -125,6 +129,18 @@ func open_db() {
     if has_ip_scope == false { db_execute(db, "ALTER TABLE ip_pool_addresses ADD COLUMN scope TEXT NOT NULL DEFAULT 'unknown'", []) }
     if has_publicly_routable == false { db_execute(db, "ALTER TABLE ip_pool_addresses ADD COLUMN publicly_routable INTEGER NOT NULL DEFAULT 0", []) }
     if has_ip_verified_at == false { db_execute(db, "ALTER TABLE ip_pool_addresses ADD COLUMN verified_at TEXT", []) }
+    let domain_columns := db_query(db, "PRAGMA table_info(domains)", [])
+    mut has_open_relay_verified_at := false
+    mut has_open_relay_expires_at := false
+    mut has_open_relay_receipt_id := false
+    for column in domain_columns {
+        if column["name"] == "open_relay_verified_at" { has_open_relay_verified_at = true }
+        if column["name"] == "open_relay_expires_at" { has_open_relay_expires_at = true }
+        if column["name"] == "open_relay_receipt_id" { has_open_relay_receipt_id = true }
+    }
+    if has_open_relay_verified_at == false { db_execute(db, "ALTER TABLE domains ADD COLUMN open_relay_verified_at INTEGER NOT NULL DEFAULT 0", []) }
+    if has_open_relay_expires_at == false { db_execute(db, "ALTER TABLE domains ADD COLUMN open_relay_expires_at INTEGER NOT NULL DEFAULT 0", []) }
+    if has_open_relay_receipt_id == false { db_execute(db, "ALTER TABLE domains ADD COLUMN open_relay_receipt_id TEXT", []) }
     let queue_columns := db_query(db, "PRAGMA table_info(queue)", [])
     mut has_last_reason := false
     mut has_last_evidence := false
@@ -162,6 +178,11 @@ func open_db() {
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (18,'dmarc-aggregate-reports','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (19,'destination-reputation-signal-ledger','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (20,'bounded-compressed-dmarc-reports','1970-01-01T00:00:00Z')", [])
+    let signed_relay_migration := db_query(db,"SELECT version FROM schema_migrations WHERE version=21",[])
+    if len(signed_relay_migration) == 0 {
+        db_execute(db,"UPDATE domains SET open_relay_safe=0,open_relay_verified_at=0,open_relay_expires_at=0,open_relay_receipt_id=NULL",[])
+        db_execute(db,"INSERT INTO schema_migrations (version,name,applied_at) VALUES (21,'signed-external-open-relay-readiness','1970-01-01T00:00:00Z')",[])
+    }
     return db
 }
 
@@ -237,6 +258,147 @@ func cmd_dns_verify(db, argv) {
     })
 }
 
+func open_relay_probe_id_safe(value) {
+    if type(value) != "string" || len(value) < 1 || len(value) > 128 { return false }
+    mut i := 0
+    while i < len(value) {
+        if index_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-",substring(value,i,i + 1)) < 0 { return false }
+        i += 1
+    }
+    return true
+}
+
+func open_relay_public_key_read(path) {
+    if path == "" || path_exists(path) == false || path_is_symlink(path) || file_size(path) < 128 || file_size(path) > 32768 {
+        return {"ok":false,"code":"EMAIL_OPEN_RELAY_PROBE_KEY_FILE_UNSAFE","secret_material_included":false}
+    }
+    let metadata := io_file_metadata(path)
+    if type(metadata) == "error" || metadata["is_file"] == false { return {"ok":false,"code":"EMAIL_OPEN_RELAY_PROBE_KEY_FILE_UNSAFE","secret_material_included":false} }
+    let public_key := read_file(path)
+    if type(public_key) == "error" { return {"ok":false,"code":"EMAIL_OPEN_RELAY_PROBE_KEY_FILE_UNREADABLE","secret_material_included":false} }
+    let parsed := dkim_public_key_value(public_key)
+    if parsed["ok"] == false { return {"ok":false,"code":"EMAIL_OPEN_RELAY_PROBE_KEY_INVALID","secret_material_included":false} }
+    return {"ok":true,"public_key":trim(public_key),"fingerprint":sha256(trim(public_key)),"secret_material_included":false}
+}
+
+func open_relay_receipt_read(path) {
+    if path == "" || path_exists(path) == false || path_is_symlink(path) || file_size(path) < 2 || file_size(path) > 262144 {
+        return {"ok":false,"code":"EMAIL_OPEN_RELAY_RECEIPT_FILE_UNSAFE","secret_material_included":false}
+    }
+    let raw := read_file(path)
+    if type(raw) == "error" { return {"ok":false,"code":"EMAIL_OPEN_RELAY_RECEIPT_FILE_UNREADABLE","secret_material_included":false} }
+    mut parsed := null
+    try { parsed = parse_json(raw) }
+    except error { return {"ok":false,"code":"EMAIL_OPEN_RELAY_RECEIPT_JSON_INVALID","secret_material_included":false} }
+    return {"ok":true,"raw":raw,"receipt":parsed,"secret_material_included":false}
+}
+
+func cmd_host_relay(db, argv) {
+    let action := argv[1]
+    let tenant := arg_value(argv,"--tenant","default")
+    let domain := canonical_domain(arg_value(argv,"--domain",""))
+    let probe_id := arg_value(argv,"--probe-id","")
+    let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+    if action == "relay-key-list" {
+        let probes := db_query(db,"SELECT probe_id,fingerprint,state,created_at,revoked_at,revoke_reason FROM relay_probe_keys ORDER BY probe_id",[])
+        emit(true,"host.relay-key-list",{"probes":probes,"public_key_material_included":false,"secret_material_included":false}); return
+    }
+    if action == "relay-key-revoke" {
+        let reason := trim(arg_value(argv,"--audit-reason",""))
+        if open_relay_probe_id_safe(probe_id) == false || reason == "" || len(reason) > 500 || contains(reason,"\r") || contains(reason,"\n") { emit(false,"host.relay-key-revoke",{"code":"EMAIL_OPEN_RELAY_PROBE_REVOCATION_INPUT_INVALID","secret_material_included":false}); return }
+        let existing := db_query(db,"SELECT probe_id,fingerprint,state,created_at,revoked_at,revoke_reason FROM relay_probe_keys WHERE probe_id=?",[probe_id])
+        if len(existing) != 1 { emit(false,"host.relay-key-revoke",{"code":"EMAIL_OPEN_RELAY_PROBE_KEY_UNKNOWN","secret_material_included":false}); return }
+        if existing[0]["state"] == "REVOKED" { emit(true,"host.relay-key-revoke",{"probe":existing[0],"applied":true,"idempotent_replay":true,"secret_material_included":false}); return }
+        let plan := {"schema":"dev.kujolang.email.open-relay-key-plan.v1","action":"REVOKE","probe_id":probe_id,"fingerprint":existing[0]["fingerprint"],"audit_reason":reason,"readiness_invalidated":true,"secret_material_included":false}
+        if has_arg(argv,"--apply") == false { emit(true,"host.relay-key-revoke.plan",{"plan":plan,"applied":false}); return }
+        db_begin(db)
+        db_execute(db,"UPDATE relay_probe_keys SET state='REVOKED',revoked_at=?,revoke_reason=? WHERE probe_id=? AND state='ACTIVE'",[at,reason,probe_id])
+        db_execute(db,"UPDATE domains SET open_relay_safe=0 WHERE open_relay_receipt_id IN (SELECT id FROM open_relay_receipts WHERE probe_id=?)",[probe_id])
+        db_commit(db)
+        emit(true,"host.relay-key-revoke",{"plan":plan,"applied":true,"idempotent_replay":false}); return
+    }
+    if action == "relay-key-add" {
+        if open_relay_probe_id_safe(probe_id) == false { emit(false,"host.relay-key-add",{"code":"EMAIL_OPEN_RELAY_PROBE_ID_INVALID","secret_material_included":false}); return }
+        let loaded := open_relay_public_key_read(arg_value(argv,"--public-key-file",""))
+        if loaded["ok"] == false { emit(false,"host.relay-key-add",loaded); return }
+        let existing := db_query(db,"SELECT probe_id,fingerprint,state,created_at FROM relay_probe_keys WHERE probe_id=?",[probe_id])
+        if len(existing) == 1 {
+            if existing[0]["fingerprint"] != loaded["fingerprint"] { emit(false,"host.relay-key-add",{"code":"EMAIL_OPEN_RELAY_PROBE_KEY_CONFLICT","probe_id":probe_id,"secret_material_included":false}); return }
+            emit(true,"host.relay-key-add",{"probe":existing[0],"idempotent_replay":true,"applied":true,"secret_material_included":false}); return
+        }
+        let plan := {"schema":"dev.kujolang.email.open-relay-key-plan.v1","action":"CREATE","probe_id":probe_id,"fingerprint":loaded["fingerprint"],"state":"ACTIVE","secret_material_included":false}
+        if has_arg(argv,"--apply") == false { emit(true,"host.relay-key-add.plan",{"plan":plan,"applied":false}); return }
+        db_execute(db,"INSERT INTO relay_probe_keys (probe_id,public_key_pem,fingerprint,state,created_at) VALUES (?,?,?,?,?)",[probe_id,loaded["public_key"],loaded["fingerprint"],"ACTIVE",at])
+        emit(true,"host.relay-key-add",{"plan":plan,"applied":true,"idempotent_replay":false}); return
+    }
+    if action == "relay-challenge" {
+        let rows := db_query(db,"SELECT tenant_id,domain,host FROM domains WHERE tenant_id=? AND domain=?",[tenant,domain])
+        if len(rows) != 1 { emit(false,"host.relay-challenge",{"code":"EMAIL_DOMAIN_UNKNOWN","secret_material_included":false}); return }
+        if open_relay_probe_id_safe(probe_id) == false { emit(false,"host.relay-challenge",{"code":"EMAIL_OPEN_RELAY_PROBE_ID_INVALID","secret_material_included":false}); return }
+        let probes := db_query(db,"SELECT probe_id,state FROM relay_probe_keys WHERE probe_id=?",[probe_id])
+        if len(probes) != 1 || probes[0]["state"] != "ACTIVE" { emit(false,"host.relay-challenge",{"code":"EMAIL_OPEN_RELAY_PROBE_KEY_NOT_ACTIVE","secret_material_included":false}); return }
+        let idempotency_key := arg_value(argv,"--idempotency-key","")
+        let issued_at := parse_int(arg_value(argv,"--now-epoch","0"))
+        let ttl_seconds := parse_int(arg_value(argv,"--ttl-seconds","600"))
+        let port := parse_int(arg_value(argv,"--port","25"))
+        if idempotency_key == "" || len(idempotency_key) > 128 || contains(idempotency_key,"\r") || contains(idempotency_key,"\n") || issued_at < 1 || ttl_seconds < 60 || ttl_seconds > 3600 || port != 25 {
+            emit(false,"host.relay-challenge",{"code":"EMAIL_OPEN_RELAY_CHALLENGE_INPUT_INVALID","secret_material_included":false}); return
+        }
+        let idempotency_hash := sha256(tenant + ":" + domain + ":" + probe_id + ":" + idempotency_key)
+        let existing := db_query(db,"SELECT challenge_json,state FROM open_relay_challenges WHERE tenant_id=? AND domain=? AND idempotency_hash=?",[tenant,domain,idempotency_hash])
+        if len(existing) == 1 { emit(true,"host.relay-challenge",{"challenge":parse_json(existing[0]["challenge_json"]),"state":existing[0]["state"],"applied":true,"idempotent_replay":true,"secret_material_included":false}); return }
+        let nonce := sha256("open-relay:" + idempotency_hash + ":" + to_string(issued_at))
+        let challenge := open_relay_challenge(domain,rows[0]["host"],port,issued_at,issued_at + ttl_seconds,nonce)
+        if challenge["ok"] == false { emit(false,"host.relay-challenge",challenge); return }
+        if has_arg(argv,"--apply") == false { emit(true,"host.relay-challenge.plan",{"challenge":challenge,"state":"PLANNED","applied":false,"mutation_required":true,"secret_material_included":false}); return }
+        db_execute(db,"INSERT INTO open_relay_challenges (id,tenant_id,domain,host,port,probe_id,issued_at,expires_at,idempotency_hash,challenge_json,state,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[challenge["challenge_id"],tenant,domain,challenge["host"],port,probe_id,issued_at,challenge["expires_at"],idempotency_hash,to_json(challenge),"ISSUED",at])
+        emit(true,"host.relay-challenge",{"challenge":challenge,"state":"ISSUED","applied":true,"idempotent_replay":false,"secret_material_included":false}); return
+    }
+    if action == "relay-verify" {
+        let loaded := open_relay_receipt_read(arg_value(argv,"--receipt-file",""))
+        if loaded["ok"] == false { emit(false,"host.relay-verify",loaded); return }
+        let receipt := loaded["receipt"]
+        if type(receipt) != "dict" || has_key(receipt,"challenge_id") == false || has_key(receipt,"probe_id") == false || type(receipt["challenge_id"]) != "string" || type(receipt["probe_id"]) != "string" { emit(false,"host.relay-verify",{"code":"EMAIL_OPEN_RELAY_RECEIPT_SHAPE_INVALID","secret_material_included":false}); return }
+        let rows := db_query(db,"SELECT c.*,k.public_key_pem,k.fingerprint,k.state AS probe_state FROM open_relay_challenges c JOIN relay_probe_keys k ON k.probe_id=c.probe_id WHERE c.id=? AND c.tenant_id=? AND c.domain=?",[receipt["challenge_id"],tenant,domain])
+        if len(rows) != 1 { emit(false,"host.relay-verify",{"code":"EMAIL_OPEN_RELAY_CHALLENGE_UNKNOWN","secret_material_included":false}); return }
+        let row := rows[0]
+        if row["probe_state"] != "ACTIVE" || (row["state"] != "ISSUED" && row["state"] != "USED") || receipt["probe_id"] != row["probe_id"] { emit(false,"host.relay-verify",{"code":"EMAIL_OPEN_RELAY_CHALLENGE_BINDING_INVALID","secret_material_included":false}); return }
+        let challenge := parse_json(row["challenge_json"])
+        let now_epoch := parse_int(arg_value(argv,"--now-epoch","0"))
+        let verified := open_relay_receipt_verify(receipt,challenge,row["public_key_pem"],row["fingerprint"],now_epoch)
+        if verified["ok"] == false { emit(false,"host.relay-verify",verified); return }
+        let existing := db_query(db,"SELECT id,evidence_ref,valid_until FROM open_relay_receipts WHERE challenge_id=?",[row["id"]])
+        if len(existing) == 1 {
+            if existing[0]["id"] != verified["receipt_id"] { emit(false,"host.relay-verify",{"code":"EMAIL_OPEN_RELAY_RECEIPT_CONFLICT","secret_material_included":false}); return }
+            emit(true,"host.relay-verify",{"verification":verified,"evidence_ref":existing[0]["evidence_ref"],"applied":true,"idempotent_replay":true,"secret_material_included":false}); return
+        }
+        let evidence_ref := "evidence:open-relay:" + verified["receipt_id"]
+        let artifact_hash := sha256(loaded["raw"])
+        if has_arg(argv,"--apply") == false { emit(true,"host.relay-verify.plan",{"verification":verified,"evidence_ref":evidence_ref,"applied":false,"mutation_required":true,"secret_material_included":false}); return }
+        let stored := feedback_evidence_store("open-relay",artifact_hash,".json",loaded["raw"],"EMAIL_OPEN_RELAY_EVIDENCE_STORE_FAILED")
+        if stored["ok"] == false { emit(false,"host.relay-verify",stored); return }
+        db_begin(db)
+        db_execute(db,"INSERT INTO open_relay_receipts (id,challenge_id,tenant_id,domain,probe_id,source_ip,observed_at,valid_until,evidence_ref,raw_path,receipt_json,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[verified["receipt_id"],row["id"],tenant,domain,row["probe_id"],verified["source_ip"],verified["observed_at"],verified["valid_until"],evidence_ref,stored["path"],to_json(receipt),at])
+        db_execute(db,"UPDATE open_relay_challenges SET state='USED',used_at=? WHERE id=? AND state='ISSUED'",[at,row["id"]])
+        db_execute(db,"UPDATE domains SET open_relay_safe=1,open_relay_verified_at=?,open_relay_expires_at=?,open_relay_receipt_id=? WHERE tenant_id=? AND domain=?",[verified["observed_at"],verified["valid_until"],verified["receipt_id"],tenant,domain])
+        db_commit(db)
+        emit(true,"host.relay-verify",{"verification":verified,"evidence_ref":evidence_ref,"applied":true,"idempotent_replay":false,"secret_material_included":false}); return
+    }
+    if action == "relay-status" {
+        let now_epoch := parse_int(arg_value(argv,"--now-epoch","0"))
+        let rows := db_query(db,"SELECT open_relay_safe,open_relay_verified_at,open_relay_expires_at,open_relay_receipt_id FROM domains WHERE tenant_id=? AND domain=?",[tenant,domain])
+        if len(rows) != 1 { emit(false,"host.relay-status",{"code":"EMAIL_DOMAIN_UNKNOWN","secret_material_included":false}); return }
+        let row := rows[0]
+        let receipts := db_query(db,"SELECT r.id,r.evidence_ref,r.probe_id,r.source_ip,r.observed_at,r.valid_until FROM open_relay_receipts r JOIN relay_probe_keys k ON k.probe_id=r.probe_id AND k.state='ACTIVE' WHERE r.id=? AND r.tenant_id=? AND r.domain=?",[row["open_relay_receipt_id"],tenant,domain])
+        let fresh := row["open_relay_safe"] == 1 && row["open_relay_verified_at"] > 0 && row["open_relay_expires_at"] >= now_epoch && len(receipts) == 1
+        mut code := "EMAIL_OPEN_RELAY_EVIDENCE_REQUIRED"
+        if row["open_relay_safe"] == 1 && row["open_relay_expires_at"] < now_epoch { code = "EMAIL_OPEN_RELAY_EVIDENCE_EXPIRED" }
+        if fresh { code = "EMAIL_OPEN_RELAY_NEGATIVE_TEST_PASSED" }
+        emit(true,"host.relay-status",{"safe":fresh,"code":code,"verified_at":row["open_relay_verified_at"],"valid_until":row["open_relay_expires_at"],"receipt_id":row["open_relay_receipt_id"],"receipt_count":len(receipts),"secret_material_included":false}); return
+    }
+    emit(false,"host",{"code":"EMAIL_USAGE_UNKNOWN_HOST_SUBCOMMAND","secret_material_included":false})
+}
+
 func cmd_host_check(db, argv) {
     let domain := canonical_domain(arg_value(argv, "--domain", ""))
     let rows := db_query(db, "SELECT domain,host FROM domains WHERE domain = ?", [domain])
@@ -260,18 +422,23 @@ func cmd_host_check(db, argv) {
 
 func cmd_doctor(db, argv) {
     let domain := arg_value(argv, "--domain", "")
+    let now_epoch := parse_int(arg_value(argv,"--now-epoch",to_string(to_int(now()))))
     let rows := db_query(db, "SELECT * FROM domains WHERE domain = ?", [domain])
     if len(rows) == 0 { emit(true, "doctor", {"readiness": doctor_state(false,false,false,false,true,false,"NEW"), "checks": []}); return }
     let row := rows[0]
-    let readiness := doctor_state(true,row["dns_verified"] == 1,row["dkim_verified"] == 1,row["tls_ready"] == 1,row["open_relay_safe"] == 1,row["warming"] == 1,row["reputation_state"])
+    let relay_receipts := db_query(db,"SELECT r.id,r.evidence_ref,r.probe_id,r.source_ip,r.observed_at,r.valid_until FROM open_relay_receipts r JOIN relay_probe_keys k ON k.probe_id=r.probe_id AND k.state='ACTIVE' WHERE r.id=? AND r.tenant_id=? AND r.domain=?",[row["open_relay_receipt_id"],row["tenant_id"],row["domain"]])
+    let relay_fresh := row["open_relay_safe"] == 1 && row["open_relay_verified_at"] > 0 && row["open_relay_expires_at"] >= now_epoch && len(relay_receipts) == 1
+    let readiness := doctor_state(true,row["dns_verified"] == 1,row["dkim_verified"] == 1,row["tls_ready"] == 1,relay_fresh,row["warming"] == 1,row["reputation_state"])
     mut relay_status := "FAIL"
-    if row["open_relay_safe"] == 1 { relay_status = "PASS" }
+    mut relay_code := "DOCTOR_OPEN_RELAY_EVIDENCE_REQUIRED"
+    if row["open_relay_safe"] == 1 && row["open_relay_expires_at"] < now_epoch { relay_code = "DOCTOR_OPEN_RELAY_EVIDENCE_EXPIRED" }
+    if relay_fresh { relay_status = "PASS"; relay_code = "DOCTOR_OPEN_RELAY_NEGATIVE_TEST_PASSED" }
     mut tls_status := "BLOCKED"
     if row["tls_ready"] == 1 { tls_status = "PASS" }
     mut auth_status := "PENDING"
     if row["dns_verified"] == 1 && row["dkim_verified"] == 1 { auth_status = "PASS" }
     let checks := [
-        {"id":"security.open_relay","status":relay_status,"code":"DOCTOR_OPEN_RELAY_NEGATIVE_TEST"},
+        {"id":"security.open_relay","status":relay_status,"code":relay_code,"receipt_id":row["open_relay_receipt_id"],"verified_at":row["open_relay_verified_at"],"valid_until":row["open_relay_expires_at"],"external_evidence":len(relay_receipts) == 1},
         {"id":"tls.submission","status":tls_status,"code":"DOCTOR_TLS_REQUIRED"},
         {"id":"dns.authentication","status":auth_status,"code":"DOCTOR_AUTH_PENDING"},
         {"id":"agent.schemas","status":"PASS","code":"DOCTOR_AGENT_CONTRACTS_PRESENT"}
@@ -632,9 +799,9 @@ func cmd_queue(db, argv) {
         if live_mode && ca_pem_path != "" { emit(false,"queue.deliver-direct",{"code":"EMAIL_LIVE_CUSTOM_CA_DENIED","network_attempted":false,"secret_material_included":false}); return }
         if live_mode {
             let sender_domain := address_domain(row["sender"])
-            let readiness := db_query(db,"SELECT dns_verified,dkim_verified,tls_ready,open_relay_safe,reputation_state FROM domains WHERE tenant_id=? AND domain=?",[row["tenant_id"],sender_domain])
-            if len(readiness) != 1 || readiness[0]["dns_verified"] != 1 || readiness[0]["dkim_verified"] != 1 || readiness[0]["tls_ready"] != 1 || readiness[0]["open_relay_safe"] != 1 || readiness[0]["reputation_state"] == "QUARANTINED" {
-                emit(false,"queue.deliver-direct",{"code":"EMAIL_PRODUCTION_READINESS_REQUIRED","network_attempted":false,"required":["dns_verified","dkim_verified","tls_ready","open_relay_safe","reputation_not_quarantined"],"secret_material_included":false}); return
+            let readiness := db_query(db,"SELECT dns_verified,dkim_verified,tls_ready,open_relay_safe,open_relay_verified_at,open_relay_expires_at,open_relay_receipt_id,reputation_state,EXISTS(SELECT 1 FROM open_relay_receipts r JOIN relay_probe_keys k ON k.probe_id=r.probe_id AND k.state='ACTIVE' WHERE r.id=domains.open_relay_receipt_id AND r.tenant_id=domains.tenant_id AND r.domain=domains.domain) AS open_relay_receipt_exists FROM domains WHERE tenant_id=? AND domain=?",[row["tenant_id"],sender_domain])
+            if len(readiness) != 1 || readiness[0]["dns_verified"] != 1 || readiness[0]["dkim_verified"] != 1 || readiness[0]["tls_ready"] != 1 || readiness[0]["open_relay_safe"] != 1 || readiness[0]["open_relay_verified_at"] < 1 || readiness[0]["open_relay_expires_at"] < now_epoch || readiness[0]["open_relay_receipt_exists"] != 1 || readiness[0]["reputation_state"] == "QUARANTINED" {
+                emit(false,"queue.deliver-direct",{"code":"EMAIL_PRODUCTION_READINESS_REQUIRED","network_attempted":false,"required":["dns_verified","dkim_verified","tls_ready","fresh_external_open_relay_receipt","reputation_not_quarantined"],"secret_material_included":false}); return
             }
         }
         let fallback_relay_name := arg_value(argv,"--relay","")
@@ -773,9 +940,9 @@ func cmd_queue(db, argv) {
         if live_mode && ca_pem_path != "" { emit(false,"queue.deliver-relay",{"code":"EMAIL_LIVE_CUSTOM_CA_DENIED","network_attempted":false,"secret_material_included":false}); return }
         if live_mode {
             let sender_domain := address_domain(row["sender"])
-            let readiness := db_query(db,"SELECT dns_verified,dkim_verified,open_relay_safe,reputation_state FROM domains WHERE tenant_id=? AND domain=?",[row["tenant_id"],sender_domain])
-            if len(readiness) != 1 || readiness[0]["dns_verified"] != 1 || readiness[0]["dkim_verified"] != 1 || readiness[0]["open_relay_safe"] != 1 || readiness[0]["reputation_state"] == "QUARANTINED" {
-                emit(false,"queue.deliver-relay",{"code":"EMAIL_PRODUCTION_READINESS_REQUIRED","network_attempted":false,"required":["dns_verified","dkim_verified","open_relay_safe","reputation_not_quarantined"],"secret_material_included":false}); return
+            let readiness := db_query(db,"SELECT dns_verified,dkim_verified,open_relay_safe,open_relay_verified_at,open_relay_expires_at,open_relay_receipt_id,reputation_state,EXISTS(SELECT 1 FROM open_relay_receipts r JOIN relay_probe_keys k ON k.probe_id=r.probe_id AND k.state='ACTIVE' WHERE r.id=domains.open_relay_receipt_id AND r.tenant_id=domains.tenant_id AND r.domain=domains.domain) AS open_relay_receipt_exists FROM domains WHERE tenant_id=? AND domain=?",[row["tenant_id"],sender_domain])
+            if len(readiness) != 1 || readiness[0]["dns_verified"] != 1 || readiness[0]["dkim_verified"] != 1 || readiness[0]["open_relay_safe"] != 1 || readiness[0]["open_relay_verified_at"] < 1 || readiness[0]["open_relay_expires_at"] < now_epoch || readiness[0]["open_relay_receipt_exists"] != 1 || readiness[0]["reputation_state"] == "QUARANTINED" {
+                emit(false,"queue.deliver-relay",{"code":"EMAIL_PRODUCTION_READINESS_REQUIRED","network_attempted":false,"required":["dns_verified","dkim_verified","fresh_external_open_relay_receipt","reputation_not_quarantined"],"secret_material_included":false}); return
             }
         }
         let credentials := relay_credentials_load(relay["credential_path"])
@@ -1921,7 +2088,7 @@ func cmd_server(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-tls-rpt|ingest-dmarc","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server smtp-inbound|smtp-submission (fixture only)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-tls-rpt|ingest-dmarc","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server smtp-inbound|smtp-submission (fixture only)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
 }
 
 let argv := args()
@@ -1932,6 +2099,7 @@ if len(argv) == 0 { print_help() } else {
     else if command == "dns" && len(argv) > 1 && argv[1] == "plan" { cmd_dns_plan(db,argv) }
     else if command == "dns" && len(argv) > 1 && argv[1] == "verify" { cmd_dns_verify(db,argv) }
     else if command == "host" && len(argv) > 1 && argv[1] == "check" { cmd_host_check(db,argv) }
+    else if command == "host" && len(argv) > 1 { cmd_host_relay(db,argv) }
     else if command == "doctor" { cmd_doctor(db,argv) }
     else if command == "send" { cmd_send(db,argv) }
     else if command == "trace" { cmd_trace(db,argv) }

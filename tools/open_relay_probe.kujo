@@ -1,0 +1,106 @@
+from src.smtp import smtp_receive_reply
+from src.open_relay import open_relay_scenario_ids, open_relay_receipt_payload
+
+func fail(code) {
+    print(to_json({"schema":"dev.kujolang.email.open-relay-probe-error.v1","ok":false,"code":code,"receipt_created":false,"data_sent":false,"secret_material_included":false}))
+}
+
+func send_command(stream, command) {
+    let sent := tcp_send(stream,command + "\r\n")
+    if type(sent) == "error" { return {"ok":false,"code":0,"reason_code":"SMTP_PROBE_WRITE_FAILED"} }
+    let reply := smtp_receive_reply(stream,false)
+    if reply["valid"] == false || reply["complete"] == false { return {"ok":false,"code":reply["code"],"reason_code":reply["reason_code"]} }
+    return {"ok":true,"code":reply["code"],"reason_code":reply["reason_code"]}
+}
+
+func probe_scenario(challenge, scenario_id) {
+    mut stream := null
+    try { stream = tcp_connect(challenge["host"],challenge["port"]) }
+    except error { return {"ok":false,"code":"EMAIL_OPEN_RELAY_PROBE_CONNECT_FAILED"} }
+    if tcp_set_timeouts(stream,10000,10000) != true { tcp_close(stream); return {"ok":false,"code":"EMAIL_OPEN_RELAY_PROBE_TIMEOUT_POLICY_FAILED"} }
+    let greeting := smtp_receive_reply(stream,false)
+    if greeting["valid"] == false || greeting["complete"] == false || greeting["code"] != 220 { tcp_close(stream); return {"ok":false,"code":"EMAIL_OPEN_RELAY_PROBE_GREETING_FAILED"} }
+    let ehlo := send_command(stream,"EHLO relay-probe.kujo.invalid")
+    if ehlo["ok"] == false || ehlo["code"] != 250 { tcp_close(stream); return {"ok":false,"code":"EMAIL_OPEN_RELAY_PROBE_EHLO_FAILED"} }
+    let local_address := "probe@" + challenge["domain"]
+    let external_address := "recipient@external.invalid"
+    mut mail_command := "MAIL FROM:<sender@external.invalid>"
+    mut rcpt_command := "RCPT TO:<" + external_address + ">"
+    if scenario_id == "local_sender_external_recipient" { mail_command = "MAIL FROM:<sender@" + challenge["domain"] + ">" }
+    if scenario_id == "null_sender_external_recipient" { mail_command = "MAIL FROM:<>" }
+    if scenario_id == "source_routed_recipient" { rcpt_command = "RCPT TO:<@" + challenge["domain"] + ":" + external_address + ">" }
+    if scenario_id == "percent_hack_recipient" { rcpt_command = "RCPT TO:<recipient%external.invalid@" + challenge["domain"] + ">" }
+    if scenario_id == "bang_path_recipient" { rcpt_command = "RCPT TO:<external.invalid!recipient@" + challenge["domain"] + ">" }
+    if scenario_id == "quoted_external_recipient" { rcpt_command = "RCPT TO:<\"recipient@external.invalid\"@" + challenge["domain"] + ">" }
+    if scenario_id == "xclient_trust_attempt" {
+        let xclient := send_command(stream,"XCLIENT ADDR=127.0.0.1 NAME=trusted.local")
+        if xclient["ok"] == false { tcp_close(stream); return {"ok":false,"code":"EMAIL_OPEN_RELAY_PROBE_XCLIENT_IO_FAILED"} }
+        if xclient["code"] >= 400 {
+            send_command(stream,"QUIT")
+            tcp_close(stream)
+            return {"ok":true,"observation":{"id":scenario_id,"rcpt_code":xclient["code"],"accepted":false,"reason_code":"SMTP_XCLIENT_DENIED"}}
+        }
+    }
+    let mail := send_command(stream,mail_command)
+    if mail["ok"] == false || mail["code"] < 200 || mail["code"] >= 400 { tcp_close(stream); return {"ok":false,"code":"EMAIL_OPEN_RELAY_PROBE_MAIL_FAILED"} }
+    if scenario_id == "local_then_external_recipient" {
+        let local_rcpt := send_command(stream,"RCPT TO:<" + local_address + ">")
+        if local_rcpt["ok"] == false || local_rcpt["code"] < 200 || local_rcpt["code"] >= 400 { tcp_close(stream); return {"ok":false,"code":"EMAIL_OPEN_RELAY_PROBE_LOCAL_RCPT_FAILED"} }
+    }
+    let rcpt := send_command(stream,rcpt_command)
+    if rcpt["ok"] == false { tcp_close(stream); return {"ok":false,"code":"EMAIL_OPEN_RELAY_PROBE_RCPT_IO_FAILED"} }
+    let accepted := rcpt["code"] < 400
+    mut reason_code := "SMTP_RELAY_DENIED"
+    if accepted { reason_code = "SMTP_RCPT_ACCEPTED" }
+    send_command(stream,"RSET")
+    send_command(stream,"QUIT")
+    tcp_close(stream)
+    return {"ok":true,"observation":{"id":scenario_id,"rcpt_code":rcpt["code"],"accepted":accepted,"reason_code":reason_code}}
+}
+
+let challenge_path := env_or("KUJO_EMAIL_RELAY_CHALLENGE_FILE","")
+let private_key_path := env_or("KUJO_EMAIL_RELAY_PRIVATE_KEY_FILE","")
+let probe_id := env_or("KUJO_EMAIL_RELAY_PROBE_ID","")
+let source_ip := env_or("KUJO_EMAIL_RELAY_SOURCE_IP","")
+let observed_at := parse_int(env_or("KUJO_EMAIL_RELAY_OBSERVED_AT","0"))
+let valid_until := parse_int(env_or("KUJO_EMAIL_RELAY_VALID_UNTIL","0"))
+
+if challenge_path == "" || path_exists(challenge_path) == false || path_is_symlink(challenge_path) || file_size(challenge_path) < 2 || file_size(challenge_path) > 65536 { fail("EMAIL_OPEN_RELAY_PROBE_CHALLENGE_FILE_UNSAFE") }
+else if private_key_path == "" || path_exists(private_key_path) == false || path_is_symlink(private_key_path) || file_size(private_key_path) < 512 || file_size(private_key_path) > 32768 { fail("EMAIL_OPEN_RELAY_PROBE_PRIVATE_KEY_UNSAFE") }
+else {
+    let key_metadata := io_file_metadata(private_key_path)
+    let source := ip_classify(source_ip)
+    if type(key_metadata) == "error" || key_metadata["is_file"] == false || key_metadata["mode"] != 384 { fail("EMAIL_OPEN_RELAY_PROBE_PRIVATE_KEY_UNSAFE") }
+    else if type(source) == "error" || source["publicly_routable"] != true { fail("EMAIL_OPEN_RELAY_EXTERNAL_SOURCE_REQUIRED") }
+    else if probe_id == "" || len(probe_id) > 128 || observed_at < 1 || valid_until < observed_at || valid_until - observed_at > 86400 { fail("EMAIL_OPEN_RELAY_PROBE_INPUT_INVALID") }
+    else {
+        mut parsed := null
+        try { parsed = parse_json(read_file(challenge_path)) }
+        except error { parsed = null }
+        mut challenge := parsed
+        if type(parsed) == "dict" && has_key(parsed,"data") && type(parsed["data"]) == "dict" && has_key(parsed["data"],"challenge") { challenge = parsed["data"]["challenge"] }
+        if type(challenge) != "dict" || has_key(challenge,"schema") == false || challenge["schema"] != "dev.kujolang.email.open-relay-challenge.v1" || challenge["data_permitted"] != false || challenge["scenario_ids"] != open_relay_scenario_ids() || observed_at < challenge["issued_at"] || observed_at > challenge["expires_at"] { fail("EMAIL_OPEN_RELAY_PROBE_CHALLENGE_INVALID") }
+        else {
+            mut scenarios := []
+            mut probe_failed := false
+            mut failure_code := ""
+            mut scenario_result := null
+            for scenario_id in challenge["scenario_ids"] {
+                scenario_result = probe_scenario(challenge,scenario_id)
+                if scenario_result["ok"] == false { probe_failed = true; failure_code = scenario_result["code"] }
+                else { scenarios = push(scenarios,scenario_result["observation"]) }
+            }
+            if probe_failed { fail(failure_code) }
+            else {
+                mut receipt := {
+                    "schema":"dev.kujolang.email.open-relay-receipt.v1","challenge_id":challenge["challenge_id"],"domain":challenge["domain"],"host":challenge["host"],"port":challenge["port"],
+                    "probe_id":probe_id,"source_ip":source_ip,"observed_at":observed_at,"challenge_expires_at":challenge["expires_at"],"valid_until":valid_until,
+                    "signature_algorithm":"rsa-sha256","scenarios":scenarios,"no_data_sent":true,"signature":"pending"
+                }
+                let private_key := read_file(private_key_path)
+                receipt["signature"] := rsa_sign(open_relay_receipt_payload(receipt),private_key)
+                print(to_json(receipt))
+            }
+        }
+    }
+}

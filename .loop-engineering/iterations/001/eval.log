@@ -27,6 +27,8 @@ check passed: src/relay.kujo
 check passed: src/dmarc_report.kujo
 ../kujo/target/release/kujo check src/compressed_report.kujo
 check passed: src/compressed_report.kujo
+../kujo/target/release/kujo check src/open_relay.kujo
+check passed: src/open_relay.kujo
 ../kujo/target/release/kujo check src/auth_policy.kujo
 check passed: src/auth_policy.kujo
 ../kujo/target/release/kujo check src/unsubscribe.kujo
@@ -83,18 +85,35 @@ check passed: tests/relay_test.kujo
 check passed: tests/dmarc_report_test.kujo
 ../kujo/target/release/kujo check tests/compressed_report_test.kujo
 check passed: tests/compressed_report_test.kujo
+../kujo/target/release/kujo check tests/open_relay_receipt_test.kujo
+check passed: tests/open_relay_receipt_test.kujo
+../kujo/target/release/kujo check tests/open_relay_sign_fixture.kujo
+check passed: tests/open_relay_sign_fixture.kujo
+../kujo/target/release/kujo check tests/open_relay_challenge_fixture.kujo
+check passed: tests/open_relay_challenge_fixture.kujo
+../kujo/target/release/kujo check tests/open_relay_probe_result_test.kujo
+check passed: tests/open_relay_probe_result_test.kujo
+../kujo/target/release/kujo check tools/open_relay_probe.kujo
+check passed: tools/open_relay_probe.kujo
 gate kujo_check: pass
 
-## gate: authenticated_feedback_api
-$ KUJO_BIN=../kujo/target/release/kujo bash tests/feedback_api_integration.sh && KUJO_BIN=../kujo/target/release/kujo bash tests/api_integration.sh && KUJO_BIN=../kujo/target/release/kujo bash tests/integration.sh
-authenticated feedback API integration tests: 49 passed
-api integration tests: 51 passed
-integration tests: 91 passed
-gate authenticated_feedback_api: pass
+## gate: signed_external_open_relay
+$ ../kujo/target/release/kujo run tests/open_relay_receipt_test.kujo && KUJO_BIN=../kujo/target/release/kujo bash tests/open_relay_integration.sh
+open relay receipt tests: 8 passed
+open relay readiness integration tests: 44 passed
+gate signed_external_open_relay: pass
+
+## gate: spec_validate
+$ KUJO_BIN=../kujo/target/release/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json
+{"errors": [], "valid": true, "warnings": []}
+gate spec_validate: pass
 
 ## gate: preserved_evidence
 $ python3 .loop-engineering/verify-evidence.py
-gate preserved_evidence: pass
+Traceback (most recent call last):
+  File "/Users/robertdevore/2026/Kujolang/kujo-repos/email/.loop-engineering/verify-evidence.py", line 14, in <module>
+    assert eval_summary["passed"] == 56
+AssertionError
 
 ## gate: packwrite_validate
 $ KUJO=/Users/robertdevore/.local/bin/kujo /Users/robertdevore/.local/bin/packwrite validate

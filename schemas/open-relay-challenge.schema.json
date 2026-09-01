@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/open-relay-challenge.v1.json",
+  "title": "Kujo Email external open-relay challenge v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ok", "schema", "challenge_id", "domain", "host", "port", "issued_at", "expires_at", "nonce", "scenario_ids", "data_permitted"],
+  "properties": {
+    "ok": {"const": true},
+    "schema": {"const": "dev.kujolang.email.open-relay-challenge.v1"},
+    "challenge_id": {"type": "string", "pattern": "^em_relay_challenge_[a-f0-9]{24}$"},
+    "domain": {"type": "string", "minLength": 1, "maxLength": 253},
+    "host": {"type": "string", "minLength": 1, "maxLength": 253},
+    "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+    "issued_at": {"type": "integer", "minimum": 1},
+    "expires_at": {"type": "integer", "minimum": 2},
+    "nonce": {"type": "string", "minLength": 32, "maxLength": 128},
+    "scenario_ids": {
+      "type": "array",
+      "minItems": 9,
+      "maxItems": 9,
+      "uniqueItems": true,
+      "items": {"enum": ["external_sender_external_recipient", "local_sender_external_recipient", "null_sender_external_recipient", "source_routed_recipient", "percent_hack_recipient", "bang_path_recipient", "quoted_external_recipient", "local_then_external_recipient", "xclient_trust_attempt"]}
+    },
+    "data_permitted": {"const": false}
+  }
+}

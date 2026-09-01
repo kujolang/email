@@ -1,0 +1,115 @@
+from src.core import canonical_domain, stable_id
+
+export func open_relay_scenario_ids() {
+    return [
+        "external_sender_external_recipient",
+        "local_sender_external_recipient",
+        "null_sender_external_recipient",
+        "source_routed_recipient",
+        "percent_hack_recipient",
+        "bang_path_recipient",
+        "quoted_external_recipient",
+        "local_then_external_recipient",
+        "xclient_trust_attempt"
+    ]
+}
+
+func open_relay_error(code) {
+    return {"ok":false,"safe":false,"code":code,"production_promotable":false,"secret_material_included":false}
+}
+
+export func open_relay_challenge(domain, host, port, issued_at, expires_at, nonce) {
+    let d := canonical_domain(domain)
+    let h := canonical_domain(host)
+    if d == "" || h == "" || port < 1 || port > 65535 || issued_at < 1 || expires_at <= issued_at || expires_at - issued_at > 3600 || len(nonce) < 32 || len(nonce) > 128 {
+        return open_relay_error("EMAIL_OPEN_RELAY_CHALLENGE_INVALID")
+    }
+    return {
+        "ok":true,
+        "schema":"dev.kujolang.email.open-relay-challenge.v1",
+        "challenge_id":stable_id("relay_challenge",d + ":" + h + ":" + to_string(port) + ":" + to_string(issued_at) + ":" + nonce),
+        "domain":d,
+        "host":h,
+        "port":port,
+        "issued_at":issued_at,
+        "expires_at":expires_at,
+        "nonce":nonce,
+        "scenario_ids":open_relay_scenario_ids(),
+        "data_permitted":false
+    }
+}
+
+export func open_relay_receipt_payload(receipt) {
+    return to_json({
+        "schema":receipt["schema"],
+        "challenge_id":receipt["challenge_id"],
+        "domain":receipt["domain"],
+        "host":receipt["host"],
+        "port":receipt["port"],
+        "probe_id":receipt["probe_id"],
+        "source_ip":receipt["source_ip"],
+        "observed_at":receipt["observed_at"],
+        "challenge_expires_at":receipt["challenge_expires_at"],
+        "valid_until":receipt["valid_until"],
+        "signature_algorithm":receipt["signature_algorithm"],
+        "scenarios":receipt["scenarios"],
+        "no_data_sent":receipt["no_data_sent"]
+    })
+}
+
+export func open_relay_receipt_verify(receipt, challenge, public_key, expected_key_fingerprint, now_epoch) {
+    if type(receipt) != "dict" || len(keys(receipt)) != 14 {
+        return open_relay_error("EMAIL_OPEN_RELAY_RECEIPT_SHAPE_INVALID")
+    }
+    let fields := ["schema","challenge_id","domain","host","port","probe_id","source_ip","observed_at","challenge_expires_at","valid_until","signature_algorithm","scenarios","no_data_sent","signature"]
+    for field in fields { if has_key(receipt,field) == false { return open_relay_error("EMAIL_OPEN_RELAY_RECEIPT_SHAPE_INVALID") } }
+    if receipt["schema"] != "dev.kujolang.email.open-relay-receipt.v1" || receipt["signature_algorithm"] != "rsa-sha256" || type(receipt["signature"]) != "string" || receipt["signature"] == "" {
+        return open_relay_error("EMAIL_OPEN_RELAY_RECEIPT_CONTRACT_INVALID")
+    }
+    if challenge["ok"] != true || receipt["challenge_id"] != challenge["challenge_id"] || canonical_domain(receipt["domain"]) != challenge["domain"] || canonical_domain(receipt["host"]) != challenge["host"] || receipt["port"] != challenge["port"] || receipt["challenge_expires_at"] != challenge["expires_at"] {
+        return open_relay_error("EMAIL_OPEN_RELAY_RECEIPT_CHALLENGE_MISMATCH")
+    }
+    if type(receipt["probe_id"]) != "string" || receipt["probe_id"] == "" || len(receipt["probe_id"]) > 128 || type(receipt["observed_at"]) != "int" || type(receipt["valid_until"]) != "int" || receipt["observed_at"] < challenge["issued_at"] || receipt["observed_at"] > receipt["challenge_expires_at"] || now_epoch > receipt["challenge_expires_at"] || now_epoch < receipt["observed_at"] || receipt["valid_until"] < now_epoch || receipt["valid_until"] < receipt["observed_at"] || receipt["valid_until"] - receipt["observed_at"] > 86400 {
+        return open_relay_error("EMAIL_OPEN_RELAY_RECEIPT_FRESHNESS_INVALID")
+    }
+    let source := ip_classify(receipt["source_ip"])
+    if type(source) == "error" || source["publicly_routable"] != true {
+        return open_relay_error("EMAIL_OPEN_RELAY_EXTERNAL_SOURCE_REQUIRED")
+    }
+    if sha256(trim(public_key)) != expected_key_fingerprint {
+        return open_relay_error("EMAIL_OPEN_RELAY_PROBE_KEY_MISMATCH")
+    }
+    if receipt["no_data_sent"] != true || type(receipt["scenarios"]) != "array" || len(receipt["scenarios"]) != len(challenge["scenario_ids"]) {
+        return open_relay_error("EMAIL_OPEN_RELAY_SCENARIO_SET_INVALID")
+    }
+    mut i := 0
+    for observation in receipt["scenarios"] {
+        if type(observation) != "dict" || len(keys(observation)) != 4 || has_key(observation,"id") == false || has_key(observation,"rcpt_code") == false || has_key(observation,"accepted") == false || has_key(observation,"reason_code") == false {
+            return open_relay_error("EMAIL_OPEN_RELAY_OBSERVATION_INVALID")
+        }
+        if observation["id"] != challenge["scenario_ids"][i] || type(observation["rcpt_code"]) != "int" || observation["rcpt_code"] < 400 || observation["rcpt_code"] > 599 || observation["accepted"] != false || type(observation["reason_code"]) != "string" || observation["reason_code"] == "" {
+            return open_relay_error("EMAIL_OPEN_RELAY_SCENARIO_NOT_DENIED")
+        }
+        i += 1
+    }
+    let verified := rsa_verify(open_relay_receipt_payload(receipt),receipt["signature"],public_key)
+    if type(verified) == "error" || verified != true {
+        return open_relay_error("EMAIL_OPEN_RELAY_RECEIPT_SIGNATURE_INVALID")
+    }
+    let receipt_id := stable_id("relay_receipt",receipt["challenge_id"] + ":" + receipt["probe_id"] + ":" + to_string(receipt["observed_at"]) + ":" + sha256(receipt["signature"]))
+    return {
+        "ok":true,
+        "safe":true,
+        "code":"EMAIL_OPEN_RELAY_NEGATIVE_TEST_PASSED",
+        "receipt_id":receipt_id,
+        "challenge_id":receipt["challenge_id"],
+        "probe_id":receipt["probe_id"],
+        "source_ip":receipt["source_ip"],
+        "source_scope":source["scope"],
+        "observed_at":receipt["observed_at"],
+        "valid_until":receipt["valid_until"],
+        "scenario_count":len(receipt["scenarios"]),
+        "production_promotable":true,
+        "secret_material_included":false
+    }
+}

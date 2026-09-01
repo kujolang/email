@@ -14,7 +14,48 @@ export KUJO_EMAIL_NOW=2026-08-31T00:00:00Z
 ./bin/kujo-email server start --host 127.0.0.1 --port 8080
 ```
 
-`dns verify` performs bounded MX/SPF/DKIM/DMARC/MTA-STS/TLS-RPT lookups and only promotes the stored gates when the required records match the configured host. `host check` performs mandatory hostname/certificate verification and only promotes TLS readiness after a TLS 1.2+ handshake with a certificate fingerprint. Doctor remains DNS_PENDING/SECURITY_FAILED/AUTH_INCOMPLETE while any required observation is missing. `queue deliver-fixture` is denied unless `KUJO_EMAIL_ALLOW_FIXTURE_DELIVERY=1` and the destination is loopback; it exists only for deterministic interoperability evidence. Live direct and relay workers exist but are disabled by default and cannot pass readiness until independent public-listener/open-relay evidence is implemented.
+`dns verify` performs bounded MX/SPF/DKIM/DMARC/MTA-STS/TLS-RPT lookups and only promotes the stored gates when the required records match the configured host. `host check` performs mandatory hostname/certificate verification and only promotes TLS readiness after a TLS 1.2+ handshake with a certificate fingerprint. Doctor remains DNS_PENDING/SECURITY_FAILED/AUTH_INCOMPLETE while any required observation is missing. `queue deliver-fixture` is denied unless `KUJO_EMAIL_ALLOW_FIXTURE_DELIVERY=1` and the destination is loopback; it exists only for deterministic interoperability evidence. Live direct and relay workers remain disabled by default and require a fresh signed external open-relay receipt in addition to their other readiness gates.
+
+Provision an external relay probe key and issue a bounded challenge using plan/apply:
+
+```bash
+./bin/kujo-email host relay-key-add --probe-id probe-east-1 \
+  --public-key-file probe-public.pem
+./bin/kujo-email host relay-key-add --probe-id probe-east-1 \
+  --public-key-file probe-public.pem --apply
+./bin/kujo-email host relay-challenge --domain example.com \
+  --probe-id probe-east-1 --idempotency-key relay-check-20260901 \
+  --now-epoch 1788220800 --apply > relay-challenge.json
+```
+
+Run `tools/open_relay_probe.kujo` from a separately administered Internet host.
+Its private key must be a regular mode-0600 file. The probe opens a fresh SMTP
+connection for each of nine bypass scenarios, stops at `RCPT TO`, never issues
+`DATA`, and emits one canonical RSA-SHA256 receipt. Supply the probe's actual
+public source address; the pinned probe identity is the trust boundary.
+
+```bash
+KUJO_EMAIL_RELAY_CHALLENGE_FILE=relay-challenge.json \
+KUJO_EMAIL_RELAY_PRIVATE_KEY_FILE=probe-private.pem \
+KUJO_EMAIL_RELAY_PROBE_ID=probe-east-1 \
+KUJO_EMAIL_RELAY_SOURCE_IP=203.0.113.10 \
+KUJO_EMAIL_RELAY_OBSERVED_AT=1788220900 \
+KUJO_EMAIL_RELAY_VALID_UNTIL=1788307200 \
+kujo run tools/open_relay_probe.kujo > relay-receipt.json
+
+./bin/kujo-email host relay-verify --domain example.com \
+  --receipt-file relay-receipt.json --now-epoch 1788221000
+./bin/kujo-email host relay-verify --domain example.com \
+  --receipt-file relay-receipt.json --now-epoch 1788221000 --apply
+./bin/kujo-email host relay-status --domain example.com \
+  --now-epoch 1788221000
+```
+
+Challenge lifetime is at most one hour and receipt readiness at most 24 hours.
+Any accepted scenario, local/private observer address, signature/key mismatch,
+expired evidence, replay conflict, tenant/domain mismatch, extra field, or
+missing private evidence fails closed. Doctor is read-only and reports the
+receipt identifier and expiry, never the challenge nonce, signature, or key.
 
 DKIM rotation is `key rotate` -> publish returned TXT plan -> `key verify` -> `key activate` -> grace window -> `key retire --audit-reason ...`. Never remove the old DNS selector before the grace key is explicitly retired. `--fixture-record` is rejected unless `KUJO_EMAIL_ALLOW_DNS_FIXTURE=1`; never set that variable in production.
 

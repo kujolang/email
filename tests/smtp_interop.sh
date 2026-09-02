@@ -114,6 +114,41 @@ rg -q 'SMTP_STARTTLS_REQUIRED' <<<"${downgrade_out}"
 wait "${fixture_pid}"
 fixture_pid=""
 rg -q '"commands": \["EHLO"\]' "${fixture_dir}/downgrade-transcript.json"
+"${repo_dir}/bin/kujo-email" queue apply-result \
+  --message-id "${downgrade_id}" --worker smtp-downgrade \
+  --status-code 451 --enhanced-code 4.7.5 --now-epoch 200 >/dev/null
+
+python3 "${repo_dir}/tests/smtp_fixture.py" \
+  --port-file "${fixture_dir}/eight-bit-port" \
+  --cert "${fixture_dir}/cert.pem" \
+  --key "${fixture_dir}/key.pem" \
+  --transcript "${fixture_dir}/eight-bit-transcript.json" \
+  --omit-8bitmime &
+fixture_pid="$!"
+for _ in $(seq 1 100); do
+  [[ -s "${fixture_dir}/eight-bit-port" ]] && break
+  sleep 0.05
+done
+test -s "${fixture_dir}/eight-bit-port"
+eight_bit_port="$(<"${fixture_dir}/eight-bit-port")"
+eight_bit_send="$("${repo_dir}/bin/kujo-email" send \
+  --from billing@example.com --to capability@example.net --kind transactional \
+  --subject Capability --text 'blocked — eight bit' --idempotency-key smtp-eight-bit-1)"
+eight_bit_id="$(sed -n 's/.*"message_id": "\([^"]*\)".*/\1/p' <<<"${eight_bit_send}")"
+"${repo_dir}/bin/kujo-email" queue recover --now-epoch 250 >/dev/null
+"${repo_dir}/bin/kujo-email" queue lease --worker smtp-eight-bit --now-epoch 250 --lease-seconds 60 >/dev/null
+eight_bit_out="$("${repo_dir}/bin/kujo-email" queue deliver-fixture \
+  --message-id "${eight_bit_id}" --worker smtp-eight-bit --now-epoch 250 \
+  --host 127.0.0.1 --port "${eight_bit_port}" --server-name localhost \
+  --ca-pem-path "${fixture_dir}/cert.pem")"
+rg -q '"ok": false' <<<"${eight_bit_out}"
+rg -q 'SMTP_8BITMIME_REQUIRED' <<<"${eight_bit_out}"
+wait "${fixture_pid}"
+fixture_pid=""
+rg -q '"commands": \["EHLO", "STARTTLS", "EHLO_TLS"\]' "${fixture_dir}/eight-bit-transcript.json"
+"${repo_dir}/bin/kujo-email" queue apply-result \
+  --message-id "${eight_bit_id}" --worker smtp-eight-bit \
+  --status-code 451 --enhanced-code 4.6.0 --now-epoch 250 >/dev/null
 
 python3 "${repo_dir}/tests/smtp_fixture.py" \
   --port-file "${fixture_dir}/direct-port" \
@@ -292,4 +327,4 @@ rg -q '"authenticated": true' "${fixture_dir}/fallback-relay-transcript.json"
 fallback_trace="$("${repo_dir}/bin/kujo-email" trace "${fallback_id}")"
 rg -q 'direct_then_relay:example.net' <<<"${fallback_trace}"
 
-echo "smtp interoperability tests: 73 passed"
+echo "smtp interoperability tests: 78 passed"

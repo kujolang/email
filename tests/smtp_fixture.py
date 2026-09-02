@@ -26,6 +26,7 @@ def main():
     parser.add_argument("--key", required=True)
     parser.add_argument("--transcript", required=True)
     parser.add_argument("--omit-starttls", action="store_true")
+    parser.add_argument("--omit-8bitmime", action="store_true")
     parser.add_argument("--auth-username")
     parser.add_argument("--auth-password")
     parser.add_argument("--hang-before-mail-response")
@@ -96,11 +97,25 @@ def main():
         transcript.append("AUTH_LOGIN")
         secure.sendall(b"235 2.7.0 Authentication successful\r\n")
     else:
+        if args.omit_8bitmime:
+            secure.sendall(b"250 localhost\r\n")
+            if reader.read(1) != b"":
+                raise RuntimeError("client continued after 8BITMIME was unavailable")
+            reader.close()
+            secure.close()
+            listener.close()
+            Path(args.transcript).write_text(
+                json.dumps({"commands": transcript, "starttls": True, "eight_bit_mime": False}, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+            return
         secure.sendall(b"250-localhost\r\n250 8BITMIME\r\n")
 
     line = read_line(reader)
     if not line.upper().startswith(b"MAIL FROM:<"):
         raise RuntimeError("expected MAIL FROM")
+    if b"BODY=" not in line.upper():
+        raise RuntimeError("expected explicit BODY parameter")
     transcript.append("MAIL_FROM")
     if args.hang_before_mail_response:
         Path(args.hang_before_mail_response).write_text("MAIL_FROM\n", encoding="ascii")

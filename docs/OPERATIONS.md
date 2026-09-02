@@ -34,10 +34,10 @@ Use `smtp-submission-service` for authenticated submission. `--max-connections
 `--collect-results` is rejected for that unbounded mode. Each worker owns a
 SQLite/WAL connection, connection leases expire after the configured session
 ceiling, and socket-derived peer IPs drive active/rate admission. The current
-service streams DATA line-by-line into a bounded mode-0600 private spool before
-no-overwrite publication. Post-receive MIME parsing still reads that bounded
-file as a whole, and the service has no raw arbitrary-octet framing, graceful
-drain protocol, certificate reload or live public-listener proof, so it must not
+service streams raw-octet DATA into a bounded mode-0600 private spool before
+no-overwrite publication. Post-receive MIME metadata uses bounded file-range
+reads. The service still has no graceful drain protocol, certificate reload or
+live public-listener proof, so it must not
 be exposed as a production MTA.
 
 Inspect old unreferenced SMTP spool files without changing state, then quarantine

@@ -695,6 +695,7 @@ func signed_delivery_message(db, row, message_id, now_epoch) {
     return {
         "ok":true,"wire":serialized["wire"],"wire_hash":serialized["sha256"],
         "envelope_from":row["sender"],"envelope_to":row["recipient"],
+        "requires_8bitmime":serialized["requires_8bitmime"],
         "dkim":{"selector":active_key["selector"],"fingerprint":active_key["fingerprint"],"body_hash":signed["body_hash"]}
     }
 }
@@ -874,7 +875,7 @@ func cmd_queue(db, argv) {
         db_execute(db,"INSERT INTO delivery_executions (id,message_id,queue_attempt,worker_id,route,plan_hash,state,started_at,evidence_ref) VALUES (?,?,?,?,?,?,?,?,?)",[execution_id,message_id,row["attempt"] + 1,worker,route_mode + ":" + destination,plan["plan_hash"],"STARTED",now_epoch,evidence])
         add_event(db,message_id,row["tenant_id"],"email.sending","EMAIL_DIRECT_EXECUTION_STARTED",env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
         db_commit(db)
-        let delivery_message := {"wire":prepared["wire"],"envelope_from":prepared["envelope_from"],"envelope_to":prepared["envelope_to"]}
+        let delivery_message := {"wire":prepared["wire"],"envelope_from":prepared["envelope_from"],"envelope_to":prepared["envelope_to"],"requires_8bitmime":prepared["requires_8bitmime"]}
         mut observations := []
         mut result := {"ok":false,"stage":"CONNECT","code":0,"enhanced_code":"","reason_code":"SMTP_CONNECT_FAILED"}
         mut fallback := {"action":"defer","code":"EMAIL_ROUTE_TEMPORARY_FAILURE","duplicate_risk":false}
@@ -978,7 +979,7 @@ func cmd_queue(db, argv) {
         db_execute(db,"INSERT INTO delivery_executions (id,message_id,queue_attempt,worker_id,route,plan_hash,state,started_at,evidence_ref) VALUES (?,?,?,?,?,?,?,?,?)",[execution_id,message_id,row["attempt"] + 1,worker,"relay:" + relay["id"],plan["plan_hash"],"STARTED",now_epoch,evidence])
         add_event(db,message_id,row["tenant_id"],"email.sending","EMAIL_RELAY_EXECUTION_STARTED",env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
         db_commit(db)
-        let result := smtp_client_deliver_relay(relay["host"],relay["port"],relay["server_name"],{"wire":prepared["wire"],"envelope_from":prepared["envelope_from"],"envelope_to":prepared["envelope_to"]},ca_pem,source_ip,credentials["username"],credentials["password"])
+        let result := smtp_client_deliver_relay(relay["host"],relay["port"],relay["server_name"],{"wire":prepared["wire"],"envelope_from":prepared["envelope_from"],"envelope_to":prepared["envelope_to"],"requires_8bitmime":prepared["requires_8bitmime"]},ca_pem,source_ip,credentials["username"],credentials["password"])
         mut decision := route_delivery_outcome(message_id,row["attempt"],result,now_epoch)
         if result["stage"] == "AUTH" || result["stage"] == "STARTTLS" || result["stage"] == "TLS_HANDSHAKE" {
             decision = {"ok":true,"state":"QUARANTINED","event_type":"email.quarantined","code":"EMAIL_RELAY_SECURITY_FAILED","attempt":row["attempt"] + 1,"next_attempt_at":0,"duplicate_risk":false,"observed_status":result["code"]}
@@ -1028,7 +1029,8 @@ func cmd_queue(db, argv) {
         let delivery_message := {
             "wire":prepared["wire"],
             "envelope_from":prepared["envelope_from"],
-            "envelope_to":prepared["envelope_to"]
+            "envelope_to":prepared["envelope_to"],
+            "requires_8bitmime":prepared["requires_8bitmime"]
         }
         mut source_ip := ""
         if row["ip_pool_id"] != null {

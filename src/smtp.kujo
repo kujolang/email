@@ -151,6 +151,9 @@ export func smtp_message_headers(message) {
         return {"ok":false,"code":"SMTP_MESSAGE_HEADER_INJECTION"}
     }
     let message_id := "<" + stable_id("wire", seed) + "@" + address_domain(sender) + ">"
+    let requires_8bitmime := bytes_is_ascii(decode_base64(encode_base64(body))) == false
+    mut transfer_encoding := "7bit"
+    if requires_8bitmime { transfer_encoding = "8bit" }
     mut headers := [
         {"name":"Date","value":date},
         {"name":"From","value":"<" + sender + ">"},
@@ -159,7 +162,7 @@ export func smtp_message_headers(message) {
         {"name":"Message-ID","value":message_id},
         {"name":"MIME-Version","value":"1.0"},
         {"name":"Content-Type","value":"text/plain; charset=UTF-8"},
-        {"name":"Content-Transfer-Encoding","value":"8bit"}
+        {"name":"Content-Transfer-Encoding","value":transfer_encoding}
     ]
     if has_key(message,"extra_headers") {
         if type(message["extra_headers"]) != "array" || len(message["extra_headers"]) > 8 { return {"ok":false,"code":"SMTP_EXTRA_HEADERS_INVALID"} }
@@ -174,7 +177,7 @@ export func smtp_message_headers(message) {
             headers = push(headers,{"name":header["name"],"value":header["value"]})
         }
     }
-    return {"ok":true,"code":"SMTP_MESSAGE_HEADERS_READY","headers":headers,"message_id":message_id,"body":body}
+    return {"ok":true,"code":"SMTP_MESSAGE_HEADERS_READY","headers":headers,"message_id":message_id,"body":body,"requires_8bitmime":requires_8bitmime}
 }
 
 export func smtp_serialize_message(message) {
@@ -197,7 +200,8 @@ export func smtp_serialize_message(message) {
         "message_id": components["message_id"],
         "wire": wire,
         "size": wire_size,
-        "sha256": sha256(wire)
+        "sha256": sha256(wire),
+        "requires_8bitmime": components["requires_8bitmime"]
     }
 }
 
@@ -318,7 +322,9 @@ func smtp_expect(reply, expected, stage) {
 }
 
 func smtp_deliver_message(stream, tls_enabled, message, envelope_sender, envelope_recipient) {
-    let mail := smtp_expect(smtp_send_command(stream, tls_enabled, "MAIL FROM:<" + canonical_address(envelope_sender) + ">"), 250, "MAIL_FROM")
+    mut body_parameter := " BODY=7BIT"
+    if get(message,"requires_8bitmime",false) { body_parameter = " BODY=8BITMIME" }
+    let mail := smtp_expect(smtp_send_command(stream, tls_enabled, "MAIL FROM:<" + canonical_address(envelope_sender) + ">" + body_parameter), 250, "MAIL_FROM")
     if mail["ok"] == false { return mail }
     let recipient := smtp_send_command(stream, tls_enabled, "RCPT TO:<" + canonical_address(envelope_recipient) + ">")
     if recipient["valid"] == false || recipient["code"] < 200 || recipient["code"] >= 300 {
@@ -340,6 +346,15 @@ func smtp_relay_credentials_valid(auth) {
     let username := auth["username"]
     let password := auth["password"]
     return len(username) > 0 && len(username) <= 1024 && len(password) > 0 && len(password) <= 4096 && contains(username,"\r") == 0 && contains(username,"\n") == 0
+}
+
+func smtp_require_message_capabilities(reply, message, tls_enabled) {
+    if get(message,"requires_8bitmime",false) && smtp_has_capability(reply,"8BITMIME") == false {
+        mut stage := "EHLO"
+        if tls_enabled { stage = "EHLO_TLS" }
+        return {"ok":false,"stage":stage,"code":0,"enhanced_code":"","reason_code":"SMTP_8BITMIME_REQUIRED","tls":tls_enabled}
+    }
+    return {"ok":true,"stage":"CAPABILITIES","code":250,"enhanced_code":"","reason_code":"SMTP_MESSAGE_CAPABILITIES_READY","tls":tls_enabled}
 }
 
 func smtp_client_deliver_source(host, port, server_name, message, require_starttls, ca_pem, source_ip, auth) {
@@ -371,6 +386,8 @@ func smtp_client_deliver_source(host, port, server_name, message, require_startt
         let secure_ehlo_reply := smtp_send_command(tls, true, "EHLO kujo-email.local")
         let secure_ehlo := smtp_expect(secure_ehlo_reply, 250, "EHLO_TLS")
         if secure_ehlo["ok"] == false { tls_close(tls); return secure_ehlo }
+        let message_capabilities := smtp_require_message_capabilities(secure_ehlo_reply,message,true)
+        if message_capabilities["ok"] == false { tls_close(tls); return message_capabilities }
         if auth != null {
             if smtp_relay_credentials_valid(auth) == false {
                 tls_close(tls)
@@ -403,6 +420,8 @@ func smtp_client_deliver_source(host, port, server_name, message, require_startt
         return {"ok":result["ok"],"stage":result["stage"],"code":result["code"],"enhanced_code":result["enhanced_code"],"reason_code":result["reason_code"],"tls":true,"tls_info":info,"authenticated":auth != null,"source_ip":source_ip}
     }
 
+    let message_capabilities := smtp_require_message_capabilities(ehlo_reply,message,false)
+    if message_capabilities["ok"] == false { tcp_close(plain); return message_capabilities }
     let result := smtp_deliver_message(plain, false, message, message["envelope_from"], message["envelope_to"])
     smtp_send_command(plain, false, "QUIT")
     tcp_close(plain)

@@ -5,7 +5,7 @@ $ make check KUJO=../kujo/target/debug/kujo
 Compiler optimization: 0 constants folded, 104 dead instructions removed, 0 peephole optimizations
 check passed: src/core.kujo
 ../kujo/target/debug/kujo check src/smtp.kujo
-Compiler optimization: 0 constants folded, 140 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 147 dead instructions removed, 0 peephole optimizations
 check passed: src/smtp.kujo
 ../kujo/target/debug/kujo check src/inbound_smtp.kujo
 Compiler optimization: 0 constants folded, 113 dead instructions removed, 0 peephole optimizations
@@ -119,20 +119,15 @@ check passed: tests/open_relay_probe_result_test.kujo
 check passed: tools/open_relay_probe.kujo
 gate kujo_check: pass
 
-## gate: streamed_smtp_data
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_streaming_data.sh
-streaming SMTP DATA tests: 24 passed
-gate streamed_smtp_data: pass
+## gate: smtp_policy
+$ ../kujo/target/debug/kujo run tests/smtp_test.kujo
+smtp tests: 27 passed
+gate smtp_policy: pass
 
-## gate: streamed_mime_ranges
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/mime_streaming_file.sh
-streaming MIME file tests: 10 passed
-gate streamed_mime_ranges: pass
-
-## gate: spool_crash_recovery
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_spool_recovery.sh
-SMTP spool recovery tests: 38 passed
-gate spool_crash_recovery: pass
+## gate: smtp_interoperability
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_interop.sh
+smtp interoperability tests: 78 passed
+gate smtp_interoperability: pass
 
 ## gate: spec_validate
 $ KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json

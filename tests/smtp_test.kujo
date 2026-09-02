@@ -35,6 +35,11 @@ let serialized := smtp_serialize_message({
 assert(serialized["ok"], "message serialized")
 assert(contains(serialized["wire"], "\r\n..hidden\r\n.\r\n"), "wire dot stuffed and terminated")
 assert(len(serialized["sha256"]) == 64, "wire hash")
+assert(serialized["requires_8bitmime"] == false && contains(serialized["wire"],"Content-Transfer-Encoding: 7bit"), "ASCII body uses 7bit")
+
+let eight_bit := smtp_serialize_message({"from":"billing@example.com","to":"customer@example.net","subject":"Receipt","text":"paid — thanks","date":"Mon, 31 Aug 2026 00:00:00 +0000","id_seed":"tenant:order-8bit"})
+assert(eight_bit["requires_8bitmime"] && contains(eight_bit["wire"],"Content-Transfer-Encoding: 8bit"), "non-ASCII body requires 8BITMIME")
+assert(serialized["wire"] != eight_bit["wire"], "transfer capability changes canonical wire")
 
 let injection := smtp_serialize_message({
     "from":"billing@example.com",
@@ -68,4 +73,4 @@ assert(smtp_client_deliver_bound("127.0.0.1",25,"localhost",{},true,"","")["reas
 assert(smtp_client_deliver_relay("127.0.0.1",587,"localhost",{},"","","","secret")["reason_code"] == "SMTP_RELAY_CREDENTIAL_INVALID", "relay username required")
 assert(smtp_client_deliver_relay("127.0.0.1",587,"localhost",{},"","","user\nname","secret")["reason_code"] == "SMTP_RELAY_CREDENTIAL_INVALID", "relay username injection rejected")
 
-print("smtp tests: 24 passed")
+print("smtp tests: 27 passed")

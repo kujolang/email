@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_check, streamed_smtp_data, streamed_mime_ranges, spool_crash_recovery, spec_validate, preserved_evidence, packwrite_validate, diff_check
+- passed: kujo_check, smtp_policy, smtp_interoperability, spec_validate, preserved_evidence, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence raw-octet-safe SMTP framing plus bounded post-receive file-range MIME parsing without whole-message reads.
+- Loop engineering: Implement deterministic outbound 7bit/8bit classification, explicit BODY parameters and fail-closed 8BITMIME capability negotiation before MAIL FROM.
 
 ## Remaining
 

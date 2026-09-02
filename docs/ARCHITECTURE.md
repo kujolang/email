@@ -30,6 +30,16 @@ only fresh Google observations for Google destinations. External data can
 quarantine or lower a local ceiling but cannot override a stricter local state.
 Yahoo and Microsoft provider feedback adapters remain incomplete.
 
+`src/spf.kujo` is the bounded recursive SPF evaluator. It consumes the same
+canonical policy analyzer for syntax, then resolves live Kujo DNS or an explicit
+offline fixture through one adapter contract. Global DNS, void, recursion, MX
+fanout and trace limits travel with the evaluation state across include and
+redirect recursion. Address authorization uses Kujo core A/AAAA lookups and the
+family-aware `ip_cidr_contains` primitive added in core commit `7733dbb`.
+Transport errors remain `temperror`; malformed policy, cycles and exceeded
+limits remain `permerror`. SPF macro expansion and pre-accept SMTP use are still
+incomplete, so this evaluator alone does not promote production readiness.
+
 IP-pool selection is connected to the socket boundary rather than remaining metadata. `ip-pool verify` records two separate facts: a capability-gated ephemeral local bind proof and Kujo's fail-closed IP-scope classification. Direct delivery actively repeats the bind probe before execution; live mode additionally requires a publicly routable classification. Outbound SMTP uses `tcp_connect_bound` to bind that exact source address before STARTTLS. Receipts expose only the non-secret pool/source identity, and fixtures prove complete signed delivery from a selected loopback pool while also proving loopback cannot pass the live public-source gate.
 
 `src/routing.kujo` provides the immutable transport plan before delivery begins. It normalizes, deduplicates and preference/hostname-orders MX candidates, models implicit and null MX semantics, appends an authenticated relay only after direct candidates when policy permits, requires STARTTLS on every route and includes the selected source IP in the plan hash. Fallback is allowed only before remote acceptance can be ambiguous: connect/TLS failures may advance to another MX or relay, permanent replies terminate, and a lost response after message DATA is quarantined rather than retried. `route plan` exposes live read-only DNS observations or explicitly gated fixtures and never sends a message.

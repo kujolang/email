@@ -77,6 +77,18 @@ func spf_domain_argument(body, name) {
     return substring(raw,0,slash)
 }
 
+func spf_a_mx_cidrs_valid(body) {
+    let slash := index_of(body,"/")
+    if slash < 0 { return true }
+    let suffix := substring(body,slash + 1,len(body))
+    if suffix == "" { return false }
+    if starts_with(suffix,"/") { return unsigned_bounded(substring(suffix,1,len(suffix)),128) }
+    let second := index_of(suffix,"/")
+    if second < 0 { return unsigned_bounded(suffix,32) }
+    if second + 2 >= len(suffix) || substring(suffix,second,second + 2) != "//" { return false }
+    return unsigned_bounded(substring(suffix,0,second),32) && unsigned_bounded(substring(suffix,second + 2,len(suffix)),128)
+}
+
 func spf_term_parts(term) {
     mut body := term
     mut qualifier := "+"
@@ -145,6 +157,7 @@ export func spf_analyze(records) {
                 let argument := spf_domain_argument(parts["body"],name)
                 if contains(argument,"%") || domain_name_valid(argument) == false { return auth_error("SPF_DOMAIN_SPEC_INVALID") }
             }
+            if (name == "a" || name == "mx") && spf_a_mx_cidrs_valid(parts["body"]) == false { return auth_error("SPF_CIDR_INVALID") }
             if name == "ip4" {
                 let colon := index_of(parts["body"],":")
                 if colon < 0 || spf_ipv4_valid(substring(parts["body"],colon + 1,len(parts["body"]))) == false { return auth_error("SPF_IP4_INVALID") }

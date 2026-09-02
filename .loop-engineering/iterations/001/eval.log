@@ -44,8 +44,11 @@ check passed: src/compressed_report.kujo
 Compiler optimization: 0 constants folded, 29 dead instructions removed, 0 peephole optimizations
 check passed: src/open_relay.kujo
 ../kujo/target/debug/kujo check src/auth_policy.kujo
-Compiler optimization: 0 constants folded, 118 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 131 dead instructions removed, 0 peephole optimizations
 check passed: src/auth_policy.kujo
+../kujo/target/debug/kujo check src/spf.kujo
+Compiler optimization: 0 constants folded, 112 dead instructions removed, 0 peephole optimizations
+check passed: src/spf.kujo
 ../kujo/target/debug/kujo check src/unsubscribe.kujo
 Compiler optimization: 0 constants folded, 33 dead instructions removed, 0 peephole optimizations
 check passed: src/unsubscribe.kujo
@@ -86,6 +89,8 @@ check passed: tests/mime_parse_fixture.kujo
 check passed: tests/feedback_test.kujo
 ../kujo/target/debug/kujo check tests/auth_policy_test.kujo
 check passed: tests/auth_policy_test.kujo
+../kujo/target/debug/kujo check tests/spf_evaluation_test.kujo
+check passed: tests/spf_evaluation_test.kujo
 ../kujo/target/debug/kujo check tests/unsubscribe_test.kujo
 check passed: tests/unsubscribe_test.kujo
 ../kujo/target/debug/kujo check tests/reputation_test.kujo
@@ -124,15 +129,16 @@ check passed: tests/open_relay_probe_result_test.kujo
 check passed: tools/open_relay_probe.kujo
 gate kujo_check: pass
 
-## gate: provider_unit
-$ ../kujo/target/debug/kujo run tests/provider_feedback_test.kujo
-provider feedback tests: 15 passed
-gate provider_unit: pass
+## gate: spf_unit
+$ ../kujo/target/debug/kujo run tests/auth_policy_test.kujo && ../kujo/target/debug/kujo run tests/spf_evaluation_test.kujo
+auth policy tests: 35 passed
+SPF evaluation tests: 16 passed
+gate spf_unit: pass
 
-## gate: provider_integration
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/provider_feedback_integration.sh
-provider feedback integration tests: 23 passed
-gate provider_integration: pass
+## gate: spf_integration
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/spf_evaluation_integration.sh
+SPF evaluation integration tests: 9 passed
+gate spf_integration: pass
 
 ## gate: spec_validate
 $ KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json

@@ -23,6 +23,8 @@ assert(spf_analyze(["v=spf1 ip4:999.1.1.1 -all"])["code"] == "SPF_IP4_INVALID", 
 assert(spf_analyze(["v=spf1 ip4:192.0.2.0/33 -all"])["code"] == "SPF_IP4_INVALID", "SPF IPv4 CIDR bounded")
 assert(spf_analyze(["v=spf1 ip6:2001:db8::/32 -all"])["ok"], "SPF IPv6 accepted")
 assert(spf_analyze(["v=spf1 exists:bad..example -all"])["code"] == "SPF_DOMAIN_SPEC_INVALID", "SPF domain spec validated")
+assert(spf_analyze(["v=spf1 a/33 -all"])["code"] == "SPF_CIDR_INVALID", "SPF A IPv4 CIDR bounded")
+assert(spf_analyze(["v=spf1 mx//129 -all"])["code"] == "SPF_CIDR_INVALID", "SPF MX IPv6 CIDR bounded")
 
 let dmarc := dmarc_analyze(["v=DMARC1; p=quarantine; sp=reject; adkim=s; aspf=r; pct=100; rua=mailto:dmarc@example.com"])
 assert(dmarc["ok"] && dmarc["policy"] == "quarantine", "DMARC policy")
@@ -43,4 +45,4 @@ assert(strict_fail["pass"] == false && strict_fail["code"] == "DMARC_AUTH_FAILED
 let auth_fail := dmarc_evaluate("example.com","example.com","example.com",false,"example.com",false,"r","r")
 assert(auth_fail["pass"] == false, "authentication failure cannot align")
 
-print("auth policy tests: 33 passed")
+print("auth policy tests: 35 passed")

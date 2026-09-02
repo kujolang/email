@@ -1,0 +1,46 @@
+from src.spf import spf_evaluate_fixture
+
+let fixture := {
+    "example.com":{"TXT":["v=spf1 include:_spf.example.net mx -all"],"MX":["mx.example.com"]},
+    "_spf.example.net":{"TXT":["v=spf1 ip4:192.0.2.0/24 -all"]},
+    "mx.example.com":{"A":["198.51.100.10"]},
+    "redirect.example":{"TXT":["v=spf1 redirect=target.example"]},
+    "target.example":{"TXT":["v=spf1 ip6:2001:db8::/32 -all"]},
+    "a.example":{"TXT":["v=spf1 a -all"],"A":["203.0.113.4"]},
+    "exists.example":{"TXT":["v=spf1 exists:present.example -all"]},
+    "dual.example":{"TXT":["v=spf1 a/24//64 -all"],"A":["203.0.113.4"],"AAAA":["2001:db8:1::4"]},
+    "present.example":{"A":["203.0.113.1"]}
+}
+
+let included := spf_evaluate_fixture("example.com","192.0.2.44",fixture)
+assert(included["result"] == "pass" && included["dns_lookups"] == 1,"recursive include passes")
+assert(included["evidence_ref"] != "" && included["trace_truncated"] == false,"SPF evidence is bounded")
+let evaluation_schema := parse_json(read_file("schemas/spf-evaluation.schema.json"))
+assert(json_schema_validate(included,evaluation_schema)["valid"],"SPF output matches versioned schema")
+let mx := spf_evaluate_fixture("example.com","198.51.100.10",fixture)
+assert(mx["result"] == "pass" && mx["dns_lookups"] == 3,"MX and address queries are counted")
+let fail := spf_evaluate_fixture("example.com","203.0.113.99",fixture)
+assert(fail["result"] == "fail" && fail["code"] == "SPF_FAIL","terminal fail qualifier")
+let redirected := spf_evaluate_fixture("redirect.example","2001:db8::44",fixture)
+assert(redirected["result"] == "pass" && redirected["dns_lookups"] == 1 && redirected["domain"] == "redirect.example" && redirected["policy_domain"] == "target.example","redirect is recursive, counted and identity-bound")
+let a_match := spf_evaluate_fixture("a.example","203.0.113.4",fixture)
+assert(a_match["result"] == "pass" && a_match["dns_lookups"] == 1,"A mechanism uses CIDR primitive")
+let exists_match := spf_evaluate_fixture("exists.example","198.51.100.2",fixture)
+assert(exists_match["result"] == "pass","exists mechanism checks address existence")
+assert(spf_evaluate_fixture("dual.example","203.0.113.99",fixture)["result"] == "pass","dual CIDR IPv4 prefix applied")
+assert(spf_evaluate_fixture("dual.example","2001:db8:1::99",fixture)["result"] == "pass","dual CIDR IPv6 prefix applied")
+let missing := spf_evaluate_fixture("missing.example","192.0.2.1",fixture)
+assert(missing["result"] == "none" && missing["code"] == "SPF_RECORD_MISSING","missing SPF is none")
+let malformed := spf_evaluate_fixture("bad.example","192.0.2.1",{"bad.example":{"TXT":["v=spf1 ip4:999.1.1.1 -all"]}})
+assert(malformed["result"] == "permerror","malformed policy is permanent error")
+let cycle_fixture := {"a.test":{"TXT":["v=spf1 include:b.test -all"]},"b.test":{"TXT":["v=spf1 include:a.test -all"]}}
+let cycle := spf_evaluate_fixture("a.test","192.0.2.1",cycle_fixture)
+assert(cycle["result"] == "permerror" && cycle["code"] == "SPF_RECURSION_CYCLE","include cycles fail closed")
+let repeated_fixture := {"repeat.test":{"TXT":["v=spf1 include:child.test include:child.test -all"]},"child.test":{"TXT":["v=spf1 -all"]}}
+let repeated := spf_evaluate_fixture("repeat.test","192.0.2.1",repeated_fixture)
+assert(repeated["result"] == "fail" && repeated["dns_lookups"] == 2,"repeated non-cyclic includes remain valid")
+let void_fixture := {"void.test":{"TXT":["v=spf1 exists:a.test exists:b.test exists:c.test -all"]}}
+let voided := spf_evaluate_fixture("void.test","192.0.2.1",void_fixture)
+assert(voided["result"] == "permerror" && voided["code"] == "SPF_VOID_LOOKUP_LIMIT_EXCEEDED","void lookup limit enforced")
+
+print("SPF evaluation tests: 16 passed")

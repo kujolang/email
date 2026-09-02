@@ -16,6 +16,23 @@ export KUJO_EMAIL_NOW=2026-08-31T00:00:00Z
 
 `dns verify` performs bounded MX/SPF/DKIM/DMARC/MTA-STS/TLS-RPT lookups and only promotes the stored gates when the required records match the configured host. `host check` performs mandatory hostname/certificate verification and only promotes TLS readiness after a TLS 1.2+ handshake with a certificate fingerprint. Doctor remains DNS_PENDING/SECURITY_FAILED/AUTH_INCOMPLETE while any required observation is missing. `queue deliver-fixture` is denied unless `KUJO_EMAIL_ALLOW_FIXTURE_DELIVERY=1` and the destination is loopback; it exists only for deterministic interoperability evidence. Live direct and relay workers remain disabled by default and require a fresh signed external open-relay receipt in addition to their other readiness gates.
 
+Evaluate SPF authorization as a read-only machine contract:
+
+```bash
+./bin/kujo-email auth spf-evaluate \
+  --domain example.com --client-ip 192.0.2.10
+```
+
+The live evaluator uses bounded Kujo A/AAAA/MX/TXT lookups and IPv4/IPv6 CIDR
+matching. It evaluates recursive include and redirect terms, `a`, `mx`, `exists`,
+`ip4`, `ip6` and qualifiers with global limits of ten DNS queries, two void
+queries, ten recursion levels, ten MX hosts and 128 trace facts. Fixture replay
+requires `KUJO_EMAIL_ALLOW_DNS_FIXTURE=1` and a regular JSON file no larger than
+1 MiB. Output uses `dev.kujolang.email.spf-evaluation.v1`; it reports pass, fail,
+softfail, neutral, none, temperror or permerror with exact reason and evidence
+codes. Macro expansion and SMTP pre-accept enforcement remain separate release
+gates.
+
 The bounded concurrent SMTP services are separately gated and still report
 `production_ready: false`. A bounded fixture run can collect per-connection
 results, while an unbounded supervised run must leave result collection off:

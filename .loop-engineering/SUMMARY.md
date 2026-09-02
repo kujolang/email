@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_check, provider_unit, provider_integration, spec_validate, preserved_evidence, packwrite_validate, diff_check
+- passed: kujo_check, spf_unit, spf_integration, spec_validate, preserved_evidence, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence the current Google Postmaster Tools v2 adapter as a bounded optional Reputation Guard input with deterministic classification, private evidence and secret-safe plan/apply contracts.
+- Loop engineering: Implement and evidence recursive live-capable SPF evaluation with A/AAAA/MX/exists/include/redirect, IPv4/IPv6 CIDR matching, DNS/void/depth limits and deterministic machine traces.
 
 ## Remaining
 

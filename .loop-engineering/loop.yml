@@ -1,4 +1,4 @@
-objective: "Implement and evidence the current Google Postmaster Tools v2 adapter as a bounded optional Reputation Guard input with deterministic classification, private evidence and secret-safe plan/apply contracts."
+objective: "Implement and evidence recursive live-capable SPF evaluation with A/AAAA/MX/exists/include/redirect, IPv4/IPv6 CIDR matching, DNS/void/depth limits and deterministic machine traces."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -21,12 +21,12 @@ eval_gates:
     command: "make check KUJO=../kujo/target/debug/kujo"
     required: true
 
-  - id: provider_unit
-    command: "../kujo/target/debug/kujo run tests/provider_feedback_test.kujo"
+  - id: spf_unit
+    command: "../kujo/target/debug/kujo run tests/auth_policy_test.kujo && ../kujo/target/debug/kujo run tests/spf_evaluation_test.kujo"
     required: true
 
-  - id: provider_integration
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/provider_feedback_integration.sh"
+  - id: spf_integration
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/spf_evaluation_integration.sh"
     required: true
 
   - id: spec_validate

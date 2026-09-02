@@ -41,8 +41,11 @@ check passed: src/compressed_report.kujo
 Compiler optimization: 0 constants folded, 29 dead instructions removed, 0 peephole optimizations
 check passed: src/open_relay.kujo
 ../kujo/target/debug/kujo check src/auth_policy.kujo
-Compiler optimization: 0 constants folded, 118 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 131 dead instructions removed, 0 peephole optimizations
 check passed: src/auth_policy.kujo
+../kujo/target/debug/kujo check src/spf.kujo
+Compiler optimization: 0 constants folded, 112 dead instructions removed, 0 peephole optimizations
+check passed: src/spf.kujo
 ../kujo/target/debug/kujo check src/unsubscribe.kujo
 Compiler optimization: 0 constants folded, 33 dead instructions removed, 0 peephole optimizations
 check passed: src/unsubscribe.kujo
@@ -83,6 +86,8 @@ check passed: tests/mime_parse_fixture.kujo
 check passed: tests/feedback_test.kujo
 ../kujo/target/debug/kujo check tests/auth_policy_test.kujo
 check passed: tests/auth_policy_test.kujo
+../kujo/target/debug/kujo check tests/spf_evaluation_test.kujo
+check passed: tests/spf_evaluation_test.kujo
 ../kujo/target/debug/kujo check tests/unsubscribe_test.kujo
 check passed: tests/unsubscribe_test.kujo
 ../kujo/target/debug/kujo check tests/reputation_test.kujo

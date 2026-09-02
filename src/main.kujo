@@ -15,6 +15,7 @@ from src.dmarc_report import dmarc_aggregate_parse
 from src.compressed_report import compressed_xml_report_read, compressed_xml_report_decode
 from src.provider_feedback import google_postmaster_normalize, google_postmaster_credentials_load, google_postmaster_request, google_postmaster_guard
 from src.open_relay import open_relay_challenge, open_relay_receipt_verify
+from src.spf import spf_evaluate_fixture, spf_evaluate_live
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -2069,6 +2070,23 @@ func cmd_provider(db, argv) {
     emit(false,"provider",{"code":"EMAIL_USAGE_PROVIDER_ACTION_UNKNOWN"})
 }
 
+func cmd_auth(db, argv) {
+    if len(argv) < 2 || argv[1] != "spf-evaluate" { emit(false,"auth",{"code":"EMAIL_USAGE_AUTH_ACTION_UNKNOWN"}); return }
+    let domain := canonical_domain(arg_value(argv,"--domain",""))
+    let client_ip := arg_value(argv,"--client-ip","")
+    if domain == "" || client_ip == "" { emit(false,"auth.spf-evaluate",{"code":"SPF_INPUT_INVALID"}); return }
+    let source := arg_value(argv,"--source","")
+    if source == "" { emit(true,"auth.spf-evaluate",spf_evaluate_live(domain,client_ip)); return }
+    if env_or("KUJO_EMAIL_ALLOW_DNS_FIXTURE","0") != "1" || path_is_symlink(source) { emit(false,"auth.spf-evaluate",{"code":"EMAIL_DNS_FIXTURE_DENIED"}); return }
+    let metadata := io_file_metadata(source)
+    if type(metadata) != "dict" || metadata["is_file"] == false || metadata["size"] < 2 || metadata["size"] > 1048576 { emit(false,"auth.spf-evaluate",{"code":"EMAIL_DNS_FIXTURE_INVALID"}); return }
+    mut fixture := null
+    try { fixture = parse_json(read_file(source)) }
+    except error { emit(false,"auth.spf-evaluate",{"code":"EMAIL_DNS_FIXTURE_INVALID"}); return }
+    if type(fixture) != "dict" { emit(false,"auth.spf-evaluate",{"code":"EMAIL_DNS_FIXTURE_INVALID"}); return }
+    emit(true,"auth.spf-evaluate",spf_evaluate_fixture(domain,client_ip,fixture))
+}
+
 func api_trace_data(db, tenant, message_id) {
     let messages := db_query(db,"SELECT id,tenant_id,kind,sender,recipient,state,provider,ip_pool_id,created_at FROM messages WHERE tenant_id=? AND id=?",[tenant,message_id])
     if len(messages) == 0 { return {"ok":false,"status":404,"data":{"code":"EMAIL_MESSAGE_UNKNOWN"}} }
@@ -2269,7 +2287,7 @@ func cmd_server(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server control drain|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission (fixture only)","server smtp-inbound-service|smtp-submission-service (explicitly enabled, bounded concurrent)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server control drain|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission (fixture only)","server smtp-inbound-service|smtp-submission-service (explicitly enabled, bounded concurrent)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
 }
 
 let argv := args()
@@ -2289,6 +2307,7 @@ if len(argv) == 0 { print_help() } else {
     else if command == "reputation" { cmd_reputation(db,argv) }
     else if command == "feedback" { cmd_feedback(db,argv) }
     else if command == "provider" { cmd_provider(db,argv) }
+    else if command == "auth" { cmd_auth(db,argv) }
     else if command == "unsubscribe" { cmd_unsubscribe(db,argv) }
     else if command == "inbound" { cmd_inbound(db,argv) }
     else if command == "warmup" { cmd_warmup(db,argv) }

@@ -17,6 +17,8 @@ assert(first["stats"][0]["domain_reputation"] == "HIGH","domain reputation norma
 assert(first["api_version"] == "v2" && len(first["stats"][0]["ip_reputations"]) == 0,"current API and absent v1 IP samples explicit")
 assert(first["stats"][0]["delivery_errors"][0]["error_type"] == "reject_rate","delivery errors normalized")
 assert(first["fresh_until_epoch"] == 1788480000 && first["raw_included"] == false,"freshness and privacy explicit")
+let provider_schema := parse_json(read_file("schemas/provider-feedback.schema.json"))
+assert(json_schema_validate(first,provider_schema)["valid"],"provider output matches versioned schema")
 
 let bad_ratio := google_postmaster_normalize({"domainStats":[{"metric":"spam_rate","date":{"year":2026,"month":9,"day":1},"value":{"doubleValue":1.1}}]},"example.com",1)
 assert(bad_ratio["code"] == "GOOGLE_POSTMASTER_STAT_INVALID","ratio bounded")
@@ -42,4 +44,4 @@ assert(guard["reputation"]["limits"]["rate_per_hour"] == 0 && guard["reputation"
 let preserved := google_postmaster_guard({"state":"QUARANTINED","limits":{"rate_per_hour":0,"concurrency":0},"reason_codes":["LOCAL"]},first)
 assert(preserved["applied"] == false && preserved["reputation"]["state"] == "QUARANTINED","healthy external signal never overrides local quarantine")
 
-print("provider feedback tests: 15 passed")
+print("provider feedback tests: 16 passed")

@@ -18,6 +18,7 @@ check:
 	$(KUJO) check src/compressed_report.kujo
 	$(KUJO) check src/open_relay.kujo
 	$(KUJO) check src/auth_policy.kujo
+	$(KUJO) check src/spf.kujo
 	$(KUJO) check src/unsubscribe.kujo
 	$(KUJO) check src/smtp_server.kujo
 	$(KUJO) check src/reputation.kujo
@@ -35,6 +36,7 @@ check:
 	$(KUJO) check tests/mime_parse_fixture.kujo
 	$(KUJO) check tests/feedback_test.kujo
 	$(KUJO) check tests/auth_policy_test.kujo
+	$(KUJO) check tests/spf_evaluation_test.kujo
 	$(KUJO) check tests/unsubscribe_test.kujo
 	$(KUJO) check tests/reputation_test.kujo
 	$(KUJO) check tests/provider_feedback_test.kujo
@@ -63,6 +65,7 @@ unit:
 	$(KUJO) run tests/mime_test.kujo
 	$(KUJO) run tests/feedback_test.kujo
 	$(KUJO) run tests/auth_policy_test.kujo
+	$(KUJO) run tests/spf_evaluation_test.kujo
 	$(KUJO) run tests/unsubscribe_test.kujo
 	$(KUJO) run tests/reputation_test.kujo
 	$(KUJO) run tests/provider_feedback_test.kujo
@@ -84,6 +87,7 @@ test: unit
 	KUJO_BIN=$(KUJO) python3 tests/mime_interop.py
 	KUJO_BIN=$(KUJO) bash tests/reputation_observed_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/provider_feedback_integration.sh
+	KUJO_BIN=$(KUJO) bash tests/spf_evaluation_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/tls_report_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/sdk_clients_test.sh
 	KUJO_BIN=$(KUJO) bash tests/mta_sts_integration.sh

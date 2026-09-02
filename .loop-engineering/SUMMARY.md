@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_check, dkim_unit_and_runtime_parity, inbound_dkim_integration, kujo_crypto_runtime, kujo_stdlib_contract, spec_validate, preserved_evidence, packwrite_validate, diff_check
+- passed: kujo_check, dmarc_unit_vm_interpreter, inbound_dmarc_integration, kujo_dns_runtime, kujo_stdlib_contract, spec_validate, preserved_evidence, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence bounded inbound RSA-SHA256 DKIM verification over the raw SMTP spool, including live/gated-fixture DNS, strict tag/key/header policy, durable normalized observations and VM/interpreter parity.
+- Loop engineering: Implement and evidence RFC 9989 inbound DMARC policy discovery, alignment and post-DATA enforcement with bounded DNS Tree Walk, exact negative-response semantics and body-free terminal evidence.
 
 ## Remaining
 

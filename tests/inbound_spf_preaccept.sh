@@ -115,9 +115,11 @@ legacy_list="$("${repo_dir}/bin/kujo-email" inbound list)"
 rg -q 'SMTP_SPF_LEGACY_NOT_EVALUATED' <<<"${legacy_list}"
 rg -q 'SMTP_DKIM_LEGACY_NOT_EVALUATED' <<<"${legacy_list}"
 rg -q '"dkim_evaluated": false' <<<"${legacy_list}"
+rg -q 'SMTP_DMARC_LEGACY_NOT_EVALUATED' <<<"${legacy_list}"
+rg -q '"dmarc_evaluated": false' <<<"${legacy_list}"
 if rg -q 'authentication_json|recipients_json' <<<"${legacy_list}"; then exit 1; fi
 
 denied="$({ KUJO_EMAIL_ALLOW_DNS_FIXTURE=0 "${repo_dir}/bin/kujo-email" server smtp-inbound --host 127.0.0.1 --port 1 --spf-fixture-file "${repo_dir}/tests/fixtures/inbound-spf.json"; } 2>/dev/null || true)"
 rg -q 'SMTP_SPF_FIXTURE_DENIED' <<<"${denied}"
 
-printf 'inbound SPF pre-accept tests: 19 passed\n'
+printf 'inbound SPF pre-accept tests: 21 passed\n'

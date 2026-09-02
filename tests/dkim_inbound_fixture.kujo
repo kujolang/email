@@ -20,6 +20,11 @@ assert(signed["ok"],"fixture signed")
 mut message_lines := [signed["header"]]
 for header in headers { message_lines = push(message_lines,header["name"] + ": " + header["value"]) }
 write_file(env_or("KUJO_EMAIL_DKIM_MESSAGE_PATH",""),join(message_lines,"\r\n") + "\r\n\r\n" + body)
-let fixture := {"k1._domainkey.example.com":{"TXT":["v=DKIM1; k=rsa; h=sha256; s=email; p=" + public_value["value"]]}}
+let fixture := {
+    "k1._domainkey.example.com":{"TXT":["v=DKIM1; k=rsa; h=sha256; s=email; p=" + public_value["value"]]},
+    "_dmarc.example.com":{"TXT":["v=DMARC1; p=reject; adkim=s; aspf=s; psd=n"]},
+    "_dmarc.quarantine.example.com":{"TXT":["v=DMARC1; p=quarantine; adkim=s; aspf=s; psd=n"]},
+    "_dmarc.temp.example.com":{"ERROR":"timeout"}
+}
 write_file(env_or("KUJO_EMAIL_DKIM_FIXTURE_PATH",""),to_json(fixture))
 print("inbound DKIM fixture ready")

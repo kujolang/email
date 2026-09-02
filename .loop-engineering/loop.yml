@@ -1,4 +1,4 @@
-objective: "Implement and evidence bounded inbound RSA-SHA256 DKIM verification over the raw SMTP spool, including live/gated-fixture DNS, strict tag/key/header policy, durable normalized observations and VM/interpreter parity."
+objective: "Implement and evidence RFC 9989 inbound DMARC policy discovery, alignment and post-DATA enforcement with bounded DNS Tree Walk, exact negative-response semantics and body-free terminal evidence."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -21,16 +21,16 @@ eval_gates:
     command: "make check KUJO=../kujo/target/debug/kujo"
     required: true
 
-  - id: dkim_unit_and_runtime_parity
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/dkim_test.sh"
+  - id: dmarc_unit_vm_interpreter
+    command: "../kujo/target/debug/kujo run tests/auth_policy_test.kujo && ../kujo/target/debug/kujo run tests/auth_policy_test.kujo --interpreter && ../kujo/target/debug/kujo run tests/dmarc_test.kujo && ../kujo/target/debug/kujo run tests/dmarc_test.kujo --interpreter"
     required: true
 
-  - id: inbound_dkim_integration
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_dkim_verification.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_spf_preaccept.sh"
+  - id: inbound_dmarc_integration
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_dmarc_enforcement.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_dkim_verification.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_spf_preaccept.sh"
     required: true
 
-  - id: kujo_crypto_runtime
-    command: "cd ../kujo && OPENSSL_NO_VENDOR=1 OPENSSL_DIR=/usr/local/opt/openssl@3 SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk CARGO_BUILD_JOBS=1 cargo test -q interpreter::native_functions::crypto::tests"
+  - id: kujo_dns_runtime
+    command: "cd ../kujo && OPENSSL_NO_VENDOR=1 OPENSSL_DIR=/usr/local/opt/openssl@3 SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk CARGO_BUILD_JOBS=1 cargo test -q interpreter::native_functions::dns::tests"
     required: true
 
   - id: kujo_stdlib_contract

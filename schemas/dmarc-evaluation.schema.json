@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/dmarc-evaluation.schema.json",
+  "title": "Kujo Email inbound DMARC evaluation",
+  "type": "object",
+  "required": ["ok", "schema", "result", "code", "author_domain", "policy_domain", "organizational_domain", "policy", "requested_policy", "disposition", "spf_aligned", "dkim_aligned", "spf_domain", "aligned_dkim_domains", "author_domain_exists", "test_mode", "dns_queries", "query_limit", "trace", "trace_truncated", "evidence_ref", "raw_record_included"],
+  "properties": {
+    "ok": {"const": true},
+    "schema": {"const": "dev.kujolang.email.dmarc-evaluation.v1"},
+    "result": {"enum": ["pass", "fail", "none", "temperror", "permerror"]},
+    "code": {"type": "string", "pattern": "^DMARC_"},
+    "author_domain": {"type": "string", "maxLength": 253},
+    "policy_domain": {"type": "string", "maxLength": 253},
+    "organizational_domain": {"type": "string", "maxLength": 253},
+    "policy": {"enum": ["none", "quarantine", "reject"]},
+    "requested_policy": {"enum": ["none", "quarantine", "reject"]},
+    "disposition": {"enum": ["accept", "none", "quarantine", "reject", "defer"]},
+    "spf_aligned": {"type": "boolean"},
+    "dkim_aligned": {"type": "boolean"},
+    "spf_domain": {"type": "string", "maxLength": 253},
+    "aligned_dkim_domains": {"type": "array", "maxItems": 8, "items": {"type": "string", "maxLength": 253}},
+    "author_domain_exists": {"type": "boolean"},
+    "test_mode": {"type": "boolean"},
+    "dns_queries": {"type": "integer", "minimum": 0, "maximum": 32},
+    "query_limit": {"const": 32},
+    "trace": {
+      "type": "array", "maxItems": 64,
+      "items": {
+        "type": "object",
+        "required": ["sequence", "domain", "code", "record_count", "name_exists"],
+        "properties": {
+          "sequence": {"type": "integer", "minimum": 1, "maximum": 64},
+          "domain": {"type": "string", "maxLength": 253},
+          "code": {"type": "string", "pattern": "^DMARC_"},
+          "record_count": {"type": "integer", "minimum": 0, "maximum": 64},
+          "name_exists": {"type": "boolean"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "trace_truncated": {"type": "boolean"},
+    "evidence_ref": {"type": "string", "pattern": "^evidence:dmarc:[a-f0-9]{64}$"},
+    "raw_record_included": {"const": false}
+  },
+  "additionalProperties": false
+}

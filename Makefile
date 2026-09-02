@@ -25,12 +25,14 @@ check:
 	$(KUJO) check src/provider_feedback.kujo
 	$(KUJO) check src/dkim.kujo
 	$(KUJO) check src/dkim_verify.kujo
+	$(KUJO) check src/dmarc.kujo
 	$(KUJO) check src/main.kujo
 	$(KUJO) check sdk/kujo/email.kujo
 	$(KUJO) check tests/core_test.kujo
 	$(KUJO) check tests/smtp_test.kujo
 	$(KUJO) check tests/dkim_test.kujo
 	$(KUJO) check tests/dkim_inbound_fixture.kujo
+	$(KUJO) check tests/dmarc_test.kujo
 	$(KUJO) check tests/inbound_smtp_test.kujo
 	$(KUJO) check tests/open_relay_test.kujo
 	$(KUJO) check tests/mime_test.kujo
@@ -67,6 +69,7 @@ unit:
 	$(KUJO) run tests/mime_test.kujo
 	$(KUJO) run tests/feedback_test.kujo
 	$(KUJO) run tests/auth_policy_test.kujo
+	$(KUJO) run tests/dmarc_test.kujo
 	$(KUJO) run tests/spf_evaluation_test.kujo
 	$(KUJO) run tests/unsubscribe_test.kujo
 	$(KUJO) run tests/reputation_test.kujo
@@ -81,6 +84,7 @@ unit:
 test: unit
 	KUJO_BIN=$(KUJO) bash tests/dkim_test.sh
 	KUJO_BIN=$(KUJO) bash tests/inbound_dkim_verification.sh
+	KUJO_BIN=$(KUJO) bash tests/inbound_dmarc_enforcement.sh
 	KUJO_BIN=$(KUJO) bash tests/integration.sh
 	KUJO_BIN=$(KUJO) bash tests/smtp_interop.sh
 	KUJO_BIN=$(KUJO) bash tests/inbound_smtp_interop.sh

@@ -1,12 +1,14 @@
 # Context
 
-- objective: Implement and evidence bounded inbound RSA-SHA256 DKIM verification over the raw SMTP spool, including live/gated-fixture DNS, strict tag/key/header policy, durable normalized observations and VM/interpreter parity.
-- git_head: 4e13248
+- objective: Implement and evidence RFC 9989 inbound DMARC policy discovery, alignment and post-DATA enforcement with bounded DNS Tree Walk, exact negative-response semantics and body-free terminal evidence.
+- git_head: 2c72482
 - changed_files:
   - .loop-engineering/loop.yml
+  - .loop-engineering/verify-evidence.py
   - Makefile
   - README.md
   - docs/ARCHITECTURE.md
+  - docs/IMPLEMENTATION_REPORT.md
   - docs/KUJO_CAPABILITY_GAPS.md
   - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
@@ -14,13 +16,15 @@
   - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - eval.json
+  - evidence/INDEX.md
+  - schemas/dmarc-analysis.schema.json
   - schemas/event.schema.json
   - schemas/inbound-authentication.schema.json
   - specs/email-v1.spec.json
-  - src/dkim.kujo
+  - src/auth_policy.kujo
   - src/main.kujo
   - src/smtp_server.kujo
-  - tests/dkim_test.kujo
-  - tests/dkim_test.sh
+  - tests/auth_policy_test.kujo
+  - tests/dkim_inbound_fixture.kujo
   - tests/inbound_spf_preaccept.sh
 - checklist_classification: checklist.tsv

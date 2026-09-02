@@ -168,9 +168,10 @@ func open_db() {
     mut has_inbound_authentication := false
     for column in inbound_columns { if column["name"] == "authentication_json" { has_inbound_authentication = true } }
     if has_inbound_authentication == false { db_execute(db, "ALTER TABLE inbound_messages ADD COLUMN authentication_json TEXT NOT NULL DEFAULT '{}'", []) }
-    let legacy_inbound_authentication := to_json({"schema":"dev.kujolang.email.inbound-authentication.v1","spf_evaluated":false,"identity_domain":"","client_ip":"","spf":null,"dkim_evaluated":false,"dkim":null,"dkim_reason_code":"SMTP_DKIM_LEGACY_NOT_EVALUATED","reason_code":"SMTP_SPF_LEGACY_NOT_EVALUATED","evidence_ref":"evidence:spf:legacy-not-evaluated"})
+    let legacy_inbound_authentication := to_json({"schema":"dev.kujolang.email.inbound-authentication.v1","spf_evaluated":false,"identity_domain":"","client_ip":"","spf":null,"dkim_evaluated":false,"dkim":null,"dkim_reason_code":"SMTP_DKIM_LEGACY_NOT_EVALUATED","dmarc_evaluated":false,"dmarc":null,"dmarc_reason_code":"SMTP_DMARC_LEGACY_NOT_EVALUATED","reason_code":"SMTP_SPF_LEGACY_NOT_EVALUATED","evidence_ref":"evidence:spf:legacy-not-evaluated"})
     db_execute(db,"UPDATE inbound_messages SET authentication_json=? WHERE authentication_json='{}'",[legacy_inbound_authentication])
     db_execute(db,"UPDATE inbound_messages SET authentication_json=json_set(authentication_json,'$.dkim_evaluated',json('false'),'$.dkim',json('null'),'$.dkim_reason_code','SMTP_DKIM_LEGACY_NOT_EVALUATED') WHERE json_extract(authentication_json,'$.dkim_evaluated') IS NULL",[])
+    db_execute(db,"UPDATE inbound_messages SET authentication_json=json_set(authentication_json,'$.dmarc_evaluated',json('false'),'$.dmarc',json('null'),'$.dmarc_reason_code','SMTP_DMARC_LEGACY_NOT_EVALUATED') WHERE json_extract(authentication_json,'$.dmarc_evaluated') IS NULL",[])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (1,'durable-queue-attempts','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (2,'dkim-key-lifecycle','1970-01-01T00:00:00Z')", [])
     db_execute(db, "INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (3,'scoped-api-credentials','1970-01-01T00:00:00Z')", [])
@@ -204,6 +205,7 @@ func open_db() {
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (23,'streamed-smtp-spool-recovery','1970-01-01T00:00:00Z')",[])
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (24,'inbound-spf-observations','1970-01-01T00:00:00Z')",[])
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (25,'inbound-dkim-observations','1970-01-01T00:00:00Z')",[])
+    db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (26,'rfc9989-inbound-dmarc-enforcement','1970-01-01T00:00:00Z')",[])
     return db
 }
 
@@ -2152,10 +2154,14 @@ func cmd_server(db, argv) {
         mut spf_fixture := {}
         mut dkim_mode := "disabled"
         mut dkim_fixture := {}
+        mut dmarc_mode := "disabled"
+        mut dmarc_fixture := {}
         if mode == "inbound" && service_mode { spf_mode = "live" }
         if mode == "inbound" && service_mode { dkim_mode = "live" }
+        if mode == "inbound" && service_mode { dmarc_mode = "live" }
         if mode == "inbound" && has_arg(argv,"--spf-live") { spf_mode = "live" }
         if mode == "inbound" && has_arg(argv,"--dkim-live") { dkim_mode = "live" }
+        if mode == "inbound" && has_arg(argv,"--dmarc-live") { dmarc_mode = "live" }
         let spf_fixture_path := arg_value(argv,"--spf-fixture-file","")
         if spf_fixture_path != "" {
             if mode != "inbound" || env_or("KUJO_EMAIL_ALLOW_DNS_FIXTURE","0") != "1" || path_is_symlink(spf_fixture_path) {
@@ -2184,6 +2190,20 @@ func cmd_server(db, argv) {
             if type(dkim_fixture) != "dict" { emit(false,"server." + server_command,{"code":"SMTP_DKIM_FIXTURE_INVALID"}); return }
             dkim_mode = "fixture"
         }
+        let dmarc_fixture_path := arg_value(argv,"--dmarc-fixture-file","")
+        if dmarc_fixture_path != "" {
+            if mode != "inbound" || env_or("KUJO_EMAIL_ALLOW_DNS_FIXTURE","0") != "1" || path_is_symlink(dmarc_fixture_path) {
+                emit(false,"server." + server_command,{"code":"SMTP_DMARC_FIXTURE_DENIED"}); return
+            }
+            let dmarc_metadata := io_file_metadata(dmarc_fixture_path)
+            if type(dmarc_metadata) != "dict" || dmarc_metadata["is_file"] == false || dmarc_metadata["size"] < 2 || dmarc_metadata["size"] > 1048576 {
+                emit(false,"server." + server_command,{"code":"SMTP_DMARC_FIXTURE_INVALID"}); return
+            }
+            try { dmarc_fixture = parse_json(read_file(dmarc_fixture_path)) }
+            except error { emit(false,"server." + server_command,{"code":"SMTP_DMARC_FIXTURE_INVALID"}); return }
+            if type(dmarc_fixture) != "dict" { emit(false,"server." + server_command,{"code":"SMTP_DMARC_FIXTURE_INVALID"}); return }
+            dmarc_mode = "fixture"
+        }
         let config := {
             "mode":mode,
             "host":arg_value(argv,"--host","127.0.0.1"),"port":parse_int(arg_value(argv,"--port","0")),
@@ -2193,7 +2213,7 @@ func cmd_server(db, argv) {
             "certificate_path":arg_value(argv,"--certificate-path",""),"private_key_path":arg_value(argv,"--private-key-path",""),
             "read_timeout_ms":parse_int(arg_value(argv,"--read-timeout-ms","30000")),"write_timeout_ms":parse_int(arg_value(argv,"--write-timeout-ms","30000")),
             "state_dir":state_dir,"database_path":state_dir + "/email.db","now":env_or("KUJO_EMAIL_NOW",now_default),"now_epoch":parse_int(arg_value(argv,"--now-epoch",to_string(to_int(now())))),
-            "spf_mode":spf_mode,"spf_fixture":spf_fixture,"dkim_mode":dkim_mode,"dkim_fixture":dkim_fixture
+            "spf_mode":spf_mode,"spf_fixture":spf_fixture,"dkim_mode":dkim_mode,"dkim_fixture":dkim_fixture,"dmarc_mode":dmarc_mode,"dmarc_fixture":dmarc_fixture
         }
         mut result := {"ok":false,"code":"SMTP_SERVER_MODE_INVALID"}
         if service_mode { result = smtp_server_run_service(db,config) }

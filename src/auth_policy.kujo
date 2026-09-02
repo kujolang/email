@@ -14,7 +14,7 @@ func ascii_digits(value) {
     return true
 }
 
-func domain_name_valid(value) {
+export func domain_name_valid(value) {
     let domain := canonical_domain(value)
     if domain == "" || len(domain) > 253 || starts_with(domain,".") || ends_with(domain,".") { return false }
     let labels := split(domain,".")
@@ -211,32 +211,74 @@ func tag_value(tags, name, fallback) {
     return fallback
 }
 
+func dmarc_reporting_uri_present(value) {
+    if value == "" || len(value) > 4096 || contains(value,"\r") || contains(value,"\n") || contains(value,";") { return false }
+    for raw in split(value,",") {
+        let uri := trim(raw)
+        let colon := index_of(uri,":")
+        if colon <= 0 || colon == len(uri) - 1 || contains(uri," ") || contains(uri,"\t") { return false }
+    }
+    return true
+}
+
+export func dmarc_record_current(raw) {
+    if type(raw) != "string" { return false }
+    let record := trim(raw)
+    let semicolon := index_of(record,";")
+    mut first := record
+    if semicolon >= 0 { first = substring(record,0,semicolon) }
+    let equal := index_of(first,"=")
+    if equal <= 0 { return false }
+    return to_lower(trim(substring(first,0,equal))) == "v" && trim(substring(first,equal + 1,len(first))) == "DMARC1"
+}
+
 export func dmarc_analyze(records) {
     mut dmarc_records := []
     for raw in records {
         let record := trim(raw)
-        if starts_with(to_lower(record),"v=dmarc1") { dmarc_records = push(dmarc_records,record) }
+        if dmarc_record_current(record) { dmarc_records = push(dmarc_records,record) }
     }
     if len(dmarc_records) == 0 { return auth_error("DMARC_RECORD_MISSING") }
     if len(dmarc_records) > 1 { return auth_error("DMARC_RECORD_CONFLICT") }
     let parsed := parse_tag_record(dmarc_records[0],"DMARC")
     if parsed["ok"] == false { return parsed }
     let tags := parsed["tags"]
-    if to_upper(tag_value(tags,"v","")) != "DMARC1" { return auth_error("DMARC_VERSION_INVALID") }
+    if len(tags) == 0 || tags[0]["name"] != "v" || tags[0]["value"] != "DMARC1" { return auth_error("DMARC_VERSION_INVALID") }
     let policy := to_lower(tag_value(tags,"p",""))
-    if policy != "none" && policy != "quarantine" && policy != "reject" { return auth_error("DMARC_POLICY_INVALID") }
-    let subdomain_policy := to_lower(tag_value(tags,"sp",policy))
-    if subdomain_policy != "none" && subdomain_policy != "quarantine" && subdomain_policy != "reject" { return auth_error("DMARC_SUBDOMAIN_POLICY_INVALID") }
-    let adkim := to_lower(tag_value(tags,"adkim","r"))
-    let aspf := to_lower(tag_value(tags,"aspf","r"))
-    if (adkim != "r" && adkim != "s") || (aspf != "r" && aspf != "s") { return auth_error("DMARC_ALIGNMENT_MODE_INVALID") }
-    let pct_text := tag_value(tags,"pct","100")
-    if ascii_digits(pct_text) == false { return auth_error("DMARC_PERCENT_INVALID") }
-    let pct := parse_int(pct_text)
-    if pct < 0 || pct > 100 { return auth_error("DMARC_PERCENT_INVALID") }
+    let rua := tag_value(tags,"rua","")
+    let rua_valid := dmarc_reporting_uri_present(rua)
+    mut effective_policy := policy
+    mut policy_fallback := false
+    mut applicable := true
+    if effective_policy == "" { effective_policy = "none" }
+    else if effective_policy != "none" && effective_policy != "quarantine" && effective_policy != "reject" {
+        if rua_valid {
+            effective_policy = "none"
+            policy_fallback = true
+        } else { effective_policy = "none"; applicable = false }
+    }
+    mut subdomain_policy := to_lower(tag_value(tags,"sp",effective_policy))
+    if subdomain_policy != "none" && subdomain_policy != "quarantine" && subdomain_policy != "reject" {
+        if rua_valid { effective_policy = "none"; subdomain_policy = "none"; policy_fallback = true }
+        else { applicable = false; subdomain_policy = effective_policy }
+    }
+    mut nonexistent_policy := to_lower(tag_value(tags,"np",subdomain_policy))
+    if nonexistent_policy != "none" && nonexistent_policy != "quarantine" && nonexistent_policy != "reject" {
+        if rua_valid { effective_policy = "none"; subdomain_policy = "none"; nonexistent_policy = "none"; policy_fallback = true }
+        else { applicable = false; nonexistent_policy = subdomain_policy }
+    }
+    mut adkim := to_lower(tag_value(tags,"adkim","r"))
+    mut aspf := to_lower(tag_value(tags,"aspf","r"))
+    if adkim != "r" && adkim != "s" { adkim = "r" }
+    if aspf != "r" && aspf != "s" { aspf = "r" }
+    mut psd := to_lower(tag_value(tags,"psd","u"))
+    if psd != "u" && psd != "y" && psd != "n" { psd = "u" }
+    mut test_mode := to_lower(tag_value(tags,"t","n"))
+    if test_mode != "y" && test_mode != "n" { test_mode = "n" }
     return {"ok":true,"code":"DMARC_RECORD_VALID","schema":"dev.kujolang.email.auth-policy.v1","record":dmarc_records[0],
-        "policy":policy,"subdomain_policy":subdomain_policy,"adkim":adkim,"aspf":aspf,"pct":pct,
-        "aggregate_reports_configured":tag_value(tags,"rua","") != "","failure_reports_configured":tag_value(tags,"ruf","") != ""}
+        "policy":effective_policy,"subdomain_policy":subdomain_policy,"nonexistent_policy":nonexistent_policy,
+        "adkim":adkim,"aspf":aspf,"psd":psd,"test_mode":test_mode,"policy_fallback":policy_fallback,
+        "applicable":applicable,"aggregate_reports_configured":rua_valid,"failure_reports_configured":dmarc_reporting_uri_present(tag_value(tags,"ruf",""))}
 }
 
 func domain_aligned(candidate, from_domain, organizational_domain, mode) {

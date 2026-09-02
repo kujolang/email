@@ -1,0 +1,3 @@
+inbound DMARC enforcement tests: 13 passed
+inbound DKIM verification tests: 11 passed
+inbound SPF pre-accept tests: 21 passed

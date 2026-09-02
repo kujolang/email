@@ -1,0 +1,119 @@
+from src.dmarc import dmarc_author_domain, dmarc_evaluate_message
+
+func headers(from_value) { return [{"name":"from","value":from_value},{"name":"subject","value":"DMARC fixture"}] }
+
+func authentication(spf_domain, spf_result, dkim_domain, dkim_result) {
+    return {
+        "spf_evaluated":true,"identity_domain":spf_domain,
+        "spf":{"result":spf_result},"dkim_evaluated":true,
+        "dkim":{"signatures":[{"domain":dkim_domain,"selector":"k1","result":dkim_result}]}
+    }
+}
+
+let exact := {"_dmarc.example.com":{"TXT":["v=DMARC1; p=reject; adkim=s; aspf=s"]}}
+let spf_pass := dmarc_evaluate_message(headers("Sender <sender@example.com>"),authentication("example.com","pass","other.example","fail"),"fixture",exact)
+assert(spf_pass["result"] == "pass" && spf_pass["spf_aligned"] && spf_pass["disposition"] == "accept", "strict SPF pass")
+
+let dkim_pass := dmarc_evaluate_message(headers("sender@example.com"),authentication("other.example","fail","example.com","pass"),"fixture",exact)
+assert(dkim_pass["result"] == "pass" && dkim_pass["dkim_aligned"], "strict DKIM pass")
+
+let rejected := dmarc_evaluate_message(headers("sender@example.com"),authentication("other.example","fail","other.example","fail"),"fixture",exact)
+assert(rejected["result"] == "fail" && rejected["policy"] == "reject" && rejected["disposition"] == "reject", "reject policy enforced")
+
+let quarantine_fixture := {"_dmarc.example.com":{"TXT":["v=DMARC1; p=quarantine"]}}
+let quarantined := dmarc_evaluate_message(headers("sender@example.com"),authentication("other.example","fail","other.example","fail"),"fixture",quarantine_fixture)
+assert(quarantined["disposition"] == "quarantine", "quarantine policy enforced")
+
+let test_fixture := {"_dmarc.example.com":{"TXT":["v=DMARC1; p=reject; t=y"]}}
+let testing := dmarc_evaluate_message(headers("sender@example.com"),authentication("other.example","fail","other.example","fail"),"fixture",test_fixture)
+assert(testing["requested_policy"] == "reject" && testing["policy"] == "quarantine" && testing["test_mode"], "test mode lowers policy one level")
+
+let parent := {
+    "@news.example.com":{"NAME_EXISTS":true,"RESPONSE_CODE":"NOERROR"},
+    "_dmarc.example.com":{"TXT":["v=DMARC1; p=none; sp=reject; np=quarantine; psd=n"]}
+}
+let subdomain := dmarc_evaluate_message(headers("sender@news.example.com"),authentication("other.example","fail","other.example","fail"),"fixture",parent)
+assert(subdomain["policy_domain"] == "example.com" && subdomain["organizational_domain"] == "example.com" && subdomain["policy"] == "reject", "existing subdomain uses sp")
+
+let nonexistent := {
+    "_dmarc.example.com":{"TXT":["v=DMARC1; p=none; sp=quarantine; np=reject; psd=n"]}
+}
+let nonexistent_result := dmarc_evaluate_message(headers("sender@missing.example.com"),authentication("other.example","fail","other.example","fail"),"fixture",nonexistent)
+assert(nonexistent_result["author_domain_exists"] == false && nonexistent_result["policy"] == "reject", "NXDOMAIN uses np")
+
+let relaxed := {
+    "_dmarc.mail.example.com":{"TXT":["v=DMARC1; p=reject; psd=n"]}
+}
+let relaxed_pass := dmarc_evaluate_message(headers("sender@news.mail.example.com"),authentication("bounce.mail.example.com","pass","other.example","fail"),"fixture",relaxed)
+assert(relaxed_pass["result"] == "pass" && relaxed_pass["organizational_domain"] == "mail.example.com", "psd=n relaxed boundary")
+
+let psd := {
+    "_dmarc.com":{"TXT":["v=DMARC1; p=reject; sp=reject; psd=y"]}
+}
+let psd_result := dmarc_evaluate_message(headers("sender@example.com"),authentication("bounce.example.com","pass","other.example","fail"),"fixture",psd)
+assert(psd_result["result"] == "pass" && psd_result["organizational_domain"] == "example.com", "psd=y selects one label below")
+
+let no_policy := dmarc_evaluate_message(headers("sender@example.invalid"),authentication("example.invalid","pass","example.invalid","pass"),"fixture",{})
+assert(no_policy["result"] == "none" && no_policy["disposition"] == "accept", "absent policy does not apply")
+
+let conflict := {"_dmarc.example.com":{"TXT":["v=DMARC1; p=none","v=DMARC1; p=reject"]}}
+let conflicted := dmarc_evaluate_message(headers("sender@example.com"),authentication("example.com","pass","example.com","pass"),"fixture",conflict)
+assert(conflicted["result"] == "none" && conflicted["disposition"] == "accept", "multiple records are discarded")
+
+let dns_error := {"_dmarc.example.com":{"ERROR":"timeout"}}
+let temporary := dmarc_evaluate_message(headers("sender@example.com"),authentication("example.com","pass","example.com","pass"),"fixture",dns_error)
+assert(temporary["result"] == "temperror" && temporary["disposition"] == "defer", "DNS error defers")
+
+assert(dmarc_author_domain(headers("\"Sender, Example\" <sender@example.com>"))["domain"] == "example.com", "quoted display comma does not create multiple authors")
+assert(dmarc_author_domain([{"name":"from","value":"a@example.com"},{"name":"from","value":"b@example.com"}])["code"] == "DMARC_AUTHOR_FROM_COUNT_INVALID", "duplicate From denied")
+assert(dmarc_author_domain(headers("a@example.com,b@example.com"))["code"] == "DMARC_AUTHOR_MAILBOX_INVALID", "multiple authors denied")
+assert(dmarc_author_domain([])["code"] == "DMARC_AUTHOR_FROM_COUNT_INVALID", "missing From denied")
+
+let bad_author := dmarc_evaluate_message(headers("not-an-address"),authentication("example.com","pass","example.com","pass"),"fixture",exact)
+assert(bad_author["result"] == "permerror" && bad_author["disposition"] == "reject", "invalid author rejects")
+
+let deep := {
+    "_dmarc.example.com":{"TXT":["v=DMARC1; p=reject; psd=n"]}
+}
+let deep_result := dmarc_evaluate_message(headers("sender@a.b.c.d.e.f.g.h.i.j.mail.example.com"),authentication("other.example","fail","other.example","fail"),"fixture",deep)
+assert(deep_result["dns_queries"] <= 9 && deep_result["policy_domain"] == "example.com", "tree walk capped at eight plus one existence query")
+
+let precedence := {
+    "@a.mail.example.com":{"NAME_EXISTS":true},
+    "_dmarc.mail.example.com":{"TXT":["v=DMARC1; p=quarantine"]},
+    "_dmarc.example.com":{"TXT":["v=DMARC1; p=reject"]}
+}
+let precedence_result := dmarc_evaluate_message(headers("sender@a.mail.example.com"),authentication("other.invalid","fail","other.invalid","fail"),"fixture",precedence)
+assert(precedence_result["organizational_domain"] == "example.com" && precedence_result["policy_domain"] == "example.com" && precedence_result["policy"] == "reject", "organizational record outranks non-organizational intermediate record")
+
+let exact_isolated := {
+    "_dmarc.example.com":{"TXT":["v=DMARC1; p=reject; adkim=s; aspf=s"]},
+    "_dmarc.com":{"ERROR":"timeout"}
+}
+let exact_isolated_result := dmarc_evaluate_message(headers("sender@example.com"),authentication("example.com","pass","other.invalid","fail"),"fixture",exact_isolated)
+assert(exact_isolated_result["result"] == "pass" && exact_isolated_result["dns_queries"] == 1, "exact policy and identifier do not depend on parent DNS")
+
+let invalid_no_report := dmarc_evaluate_message(headers("sender@example.com"),authentication("example.com","pass","example.com","pass"),"fixture",{"_dmarc.example.com":{"TXT":["v=DMARC1; p=invalid"]}})
+assert(invalid_no_report["result"] == "none" && invalid_no_report["code"] == "DMARC_POLICY_NOT_APPLICABLE", "invalid policy without rua disables processing")
+
+let invalid_with_report := dmarc_evaluate_message(headers("sender@example.com"),authentication("other.invalid","fail","other.invalid","fail"),"fixture",{"_dmarc.example.com":{"TXT":["v=DMARC1; p=invalid; rua=mailto:dmarc@example.com"]}})
+assert(invalid_with_report["result"] == "fail" && invalid_with_report["policy"] == "none" && invalid_with_report["disposition"] == "accept", "invalid policy with rua falls back to none")
+
+let spaced_version := dmarc_evaluate_message(headers("sender@example.com"),authentication("other.invalid","fail","other.invalid","fail"),"fixture",{"_dmarc.example.com":{"TXT":["V = DMARC1; p=reject"]}})
+assert(spaced_version["result"] == "fail" && spaced_version["disposition"] == "reject", "version tag whitespace and tag-name case are accepted")
+
+mut signatures := []
+mut signature_index := 0
+while signature_index < 8 {
+    signatures = push(signatures,{"domain":"a.b.c.d.e.f.g" + to_string(signature_index) + ".invalid","result":"pass"})
+    signature_index += 1
+}
+let many_signatures := {"spf_evaluated":false,"spf":null,"identity_domain":"","dkim_evaluated":true,"dkim":{"signatures":signatures}}
+let query_limited := dmarc_evaluate_message(headers("sender@example.com"),many_signatures,"fixture",{"_dmarc.example.com":{"TXT":["v=DMARC1; p=reject"]}})
+assert(query_limited["result"] == "temperror" && query_limited["code"] == "DMARC_TOTAL_QUERY_LIMIT_EXCEEDED" && query_limited["dns_queries"] == 32, "global DNS work is bounded and propagated")
+
+assert(rejected["raw_record_included"] == false && starts_with(rejected["evidence_ref"],"evidence:dmarc:"), "raw policy excluded from evidence")
+assert(len(rejected["trace"]) <= 64 && rejected["query_limit"] == 32, "trace and total queries bounded")
+assert(spf_pass == dmarc_evaluate_message(headers("Sender <sender@example.com>"),authentication("example.com","pass","other.example","fail"),"fixture",exact), "evaluation deterministic")
+
+print("DMARC tests: 27 passed")

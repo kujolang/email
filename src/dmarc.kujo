@@ -1,0 +1,401 @@
+from src.core import canonical_domain, stable_id
+from src.auth_policy import dmarc_analyze, dmarc_record_current, domain_name_valid
+
+const DMARC_MAX_TREE_QUERIES := 8
+const DMARC_MAX_TOTAL_QUERIES := 32
+const DMARC_MAX_RECORDS := 64
+const DMARC_MAX_RECORD_BYTES := 8192
+const DMARC_MAX_TRACE := 64
+
+func dmarc_base(result, code, author_domain, state) {
+    let evidence_seed := author_domain + ":" + result + ":" + code + ":" + to_json(state["trace"])
+    return {
+        "ok":true,"schema":"dev.kujolang.email.dmarc-evaluation.v1","result":result,"code":code,
+        "author_domain":author_domain,"policy_domain":"","organizational_domain":"","policy":"none",
+        "requested_policy":"none","disposition":"accept","spf_aligned":false,"dkim_aligned":false,
+        "spf_domain":"","aligned_dkim_domains":[],"author_domain_exists":true,"test_mode":false,
+        "dns_queries":state["dns_queries"],"query_limit":DMARC_MAX_TOTAL_QUERIES,"trace":state["trace"],
+        "trace_truncated":state["trace_truncated"],"evidence_ref":"evidence:dmarc:" + sha256(evidence_seed),
+        "raw_record_included":false
+    }
+}
+
+func dmarc_trace(state, domain, code, record_count, name_exists) {
+    if len(state["trace"]) < DMARC_MAX_TRACE {
+        state["trace"] = push(state["trace"],{
+            "sequence":len(state["trace"]) + 1,"domain":domain,"code":code,
+            "record_count":record_count,"name_exists":name_exists
+        })
+    } else { state["trace_truncated"] = true }
+    return state
+}
+
+func dmarc_fixture_answer(fixture, query) {
+    if type(fixture) != "dict" { return {"ok":false,"code":"DMARC_DNS_FIXTURE_INVALID"} }
+    if contains(keys(fixture),query) == false {
+        return {"ok":true,"records":[],"name_exists":false,"response_code":"NXDOMAIN"}
+    }
+    let node := fixture[query]
+    if type(node) != "dict" { return {"ok":false,"code":"DMARC_DNS_FIXTURE_INVALID"} }
+    if get(node,"ERROR","") != "" { return {"ok":false,"code":"DMARC_DNS_TEMPERROR"} }
+    let records := get(node,"TXT",[])
+    if type(records) != "array" { return {"ok":false,"code":"DMARC_DNS_FIXTURE_INVALID"} }
+    return {"ok":true,"records":records,"name_exists":get(node,"NAME_EXISTS",true),"response_code":get(node,"RESPONSE_CODE","NOERROR")}
+}
+
+func dmarc_live_answer(query) {
+    let options := {"timeout_ms":5000,"attempts":2,"max_records":DMARC_MAX_RECORDS,"dnssec":false}
+    mut response := null
+    try { response = dns_lookup_txt(query,options) }
+    except error { return {"ok":false,"code":"DMARC_DNS_TEMPERROR"} }
+    if type(response) != "dict" || get(response,"schema_version","") != "kujo.dns.lookup.v1" { return {"ok":false,"code":"DMARC_DNS_TEMPERROR"} }
+    if get(response,"dnssec_status","") == "BOGUS" { return {"ok":false,"code":"DMARC_DNS_BOGUS"} }
+    mut records := []
+    for record in response["records"] { records = push(records,record["value"]) }
+    return {
+        "ok":true,"records":records,"name_exists":get(response,"name_exists",true),
+        "response_code":get(response,"response_code","NOERROR")
+    }
+}
+
+func dmarc_record_candidates(records) {
+    mut candidates := []
+    for raw in records {
+        if type(raw) != "string" || len(raw) == 0 || len(raw) > DMARC_MAX_RECORD_BYTES { return {"ok":false,"code":"DMARC_DNS_RESPONSE_INVALID","records":[]} }
+        let record := trim(raw)
+        if dmarc_record_current(record) { candidates = push(candidates,record) }
+    }
+    if len(candidates) > 1 { return {"ok":true,"code":"DMARC_RECORD_CONFLICT_DISCARDED","records":[]} }
+    return {"ok":true,"code":"DMARC_RECORD_CANDIDATES","records":candidates}
+}
+
+func dmarc_cache_store(state, domain, value) {
+    mut cache := state["cache"]
+    cache[domain] = value
+    state["cache"] = cache
+    return state
+}
+
+func dmarc_query(mode, fixture, domain, state) {
+    if contains(keys(state["cache"]),domain) { return {"answer":state["cache"][domain],"state":state} }
+    if state["dns_queries"] >= DMARC_MAX_TOTAL_QUERIES { return {"answer":{"ok":false,"code":"DMARC_TOTAL_QUERY_LIMIT_EXCEEDED"},"state":state} }
+    state["dns_queries"] += 1
+    let query := "_dmarc." + domain
+    mut answer := {"ok":false,"code":"DMARC_DNS_MODE_INVALID"}
+    if mode == "fixture" { answer = dmarc_fixture_answer(fixture,query) }
+    else if mode == "live" { answer = dmarc_live_answer(query) }
+    if answer["ok"] == false {
+        state = dmarc_trace(state,domain,answer["code"],0,true)
+        state = dmarc_cache_store(state,domain,answer)
+        return {"answer":answer,"state":state}
+    }
+    if len(answer["records"]) > DMARC_MAX_RECORDS { return {"answer":{"ok":false,"code":"DMARC_DNS_RESPONSE_INVALID"},"state":state} }
+    let candidates := dmarc_record_candidates(answer["records"])
+    mut analysis := {"ok":false,"code":"DMARC_RECORD_MISSING"}
+    if len(candidates["records"]) == 1 { analysis = dmarc_analyze(candidates["records"]) }
+    if len(candidates["records"]) == 1 && analysis["ok"] == false {
+        state = dmarc_trace(state,domain,"DMARC_RECORD_DISCARDED_" + analysis["code"],1,answer["name_exists"])
+    }
+    let normalized := {
+        "ok":true,"code":"DMARC_DNS_ANSWER","domain":domain,"name_exists":answer["name_exists"],
+        "response_code":answer["response_code"],"analysis":analysis,"record_found":analysis["ok"]
+    }
+    if analysis["ok"] { state = dmarc_trace(state,domain,"DMARC_RECORD_FOUND_TRUE",len(candidates["records"]),answer["name_exists"]) }
+    else if len(candidates["records"]) == 0 { state = dmarc_trace(state,domain,candidates["code"],0,answer["name_exists"]) }
+    state = dmarc_cache_store(state,domain,normalized)
+    return {"answer":normalized,"state":state}
+}
+
+func dmarc_parent(domain) {
+    let labels := split(domain,".")
+    if len(labels) <= 1 { return "" }
+    return join(slice(labels,1,len(labels)),".")
+}
+
+func dmarc_first_parent(domain) {
+    let labels := split(domain,".")
+    if len(labels) <= 1 { return "" }
+    if len(labels) >= 8 { return join(slice(labels,len(labels) - 7,len(labels)),".") }
+    return dmarc_parent(domain)
+}
+
+func dmarc_walk(mode, fixture, domain, state) {
+    mut current := domain
+    mut steps := 0
+    mut found := []
+    mut first_answer := null
+    while current != "" && steps < DMARC_MAX_TREE_QUERIES {
+        let queried := dmarc_query(mode,fixture,current,state)
+        state = queried["state"]
+        let answer := queried["answer"]
+        if steps == 0 { first_answer = answer }
+        if answer["ok"] == false { return {"ok":false,"code":answer["code"],"found":found,"first":first_answer,"state":state} }
+        if answer["record_found"] {
+            found = push(found,{"domain":current,"analysis":answer["analysis"]})
+            if answer["analysis"]["psd"] == "n" || answer["analysis"]["psd"] == "y" { break }
+        }
+        if steps == 0 { current = dmarc_first_parent(current) }
+        else { current = dmarc_parent(current) }
+        steps += 1
+    }
+    return {"ok":true,"code":"DMARC_TREE_WALK_COMPLETE","found":found,"first":first_answer,"state":state}
+}
+
+func dmarc_one_label_below(initial, parent) {
+    let initial_labels := split(initial,".")
+    let parent_labels := split(parent,".")
+    if len(initial_labels) <= len(parent_labels) { return initial }
+    return join(slice(initial_labels,len(initial_labels) - len(parent_labels) - 1,len(initial_labels)),".")
+}
+
+func dmarc_org_from_found(initial, walk_start, found) {
+    for item in found {
+        if item["analysis"]["psd"] == "n" { return {"ok":true,"code":"DMARC_ORG_PSD_N","domain":item["domain"]} }
+        if item["analysis"]["psd"] == "y" && item["domain"] != walk_start {
+            return {"ok":true,"code":"DMARC_ORG_PSD_Y","domain":dmarc_one_label_below(initial,item["domain"])}
+        }
+    }
+    if len(found) > 0 { return {"ok":true,"code":"DMARC_ORG_SHORTEST_POLICY","domain":found[len(found) - 1]["domain"]} }
+    return {"ok":true,"code":"DMARC_ORG_INITIAL_DOMAIN","domain":initial}
+}
+
+func dmarc_organizational_domain(mode, fixture, domain, state) {
+    let walked := dmarc_walk(mode,fixture,domain,state)
+    if walked["ok"] == false { return {"ok":false,"code":walked["code"],"domain":"","state":walked["state"]} }
+    mut org := dmarc_org_from_found(domain,domain,walked["found"])
+    org["state"] = walked["state"]
+    return org
+}
+
+func dmarc_policy_discover(mode, fixture, domain, state) {
+    let queried := dmarc_query(mode,fixture,domain,state)
+    state = queried["state"]
+    let exact := queried["answer"]
+    if exact["ok"] == false { return {"ok":false,"code":exact["code"],"found":[],"organizational_domain":"","state":state} }
+    if exact["record_found"] {
+        return {"ok":true,"code":"DMARC_POLICY_AUTHOR","found":[{"domain":domain,"analysis":exact["analysis"]}],"organizational_domain":"","state":state}
+    }
+    let start := dmarc_first_parent(domain)
+    if start == "" { return {"ok":true,"code":"DMARC_POLICY_NONE","found":[],"organizational_domain":domain,"state":state} }
+    let walked := dmarc_walk(mode,fixture,start,state)
+    state = walked["state"]
+    if walked["ok"] == false { return {"ok":false,"code":walked["code"],"found":[],"organizational_domain":"","state":state} }
+    if len(walked["found"]) == 0 { return {"ok":true,"code":"DMARC_POLICY_NONE","found":[],"organizational_domain":domain,"state":state} }
+    let org := dmarc_org_from_found(domain,domain,walked["found"])
+    mut selected := walked["found"][len(walked["found"]) - 1]
+    for item in walked["found"] { if item["domain"] == org["domain"] { selected = item } }
+    return {"ok":true,"code":"DMARC_POLICY_DISCOVERED","found":[selected],"organizational_domain":org["domain"],"state":state}
+}
+
+func dmarc_domain_exists(mode, fixture, domain, state) {
+    if state["dns_queries"] >= DMARC_MAX_TOTAL_QUERIES { return {"ok":false,"code":"DMARC_TOTAL_QUERY_LIMIT_EXCEEDED","exists":false,"state":state} }
+    state["dns_queries"] += 1
+    mut exists := false
+    mut response_code := "NXDOMAIN"
+    if mode == "fixture" {
+        let key := "@" + domain
+        if contains(keys(fixture),key) {
+            let node := fixture[key]
+            if type(node) != "dict" { return {"ok":false,"code":"DMARC_DNS_FIXTURE_INVALID","exists":false,"state":state} }
+            if get(node,"ERROR","") != "" { return {"ok":false,"code":"DMARC_DNS_TEMPERROR","exists":false,"state":state} }
+            exists = get(node,"NAME_EXISTS",true)
+            response_code = get(node,"RESPONSE_CODE","NOERROR")
+        }
+    } else {
+        let options := {"timeout_ms":5000,"attempts":2,"max_records":DMARC_MAX_RECORDS,"dnssec":false}
+        mut response := null
+        try { response = dns_lookup_a(domain,options) }
+        except error { return {"ok":false,"code":"DMARC_DNS_TEMPERROR","exists":false,"state":state} }
+        if type(response) != "dict" || get(response,"schema_version","") != "kujo.dns.lookup.v1" || get(response,"dnssec_status","") == "BOGUS" {
+            return {"ok":false,"code":"DMARC_DNS_TEMPERROR","exists":false,"state":state}
+        }
+        exists = get(response,"name_exists",true)
+        response_code = get(response,"response_code","NOERROR")
+    }
+    state = dmarc_trace(state,domain,"DMARC_AUTHOR_DOMAIN_EXISTS_" + to_upper(to_string(exists)),0,exists)
+    return {"ok":true,"code":"DMARC_AUTHOR_DOMAIN_EXISTENCE","exists":exists,"response_code":response_code,"state":state}
+}
+
+func dmarc_top_level_commas(value) {
+    mut quoted := false
+    mut escaped := false
+    mut angle := 0
+    mut commas := 0
+    mut i := 0
+    while i < len(value) {
+        let ch := substring(value,i,i + 1)
+        if escaped { escaped = false }
+        else if ch == "\\" && quoted { escaped = true }
+        else if ch == "\"" { quoted = quoted == false }
+        else if quoted == false && ch == "<" { angle += 1 }
+        else if quoted == false && ch == ">" { angle -= 1 }
+        else if quoted == false && angle == 0 && ch == "," { commas += 1 }
+        if angle < 0 || angle > 1 { return -1 }
+        i += 1
+    }
+    if quoted || angle != 0 { return -1 }
+    return commas
+}
+
+export func dmarc_author_domain(headers) {
+    if type(headers) != "array" { return {"ok":false,"code":"DMARC_AUTHOR_HEADERS_INVALID","domain":""} }
+    mut from_values := []
+    for header in headers { if to_lower(get(header,"name","")) == "from" { from_values = push(from_values,get(header,"value","")) } }
+    if len(from_values) != 1 { return {"ok":false,"code":"DMARC_AUTHOR_FROM_COUNT_INVALID","domain":""} }
+    let raw := trim(from_values[0])
+    if raw == "" || len(raw) > 8192 || dmarc_top_level_commas(raw) != 0 || contains(raw,"\r") || contains(raw,"\n") {
+        return {"ok":false,"code":"DMARC_AUTHOR_MAILBOX_INVALID","domain":""}
+    }
+    mut mailbox := raw
+    let left := index_of(raw,"<")
+    let right := index_of(raw,">")
+    if left >= 0 || right >= 0 {
+        if left < 0 || right <= left || index_of(substring(raw,left + 1,len(raw)),"<") >= 0 || index_of(substring(raw,right + 1,len(raw)),">") >= 0 || trim(substring(raw,right + 1,len(raw))) != "" {
+            return {"ok":false,"code":"DMARC_AUTHOR_MAILBOX_INVALID","domain":""}
+        }
+        mailbox = trim(substring(raw,left + 1,right))
+    }
+    let parts := split(mailbox,"@")
+    if len(parts) != 2 || trim(parts[0]) == "" { return {"ok":false,"code":"DMARC_AUTHOR_MAILBOX_INVALID","domain":""} }
+    let domain := canonical_domain(parts[1])
+    if domain_name_valid(domain) == false { return {"ok":false,"code":"DMARC_AUTHOR_DOMAIN_INVALID","domain":""} }
+    return {"ok":true,"code":"DMARC_AUTHOR_DOMAIN_EXTRACTED","domain":domain}
+}
+
+func dmarc_identity_aligned(mode, fixture, candidate, author_domain, author_org, alignment_mode, state) {
+    if canonical_domain(candidate) == author_domain { return {"ok":true,"aligned":true,"code":"DMARC_EXACT_ALIGNMENT","state":state} }
+    if alignment_mode == "s" { return {"ok":true,"aligned":canonical_domain(candidate) == author_domain,"code":"DMARC_STRICT_ALIGNMENT","state":state} }
+    let candidate_org := dmarc_organizational_domain(mode,fixture,canonical_domain(candidate),state)
+    if candidate_org["ok"] == false { return {"ok":false,"aligned":false,"code":candidate_org["code"],"state":candidate_org["state"]} }
+    return {"ok":true,"aligned":candidate_org["domain"] == author_org,"code":"DMARC_RELAXED_ALIGNMENT","state":candidate_org["state"]}
+}
+
+func dmarc_effective_policy(requested, test_mode) {
+    if test_mode != "y" { return requested }
+    if requested == "reject" { return "quarantine" }
+    if requested == "quarantine" { return "none" }
+    return requested
+}
+
+export func dmarc_evaluate_message(headers, authentication, mode, fixture) {
+    mut state := {"dns_queries":0,"trace":[],"trace_truncated":false,"cache":{}}
+    let author := dmarc_author_domain(headers)
+    if author["ok"] == false {
+        mut denied := dmarc_base("permerror",author["code"],"",state)
+        denied["disposition"] = "reject"
+        return denied
+    }
+    let author_domain := author["domain"]
+    if mode != "fixture" && mode != "live" { return dmarc_base("permerror","DMARC_MODE_INVALID",author_domain,state) }
+    let discovery := dmarc_policy_discover(mode,fixture,author_domain,state)
+    state = discovery["state"]
+    if discovery["ok"] == false {
+        mut temporary := dmarc_base("temperror",discovery["code"],author_domain,state)
+        temporary["disposition"] = "defer"
+        return temporary
+    }
+    if len(discovery["found"]) == 0 { return dmarc_base("none","DMARC_POLICY_NOT_FOUND",author_domain,state) }
+    let policy_item := discovery["found"][0]
+    let policy_domain := policy_item["domain"]
+    let analysis := policy_item["analysis"]
+    if get(analysis,"applicable",true) == false {
+        mut none := dmarc_base("none","DMARC_POLICY_NOT_APPLICABLE",author_domain,state)
+        none["policy_domain"] = policy_domain
+        return none
+    }
+    mut author_org := discovery["organizational_domain"]
+    mut needs_author_org := policy_domain != author_domain
+    if policy_domain == author_domain {
+        needs_author_org = false
+        if get(authentication,"spf_evaluated",false) && type(get(authentication,"spf",null)) == "dict" && get(authentication["spf"],"result","") == "pass" {
+            let candidate := canonical_domain(get(authentication,"identity_domain",""))
+            if analysis["aspf"] == "r" && candidate != author_domain { needs_author_org = true }
+        }
+        let observed_dkim := get(authentication,"dkim",null)
+        if get(authentication,"dkim_evaluated",false) && type(observed_dkim) == "dict" {
+            for signature in get(observed_dkim,"signatures",[]) {
+                let candidate := canonical_domain(get(signature,"domain",""))
+                if get(signature,"result","") == "pass" && analysis["adkim"] == "r" && candidate != author_domain { needs_author_org = true }
+            }
+        }
+    }
+    if author_org == "" && needs_author_org {
+        let author_org_result := dmarc_organizational_domain(mode,fixture,author_domain,state)
+        state = author_org_result["state"]
+        if author_org_result["ok"] == false {
+            mut temporary := dmarc_base("temperror",author_org_result["code"],author_domain,state)
+            temporary["disposition"] = "defer"
+            return temporary
+        }
+        author_org = author_org_result["domain"]
+    }
+    if author_org == "" { author_org = author_domain }
+    mut requested_policy := analysis["policy"]
+    mut author_exists := true
+    if policy_domain != author_domain {
+        let existence := dmarc_domain_exists(mode,fixture,author_domain,state)
+        state = existence["state"]
+        if existence["ok"] == false {
+            mut temporary := dmarc_base("temperror",existence["code"],author_domain,state)
+            temporary["disposition"] = "defer"
+            return temporary
+        }
+        author_exists = existence["exists"]
+        if author_exists { requested_policy = analysis["subdomain_policy"] }
+        else { requested_policy = analysis["nonexistent_policy"] }
+    }
+    let policy := dmarc_effective_policy(requested_policy,analysis["test_mode"])
+    mut spf_aligned := false
+    mut spf_domain := ""
+    if get(authentication,"spf_evaluated",false) && type(get(authentication,"spf",null)) == "dict" && get(authentication["spf"],"result","") == "pass" {
+        spf_domain = canonical_domain(get(authentication,"identity_domain",""))
+        let aligned := dmarc_identity_aligned(mode,fixture,spf_domain,author_domain,author_org,analysis["aspf"],state)
+        state = aligned["state"]
+        if aligned["ok"] == false {
+            mut temporary := dmarc_base("temperror",aligned["code"],author_domain,state)
+            temporary["disposition"] = "defer"
+            return temporary
+        }
+        spf_aligned = aligned["aligned"]
+    }
+    mut dkim_aligned := false
+    mut aligned_dkim_domains := []
+    let dkim := get(authentication,"dkim",null)
+    if dkim_aligned == false && get(authentication,"dkim_evaluated",false) && type(dkim) == "dict" {
+        for signature in get(dkim,"signatures",[]) {
+            if get(signature,"result","") == "pass" {
+                let candidate := canonical_domain(get(signature,"domain",""))
+                let aligned := dmarc_identity_aligned(mode,fixture,candidate,author_domain,author_org,analysis["adkim"],state)
+                state = aligned["state"]
+                if aligned["ok"] == false {
+                    mut temporary := dmarc_base("temperror",aligned["code"],author_domain,state)
+                    temporary["disposition"] = "defer"
+                    return temporary
+                }
+                if aligned["aligned"] { dkim_aligned = true; aligned_dkim_domains = push(aligned_dkim_domains,candidate); break }
+            }
+        }
+    }
+    mut result := "fail"
+    mut code := "DMARC_FAIL"
+    mut disposition := policy
+    if spf_aligned || dkim_aligned { result = "pass"; code = "DMARC_PASS"; disposition = "accept" }
+    else if policy == "none" { disposition = "accept" }
+    mut evaluated := dmarc_base(result,code,author_domain,state)
+    evaluated["policy_domain"] = policy_domain
+    evaluated["organizational_domain"] = author_org
+    evaluated["policy"] = policy
+    evaluated["requested_policy"] = requested_policy
+    evaluated["disposition"] = disposition
+    evaluated["spf_aligned"] = spf_aligned
+    evaluated["dkim_aligned"] = dkim_aligned
+    evaluated["spf_domain"] = spf_domain
+    evaluated["aligned_dkim_domains"] = aligned_dkim_domains
+    evaluated["author_domain_exists"] = author_exists
+    evaluated["test_mode"] = analysis["test_mode"] == "y"
+    evaluated["dns_queries"] = state["dns_queries"]
+    evaluated["trace"] = state["trace"]
+    evaluated["trace_truncated"] = state["trace_truncated"]
+    evaluated["evidence_ref"] = "evidence:dmarc:" + sha256(author_domain + ":" + result + ":" + policy_domain + ":" + policy + ":" + to_json(state["trace"]))
+    return evaluated
+}

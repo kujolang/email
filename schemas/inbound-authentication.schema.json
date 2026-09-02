@@ -3,7 +3,7 @@
   "$id": "https://schemas.kujolang.dev/email/v1/inbound-authentication.schema.json",
   "title": "Kujo Email inbound SMTP authentication observation",
   "type": "object",
-  "required": ["schema", "spf_evaluated", "identity_domain", "client_ip", "spf", "dkim_evaluated", "dkim", "dkim_reason_code", "reason_code", "evidence_ref"],
+  "required": ["schema", "spf_evaluated", "identity_domain", "client_ip", "spf", "dkim_evaluated", "dkim", "dkim_reason_code", "dmarc_evaluated", "dmarc", "dmarc_reason_code", "reason_code", "evidence_ref"],
   "properties": {
     "schema": {"const": "dev.kujolang.email.inbound-authentication.v1"},
     "spf_evaluated": {"type": "boolean"},
@@ -23,6 +23,14 @@
       ]
     },
     "dkim_reason_code": {"type": "string", "pattern": "^SMTP_DKIM_[A-Z_]+$"},
+    "dmarc_evaluated": {"type": "boolean"},
+    "dmarc": {
+      "oneOf": [
+        {"type": "null"},
+        {"$ref": "dmarc-evaluation.schema.json"}
+      ]
+    },
+    "dmarc_reason_code": {"type": "string", "pattern": "^SMTP_DMARC_[A-Z_]+$"},
     "reason_code": {"type": "string", "pattern": "^SMTP_SPF_[A-Z_]+$"},
     "evidence_ref": {"type": "string", "pattern": "^evidence:spf:"}
   },
@@ -42,6 +50,14 @@
     {
       "if": {"properties": {"dkim_evaluated": {"const": false}}},
       "then": {"properties": {"dkim": {"type": "null"}}}
+    },
+    {
+      "if": {"properties": {"dmarc_evaluated": {"const": true}}},
+      "then": {"properties": {"dmarc": {"$ref": "dmarc-evaluation.schema.json"}}}
+    },
+    {
+      "if": {"properties": {"dmarc_evaluated": {"const": false}}},
+      "then": {"properties": {"dmarc": {"type": "null"}}}
     }
   ],
   "additionalProperties": false

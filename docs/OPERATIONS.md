@@ -363,7 +363,7 @@ The fixture must be a regular non-symlink JSON file no larger than 1 MiB. Omit t
 
 ## Inbound DKIM verification
 
-`server smtp-inbound-service` also enables live DKIM verification. After DATA is safely published and MIME headers pass their bounds, the verifier hashes the raw body without loading it into active Kujo memory, resolves `<selector>._domainkey.<signing-domain>` and records a normalized `email.dkim_observed` event before the final SMTP reply. It accepts at most eight signatures, uses only RSA-SHA256 relaxed/relaxed, requires From coverage, denies `l=`, and enforces RSA keys from 1024 through 4096 bits. Failure remains an authentication observation until DMARC enforcement is complete; do not treat a locally accepted DKIM failure as production policy success.
+`server smtp-inbound-service` also enables live DKIM verification. After DATA is safely published and MIME headers pass their bounds, the verifier hashes the raw body without loading it into active Kujo memory, resolves `<selector>._domainkey.<signing-domain>` and records a normalized `email.dkim_observed` event before the final SMTP reply. It accepts at most eight signatures, uses only RSA-SHA256 relaxed/relaxed, requires From coverage, denies `l=`, and enforces RSA keys from 1024 through 4096 bits. Each valid signature is passed independently to DMARC alignment; DKIM alone does not decide final acceptance.
 
 Deterministic DKIM fixtures require the same two environment gates and a separate exact file argument:
 
@@ -376,3 +376,20 @@ KUJO_EMAIL_ALLOW_SMTP_FIXTURE=1 KUJO_EMAIL_ALLOW_DNS_FIXTURE=1 \
 ```
 
 The DKIM fixture is also limited to a regular non-symlink JSON file of at most 1 MiB. Normal output stores domain, selector, result codes, key strength/fingerprint and evidence references; it never returns `b=`, DNS `p=` or PEM key material.
+
+## Inbound RFC 9989 DMARC enforcement
+
+After SPF, bounded MIME-header parsing and DKIM verification, inbound service mode evaluates RFC 9989 DMARC before sending its final SMTP reply. It requires exactly one safe RFC5322.From domain and discovers policy with a bounded DNS Tree Walk rather than a Public Suffix List. The engine distinguishes NXDOMAIN from NODATA, applies `np`, `sp`, `psd` and `t`, and aligns the authenticated SPF identity plus every valid DKIM signature. An aligned pass or policy `none` accepts; `quarantine` retains the private spool as `QUARANTINED`; `reject` returns `550 5.7.1 SMTP_DMARC_POLICY_REJECT`; temporary DNS failure returns `451 4.7.1 SMTP_DMARC_TEMPERROR`. Reject and temporary-error paths delete the raw spool after persisting body-free evidence.
+
+Deterministic replay requires both fixture gates and an exact bounded DMARC file:
+
+```bash
+KUJO_EMAIL_ALLOW_SMTP_FIXTURE=1 KUJO_EMAIL_ALLOW_DNS_FIXTURE=1 \
+  ./bin/kujo-email server smtp-inbound --host 127.0.0.1 --port 2525 \
+  --certificate-path test-cert.pem --private-key-path test-key.pem \
+  --spf-fixture-file tests/fixtures/inbound-spf.json \
+  --dkim-fixture-file /secure/path/inbound-dkim-fixture.json \
+  --dmarc-fixture-file /secure/path/inbound-dmarc-fixture.json
+```
+
+The DMARC fixture must be a regular non-symlink JSON file no larger than 1 MiB. Production inbound service mode always uses bounded live DNS. Ordinary status, event and trace output excludes policy TXT values, signatures and message bodies.

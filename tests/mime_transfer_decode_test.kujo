@@ -1,0 +1,67 @@
+from src.mime import mime_parse_file
+
+let argv := args()
+assert(len(argv) == 40,"usage: transfer decode fixture arguments")
+
+func parse_at(index) {
+    return mime_parse_file(argv[index],to_int(argv[index + 1]),argv[index + 2])
+}
+
+let base64 := parse_at(0)
+assert(base64["ok"] && base64["content_policy"] == "accept","base64 body accepted")
+assert(base64["decoded_size"] == to_int(argv[4]),"base64 decoded size")
+assert(base64["decoded_sha256"] == argv[3],"base64 decoded hash")
+assert(base64["decoded_ascii"] == false && base64["decoded_utf8_valid"],"base64 charset facts")
+assert(base64["body_sha256"] != argv[3] && base64["parts"] == [],"encoded and decoded identity separated")
+assert(base64["decoded_body_included"] == false && contains(keys(base64),"prefix") == false,"base64 evidence body-free")
+
+let quoted := parse_at(5)
+assert(quoted["ok"] && quoted["content_policy"] == "accept","quoted-printable body accepted")
+assert(quoted["decoded_size"] == to_int(argv[9]),"quoted-printable decoded size")
+assert(quoted["decoded_sha256"] == argv[8],"quoted-printable decoded hash")
+assert(quoted["decoded_ascii"] == false && quoted["decoded_utf8_valid"],"quoted-printable charset facts")
+assert(quoted["decoded_body_included"] == false && contains(keys(quoted),"prefix") == false,"quoted-printable evidence body-free")
+
+let invalid_base64 := parse_at(10)
+assert(invalid_base64["ok"] == false && invalid_base64["code"] == "MIME_TRANSFER_DECODE_FAILED","invalid base64 rejected")
+
+let invalid_quoted := parse_at(13)
+assert(invalid_quoted["ok"] == false && invalid_quoted["code"] == "MIME_TRANSFER_DECODE_FAILED","invalid quoted-printable rejected")
+
+let executable := parse_at(16)
+assert(executable["ok"] && executable["content_policy"] == "quarantine","executable quarantined")
+assert(contains(executable["inspection_reason_codes"],"MIME_EXECUTABLE_QUARANTINED"),"executable reason stable")
+
+let invalid_utf8 := parse_at(19)
+assert(invalid_utf8["ok"] == false && invalid_utf8["code"] == "MIME_TEXT_UTF8_INVALID","invalid utf8 rejected")
+
+let unsupported_charset := parse_at(22)
+assert(unsupported_charset["ok"] && unsupported_charset["content_policy"] == "quarantine","unsupported charset quarantined")
+assert(contains(unsupported_charset["inspection_reason_codes"],"MIME_TEXT_CHARSET_UNSUPPORTED"),"charset reason stable")
+
+let archive := parse_at(25)
+assert(archive["ok"] && archive["content_policy"] == "quarantine","archive attachment quarantined")
+assert(contains(archive["inspection_reason_codes"],"MIME_ARCHIVE_SCANNER_REQUIRED"),"archive scanner reason stable")
+assert(contains(archive["inspection_reason_codes"],"MIME_ATTACHMENT_SCANNER_REQUIRED"),"attachment scanner reason stable")
+
+let binary := parse_at(28)
+assert(binary["ok"] == false && binary["code"] == "MIME_BINARY_TRANSFER_UNSUPPORTED","binary CTE rejected without BINARYMIME")
+
+let long_base64 := parse_at(31)
+assert(long_base64["ok"] == false && long_base64["code"] == "MIME_TRANSFER_DECODE_FAILED","base64 line ceiling enforced")
+
+let long_quoted := parse_at(34)
+assert(long_quoted["ok"] == false && long_quoted["code"] == "MIME_TRANSFER_DECODE_FAILED","quoted-printable line ceiling enforced")
+
+let text_nul := parse_at(37)
+assert(text_nul["ok"] == false && text_nul["code"] == "MIME_TEXT_NUL_INVALID","decoded text NUL rejected")
+
+print(to_json({
+    "archive_policy":archive["content_policy"],
+    "base64_decoded_sha256":base64["decoded_sha256"],
+    "base64_decoded_size":base64["decoded_size"],
+    "executable_policy":executable["content_policy"],
+    "quoted_decoded_sha256":quoted["decoded_sha256"],
+    "quoted_decoded_size":quoted["decoded_size"],
+    "schema":"dev.kujolang.email.mime-inspection-evidence.v1"
+}))

@@ -68,7 +68,7 @@ func smtp_server_load_acceptor(config) {
 }
 
 func smtp_server_capabilities(host, tls_on, mode) {
-    mut lines := ["250-" + host,"250-SIZE 26214400","250-PIPELINING"]
+    mut lines := ["250-" + host,"250-SIZE 26214400","250-PIPELINING","250-8BITMIME"]
     if tls_on == false { lines = push(lines,"250-STARTTLS") }
     if tls_on && mode == "submission" { lines = push(lines,"250-AUTH PLAIN LOGIN") }
     lines = push(lines,"250 HELP")
@@ -394,6 +394,7 @@ func smtp_server_receive_data_to_spool(client, secure, tls_on, initial, state_di
 func smtp_server_persist_submission(db, state, parsed, raw_path, message_hash, message_size, peer_address, tenant, credential_id, at) {
     if len(state["recipients"]) != 1 { return {"ok":false,"code":"SMTP_SUBMISSION_SINGLE_RECIPIENT_REQUIRED"} }
     if parsed["ok"] == false { return {"ok":false,"code":parsed["code"]} }
+    if get(parsed,"content_policy","accept") != "accept" { return {"ok":false,"code":"SMTP_SUBMISSION_CONTENT_QUARANTINED"} }
     if parsed["media_type"] != "text/plain" { return {"ok":false,"code":"SMTP_SUBMISSION_TEXT_PLAIN_REQUIRED"} }
     let transfer_encoding := to_lower(smtp_server_message_header(parsed["headers"],"content-transfer-encoding","7bit"))
     if transfer_encoding != "7bit" && transfer_encoding != "8bit" { return {"ok":false,"code":"SMTP_SUBMISSION_TRANSFER_ENCODING_UNSUPPORTED"} }
@@ -467,16 +468,37 @@ func smtp_server_persist(db, state, authentication, parsed, raw_path, message_ha
     db_begin(db)
     mut inbound_state := "RECEIVED"
     if get(authentication,"dmarc_evaluated",false) && get(authentication["dmarc"],"disposition","") == "quarantine" { inbound_state = "QUARANTINED" }
+    if get(parsed,"content_policy","accept") == "quarantine" { inbound_state = "QUARANTINED" }
     db_execute(db,"INSERT INTO inbound_messages (id,tenant_id,mail_from,recipients_json,peer_address,message_sha256,message_size,raw_path,mime_json,authentication_json,state,received_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[message_id,tenant,state["mail_from"],to_json(state["recipients"]),peer_address,message_hash,message_size,raw_path,to_json(parsed),to_json(authentication),inbound_state,at])
     smtp_server_add_event(db,message_id,tenant,1,"email.accepted","EMAIL_INBOUND_SMTP_ACCEPTED",at)
     smtp_server_add_event(db,message_id,tenant,2,"email.authentication_observed",authentication["reason_code"],at)
     mut sequence := 3
     if authentication["dkim_evaluated"] { smtp_server_add_event(db,message_id,tenant,sequence,"email.dkim_observed",authentication["dkim_reason_code"],at); sequence += 1 }
     if get(authentication,"dmarc_evaluated",false) { smtp_server_add_event(db,message_id,tenant,sequence,"email.dmarc_observed",authentication["dmarc_reason_code"],at); sequence += 1 }
-    if inbound_state == "QUARANTINED" { smtp_server_add_event(db,message_id,tenant,sequence,"email.quarantined","SMTP_DMARC_POLICY_QUARANTINE",at); sequence += 1 }
+    if get(authentication,"dmarc_evaluated",false) && get(authentication["dmarc"],"disposition","") == "quarantine" { smtp_server_add_event(db,message_id,tenant,sequence,"email.quarantined","SMTP_DMARC_POLICY_QUARANTINE",at); sequence += 1 }
+    if get(parsed,"content_policy","accept") == "quarantine" { smtp_server_add_event(db,message_id,tenant,sequence,"email.quarantined","SMTP_MIME_CONTENT_QUARANTINE",at); sequence += 1 }
     let evidence := smtp_server_add_event(db,message_id,tenant,sequence,"email.inbound_parsed","EMAIL_INBOUND_MIME_PARSED",at)
     db_commit(db)
     return {"ok":true,"code":"SMTP_MESSAGE_ACCEPTED","message_id":message_id,"evidence_ref":evidence,"state":inbound_state,"body_included":false}
+}
+
+func smtp_server_persist_mime_terminal(db, state, authentication, parsed, message_hash, message_size, peer_address, at) {
+    mut tenant := ""
+    for recipient in state["recipients"] {
+        let domain := canonical_domain(address_domain(recipient))
+        let rows := db_query(db,"SELECT tenant_id FROM domains WHERE domain=?",[domain])
+        if len(rows) != 1 { return {"ok":false,"code":"SMTP_RECIPIENT_DOMAIN_UNKNOWN"} }
+        if tenant == "" { tenant = rows[0]["tenant_id"] }
+        else if tenant != rows[0]["tenant_id"] { return {"ok":false,"code":"SMTP_CROSS_TENANT_TRANSACTION_DENIED"} }
+    }
+    let reason_code := get(parsed,"code","MIME_PARSE_FAILED")
+    let counts := db_query(db,"SELECT COUNT(*) AS count FROM inbound_messages WHERE message_sha256=? AND tenant_id=?",[message_hash,tenant])
+    let message_id := stable_id("inbound",tenant + ":" + message_hash + ":" + to_string(counts[0]["count"] + 1))
+    db_begin(db)
+    db_execute(db,"INSERT INTO inbound_messages (id,tenant_id,mail_from,recipients_json,peer_address,message_sha256,message_size,raw_path,mime_json,authentication_json,state,received_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[message_id,tenant,state["mail_from"],to_json(state["recipients"]),peer_address,message_hash,message_size,"",to_json(parsed),to_json(authentication),"REJECTED",at])
+    let evidence := smtp_server_add_event(db,message_id,tenant,1,"email.rejected",reason_code,at)
+    db_commit(db)
+    return {"ok":false,"code":reason_code,"smtp_reply":"554 5.6.0 " + reason_code,"message_id":message_id,"evidence_ref":evidence,"persisted":true,"body_included":false}
 }
 
 func smtp_server_persist_dmarc_terminal(db, state, authentication, parsed, message_hash, message_size, peer_address, at) {
@@ -601,7 +623,10 @@ func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domain
             if data_result["ok"] {
                 mut persisted := {"ok":false,"code":"SMTP_SERVER_MODE_INVALID"}
                 let parsed := mime_parse_file(streamed["path"],streamed["message_size"],streamed["message_sha256"])
-                if parsed["ok"] == false { persisted = {"ok":false,"code":parsed["code"]} }
+                if parsed["ok"] == false {
+                    if mode == "inbound" { persisted = smtp_server_persist_mime_terminal(db,envelope_state,authentication,parsed,streamed["message_sha256"],streamed["message_size"],peer_address,at) }
+                    else { persisted = {"ok":false,"code":parsed["code"]} }
+                }
                 else if mode == "inbound" {
                     authentication = smtp_server_authentication_with_dkim(authentication,streamed["path"],parsed,dkim_mode,dkim_fixture,now_epoch)
                     authentication = smtp_server_authentication_with_dmarc(authentication,parsed,dmarc_mode,dmarc_fixture)

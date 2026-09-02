@@ -1,13 +1,19 @@
 # Context
 
-- objective: Implement and evidence RFC 9989 inbound DMARC policy discovery, alignment and post-DATA enforcement with bounded DNS Tree Walk, exact negative-response semantics and body-free terminal evidence.
-- git_head: 2c72482
+- objective: Implement and evidence fixed-memory MIME transfer decoding, deterministic content policy, inbound 8BITMIME and body-free reject/quarantine persistence without claiming antivirus.
+- git_head: f3d3bea
 - changed_files:
+  - .loop-engineering/iterations/001/context.md
+  - .loop-engineering/iterations/001/diff.patch
+  - .loop-engineering/iterations/001/eval.log
+  - .loop-engineering/iterations/001/gate-kujo_check.log
+  - .loop-engineering/iterations/001/gate-kujo_stdlib_contract.log
   - .loop-engineering/loop.yml
   - .loop-engineering/verify-evidence.py
   - Makefile
   - README.md
   - docs/ARCHITECTURE.md
+  - docs/DATA_MODEL.md
   - docs/IMPLEMENTATION_REPORT.md
   - docs/KUJO_CAPABILITY_GAPS.md
   - docs/OPERATIONS.md
@@ -17,14 +23,21 @@
   - docs/TRACEABILITY.md
   - eval.json
   - evidence/INDEX.md
-  - schemas/dmarc-analysis.schema.json
-  - schemas/event.schema.json
-  - schemas/inbound-authentication.schema.json
+  - schemas/mime-message.schema.json
   - specs/email-v1.spec.json
-  - src/auth_policy.kujo
-  - src/main.kujo
+  - src/inbound_smtp.kujo
+  - src/mime.kujo
   - src/smtp_server.kujo
-  - tests/auth_policy_test.kujo
-  - tests/dkim_inbound_fixture.kujo
+  - tests/inbound_dkim_verification.sh
+  - tests/inbound_dmarc_enforcement.sh
+  - tests/inbound_smtp_interop.sh
+  - tests/inbound_smtp_test.kujo
   - tests/inbound_spf_preaccept.sh
+  - tests/mime_file_test.kujo
+  - tests/mime_streaming_file.sh
+  - tests/smtp_certificate_reload.sh
+  - tests/smtp_concurrent_service.sh
+  - tests/smtp_service_drain.sh
+  - tests/smtp_streaming_data.sh
+  - tests/smtp_submission_interop.sh
 - checklist_classification: checklist.tsv

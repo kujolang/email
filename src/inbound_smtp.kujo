@@ -77,7 +77,7 @@ func inbound_smtp_path(line, prefix, allow_empty, allow_mail_parameters) {
                 if inbound_smtp_digits(value) == false { return {"ok":false,"address":"","code":"SMTP_SIZE_PARAMETER_INVALID"} }
                 declared_size = parse_int(value)
                 if declared_size > INBOUND_SMTP_MAX_MESSAGE_BYTES { return {"ok":false,"address":"","code":"SMTP_MESSAGE_TOO_LARGE"} }
-            } else if upper_parameter != "BODY=7BIT" {
+            } else if upper_parameter != "BODY=7BIT" && upper_parameter != "BODY=8BITMIME" {
                 return {"ok":false,"address":"","code":"SMTP_PATH_PARAMETERS_UNSUPPORTED"}
             }
         }

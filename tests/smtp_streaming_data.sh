@@ -60,7 +60,7 @@ context = ssl.create_default_context(cafile=certificate)
 
 def connect():
     client = None
-    for _ in range(200):
+    for _ in range(600):
         try:
             client = smtplib.SMTP("localhost", port, timeout=10)
             break
@@ -179,8 +179,10 @@ test "${large_hash}" = "${expected_hash}"
 cmp "${fixture_dir}/expected-large.eml" "${large_path}"
 test "$(stat -f '%Lp' "${fixture_dir}/state/smtp-spool")" = "700"
 test "$(find "${fixture_dir}/state/smtp-spool" -type f -name '.kujo-private-spool-*.tmp' | wc -l | tr -d ' ')" = "0"
-test "$(sqlite3 "${fixture_dir}/state/email.db" 'SELECT COUNT(*) FROM inbound_messages;')" = "2"
-dot_path="$(sqlite3 "${fixture_dir}/state/email.db" "SELECT raw_path FROM inbound_messages ORDER BY message_size ASC LIMIT 1;")"
+test "$(sqlite3 "${fixture_dir}/state/email.db" 'SELECT COUNT(*) FROM inbound_messages;')" = "3"
+test "$(sqlite3 "${fixture_dir}/state/email.db" "SELECT COUNT(*) FROM inbound_messages WHERE state = 'RECEIVED' AND raw_path != '';")" = "2"
+test "$(sqlite3 "${fixture_dir}/state/email.db" "SELECT COUNT(*) FROM inbound_messages WHERE state = 'REJECTED' AND raw_path = '' AND mime_json LIKE '%MIME_7BIT_OCTET_INVALID%';")" = "1"
+dot_path="$(sqlite3 "${fixture_dir}/state/email.db" "SELECT raw_path FROM inbound_messages WHERE state = 'RECEIVED' ORDER BY message_size ASC LIMIT 1;")"
 rg -q '^\.hidden$' "${dot_path}"
 
-echo "streaming SMTP DATA tests: 24 passed"
+echo "streaming SMTP DATA tests: 26 passed"

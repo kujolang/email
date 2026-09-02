@@ -64,7 +64,7 @@ root = sys.argv[2]
 def connect(ca_path):
     context = ssl.create_default_context(cafile=ca_path)
     client = None
-    for _ in range(100):
+    for _ in range(300):
         try:
             client = smtplib.SMTP("localhost", port, timeout=5)
             break

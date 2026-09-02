@@ -37,6 +37,8 @@ check:
 	$(KUJO) check tests/open_relay_test.kujo
 	$(KUJO) check tests/mime_test.kujo
 	$(KUJO) check tests/mime_file_test.kujo
+	$(KUJO) check tests/mime_transfer_decode_test.kujo
+	$(KUJO) check tests/mime_inspection_schema_test.kujo
 	$(KUJO) check tests/mime_parse_fixture.kujo
 	$(KUJO) check tests/feedback_test.kujo
 	$(KUJO) check tests/auth_policy_test.kujo
@@ -109,6 +111,8 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/smtp_concurrent_service.sh
 	KUJO_BIN=$(KUJO) bash tests/smtp_streaming_data.sh
 	KUJO_BIN=$(KUJO) bash tests/mime_streaming_file.sh
+	KUJO_BIN=$(KUJO) bash tests/mime_transfer_decode.sh
+	KUJO_BIN=$(KUJO) bash tests/inbound_mime_policy.sh
 	KUJO_BIN=$(KUJO) bash tests/smtp_spool_recovery.sh
 
 smoke:

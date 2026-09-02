@@ -52,8 +52,14 @@ Use `smtp-submission-service` for authenticated submission. `--max-connections
 SQLite/WAL connection, connection leases expire after the configured session
 ceiling, and socket-derived peer IPs drive active/rate admission. The current
 service streams raw-octet DATA into a bounded mode-0600 private spool before
-no-overwrite publication. Post-receive MIME metadata uses bounded file-range
-reads. Certificate/key files are reloaded for every accepted connection; use
+no-overwrite publication. Post-receive MIME handling uses fixed-memory
+file-range identity/Base64/quoted-printable decoding, caps encoded lines and
+decoded output, validates ASCII/UTF-8 text, and persists only hashes, classes,
+policy and reason codes. Malformed transfer data is rejected; executables,
+archives, opaque application content, embedded messages, unsupported charsets
+and attachments are quarantined until an external scanner clears them. The
+inspection prefix and decoded body are never persisted. Certificate/key files
+are reloaded for every accepted connection; use
 atomic same-filesystem replacement and expect a fail-closed rejection during
 any transient mismatch. The service still has no live public-listener proof, so
 it must not

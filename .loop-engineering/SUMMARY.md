@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_check, dmarc_unit_vm_interpreter, inbound_dmarc_integration, kujo_dns_runtime, kujo_stdlib_contract, spec_validate, preserved_evidence, packwrite_validate, diff_check
+- passed: kujo_check, mime_transfer_vm_interpreter, inbound_mime_integration, spec_validate, preserved_evidence, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence RFC 9989 inbound DMARC policy discovery, alignment and post-DATA enforcement with bounded DNS Tree Walk, exact negative-response semantics and body-free terminal evidence.
+- Loop engineering: Implement and evidence fixed-memory MIME transfer decoding, deterministic content policy, inbound 8BITMIME and body-free reject/quarantine persistence without claiming antivirus.
 
 ## Remaining
 

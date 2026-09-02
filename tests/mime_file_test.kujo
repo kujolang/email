@@ -9,14 +9,17 @@ assert(large["media_type"] == "multipart/mixed" && large["part_count"] == 3,"mul
 assert(large["attachment_count"] == 1,"attachment counted")
 assert(large["parts"][0]["body_size"] > 4194304,"large leaf remained an offset range")
 assert(large["parts"][0]["body_included"] == false,"large body omitted")
+assert(large["decoded_size"] > 4194304 && large["decoded_body_included"] == false,"decoded aggregate bounded and body-free")
+assert(large["content_policy"] == "quarantine" && large["decoded_ascii"] == false,"multipart inspection policy aggregated")
 
 let binary := mime_parse_file(argv[3],to_int(argv[4]),argv[5])
 assert(binary["ok"] && binary["media_type"] == "application/octet-stream","binary file parsed")
-assert(binary["body_size"] == 5 && binary["body_included"] == false,"binary body represented by range")
+assert(binary["body_size"] == 4 && binary["body_included"] == false,"8-bit body represented by range")
+assert(binary["content_policy"] == "quarantine" && contains(binary["inspection_reason_codes"],"MIME_OPAQUE_CONTENT_REVIEW_REQUIRED"),"opaque body quarantined")
 
 let bad_size := mime_parse_file(argv[0],to_int(argv[1]) - 1,argv[2])
 assert(bad_size["ok"] == false && bad_size["code"] == "MIME_FILE_SIZE_MISMATCH","size mismatch denied")
 let bad_hash := mime_parse_file(argv[0],to_int(argv[1]),repeat("0",64))
 assert(bad_hash["ok"] == false && bad_hash["code"] == "MIME_FILE_HASH_MISMATCH","hash mismatch denied")
 
-print("streaming MIME file tests: 10 passed")
+print("streaming MIME file tests: 13 passed")

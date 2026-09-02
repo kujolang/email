@@ -1,0 +1,3 @@
+inbound MIME policy tests: 17 passed
+inbound DMARC enforcement tests: 13 passed
+SMTP submission interoperability tests: 35 passed

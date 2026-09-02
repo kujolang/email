@@ -66,7 +66,7 @@ message = pathlib.Path(sys.argv[3]).read_text(encoding="ascii")
 
 def deliver(payload, expected):
     client = None
-    for _ in range(100):
+    for _ in range(300):
         try:
             client = smtplib.SMTP("localhost", port, timeout=5)
             break

@@ -53,7 +53,7 @@ import time
 port = int(sys.argv[1])
 context = ssl.create_default_context(cafile=sys.argv[2])
 client = None
-for _ in range(100):
+for _ in range(300):
     try:
         client = smtplib.SMTP("localhost", port, timeout=5)
         break

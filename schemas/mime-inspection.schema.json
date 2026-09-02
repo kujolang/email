@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/mime-inspection-v1.json",
+  "type": "object",
+  "required": [
+    "ok",
+    "schema",
+    "source",
+    "decoded_body_included",
+    "decoded_size",
+    "decoded_sha256",
+    "decoded_ascii",
+    "decoded_utf8_valid",
+    "content_class",
+    "content_policy",
+    "inspection_reason_codes"
+  ],
+  "properties": {
+    "ok": {"const": true},
+    "schema": {"const": "dev.kujolang.email.mime.v1"},
+    "source": {"const": "file_range"},
+    "decoded_body_included": {"const": false},
+    "decoded_size": {"type": "integer", "minimum": 0, "maximum": 26214400},
+    "decoded_sha256": {"type": "string", "pattern": "^$|^[a-f0-9]{64}$"},
+    "decoded_ascii": {"type": "boolean"},
+    "decoded_utf8_valid": {"type": "boolean"},
+    "content_class": {"enum": ["text", "image", "pdf", "archive", "executable", "message", "unknown", "multipart"]},
+    "content_policy": {"enum": ["accept", "quarantine"]},
+    "inspection_reason_codes": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {"type": "string", "pattern": "^[A-Z0-9_]+$"}
+    }
+  }
+}

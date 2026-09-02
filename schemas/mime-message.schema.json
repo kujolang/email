@@ -14,6 +14,19 @@
     "parts": {"type": "array", "maxItems": 100},
     "part_count": {"type": "integer", "minimum": 1, "maximum": 100},
     "attachment_count": {"type": "integer", "minimum": 0, "maximum": 50},
-    "body_included": {"const": false}
+    "body_included": {"const": false},
+    "decoded_body_included": {"const": false},
+    "source": {"enum": ["file_range", "memory_metadata"]},
+    "decoded_size": {"type": "integer", "minimum": 0, "maximum": 26214400},
+    "decoded_sha256": {"type": "string", "pattern": "^$|^[a-f0-9]{64}$"},
+    "decoded_ascii": {"type": "boolean"},
+    "decoded_utf8_valid": {"type": "boolean"},
+    "content_class": {"enum": ["text", "image", "pdf", "archive", "executable", "message", "unknown", "multipart"]},
+    "content_policy": {"enum": ["accept", "quarantine"]},
+    "inspection_reason_codes": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {"type": "string", "pattern": "^[A-Z0-9_]+$"}
+    }
   }
 }

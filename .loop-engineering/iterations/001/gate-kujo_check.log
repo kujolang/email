@@ -8,7 +8,7 @@ check passed: src/smtp.kujo
 Compiler optimization: 0 constants folded, 122 dead instructions removed, 0 peephole optimizations
 check passed: src/inbound_smtp.kujo
 ../kujo/target/debug/kujo check src/mime.kujo
-Compiler optimization: 3 constants folded, 205 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 3 constants folded, 238 dead instructions removed, 0 peephole optimizations
 check passed: src/mime.kujo
 ../kujo/target/debug/kujo check src/feedback.kujo
 Compiler optimization: 0 constants folded, 112 dead instructions removed, 0 peephole optimizations
@@ -50,7 +50,7 @@ check passed: src/spf.kujo
 Compiler optimization: 0 constants folded, 33 dead instructions removed, 0 peephole optimizations
 check passed: src/unsubscribe.kujo
 ../kujo/target/debug/kujo check src/smtp_server.kujo
-Compiler optimization: 0 constants folded, 235 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 242 dead instructions removed, 0 peephole optimizations
 check passed: src/smtp_server.kujo
 ../kujo/target/debug/kujo check src/reputation.kujo
 Compiler optimization: 0 constants folded, 69 dead instructions removed, 0 peephole optimizations
@@ -90,6 +90,10 @@ check passed: tests/open_relay_test.kujo
 check passed: tests/mime_test.kujo
 ../kujo/target/debug/kujo check tests/mime_file_test.kujo
 check passed: tests/mime_file_test.kujo
+../kujo/target/debug/kujo check tests/mime_transfer_decode_test.kujo
+check passed: tests/mime_transfer_decode_test.kujo
+../kujo/target/debug/kujo check tests/mime_inspection_schema_test.kujo
+check passed: tests/mime_inspection_schema_test.kujo
 ../kujo/target/debug/kujo check tests/mime_parse_fixture.kujo
 check passed: tests/mime_parse_fixture.kujo
 ../kujo/target/debug/kujo check tests/feedback_test.kujo

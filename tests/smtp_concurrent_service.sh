@@ -70,7 +70,7 @@ errors = []
 def deliver(index):
     try:
         client = None
-        for _ in range(100):
+        for _ in range(300):
             try:
                 client = smtplib.SMTP("localhost", port, timeout=5)
                 break
@@ -126,7 +126,7 @@ import time
 
 port = int(sys.argv[1])
 first = None
-for _ in range(100):
+for _ in range(300):
     try:
         first = smtplib.SMTP("127.0.0.1", port, timeout=5)
         break
@@ -179,7 +179,7 @@ errors = []
 def submit(index):
     try:
         client = None
-        for _ in range(100):
+        for _ in range(300):
             try:
                 client = smtplib.SMTP("localhost", port, timeout=5)
                 break

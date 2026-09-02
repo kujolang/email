@@ -80,6 +80,7 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS open_relay_receipts (id TEXT PRIMARY KEY, challenge_id TEXT NOT NULL UNIQUE, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, probe_id TEXT NOT NULL, source_ip TEXT NOT NULL, observed_at INTEGER NOT NULL, valid_until INTEGER NOT NULL, evidence_ref TEXT NOT NULL, raw_path TEXT NOT NULL, receipt_json TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY(challenge_id) REFERENCES open_relay_challenges(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_connection_leases (id TEXT PRIMARY KEY, service_id TEXT NOT NULL, peer_ip TEXT NOT NULL, peer_address TEXT NOT NULL, worker_id TEXT NOT NULL, started_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_connection_events (id TEXT PRIMARY KEY, service_id TEXT NOT NULL, peer_ip TEXT NOT NULL, peer_address TEXT NOT NULL, admitted INTEGER NOT NULL, reason_code TEXT NOT NULL, observed_epoch INTEGER NOT NULL)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_service_controls (service_id TEXT PRIMARY KEY, state TEXT NOT NULL, reason TEXT NOT NULL, updated_at TEXT NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_spool_recoveries (id TEXT PRIMARY KEY, original_path TEXT NOT NULL UNIQUE, quarantine_path TEXT NOT NULL UNIQUE, size INTEGER NOT NULL, modified_epoch INTEGER NOT NULL, sha256 TEXT, state TEXT NOT NULL, reason_code TEXT NOT NULL, planned_at TEXT NOT NULL, completed_at TEXT)", [])
     db_execute(db, "CREATE INDEX IF NOT EXISTS webhook_deliveries_due_idx ON webhook_deliveries(state,next_attempt_at,id)", [])
     db_execute(db, "CREATE INDEX IF NOT EXISTS reputation_signals_window_idx ON reputation_signals(tenant_id,domain,destination,message_kind,observed_epoch,signal_type)", [])
@@ -1945,6 +1946,30 @@ func api_trace_data(db, tenant, message_id) {
 }
 
 func cmd_server(db, argv) {
+    if len(argv) >= 2 && argv[1] == "control" {
+        mut action := "status"
+        if len(argv) >= 3 { action = argv[2] }
+        let service_id := arg_value(argv,"--service-id","")
+        if service_id == "" || len(service_id) > 512 || smtp_header_safe(service_id) == false {
+            emit(false,"server.control",{"code":"SMTP_SERVICE_ID_INVALID"}); return
+        }
+        if action == "status" {
+            let rows := db_query(db,"SELECT service_id,state,reason,updated_at FROM smtp_service_controls WHERE service_id=?",[service_id])
+            if len(rows) == 0 { emit(true,"server.control.status",{"service_id":service_id,"state":"NOT_CONFIGURED"}); return }
+            emit(true,"server.control.status",rows[0]); return
+        }
+        if action != "drain" && action != "resume" { emit(false,"server.control",{"code":"SMTP_SERVICE_CONTROL_ACTION_INVALID"}); return }
+        let reason := trim(arg_value(argv,"--reason",""))
+        if reason == "" || len(reason) > 500 || smtp_header_safe(reason) == false { emit(false,"server.control." + action,{"code":"SMTP_SERVICE_CONTROL_REASON_REQUIRED"}); return }
+        mut target_state := "RUNNING"
+        if action == "drain" { target_state = "DRAINING" }
+        let plan := {"schema":"dev.kujolang.email.smtp-service-control.v1","service_id":service_id,"action":to_upper(action),"target_state":target_state,"reason":reason}
+        let plan_hash := stable_id("smtp_service_control_plan",to_json(plan))
+        if has_arg(argv,"--apply") == false { emit(true,"server.control." + action,{"code":"SMTP_SERVICE_CONTROL_PLANNED","applied":false,"service_id":service_id,"state":target_state,"reason":reason,"plan":plan,"plan_hash":plan_hash}); return }
+        let at := env_or("KUJO_EMAIL_NOW",format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ"))
+        db_execute(db,"INSERT INTO smtp_service_controls (service_id,state,reason,updated_at) VALUES (?,?,?,?) ON CONFLICT(service_id) DO UPDATE SET state=excluded.state,reason=excluded.reason,updated_at=excluded.updated_at",[service_id,target_state,reason,at])
+        emit(true,"server.control." + action,{"code":"SMTP_SERVICE_CONTROL_APPLIED","applied":true,"service_id":service_id,"state":target_state,"reason":reason,"updated_at":at,"plan_hash":plan_hash}); return
+    }
     if len(argv) >= 2 && argv[1] == "spool-recover" {
         let now_epoch := parse_int(arg_value(argv,"--now-epoch",to_string(to_int(now()))))
         let min_age_seconds := parse_int(arg_value(argv,"--min-age-seconds","86400"))

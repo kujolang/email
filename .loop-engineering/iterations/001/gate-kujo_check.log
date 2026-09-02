@@ -47,7 +47,7 @@ check passed: src/auth_policy.kujo
 Compiler optimization: 0 constants folded, 33 dead instructions removed, 0 peephole optimizations
 check passed: src/unsubscribe.kujo
 ../kujo/target/debug/kujo check src/smtp_server.kujo
-Compiler optimization: 0 constants folded, 214 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 218 dead instructions removed, 0 peephole optimizations
 check passed: src/smtp_server.kujo
 ../kujo/target/debug/kujo check src/reputation.kujo
 Compiler optimization: 0 constants folded, 69 dead instructions removed, 0 peephole optimizations

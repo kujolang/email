@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_check, certificate_reload, concurrent_service, spec_validate, preserved_evidence, packwrite_validate, diff_check
+- passed: kujo_check, service_drain, concurrent_service, spec_validate, preserved_evidence, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence per-connection SMTP certificate/key reload with deterministic fail-closed handling for an invalid or mismatched rotation.
+- Loop engineering: Implement and evidence durable deterministic plan/apply SMTP service drain and resume with nonblocking accept workers and lease-safe shutdown.
 
 ## Remaining
 

@@ -50,7 +50,7 @@ check passed: src/auth_policy.kujo
 Compiler optimization: 0 constants folded, 33 dead instructions removed, 0 peephole optimizations
 check passed: src/unsubscribe.kujo
 ../kujo/target/debug/kujo check src/smtp_server.kujo
-Compiler optimization: 0 constants folded, 214 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 218 dead instructions removed, 0 peephole optimizations
 check passed: src/smtp_server.kujo
 ../kujo/target/debug/kujo check src/reputation.kujo
 Compiler optimization: 0 constants folded, 69 dead instructions removed, 0 peephole optimizations
@@ -119,10 +119,10 @@ check passed: tests/open_relay_probe_result_test.kujo
 check passed: tools/open_relay_probe.kujo
 gate kujo_check: pass
 
-## gate: certificate_reload
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_certificate_reload.sh
-smtp certificate reload tests: 9 passed
-gate certificate_reload: pass
+## gate: service_drain
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_service_drain.sh
+smtp service drain tests: 14 passed
+gate service_drain: pass
 
 ## gate: concurrent_service
 $ KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_concurrent_service.sh

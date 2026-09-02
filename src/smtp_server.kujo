@@ -609,11 +609,20 @@ async func smtp_server_service_worker(listener, config, local_domains, quota, wo
     mut accepted := 0
     mut rejected := 0
     mut connections := []
+    let service_id := config["mode"] + ":" + config["host"] + ":" + to_string(config["port"])
+    mut drained := false
     while quota == 0 || handled < quota {
-        let client := tcp_accept(listener)
-        if type(client) == "error" {
-            return {"ok":false,"code":"SMTP_ACCEPT_FAILED","worker_id":worker_id,"handled":handled,"accepted_messages":accepted,"connections":connections}
+        let controls := db_query(worker_db,"SELECT state FROM smtp_service_controls WHERE service_id=?",[service_id])
+        if len(controls) == 1 && controls[0]["state"] == "DRAINING" { drained = true; break }
+        mut client := null
+        mut accept_pending := false
+        try { client = tcp_accept(listener) }
+        except error { accept_pending = true }
+        if accept_pending || type(client) == "error" {
+            sleep(0.05)
+            continue
         }
+        if tcp_set_nonblocking(client,false) != true { tcp_close(client); continue }
         let now_epoch := to_int(now())
         mut observed_at := config["now"]
         if observed_at == "" { observed_at = format_date(now_epoch,"YYYY-MM-DDTHH:mm:ssZ") }
@@ -621,7 +630,6 @@ async func smtp_server_service_worker(listener, config, local_domains, quota, wo
         mut result := {"ok":false,"code":"SMTP_PEER_INFO_FAILED","accepted_messages":0,"peer_address":""}
         if type(info) == "error" { tcp_close(client) }
         else {
-            let service_id := config["mode"] + ":" + config["host"] + ":" + to_string(config["port"])
             let peer_ip := get(info,"peer_ip","")
             let peer_address := get(info,"peer_address","")
             let lease_id := stable_id("smtp_connection",service_id + ":" + peer_address + ":" + to_string(now_epoch) + ":" + to_string(worker_id) + ":" + to_string(handled))
@@ -661,7 +669,7 @@ async func smtp_server_service_worker(listener, config, local_domains, quota, wo
         accepted += get(result,"accepted_messages",0)
         if config["collect_results"] { connections = push(connections,result) }
     }
-    return {"ok":true,"code":"SMTP_SERVICE_WORKER_COMPLETE","worker_id":worker_id,"handled":handled,"accepted_messages":accepted,"rejected_connections":rejected,"connections":connections}
+    return {"ok":true,"code":"SMTP_SERVICE_WORKER_COMPLETE","worker_id":worker_id,"handled":handled,"accepted_messages":accepted,"rejected_connections":rejected,"drained":drained,"connections":connections}
 }
 
 export func smtp_server_run_service(db, config) {
@@ -678,12 +686,17 @@ export func smtp_server_run_service(db, config) {
     }
     let initial_acceptor := smtp_server_load_acceptor(config)
     if initial_acceptor["ok"] == false { return {"ok":false,"code":"SMTP_TLS_ACCEPTOR_INVALID"} }
+    let service_id := mode + ":" + host + ":" + to_string(port)
+    let controls := db_query(db,"SELECT state FROM smtp_service_controls WHERE service_id=?",[service_id])
+    if len(controls) == 1 && controls[0]["state"] == "DRAINING" { return {"ok":false,"code":"SMTP_SERVICE_DRAINED","service_id":service_id,"production_ready":false} }
+    if len(controls) == 0 { db_execute(db,"INSERT INTO smtp_service_controls (service_id,state,reason,updated_at) VALUES (?,'RUNNING','initial service registration',?)",[service_id,format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ")]) }
     let domains := db_query(db,"SELECT domain FROM domains ORDER BY domain",[])
     mut local_domains := []
     for row in domains { local_domains = push(local_domains,row["domain"]) }
     if len(local_domains) == 0 { return {"ok":false,"code":"SMTP_LOCAL_DOMAIN_REQUIRED"} }
     let listener := tcp_listen(host,port)
     if type(listener) == "error" { return {"ok":false,"code":"SMTP_LISTENER_BIND_FAILED"} }
+    if tcp_set_nonblocking(listener,true) != true { tcp_close(listener); return {"ok":false,"code":"SMTP_LISTENER_NONBLOCKING_FAILED"} }
     mut worker_count := max_concurrency
     if max_connections > 0 && worker_count > max_connections { worker_count = max_connections }
     mut workers := []
@@ -703,14 +716,16 @@ export func smtp_server_run_service(db, config) {
     mut handled := 0
     mut accepted := 0
     mut rejected := 0
+    mut drained_workers := 0
     mut all_ok := true
     for summary in summaries {
         if summary["ok"] == false { all_ok = false }
         handled += summary["handled"]
         accepted += get(summary,"accepted_messages",0)
         rejected += get(summary,"rejected_connections",0)
+        if get(summary,"drained",false) { drained_workers += 1 }
         for connection in summary["connections"] { connections = push(connections,connection) }
     }
     if all_ok == false { return {"ok":false,"code":"SMTP_SERVICE_WORKER_FAILED","mode":mode,"handled_connections":handled,"accepted_messages":accepted,"rejected_connections":rejected,"workers":summaries,"connections":connections,"production_ready":false} }
-    return {"ok":true,"code":"SMTP_SERVICE_COMPLETE","mode":mode,"handled_connections":handled,"accepted_messages":accepted,"rejected_connections":rejected,"max_concurrency":worker_count,"limits":{"connections_per_ip":config["max_connections_per_ip"],"connections_per_minute":config["max_connections_per_minute"],"session_seconds":config["max_session_seconds"]},"workers":summaries,"connections":connections,"production_ready":false}
+    return {"ok":true,"code":"SMTP_SERVICE_COMPLETE","mode":mode,"service_id":service_id,"handled_connections":handled,"accepted_messages":accepted,"rejected_connections":rejected,"drained":drained_workers == worker_count,"drained_workers":drained_workers,"max_concurrency":worker_count,"limits":{"connections_per_ip":config["max_connections_per_ip"],"connections_per_minute":config["max_connections_per_minute"],"session_seconds":config["max_session_seconds"]},"workers":summaries,"connections":connections,"production_ready":false}
 }

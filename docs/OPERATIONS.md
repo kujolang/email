@@ -38,9 +38,24 @@ service streams raw-octet DATA into a bounded mode-0600 private spool before
 no-overwrite publication. Post-receive MIME metadata uses bounded file-range
 reads. Certificate/key files are reloaded for every accepted connection; use
 atomic same-filesystem replacement and expect a fail-closed rejection during
-any transient mismatch. The service still has no graceful drain protocol or live
-public-listener proof, so it must not
+any transient mismatch. The service still has no live public-listener proof, so
+it must not
 be exposed as a production MTA.
+
+Drain an unbounded service before a rolling upgrade. The plan is read-only and
+deterministic; `--apply` persists `DRAINING`, stops new accepts, lets active
+sessions finish and causes all workers to exit. Resume must be explicit.
+
+```bash
+./bin/kujo-email server control drain \
+  --service-id inbound:127.0.0.1:25 --reason "rolling upgrade"
+./bin/kujo-email server control drain \
+  --service-id inbound:127.0.0.1:25 --reason "rolling upgrade" --apply
+./bin/kujo-email server control status \
+  --service-id inbound:127.0.0.1:25
+./bin/kujo-email server control resume \
+  --service-id inbound:127.0.0.1:25 --reason "upgrade complete" --apply
+```
 
 Inspect old unreferenced SMTP spool files without changing state, then quarantine
 only the reviewed plan. The minimum age cannot be lower than one hour and defaults

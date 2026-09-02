@@ -59,6 +59,7 @@
     {"name":"One-click unsubscribe contract","check":"command_succeeds","params":{"command":"$KUJO_BIN run tests/unsubscribe_test.kujo"},"timeout_seconds":120},
     {"name":"Inbound SMTP interoperability","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/inbound_smtp_interop.sh"},"timeout_seconds":120},
     {"name":"Fail-closed SMTP certificate reload","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/smtp_certificate_reload.sh"},"timeout_seconds":120},
+    {"name":"Plan/apply SMTP service drain and resume","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/smtp_service_drain.sh"},"timeout_seconds":120},
     {"name":"Authenticated SMTP submission interoperability","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/smtp_submission_interop.sh"},"timeout_seconds":240},
     {"name":"Reputation Guard, warmup and IP pools","check":"command_succeeds","params":{"command":"$KUJO_BIN run tests/reputation_test.kujo"},"timeout_seconds":120},
     {"name":"Destination-aware observed reputation signals","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/reputation_observed_integration.sh"},"timeout_seconds":120},

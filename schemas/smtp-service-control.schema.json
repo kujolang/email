@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/smtp-service-control.schema.json",
+  "title": "Kujo Email SMTP service control plan or receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["code", "applied", "service_id", "state", "reason", "plan_hash"],
+  "properties": {
+    "code": { "enum": ["SMTP_SERVICE_CONTROL_PLANNED", "SMTP_SERVICE_CONTROL_APPLIED"] },
+    "applied": { "type": "boolean" },
+    "service_id": { "type": "string", "pattern": "^(inbound|submission):[^:]+:[0-9]{1,5}$", "maxLength": 512 },
+    "state": { "enum": ["RUNNING", "DRAINING"] },
+    "reason": { "type": "string", "minLength": 1, "maxLength": 500 },
+    "updated_at": { "type": "string", "format": "date-time" },
+    "plan_hash": { "type": "string", "minLength": 16, "maxLength": 128 },
+    "plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "service_id", "action", "target_state", "reason"],
+      "properties": {
+        "schema": { "const": "dev.kujolang.email.smtp-service-control.v1" },
+        "service_id": { "type": "string", "maxLength": 512 },
+        "action": { "enum": ["DRAIN", "RESUME"] },
+        "target_state": { "enum": ["RUNNING", "DRAINING"] },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 500 }
+      }
+    }
+  }
+}

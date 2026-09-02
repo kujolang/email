@@ -1,0 +1,5 @@
+DMARC aggregate integration tests: 17 passed
+RFC 9991 DMARC failure integration tests: 16 passed
+compressed report tests: 11 passed
+compressed DMARC integration tests: 33 passed
+authenticated feedback API integration tests: 57 passed

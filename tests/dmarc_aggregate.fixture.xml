@@ -1,22 +1,26 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<feedback>
+<feedback xmlns="urn:ietf:params:xml:ns:dmarc-2.0" xmlns:vendor="https://reports.example.net/dmarc">
+  <version>1.0</version>
   <report_metadata>
-    <org_name>Fixture Receiver</org_name>
-    <email>dmarc@example.net</email>
-    <report_id>fixture-report-1</report_id>
-    <date_range><begin>1788134400</begin><end>1788220800</end></date_range>
+    <org_name>Example Reporter</org_name><email>dmarc@example.net</email>
+    <extra_contact_info lang="en-US">https://example.net/dmarc</extra_contact_info>
+    <report_id>report-fixture-9990</report_id><date_range><begin>1788134400</begin><end>1788220800</end></date_range>
+    <generator>Kujo fixture reporter</generator>
   </report_metadata>
   <policy_published>
-    <domain>example.com</domain><adkim>s</adkim><aspf>r</aspf><p>reject</p><sp>quarantine</sp><pct>100</pct>
+    <domain>example.com</domain><p>reject</p><sp>quarantine</sp><np>reject</np><adkim>s</adkim><aspf>r</aspf>
+    <discovery_method>treewalk</discovery_method><fo>1:d:s</fo><testing>n</testing>
   </policy_published>
+  <extension><vendor:reporter-region>us-east</vendor:reporter-region></extension>
   <record>
-    <row><source_ip>192.0.2.1</source_ip><count>3</count><policy_evaluated><disposition>reject</disposition><dkim>fail</dkim><spf>fail</spf></policy_evaluated></row>
-    <identifiers><header_from>example.com</header_from></identifiers>
-    <auth_results><dkim><domain>example.com</domain><selector>k1</selector><result>fail</result></dkim><spf><domain>bounce.example.com</domain><result>fail</result></spf></auth_results>
+    <row><source_ip>192.0.2.1</source_ip><count>3</count><policy_evaluated><disposition>pass</disposition><dkim>fail</dkim><spf>fail</spf><reason><type>trusted_forwarder</type><comment lang="en">Known forwarder</comment></reason></policy_evaluated></row>
+    <identifiers><header_from>example.com</header_from><envelope_from></envelope_from><envelope_to>recipient.example</envelope_to></identifiers>
+    <auth_results><dkim><domain>example.com</domain><selector>k1</selector><result>pass</result><human_result>verified</human_result></dkim><spf><domain>bounce.example.com</domain><scope>mfrom</scope><result>fail</result></spf></auth_results>
+    <vendor:arc-result>pass</vendor:arc-result>
   </record>
   <record>
     <row><source_ip>2001:db8::1</source_ip><count>2</count><policy_evaluated><disposition>quarantine</disposition><dkim>fail</dkim><spf>pass</spf></policy_evaluated></row>
     <identifiers><header_from>mail.example.com</header_from></identifiers>
-    <auth_results><dkim><domain>other.example</domain><result>fail</result></dkim><spf><domain>mail.example.com</domain><result>pass</result></spf></auth_results>
+    <auth_results><dkim><domain>other.example</domain><selector>k2</selector><result>fail</result></dkim><spf><domain>mail.example.com</domain><result>pass</result></spf></auth_results>
   </record>
 </feedback>

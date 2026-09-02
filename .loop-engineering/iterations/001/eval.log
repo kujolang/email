@@ -14,7 +14,7 @@ check passed: src/inbound_smtp.kujo
 Compiler optimization: 3 constants folded, 238 dead instructions removed, 0 peephole optimizations
 check passed: src/mime.kujo
 ../kujo/target/debug/kujo check src/feedback.kujo
-Compiler optimization: 0 constants folded, 112 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 145 dead instructions removed, 0 peephole optimizations
 check passed: src/feedback.kujo
 ../kujo/target/debug/kujo check src/credential_auth.kujo
 Compiler optimization: 0 constants folded, 13 dead instructions removed, 0 peephole optimizations
@@ -35,7 +35,7 @@ check passed: src/routing.kujo
 Compiler optimization: 0 constants folded, 22 dead instructions removed, 0 peephole optimizations
 check passed: src/relay.kujo
 ../kujo/target/debug/kujo check src/dmarc_report.kujo
-Compiler optimization: 0 constants folded, 92 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 138 dead instructions removed, 0 peephole optimizations
 check passed: src/dmarc_report.kujo
 ../kujo/target/debug/kujo check src/compressed_report.kujo
 Compiler optimization: 0 constants folded, 29 dead instructions removed, 0 peephole optimizations
@@ -143,18 +143,26 @@ check passed: tests/open_relay_probe_result_test.kujo
 check passed: tools/open_relay_probe.kujo
 gate kujo_check: pass
 
-## gate: mime_transfer_vm_interpreter
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/mime_transfer_decode.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/mime_streaming_file.sh
-MIME transfer decode and inspection tests: 38 passed
-streaming MIME file tests: 13 passed
-gate mime_transfer_vm_interpreter: pass
+## gate: dmarc_report_vm_interpreter
+$ ../kujo/target/debug/kujo run tests/dmarc_report_test.kujo --interpreter && ../kujo/target/debug/kujo run tests/dmarc_report_test.kujo
+Type checking warnings:
+  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
+  --> 0:0
+   = note: Function must be defined before it is called
 
-## gate: inbound_mime_integration
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_mime_policy.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_dmarc_enforcement.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_submission_interop.sh
-inbound MIME policy tests: 17 passed
-inbound DMARC enforcement tests: 13 passed
-SMTP submission interoperability tests: 35 passed
-gate inbound_mime_integration: pass
+
+RFC 9990 DMARC aggregate report tests: 30 passed
+RFC 9990 DMARC aggregate report tests: 30 passed
+gate dmarc_report_vm_interpreter: pass
+
+## gate: rfc_reporting_integration
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/dmarc_report_integration.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/dmarc_failure_integration.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/compressed_dmarc_integration.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/feedback_api_integration.sh
+DMARC aggregate integration tests: 17 passed
+RFC 9991 DMARC failure integration tests: 16 passed
+compressed report tests: 11 passed
+compressed DMARC integration tests: 33 passed
+authenticated feedback API integration tests: 57 passed
+gate rfc_reporting_integration: pass
 
 ## gate: spec_validate
 $ KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json

@@ -1,40 +1,52 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schemas.kujolang.dev/email/v1/dmarc-aggregate.schema.json",
+  "$id": "https://schemas.kujolang.dev/email/v2/dmarc-aggregate.schema.json",
   "title": "Kujo Email normalized DMARC aggregate report",
   "type": "object",
-  "required": ["ok", "code", "schema", "report_id", "external_report_id", "organization_name", "contact_email", "domain", "begin", "end", "policy", "summary", "records", "raw_sha256", "raw_evidence_ref", "raw_content_included"],
+  "required": ["ok", "code", "schema", "rfc", "xml_namespace", "report_version", "report_id", "external_report_id", "organization_name", "contact_email", "extra_contact_info", "extra_contact_language", "report_error", "report_error_language", "generator", "domain", "begin", "end", "policy", "summary", "records", "extension_count", "raw_sha256", "raw_evidence_ref", "raw_content_included"],
   "properties": {
     "ok": {"const": true},
     "code": {"const": "DMARC_AGGREGATE_NORMALIZED"},
-    "schema": {"const": "dev.kujolang.email.dmarc-aggregate.v1"},
+    "schema": {"const": "dev.kujolang.email.dmarc-aggregate.v2"},
+    "rfc": {"const": 9990},
+    "xml_namespace": {"const": "urn:ietf:params:xml:ns:dmarc-2.0"},
+    "report_version": {"const": "1.0"},
     "report_id": {"type": "string", "pattern": "^em_dmarc_[a-f0-9]+$"},
     "external_report_id": {"type": "string", "minLength": 1, "maxLength": 512},
     "organization_name": {"type": "string", "minLength": 1, "maxLength": 256},
     "contact_email": {"type": "string", "minLength": 1, "maxLength": 320},
+    "extra_contact_info": {"type": "string", "maxLength": 1024},
+    "extra_contact_language": {"type": "string", "maxLength": 35},
+    "report_error": {"type": "string", "maxLength": 2048},
+    "report_error_language": {"type": "string", "maxLength": 35},
+    "generator": {"type": "string", "maxLength": 256},
     "domain": {"type": "string", "minLength": 1, "maxLength": 253},
     "begin": {"type": "integer", "minimum": 0},
     "end": {"type": "integer", "minimum": 0},
     "policy": {
       "type": "object",
-      "required": ["adkim", "aspf", "p", "sp", "pct"],
+      "required": ["adkim", "aspf", "p", "sp", "np", "discovery_method", "fo", "testing"],
       "properties": {
         "adkim": {"enum": ["r", "s"]},
         "aspf": {"enum": ["r", "s"]},
         "p": {"enum": ["none", "quarantine", "reject"]},
         "sp": {"enum": ["", "none", "quarantine", "reject"]},
-        "pct": {"type": "integer", "minimum": 0, "maximum": 100}
+        "np": {"enum": ["", "none", "quarantine", "reject"]},
+        "discovery_method": {"enum": ["", "psl", "treewalk"]},
+        "fo": {"type": "string", "maxLength": 256},
+        "testing": {"enum": ["", "n", "y"]}
       },
       "additionalProperties": false
     },
     "summary": {
       "type": "object",
-      "required": ["records", "messages", "dkim_pass_messages", "spf_pass_messages", "rejected_messages", "quarantined_messages"],
+      "required": ["records", "messages", "dkim_pass_messages", "spf_pass_messages", "passed_messages", "rejected_messages", "quarantined_messages"],
       "properties": {
         "records": {"type": "integer", "minimum": 1, "maximum": 10000},
         "messages": {"type": "integer", "minimum": 1},
         "dkim_pass_messages": {"type": "integer", "minimum": 0},
         "spf_pass_messages": {"type": "integer", "minimum": 0},
+        "passed_messages": {"type": "integer", "minimum": 0},
         "rejected_messages": {"type": "integer", "minimum": 0},
         "quarantined_messages": {"type": "integer", "minimum": 0}
       },
@@ -46,7 +58,7 @@
       "maxItems": 10000,
       "items": {
         "type": "object",
-        "required": ["ok", "code", "index", "source_ip", "source_scope", "count", "header_from", "disposition", "dkim", "spf", "dkim_auth_results", "spf_auth_results"],
+        "required": ["ok", "code", "index", "source_ip", "source_scope", "count", "header_from", "envelope_from", "envelope_to", "disposition", "dkim", "spf", "reasons", "dkim_auth_results", "spf_auth_results", "extension_count"],
         "properties": {
           "ok": {"const": true},
           "code": {"const": "DMARC_RECORD_READY"},
@@ -55,15 +67,20 @@
           "source_scope": {"type": "string"},
           "count": {"type": "integer", "minimum": 1},
           "header_from": {"type": "string"},
-          "disposition": {"enum": ["none", "quarantine", "reject"]},
+          "envelope_from": {"type": "string"},
+          "envelope_to": {"type": "string"},
+          "disposition": {"enum": ["none", "pass", "quarantine", "reject"]},
           "dkim": {"enum": ["pass", "fail"]},
           "spf": {"enum": ["pass", "fail"]},
+          "reasons": {"type": "array", "maxItems": 32, "items": {"$ref": "#/$defs/reason"}},
           "dkim_auth_results": {"type": "array", "maxItems": 32, "items": {"$ref": "#/$defs/authResult"}},
-          "spf_auth_results": {"type": "array", "maxItems": 32, "items": {"$ref": "#/$defs/authResult"}}
+          "spf_auth_results": {"type": "array", "maxItems": 1, "items": {"$ref": "#/$defs/authResult"}},
+          "extension_count": {"type": "integer", "minimum": 0, "maximum": 32}
         },
         "additionalProperties": false
       }
     },
+    "extension_count": {"type": "integer", "minimum": 0, "maximum": 32},
     "raw_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "raw_evidence_ref": {"type": "string", "pattern": "^evidence:dmarc:[a-f0-9]{64}$"},
     "raw_content_included": {"const": false}
@@ -71,11 +88,24 @@
   "$defs": {
     "authResult": {
       "type": "object",
-      "required": ["domain", "result", "selector"],
+      "required": ["domain", "result", "selector", "scope", "human_result", "human_result_language"],
       "properties": {
         "domain": {"type": "string", "minLength": 1},
         "result": {"type": "string", "minLength": 1},
-        "selector": {"type": "string"}
+        "selector": {"type": "string"},
+        "scope": {"enum": ["", "mfrom"]},
+        "human_result": {"type": "string", "maxLength": 2048},
+        "human_result_language": {"type": "string", "maxLength": 35}
+      },
+      "additionalProperties": false
+    },
+    "reason": {
+      "type": "object",
+      "required": ["type", "comment", "comment_language"],
+      "properties": {
+        "type": {"enum": ["local_policy", "mailing_list", "other", "policy_test_mode", "trusted_forwarder"]},
+        "comment": {"type": "string", "maxLength": 2048},
+        "comment_language": {"type": "string", "maxLength": 35}
       },
       "additionalProperties": false
     }

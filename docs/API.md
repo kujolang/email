@@ -24,13 +24,13 @@ valid credential without the required scope returns `403`.
 | `GET /v1/messages/{message_id}/trace` | `email:message:read-own` | Tenant-bound body-free lifecycle trace. |
 | `POST /v1/suppressions/check` | `email:suppression:check` | Deterministic suppression decision. |
 | `POST /v1/suppressions/remove` | `email:suppression:remove` | Privileged removal with mandatory audit reason. |
-| `POST /v1/feedback/{report_type}` | `email:feedback:ingest` | Bounded DSN, ARF, TLS-RPT or DMARC normalization and persistence. |
+| `POST /v1/feedback/{report_type}` | `email:feedback:ingest` | Bounded DSN, complaint ARF, RFC 9991 failure, TLS-RPT or RFC 9990 aggregate normalization and persistence. |
 | `POST /v1/unsubscribe/{token}` | capability token | Exact RFC 8058 one-click POST; idempotent suppression. |
 | `GET /.well-known/mta-sts.txt` | none | Host-bound deterministic MTA-STS policy when configured. |
 
 ## Feedback request
 
-`report_type` is one of `dsn`, `arf`, `tls-rpt` or `dmarc`. The request is
+`report_type` is one of `dsn`, `arf`, `dmarc-failure`, `tls-rpt` or `dmarc`. The request is
 `application/json` and conforms to `schemas/feedback-ingest.schema.json`:
 
 ```json

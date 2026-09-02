@@ -1,20 +1,21 @@
 from src.core import canonical_domain, canonical_address, stable_id
 
-const DMARC_REPORT_MAX_BYTES := 4194304
-const DMARC_REPORT_MAX_RECORDS := 10000
-const DMARC_REPORT_MAX_AUTH_RESULTS := 32
+const DMARC_NS := "urn:ietf:params:xml:ns:dmarc-2.0"
+const DMARC_MAX_BYTES := 4194304
+const DMARC_MAX_RECORDS := 10000
+const DMARC_MAX_AUTH := 32
+const DMARC_MAX_REASONS := 32
+const DMARC_MAX_EXTENSIONS := 32
 
-func dmarc_report_error(code) {
-    return {"ok":false,"code":code,"schema":"dev.kujolang.email.dmarc-aggregate.v1"}
+func report_error(code) { return {"ok":false,"code":code,"schema":"dev.kujolang.email.dmarc-aggregate.v2"} }
+
+func domain(value) {
+    mut result := canonical_domain(value)
+    while ends_with(result,".") && len(result) > 0 { result = substring(result,0,len(result) - 1) }
+    return result
 }
 
-func dmarc_domain(value) {
-    mut domain := canonical_domain(value)
-    while ends_with(domain,".") && len(domain) > 0 { domain = substring(domain,0,len(domain) - 1) }
-    return domain
-}
-
-func dmarc_byte_length(value) {
+func byte_length(value) {
     let encoded := encode_base64(value)
     mut padding := 0
     if ends_with(encoded,"==") { padding = 2 }
@@ -22,48 +23,7 @@ func dmarc_byte_length(value) {
     return (len(encoded) / 4) * 3 - padding
 }
 
-func xml_decode_text(value) {
-    mut decoded := replace(value,"&lt;","<")
-    decoded = replace(decoded,"&gt;",">")
-    decoded = replace(decoded,"&quot;","\"")
-    decoded = replace(decoded,"&apos;","'")
-    decoded = replace(decoded,"&amp;","&")
-    return {"ok":true,"code":"DMARC_XML_TEXT_DECODED","value":decoded}
-}
-
-func xml_single(block, tag, required) {
-    let open := "<" + tag + ">"
-    let close := "</" + tag + ">"
-    let opened := split(block,open)
-    if len(opened) == 1 {
-        if required { return {"ok":false,"code":"DMARC_XML_REQUIRED_FIELD_MISSING","field":tag,"value":""} }
-        return {"ok":true,"code":"DMARC_XML_OPTIONAL_FIELD_MISSING","field":tag,"value":""}
-    }
-    if len(opened) != 2 { return {"ok":false,"code":"DMARC_XML_DUPLICATE_FIELD","field":tag,"value":""} }
-    let closed := split(opened[1],close)
-    if len(closed) != 2 { return {"ok":false,"code":"DMARC_XML_FIELD_MALFORMED","field":tag,"value":""} }
-    let decoded := xml_decode_text(trim(closed[0]))
-    if decoded["ok"] == false { return {"ok":false,"code":decoded["code"],"field":tag,"value":""} }
-    if required && decoded["value"] == "" { return {"ok":false,"code":"DMARC_XML_REQUIRED_FIELD_EMPTY","field":tag,"value":""} }
-    return {"ok":true,"code":"DMARC_XML_FIELD_READY","field":tag,"value":decoded["value"]}
-}
-
-func xml_single_raw(block, tag, required) {
-    let open := "<" + tag + ">"
-    let close := "</" + tag + ">"
-    let opened := split(block,open)
-    if len(opened) == 1 {
-        if required { return {"ok":false,"code":"DMARC_XML_REQUIRED_FIELD_MISSING","field":tag,"value":""} }
-        return {"ok":true,"code":"DMARC_XML_OPTIONAL_FIELD_MISSING","field":tag,"value":""}
-    }
-    if len(opened) != 2 { return {"ok":false,"code":"DMARC_XML_DUPLICATE_FIELD","field":tag,"value":""} }
-    let closed := split(opened[1],close)
-    if len(closed) != 2 { return {"ok":false,"code":"DMARC_XML_FIELD_MALFORMED","field":tag,"value":""} }
-    if required && trim(closed[0]) == "" { return {"ok":false,"code":"DMARC_XML_REQUIRED_FIELD_EMPTY","field":tag,"value":""} }
-    return {"ok":true,"code":"DMARC_XML_FIELD_READY","field":tag,"value":closed[0]}
-}
-
-func decimal_text(value, minimum, maximum) {
+func decimal(value, minimum, maximum) {
     if value == "" { return false }
     mut i := 0
     while i < len(value) {
@@ -74,147 +34,252 @@ func decimal_text(value, minimum, maximum) {
     return parsed >= minimum && parsed <= maximum
 }
 
-func xml_blocks(value, tag, maximum) {
-    let open := "<" + tag + ">"
-    let close := "</" + tag + ">"
-    let parts := split(value,open)
-    if len(parts) - 1 > maximum { return {"ok":false,"code":"DMARC_XML_BLOCK_LIMIT","blocks":[]} }
-    mut blocks := []
-    mut i := 1
-    mut closed := []
-    while i < len(parts) {
-        closed = split(parts[i],close)
-        if len(closed) != 2 { return {"ok":false,"code":"DMARC_XML_BLOCK_MALFORMED","blocks":[]} }
-        blocks = push(blocks,closed[0])
+func complex(node, name) {
+    return node["name"] == name && node["namespace"] == DMARC_NS && len(node["attributes"]) == 0 && trim(node["text"]) == ""
+}
+
+func simple(node, name, maximum, allow_empty) {
+    if node["name"] != name || node["namespace"] != DMARC_NS || len(node["children"]) != 0 || len(node["attributes"]) != 0 { return {"ok":false,"code":"DMARC_XML_SIMPLE_CONTENT_INVALID","value":""} }
+    let value := trim(node["text"])
+    if (allow_empty == false && value == "") || byte_length(value) > maximum { return {"ok":false,"code":"DMARC_XML_FIELD_INVALID","value":""} }
+    return {"ok":true,"value":value}
+}
+
+func language_text(node, name, maximum) {
+    if node["name"] != name || node["namespace"] != DMARC_NS || len(node["children"]) != 0 || len(node["attributes"]) > 1 { return {"ok":false,"value":"","language":""} }
+    mut language := "en"
+    if len(node["attributes"]) == 1 {
+        let attribute := node["attributes"][0]
+        if attribute["name"] != "lang" || attribute["namespace"] != "" || trim(attribute["value"]) == "" || byte_length(attribute["value"]) > 35 { return {"ok":false,"value":"","language":""} }
+        language = to_lower(attribute["value"])
+    }
+    let value := trim(node["text"])
+    if byte_length(value) > maximum { return {"ok":false,"value":"","language":""} }
+    return {"ok":true,"value":value,"language":language}
+}
+
+func allowed_children(node, allowed) {
+    for child in node["children"] {
+        if child["namespace"] != DMARC_NS || contains(allowed,child["name"]) == false { return false }
+    }
+    return true
+}
+
+func child(node, name, required) {
+    mut found := null
+    mut count := 0
+    for item in node["children"] {
+        if item["namespace"] == DMARC_NS && item["name"] == name { found = item; count += 1 }
+    }
+    if count > 1 { return {"ok":false,"code":"DMARC_XML_DUPLICATE_FIELD","node":null} }
+    if count == 0 && required { return {"ok":false,"code":"DMARC_XML_REQUIRED_FIELD_MISSING","node":null} }
+    return {"ok":true,"node":found}
+}
+
+func value(node, name, required, maximum, allow_empty) {
+    let found := child(node,name,required)
+    if found["ok"] == false { return {"ok":false,"code":found["code"],"value":""} }
+    if found["node"] == null { return {"ok":true,"value":""} }
+    return simple(found["node"],name,maximum,allow_empty)
+}
+
+func extensions_valid(children, start) {
+    mut count := 0
+    mut i := start
+    while i < len(children) {
+        if children[i]["namespace"] == "" || children[i]["namespace"] == DMARC_NS { return false }
+        count += 1
+        if count > DMARC_MAX_EXTENSIONS { return false }
         i += 1
     }
-    return {"ok":true,"code":"DMARC_XML_BLOCKS_READY","blocks":blocks}
+    return true
 }
 
-func dmarc_auth_results(record, tag) {
-    let auth_container := xml_single_raw(record,"auth_results",true)
-    if auth_container["ok"] == false { return auth_container }
-    let blocks := xml_blocks(auth_container["value"],tag,DMARC_REPORT_MAX_AUTH_RESULTS)
-    if blocks["ok"] == false { return blocks }
-    mut results := []
-    mut domain := null
-    mut result := null
-    mut selector := null
-    for block in blocks["blocks"] {
-        domain = xml_single(block,"domain",true)
-        result = xml_single(block,"result",true)
-        selector = xml_single(block,"selector",false)
-        if domain["ok"] == false || result["ok"] == false || selector["ok"] == false { return dmarc_report_error("DMARC_AUTH_RESULT_INVALID") }
-        let normalized_domain := dmarc_domain(domain["value"])
-        let normalized_result := to_lower(result["value"])
-        mut result_allowed := contains(["none","pass","fail","neutral","temperror","permerror"],normalized_result)
-        if tag == "spf" && normalized_result == "softfail" { result_allowed = true }
-        if tag == "dkim" && normalized_result == "policy" { result_allowed = true }
-        if normalized_domain == "" { return dmarc_report_error("DMARC_AUTH_DOMAIN_INVALID") }
-        if result_allowed == false || len(result["value"]) > 32 || len(selector["value"]) > 255 { return dmarc_report_error("DMARC_AUTH_RESULT_INVALID") }
-        results = push(results,{"domain":normalized_domain,"result":normalized_result,"selector":selector["value"]})
+func metadata(node) {
+    if complex(node,"report_metadata") == false || allowed_children(node,["org_name","email","extra_contact_info","report_id","date_range","error","generator"]) == false { return report_error("DMARC_REPORT_METADATA_INVALID") }
+    let org := value(node,"org_name",true,256,false)
+    let email := value(node,"email",true,320,false)
+    let report_id := value(node,"report_id",true,512,false)
+    let generator := value(node,"generator",false,256,true)
+    let range := child(node,"date_range",true)
+    let extra := child(node,"extra_contact_info",false)
+    let error := child(node,"error",false)
+    if org["ok"] == false || email["ok"] == false || report_id["ok"] == false || generator["ok"] == false || range["ok"] == false || canonical_address(email["value"]) == "" { return report_error("DMARC_REPORT_METADATA_INVALID") }
+    mut extra_value := ""; mut extra_language := ""
+    if extra["node"] != null {
+        let parsed := language_text(extra["node"],"extra_contact_info",1024)
+        if parsed["ok"] == false { return report_error("DMARC_REPORT_METADATA_INVALID") }
+        extra_value = parsed["value"]; extra_language = parsed["language"]
     }
-    return {"ok":true,"code":"DMARC_AUTH_RESULTS_READY","results":results}
+    mut error_value := ""; mut error_language := ""
+    if error["node"] != null {
+        let parsed := language_text(error["node"],"error",2048)
+        if parsed["ok"] == false { return report_error("DMARC_REPORT_METADATA_INVALID") }
+        error_value = parsed["value"]; error_language = parsed["language"]
+    }
+    if complex(range["node"],"date_range") == false || allowed_children(range["node"],["begin","end"]) == false { return report_error("DMARC_REPORT_METADATA_INVALID") }
+    let begin := value(range["node"],"begin",true,32,false)
+    let end := value(range["node"],"end",true,32,false)
+    if begin["ok"] == false || end["ok"] == false || decimal(begin["value"],0,2147483647) == false || decimal(end["value"],0,2147483647) == false || parse_int(end["value"]) < parse_int(begin["value"]) { return report_error("DMARC_REPORT_METADATA_INVALID") }
+    return {"ok":true,"organization_name":org["value"],"email":email["value"],"external_id":report_id["value"],"begin":parse_int(begin["value"]),"end":parse_int(end["value"]),"extra":extra_value,"extra_language":extra_language,"error":error_value,"error_language":error_language,"generator":generator["value"]}
 }
 
-func dmarc_record(block, index) {
-    let row := xml_single_raw(block,"row",true)
-    let identifiers := xml_single_raw(block,"identifiers",true)
-    if row["ok"] == false || identifiers["ok"] == false { return dmarc_report_error("DMARC_RECORD_STRUCTURE_INVALID") }
-    let source_ip := xml_single(block,"source_ip",true)
-    let count := xml_single(block,"count",true)
-    let evaluated := xml_single_raw(block,"policy_evaluated",true)
-    let header_from := xml_single(block,"header_from",true)
-    if source_ip["ok"] == false || count["ok"] == false || evaluated["ok"] == false || header_from["ok"] == false { return dmarc_report_error("DMARC_RECORD_FIELD_INVALID") }
+func published_policy(node) {
+    let names := ["domain","p","sp","np","adkim","aspf","discovery_method","fo","testing"]
+    if complex(node,"policy_published") == false || allowed_children(node,names) == false { return report_error("DMARC_POLICY_PUBLISHED_INVALID") }
+    let source_domain := value(node,"domain",true,253,false)
+    let p := value(node,"p",true,16,false)
+    let sp := value(node,"sp",false,16,true)
+    let np := value(node,"np",false,16,true)
+    let adkim := value(node,"adkim",false,1,true)
+    let aspf := value(node,"aspf",false,1,true)
+    let discovery := value(node,"discovery_method",false,16,true)
+    let fo := value(node,"fo",false,256,true)
+    let testing := value(node,"testing",false,1,true)
+    if source_domain["ok"] == false || p["ok"] == false || sp["ok"] == false || np["ok"] == false || adkim["ok"] == false || aspf["ok"] == false || discovery["ok"] == false || fo["ok"] == false || testing["ok"] == false { return report_error("DMARC_POLICY_PUBLISHED_INVALID") }
+    let normalized_domain := domain(source_domain["value"])
+    let p_value := to_lower(p["value"]); let sp_value := to_lower(sp["value"]); let np_value := to_lower(np["value"])
+    let adkim_value := to_lower(adkim["value"]); let aspf_value := to_lower(aspf["value"])
+    let discovery_value := to_lower(discovery["value"]); let testing_value := to_lower(testing["value"])
+    if normalized_domain == "" || contains(["none","quarantine","reject"],p_value) == false || (sp_value != "" && contains(["none","quarantine","reject"],sp_value) == false) || (np_value != "" && contains(["none","quarantine","reject"],np_value) == false) || (adkim_value != "" && contains(["r","s"],adkim_value) == false) || (aspf_value != "" && contains(["r","s"],aspf_value) == false) || (discovery_value != "" && contains(["psl","treewalk"],discovery_value) == false) || (testing_value != "" && contains(["n","y"],testing_value) == false) { return report_error("DMARC_POLICY_PUBLISHED_INVALID") }
+    return {"ok":true,"domain":normalized_domain,"p":p_value,"sp":sp_value,"np":np_value,"adkim":adkim_value,"aspf":aspf_value,"discovery_method":discovery_value,"fo":fo["value"],"testing":testing_value}
+}
+
+func override_reason(node) {
+    if complex(node,"reason") == false || allowed_children(node,["type","comment"]) == false { return report_error("DMARC_POLICY_REASON_INVALID") }
+    let kind := value(node,"type",true,32,false)
+    let comment := child(node,"comment",false)
+    if kind["ok"] == false || contains(["local_policy","mailing_list","other","policy_test_mode","trusted_forwarder"],to_lower(kind["value"])) == false { return report_error("DMARC_POLICY_REASON_INVALID") }
+    mut comment_value := ""; mut comment_language := ""
+    if comment["node"] != null {
+        let parsed := language_text(comment["node"],"comment",2048)
+        if parsed["ok"] == false { return report_error("DMARC_POLICY_REASON_INVALID") }
+        comment_value = parsed["value"]; comment_language = parsed["language"]
+    }
+    return {"ok":true,"type":to_lower(kind["value"]),"comment":comment_value,"comment_language":comment_language}
+}
+
+func evaluated_policy(node) {
+    if complex(node,"policy_evaluated") == false || len(node["children"]) < 3 { return report_error("DMARC_POLICY_EVALUATED_INVALID") }
+    let children := node["children"]
+    if children[0]["name"] != "disposition" || children[1]["name"] != "dkim" || children[2]["name"] != "spf" { return report_error("DMARC_POLICY_EVALUATED_ORDER_INVALID") }
+    let disposition := simple(children[0],"disposition",16,false)
+    let dkim := simple(children[1],"dkim",8,false)
+    let spf := simple(children[2],"spf",8,false)
+    if disposition["ok"] == false || dkim["ok"] == false || spf["ok"] == false || contains(["none","pass","quarantine","reject"],to_lower(disposition["value"])) == false || contains(["pass","fail"],to_lower(dkim["value"])) == false || contains(["pass","fail"],to_lower(spf["value"])) == false { return report_error("DMARC_POLICY_EVALUATED_INVALID") }
+    mut reasons := []; mut i := 3
+    while i < len(children) {
+        if children[i]["name"] != "reason" || children[i]["namespace"] != DMARC_NS || len(reasons) >= DMARC_MAX_REASONS { return report_error("DMARC_POLICY_REASON_INVALID") }
+        let parsed := override_reason(children[i])
+        if parsed["ok"] == false { return parsed }
+        reasons = push(reasons,{"type":parsed["type"],"comment":parsed["comment"],"comment_language":parsed["comment_language"]}); i += 1
+    }
+    return {"ok":true,"disposition":to_lower(disposition["value"]),"dkim":to_lower(dkim["value"]),"spf":to_lower(spf["value"]),"reasons":reasons}
+}
+
+func authentication_result(node, kind) {
+    mut names := ["domain","scope","result","human_result"]
+    if kind == "dkim" { names = ["domain","selector","result","human_result"] }
+    if complex(node,kind) == false || allowed_children(node,names) == false { return report_error("DMARC_AUTH_RESULT_INVALID") }
+    let source_domain := value(node,"domain",true,253,false)
+    let result := value(node,"result",true,32,false)
+    let selector := value(node,"selector",kind == "dkim",255,kind != "dkim")
+    let scope := value(node,"scope",false,16,true)
+    let human := child(node,"human_result",false)
+    if source_domain["ok"] == false || result["ok"] == false || selector["ok"] == false || scope["ok"] == false { return report_error("DMARC_AUTH_RESULT_INVALID") }
+    let normalized_domain := domain(source_domain["value"]); let normalized_result := to_lower(result["value"])
+    mut results := ["none","pass","fail","policy","neutral","temperror","permerror"]
+    if kind == "spf" { results = ["none","pass","fail","softfail","policy","neutral","temperror","permerror"] }
+    if normalized_domain == "" || contains(results,normalized_result) == false || (scope["value"] != "" && to_lower(scope["value"]) != "mfrom") { return report_error("DMARC_AUTH_RESULT_INVALID") }
+    mut human_value := ""; mut human_language := ""
+    if human["node"] != null {
+        let parsed := language_text(human["node"],"human_result",2048)
+        if parsed["ok"] == false { return report_error("DMARC_AUTH_RESULT_INVALID") }
+        human_value = parsed["value"]; human_language = parsed["language"]
+    }
+    return {"ok":true,"domain":normalized_domain,"result":normalized_result,"selector":selector["value"],"scope":to_lower(scope["value"]),"human_result":human_value,"human_result_language":human_language}
+}
+
+func authentication_results(node) {
+    if complex(node,"auth_results") == false { return report_error("DMARC_AUTH_RESULTS_INVALID") }
+    mut dkim := []; mut spf := []; mut seen_spf := false
+    for item in node["children"] {
+        if item["namespace"] != DMARC_NS { return report_error("DMARC_AUTH_RESULTS_INVALID") }
+        if item["name"] == "dkim" && seen_spf == false {
+            if len(dkim) >= DMARC_MAX_AUTH { return report_error("DMARC_AUTH_RESULT_LIMIT") }
+            let parsed := authentication_result(item,"dkim")
+            if parsed["ok"] == false { return parsed }
+            dkim = push(dkim,{"domain":parsed["domain"],"result":parsed["result"],"selector":parsed["selector"],"scope":"","human_result":parsed["human_result"],"human_result_language":parsed["human_result_language"]})
+        } else if item["name"] == "spf" && seen_spf == false {
+            seen_spf = true
+            let parsed := authentication_result(item,"spf")
+            if parsed["ok"] == false { return parsed }
+            spf = push(spf,{"domain":parsed["domain"],"result":parsed["result"],"selector":"","scope":parsed["scope"],"human_result":parsed["human_result"],"human_result_language":parsed["human_result_language"]})
+        } else { return report_error("DMARC_AUTH_RESULTS_ORDER_INVALID") }
+    }
+    return {"ok":true,"dkim":dkim,"spf":spf}
+}
+
+func record(node, position) {
+    if complex(node,"record") == false || len(node["children"]) < 3 { return report_error("DMARC_RECORD_STRUCTURE_INVALID") }
+    let children := node["children"]
+    if children[0]["name"] != "row" || children[1]["name"] != "identifiers" || children[2]["name"] != "auth_results" || children[0]["namespace"] != DMARC_NS || children[1]["namespace"] != DMARC_NS || children[2]["namespace"] != DMARC_NS || extensions_valid(children,3) == false { return report_error("DMARC_RECORD_ORDER_INVALID") }
+    let row := children[0]; let identifiers := children[1]
+    if complex(row,"row") == false || allowed_children(row,["source_ip","count","policy_evaluated"]) == false || complex(identifiers,"identifiers") == false || allowed_children(identifiers,["header_from","envelope_from","envelope_to"]) == false { return report_error("DMARC_RECORD_STRUCTURE_INVALID") }
+    let source_ip := value(row,"source_ip",true,45,false); let count := value(row,"count",true,32,false)
+    let evaluated_node := child(row,"policy_evaluated",true); let header_from := value(identifiers,"header_from",true,253,false)
+    let envelope_from := value(identifiers,"envelope_from",false,253,true); let envelope_to := value(identifiers,"envelope_to",false,253,true)
+    if source_ip["ok"] == false || count["ok"] == false || evaluated_node["ok"] == false || header_from["ok"] == false || envelope_from["ok"] == false || envelope_to["ok"] == false || decimal(count["value"],1,2147483647) == false { return report_error("DMARC_RECORD_FIELD_INVALID") }
     mut classification := null
-    try { classification = ip_classify(source_ip["value"]) }
-    except error { return dmarc_report_error("DMARC_RECORD_SOURCE_IP_INVALID") }
-    if decimal_text(count["value"],1,2147483647) == false { return dmarc_report_error("DMARC_RECORD_COUNT_INVALID") }
-    let disposition := xml_single(evaluated["value"],"disposition",true)
-    let dkim := xml_single(evaluated["value"],"dkim",true)
-    let spf := xml_single(evaluated["value"],"spf",true)
-    if disposition["ok"] == false || dkim["ok"] == false || spf["ok"] == false { return dmarc_report_error("DMARC_POLICY_EVALUATED_INVALID") }
-    let dispositions := ["none","quarantine","reject"]
-    let results := ["pass","fail"]
-    if contains(dispositions,to_lower(disposition["value"])) == false || contains(results,to_lower(dkim["value"])) == false || contains(results,to_lower(spf["value"])) == false { return dmarc_report_error("DMARC_POLICY_EVALUATED_INVALID") }
-    let normalized_from := dmarc_domain(header_from["value"])
-    if normalized_from == "" { return dmarc_report_error("DMARC_HEADER_FROM_INVALID") }
-    let dkim_auth := dmarc_auth_results(block,"dkim")
-    let spf_auth := dmarc_auth_results(block,"spf")
-    if dkim_auth["ok"] == false { return dkim_auth }
-    if spf_auth["ok"] == false { return spf_auth }
-    return {
-        "ok":true,"code":"DMARC_RECORD_READY","index":index,
-        "source_ip":classification["address"],"source_scope":classification["scope"],"count":parse_int(count["value"]),
-        "header_from":normalized_from,"disposition":to_lower(disposition["value"]),
-        "dkim":to_lower(dkim["value"]),"spf":to_lower(spf["value"]),
-        "dkim_auth_results":dkim_auth["results"],"spf_auth_results":spf_auth["results"]
-    }
+    try { classification = ip_classify(source_ip["value"]) } except error { return report_error("DMARC_RECORD_SOURCE_IP_INVALID") }
+    let evaluated := evaluated_policy(evaluated_node["node"]); let auth := authentication_results(children[2])
+    let header_domain := domain(header_from["value"]); let mail_domain := domain(envelope_from["value"]); let recipient_domain := domain(envelope_to["value"])
+    if evaluated["ok"] == false { return evaluated }
+    if auth["ok"] == false { return auth }
+    if header_domain == "" || (envelope_from["value"] != "" && mail_domain == "") || (envelope_to["value"] != "" && recipient_domain == "") { return report_error("DMARC_IDENTIFIERS_INVALID") }
+    return {"ok":true,"code":"DMARC_RECORD_READY","index":position,"source_ip":classification["address"],"source_scope":classification["scope"],"count":parse_int(count["value"]),"header_from":header_domain,"envelope_from":mail_domain,"envelope_to":recipient_domain,"disposition":evaluated["disposition"],"dkim":evaluated["dkim"],"spf":evaluated["spf"],"reasons":evaluated["reasons"],"dkim_auth_results":auth["dkim"],"spf_auth_results":auth["spf"],"extension_count":len(children) - 3}
 }
 
 export func dmarc_aggregate_parse(raw) {
-    if type(raw) != "string" || len(raw) == 0 || dmarc_byte_length(raw) > DMARC_REPORT_MAX_BYTES { return dmarc_report_error("DMARC_REPORT_SIZE_INVALID") }
-    let lowered := to_lower(raw)
-    if contains(lowered,"<!doctype") || contains(lowered,"<!entity") || contains(lowered,"<![cdata[") || contains(lowered,"<!--") { return dmarc_report_error("DMARC_XML_ACTIVE_CONTENT_DENIED") }
-    let processing := split(raw,"<?")
-    if len(processing) > 2 || (len(processing) == 2 && (trim(processing[0]) != "" || starts_with(to_lower(processing[1]),"xml ") == false || len(split(processing[1],"?>")) != 2)) { return dmarc_report_error("DMARC_XML_PROCESSING_INSTRUCTION_DENIED") }
-    mut entity_check := replace(raw,"&lt;","")
-    entity_check = replace(entity_check,"&gt;","")
-    entity_check = replace(entity_check,"&quot;","")
-    entity_check = replace(entity_check,"&apos;","")
-    entity_check = replace(entity_check,"&amp;","")
-    if contains(entity_check,"&") { return dmarc_report_error("DMARC_XML_ENTITY_UNSUPPORTED") }
-    let feedback := xml_single_raw(raw,"feedback",true)
-    if feedback["ok"] == false { return dmarc_report_error("DMARC_FEEDBACK_INVALID") }
-    let metadata := xml_single_raw(feedback["value"],"report_metadata",true)
-    let policy := xml_single_raw(feedback["value"],"policy_published",true)
-    if metadata["ok"] == false || policy["ok"] == false { return dmarc_report_error("DMARC_REPORT_STRUCTURE_INVALID") }
-    let org_name := xml_single(metadata["value"],"org_name",true)
-    let email := xml_single(metadata["value"],"email",true)
-    let report_id := xml_single(metadata["value"],"report_id",true)
-    let date_range := xml_single_raw(metadata["value"],"date_range",true)
-    let begin := xml_single(date_range["value"],"begin",true)
-    let end := xml_single(date_range["value"],"end",true)
-    if org_name["ok"] == false || email["ok"] == false || report_id["ok"] == false || date_range["ok"] == false || begin["ok"] == false || end["ok"] == false { return dmarc_report_error("DMARC_REPORT_METADATA_INVALID") }
-    if len(org_name["value"]) > 256 || len(email["value"]) > 320 || canonical_address(email["value"]) == "" || len(report_id["value"]) > 512 || decimal_text(begin["value"],0,2147483647) == false || decimal_text(end["value"],0,2147483647) == false || parse_int(end["value"]) < parse_int(begin["value"]) { return dmarc_report_error("DMARC_REPORT_METADATA_INVALID") }
-    let domain := xml_single(policy["value"],"domain",true)
-    let adkim := xml_single(policy["value"],"adkim",true)
-    let aspf := xml_single(policy["value"],"aspf",true)
-    let p := xml_single(policy["value"],"p",true)
-    let sp := xml_single(policy["value"],"sp",false)
-    let pct := xml_single(policy["value"],"pct",true)
-    let normalized_domain := dmarc_domain(domain["value"])
-    if domain["ok"] == false || adkim["ok"] == false || aspf["ok"] == false || p["ok"] == false || sp["ok"] == false || pct["ok"] == false || normalized_domain == "" { return dmarc_report_error("DMARC_POLICY_PUBLISHED_INVALID") }
-    if contains(["r","s"],to_lower(adkim["value"])) == false || contains(["r","s"],to_lower(aspf["value"])) == false || contains(["none","quarantine","reject"],to_lower(p["value"])) == false || (sp["value"] != "" && contains(["none","quarantine","reject"],to_lower(sp["value"])) == false) || decimal_text(pct["value"],0,100) == false { return dmarc_report_error("DMARC_POLICY_PUBLISHED_INVALID") }
-    let record_blocks := xml_blocks(feedback["value"],"record",DMARC_REPORT_MAX_RECORDS)
-    if record_blocks["ok"] == false || len(record_blocks["blocks"]) == 0 { return dmarc_report_error("DMARC_RECORDS_INVALID") }
-    mut records := []
-    mut total_messages := 0
-    mut dkim_pass_messages := 0
-    mut spf_pass_messages := 0
-    mut rejected_messages := 0
-    mut quarantined_messages := 0
-    mut parsed := null
-    mut i := 0
-    while i < len(record_blocks["blocks"]) {
-        parsed = dmarc_record(record_blocks["blocks"][i],i)
+    if type(raw) != "string" || len(raw) == 0 || byte_length(raw) > DMARC_MAX_BYTES { return report_error("DMARC_REPORT_SIZE_INVALID") }
+    mut document := null
+    try { document = parse_xml_bounded(raw,{"max_input_bytes":DMARC_MAX_BYTES,"max_depth":32,"max_nodes":100000,"max_attributes":200000,"max_text_bytes":DMARC_MAX_BYTES,"max_tree_bytes":8388608}) }
+    except error { return report_error("DMARC_XML_INVALID") }
+    let root := document["root"]
+    if complex(root,"feedback") == false { return report_error("DMARC_FEEDBACK_INVALID") }
+    let children := root["children"]; mut position := 0; mut report_version := "1.0"
+    if len(children) > 0 && children[0]["name"] == "version" && children[0]["namespace"] == DMARC_NS {
+        let parsed_version := simple(children[0],"version",16,false)
+        if parsed_version["ok"] == false || parsed_version["value"] != "1.0" { return report_error("DMARC_REPORT_VERSION_UNSUPPORTED") }
+        report_version = parsed_version["value"]; position += 1
+    }
+    if len(children) < position + 3 || children[position]["name"] != "report_metadata" || children[position + 1]["name"] != "policy_published" || children[position]["namespace"] != DMARC_NS || children[position + 1]["namespace"] != DMARC_NS { return report_error("DMARC_REPORT_STRUCTURE_INVALID") }
+    let report_metadata := metadata(children[position]); let policy := published_policy(children[position + 1])
+    if report_metadata["ok"] == false { return report_metadata }
+    if policy["ok"] == false { return policy }
+    position += 2; mut extension_count := 0
+    if position < len(children) && children[position]["name"] == "extension" && children[position]["namespace"] == DMARC_NS {
+        let wrapper := children[position]
+        if complex(wrapper,"extension") == false || extensions_valid(wrapper["children"],0) == false { return report_error("DMARC_EXTENSION_INVALID") }
+        extension_count = len(wrapper["children"]); position += 1
+    }
+    if len(children) - position < 1 || len(children) - position > DMARC_MAX_RECORDS { return report_error("DMARC_RECORDS_INVALID") }
+    mut records := []; mut messages := 0; mut dkim_pass := 0; mut spf_pass := 0; mut rejected := 0; mut quarantined := 0; mut passed := 0; mut record_index := 0
+    while position < len(children) {
+        if children[position]["name"] != "record" || children[position]["namespace"] != DMARC_NS { return report_error("DMARC_REPORT_ORDER_INVALID") }
+        let parsed := record(children[position],record_index)
         if parsed["ok"] == false { return parsed }
-        records = push(records,parsed)
-        total_messages += parsed["count"]
-        if parsed["dkim"] == "pass" { dkim_pass_messages += parsed["count"] }
-        if parsed["spf"] == "pass" { spf_pass_messages += parsed["count"] }
-        if parsed["disposition"] == "reject" { rejected_messages += parsed["count"] }
-        if parsed["disposition"] == "quarantine" { quarantined_messages += parsed["count"] }
-        i += 1
+        mut expected_disposition := policy["p"]
+        if parsed["header_from"] != policy["domain"] && ends_with(parsed["header_from"],"." + policy["domain"]) && policy["sp"] != "" { expected_disposition = policy["sp"] }
+        if parsed["dkim"] == "fail" && parsed["spf"] == "fail" && parsed["disposition"] != expected_disposition && len(parsed["reasons"]) == 0 { return report_error("DMARC_POLICY_REASON_REQUIRED") }
+        records = push(records,parsed); messages += parsed["count"]
+        if parsed["dkim"] == "pass" { dkim_pass += parsed["count"] }
+        if parsed["spf"] == "pass" { spf_pass += parsed["count"] }
+        if parsed["disposition"] == "reject" { rejected += parsed["count"] }
+        if parsed["disposition"] == "quarantine" { quarantined += parsed["count"] }
+        if parsed["disposition"] == "pass" { passed += parsed["count"] }
+        position += 1; record_index += 1
     }
     let report_hash := sha256(raw)
-    return {
-        "ok":true,"code":"DMARC_AGGREGATE_NORMALIZED","schema":"dev.kujolang.email.dmarc-aggregate.v1",
-        "report_id":stable_id("dmarc",normalized_domain + ":" + report_id["value"] + ":" + begin["value"] + ":" + end["value"]),
-        "external_report_id":report_id["value"],"organization_name":org_name["value"],"contact_email":email["value"],
-        "domain":normalized_domain,"begin":parse_int(begin["value"]),"end":parse_int(end["value"]),
-        "policy":{"adkim":to_lower(adkim["value"]),"aspf":to_lower(aspf["value"]),"p":to_lower(p["value"]),"sp":to_lower(sp["value"]),"pct":parse_int(pct["value"])},
-        "summary":{"records":len(records),"messages":total_messages,"dkim_pass_messages":dkim_pass_messages,"spf_pass_messages":spf_pass_messages,"rejected_messages":rejected_messages,"quarantined_messages":quarantined_messages},
-        "records":records,"raw_sha256":report_hash,"raw_evidence_ref":"evidence:dmarc:" + report_hash,"raw_content_included":false
-    }
+    return {"ok":true,"code":"DMARC_AGGREGATE_NORMALIZED","schema":"dev.kujolang.email.dmarc-aggregate.v2","rfc":9990,"xml_namespace":DMARC_NS,"report_version":report_version,"report_id":stable_id("dmarc",policy["domain"] + ":" + report_metadata["external_id"] + ":" + to_string(report_metadata["begin"]) + ":" + to_string(report_metadata["end"])),"external_report_id":report_metadata["external_id"],"organization_name":report_metadata["organization_name"],"contact_email":report_metadata["email"],"extra_contact_info":report_metadata["extra"],"extra_contact_language":report_metadata["extra_language"],"report_error":report_metadata["error"],"report_error_language":report_metadata["error_language"],"generator":report_metadata["generator"],"domain":policy["domain"],"begin":report_metadata["begin"],"end":report_metadata["end"],"policy":{"adkim":policy["adkim"],"aspf":policy["aspf"],"p":policy["p"],"sp":policy["sp"],"np":policy["np"],"discovery_method":policy["discovery_method"],"fo":policy["fo"],"testing":policy["testing"]},"summary":{"records":len(records),"messages":messages,"dkim_pass_messages":dkim_pass,"spf_pass_messages":spf_pass,"passed_messages":passed,"rejected_messages":rejected,"quarantined_messages":quarantined},"records":records,"extension_count":extension_count,"raw_sha256":report_hash,"raw_evidence_ref":"evidence:dmarc:" + report_hash,"raw_content_included":false}
 }

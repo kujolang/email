@@ -4,7 +4,7 @@ from src.dkim import dkim_identifier_safe, dkim_domain_safe, dkim_public_key_val
 from src.unsubscribe import unsubscribe_artifact, unsubscribe_request_validate
 from src.smtp_server import smtp_server_run, smtp_server_run_service, smtp_server_spool_recovery
 from src.reputation import reputation_evaluate, warmup_evaluate, ip_pool_definition, ip_pool_select, delivery_guard
-from src.feedback import dsn_parse, arf_parse
+from src.feedback import dsn_parse, arf_parse, dmarc_failure_parse
 from src.credential_auth import credential_authenticate
 from src.tls_report import tls_report_parse
 from src.mta_sts import mta_sts_policy
@@ -67,6 +67,7 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS ip_pool_addresses (pool_id TEXT NOT NULL, address TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, bind_verified INTEGER NOT NULL DEFAULT 0, scope TEXT NOT NULL DEFAULT 'unknown', publicly_routable INTEGER NOT NULL DEFAULT 0, verified_at TEXT, PRIMARY KEY(pool_id,address), FOREIGN KEY(pool_id) REFERENCES ip_pools(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS bounces (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, message_id TEXT NOT NULL, recipient TEXT NOT NULL, action TEXT NOT NULL, status TEXT NOT NULL, category TEXT NOT NULL, permanent INTEGER NOT NULL, reason_code TEXT NOT NULL, suppression_action TEXT NOT NULL, raw_evidence_ref TEXT NOT NULL, created_at TEXT NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS complaints (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, message_id TEXT NOT NULL, source TEXT NOT NULL, feedback_type TEXT NOT NULL, recipient_hash TEXT NOT NULL, sending_domain TEXT NOT NULL, sender_ip TEXT NOT NULL, provider TEXT NOT NULL, raw_evidence_ref TEXT NOT NULL, suppression_action TEXT NOT NULL, created_at TEXT NOT NULL)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS dmarc_failure_reports (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, reported_domain TEXT NOT NULL, source_ip TEXT NOT NULL, identity_alignment_json TEXT NOT NULL, parsed_json TEXT NOT NULL, raw_evidence_ref TEXT NOT NULL, raw_path TEXT NOT NULL, created_at TEXT NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_submissions (message_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, credential_id TEXT NOT NULL, peer_address TEXT NOT NULL, message_sha256 TEXT NOT NULL, message_size INTEGER NOT NULL, raw_path TEXT NOT NULL, received_at TEXT NOT NULL, FOREIGN KEY(message_id) REFERENCES messages(id), FOREIGN KEY(credential_id) REFERENCES api_credentials(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS tls_reports (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, external_report_id TEXT NOT NULL, organization_name TEXT NOT NULL, contact_info TEXT NOT NULL, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL, successful_sessions INTEGER NOT NULL, failed_sessions INTEGER NOT NULL, raw_evidence_ref TEXT NOT NULL, raw_path TEXT NOT NULL, parsed_json TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,external_report_id,starts_at,ends_at))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS tls_report_failures (id TEXT PRIMARY KEY, report_id TEXT NOT NULL, policy_index INTEGER NOT NULL, policy_type TEXT NOT NULL, policy_domain TEXT NOT NULL, result_type TEXT NOT NULL, raw_result_type TEXT NOT NULL, failed_sessions INTEGER NOT NULL, normalized_json TEXT NOT NULL, raw_evidence_ref TEXT NOT NULL, FOREIGN KEY(report_id) REFERENCES tls_reports(id))", [])
@@ -206,6 +207,7 @@ func open_db() {
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (24,'inbound-spf-observations','1970-01-01T00:00:00Z')",[])
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (25,'inbound-dkim-observations','1970-01-01T00:00:00Z')",[])
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (26,'rfc9989-inbound-dmarc-enforcement','1970-01-01T00:00:00Z')",[])
+    db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (27,'rfc9990-rfc9991-report-interoperability','1970-01-01T00:00:00Z')",[])
     return db
 }
 
@@ -1434,6 +1436,30 @@ func feedback_ingest_arf_report(db, tenant, raw, observed_epoch, at) {
     return feedback_ingest_result(true,201,{"complaint":complaint,"inserted":1,"suppressed":1,"idempotent_replay":false,"recipient_address_included":false,"raw_included":false,"evidence_ref":evidence})
 }
 
+func feedback_ingest_dmarc_failure_report(db, tenant, raw, at) {
+    let raw_hash := sha256(raw)
+    let evidence := "evidence:dmarc-failure:" + raw_hash
+    let parsed := dmarc_failure_parse(raw,tenant,evidence)
+    if parsed["ok"] == false { return feedback_ingest_result(false,422,parsed) }
+    let report := parsed["failure_report"]
+    if report["reported_domain"] != "" {
+        let domains := db_query(db,"SELECT domain FROM domains WHERE tenant_id=? AND domain=?",[tenant,report["reported_domain"]])
+        if len(domains) != 1 { return feedback_ingest_result(false,422,{"code":"EMAIL_DMARC_FAILURE_DOMAIN_BINDING_INVALID","reported_domain":report["reported_domain"]}) }
+    }
+    let existing := db_query(db,"SELECT id,raw_evidence_ref FROM dmarc_failure_reports WHERE id=? AND tenant_id=?",[report["failure_report_id"],tenant])
+    if len(existing) == 1 {
+        if existing[0]["raw_evidence_ref"] != evidence { return feedback_ingest_result(false,409,{"code":"EMAIL_DMARC_FAILURE_IDENTITY_CONFLICT","failure_report_id":report["failure_report_id"]}) }
+        return feedback_ingest_result(true,200,{"failure_report":report,"inserted":0,"idempotent_replay":true,"suppression_action":"none","raw_included":false,"evidence_ref":evidence})
+    }
+    let stored := feedback_evidence_store("dmarc-failure",raw_hash,".arf",raw,"EMAIL_DMARC_FAILURE_EVIDENCE_WRITE_FAILED")
+    if stored["ok"] == false { return feedback_ingest_result(false,500,stored) }
+    db_begin(db)
+    db_execute(db,"INSERT INTO dmarc_failure_reports (id,tenant_id,reported_domain,source_ip,identity_alignment_json,parsed_json,raw_evidence_ref,raw_path,created_at) VALUES (?,?,?,?,?,?,?,?,?)",[report["failure_report_id"],tenant,report["reported_domain"],report["source_ip"],to_json(report["identity_alignment"]),to_json(report),evidence,stored["path"],at])
+    add_event(db,report["failure_report_id"],tenant,"email.dmarc_failure_report_received","EMAIL_DMARC_FAILURE_REPORT_NORMALIZED",at)
+    db_commit(db)
+    return feedback_ingest_result(true,201,{"failure_report":report,"inserted":1,"idempotent_replay":false,"suppression_action":"none","raw_included":false,"evidence_ref":evidence})
+}
+
 func cmd_feedback(db, argv) {
     let tenant_arg := arg_value(argv,"--tenant","default")
     let observed_epoch := parse_int(arg_value(argv,"--observed-epoch",env_or("KUJO_EMAIL_NOW_EPOCH","0")))
@@ -1444,7 +1470,8 @@ func cmd_feedback(db, argv) {
         let tls_reports := db_query(db,"SELECT id,external_report_id,organization_name,contact_info,starts_at,ends_at,successful_sessions,failed_sessions,raw_evidence_ref,created_at FROM tls_reports WHERE tenant_id=? ORDER BY starts_at,id",[tenant_arg])
         let tls_failures := db_query(db,"SELECT f.id,f.report_id,f.policy_index,f.policy_type,f.policy_domain,f.result_type,f.raw_result_type,f.failed_sessions,f.raw_evidence_ref FROM tls_report_failures f JOIN tls_reports r ON r.id=f.report_id WHERE r.tenant_id=? ORDER BY f.report_id,f.policy_index,f.id",[tenant_arg])
         let dmarc_reports := db_query(db,"SELECT id,external_report_id,organization_name,contact_email,domain,begin_at,end_at,policy_json,summary_json,input_format,archive_entry,artifact_sha256,raw_evidence_ref,created_at FROM dmarc_reports WHERE tenant_id=? ORDER BY begin_at,id",[tenant_arg])
-        emit(true,"feedback.list",{"bounces":bounces,"complaints":complaints,"tls_reports":tls_reports,"tls_failures":tls_failures,"dmarc_reports":dmarc_reports,"raw_included":false}); return
+        let dmarc_failure_reports := db_query(db,"SELECT id,reported_domain,source_ip,identity_alignment_json,raw_evidence_ref,created_at FROM dmarc_failure_reports WHERE tenant_id=? ORDER BY created_at,id",[tenant_arg])
+        emit(true,"feedback.list",{"bounces":bounces,"complaints":complaints,"tls_reports":tls_reports,"tls_failures":tls_failures,"dmarc_reports":dmarc_reports,"dmarc_failure_reports":dmarc_failure_reports,"raw_included":false}); return
     }
     if len(argv) >= 2 && argv[1] == "ingest-dmarc" {
         let path := arg_value(argv,"--file","")
@@ -1460,6 +1487,15 @@ func cmd_feedback(db, argv) {
         if type(raw) == "error" { emit(false,"feedback.ingest-tls-rpt",{"code":"EMAIL_FEEDBACK_FILE_UNREADABLE"}); return }
         let result := feedback_ingest_tls_report(db,tenant_arg,raw,env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
         emit(result["ok"],"feedback.ingest-tls-rpt",result["data"]); return
+    }
+    if len(argv) >= 2 && argv[1] == "ingest-dmarc-failure" {
+        let path := arg_value(argv,"--file","")
+        if path == "" { emit(false,"feedback.ingest-dmarc-failure",{"code":"EMAIL_FEEDBACK_FILE_REQUIRED"}); return }
+        if path_exists(path) == false || path_is_symlink(path) || file_size(path) < 1 || file_size(path) > 262144 { emit(false,"feedback.ingest-dmarc-failure",{"code":"EMAIL_FEEDBACK_FILE_UNSAFE"}); return }
+        let raw := read_file(path)
+        if type(raw) == "error" { emit(false,"feedback.ingest-dmarc-failure",{"code":"EMAIL_FEEDBACK_FILE_UNREADABLE"}); return }
+        let result := feedback_ingest_dmarc_failure_report(db,tenant_arg,raw,env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
+        emit(result["ok"],"feedback.ingest-dmarc-failure",result["data"]); return
     }
     if len(argv) >= 2 && (argv[1] == "ingest-dsn" || argv[1] == "ingest-arf") {
         let path := arg_value(argv,"--file","")
@@ -1936,10 +1972,10 @@ func api_feedback_artifact(payload, report_type) {
     let encoded := payload["artifact_base64"]
     let format := to_lower(payload["format"])
     if encoded == "" || len(encoded) > 5592408 { return {"ok":false,"status":413,"code":"EMAIL_FEEDBACK_ARTIFACT_LIMIT"} }
-    if (report_type == "dsn" || report_type == "arf") && format != "text" { return {"ok":false,"status":422,"code":"EMAIL_FEEDBACK_FORMAT_INVALID"} }
+    if (report_type == "dsn" || report_type == "arf" || report_type == "dmarc-failure") && format != "text" { return {"ok":false,"status":422,"code":"EMAIL_FEEDBACK_FORMAT_INVALID"} }
     if report_type == "tls-rpt" && format != "json" { return {"ok":false,"status":422,"code":"EMAIL_FEEDBACK_FORMAT_INVALID"} }
     if report_type == "dmarc" && format != "xml" && format != "gzip" && format != "zip" { return {"ok":false,"status":422,"code":"EMAIL_FEEDBACK_FORMAT_INVALID"} }
-    if report_type != "dsn" && report_type != "arf" && report_type != "tls-rpt" && report_type != "dmarc" { return {"ok":false,"status":404,"code":"EMAIL_FEEDBACK_TYPE_INVALID"} }
+    if report_type != "dsn" && report_type != "arf" && report_type != "dmarc-failure" && report_type != "tls-rpt" && report_type != "dmarc" { return {"ok":false,"status":404,"code":"EMAIL_FEEDBACK_TYPE_INVALID"} }
     mut artifact := null
     try { artifact = decode_base64(encoded) }
     except error { return {"ok":false,"status":422,"code":"EMAIL_FEEDBACK_BASE64_INVALID"} }
@@ -2299,6 +2335,7 @@ func cmd_server(db, argv) {
         mut result := feedback_ingest_result(false,404,{"code":"EMAIL_FEEDBACK_TYPE_INVALID"})
         if report_type == "dsn" { result = feedback_ingest_dsn_report(db,auth["tenant_id"],artifact["raw"],artifact["observed_epoch"],at) }
         else if report_type == "arf" { result = feedback_ingest_arf_report(db,auth["tenant_id"],artifact["raw"],artifact["observed_epoch"],at) }
+        else if report_type == "dmarc-failure" { result = feedback_ingest_dmarc_failure_report(db,auth["tenant_id"],artifact["raw"],at) }
         else if report_type == "tls-rpt" { result = feedback_ingest_tls_report(db,auth["tenant_id"],artifact["raw"],at) }
         else if report_type == "dmarc" { result = feedback_ingest_dmarc_decoded(db,auth["tenant_id"],compressed_xml_report_decode(artifact["artifact"],artifact["format"]),at) }
         return api_json_response(result["status"],"api.feedback.ingest",result["ok"],result["data"],request_id)
@@ -2357,7 +2394,7 @@ func cmd_server(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server control drain|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission (fixture only)","server smtp-inbound-service|smtp-submission-service (explicitly enabled, bounded concurrent)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server control drain|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission (fixture only)","server smtp-inbound-service|smtp-submission-service (explicitly enabled, bounded concurrent)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
 }
 
 let argv := args()

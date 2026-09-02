@@ -11,7 +11,7 @@ check passed: src/inbound_smtp.kujo
 Compiler optimization: 3 constants folded, 238 dead instructions removed, 0 peephole optimizations
 check passed: src/mime.kujo
 ../kujo/target/debug/kujo check src/feedback.kujo
-Compiler optimization: 0 constants folded, 112 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 145 dead instructions removed, 0 peephole optimizations
 check passed: src/feedback.kujo
 ../kujo/target/debug/kujo check src/credential_auth.kujo
 Compiler optimization: 0 constants folded, 13 dead instructions removed, 0 peephole optimizations
@@ -32,7 +32,7 @@ check passed: src/routing.kujo
 Compiler optimization: 0 constants folded, 22 dead instructions removed, 0 peephole optimizations
 check passed: src/relay.kujo
 ../kujo/target/debug/kujo check src/dmarc_report.kujo
-Compiler optimization: 0 constants folded, 92 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 138 dead instructions removed, 0 peephole optimizations
 check passed: src/dmarc_report.kujo
 ../kujo/target/debug/kujo check src/compressed_report.kujo
 Compiler optimization: 0 constants folded, 29 dead instructions removed, 0 peephole optimizations

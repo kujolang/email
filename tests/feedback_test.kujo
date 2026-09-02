@@ -1,4 +1,4 @@
-from src.feedback import dsn_parse, arf_parse
+from src.feedback import dsn_parse, arf_parse, dmarc_failure_parse
 
 let dsn := dsn_parse("Reporting-MTA: dns; mx.remote.test\r\nOriginal-Envelope-Id: em_msg_123\r\n\r\nFinal-Recipient: rfc822; missing@example.net\r\nAction: failed\r\nStatus: 5.1.1\r\nRemote-MTA: dns; mx.example.net\r\nDiagnostic-Code: smtp; 550 5.1.1 user unknown\r\n\r\nFinal-Recipient: rfc822; delayed@example.net\r\nAction: delayed\r\nStatus: 4.7.28\r\nDiagnostic-Code: smtp; 421 rate limited","tenant-a","evidence:dsn:1")
 assert(dsn["ok"] && dsn["recipient_count"] == 2, "multi-recipient DSN parsed")
@@ -38,4 +38,19 @@ assert(ipv6["ok"] && ipv6["complaint"]["sender_ip"] == "2001:db8::10", "IPv6 sou
 let duplicate_type := arf_parse("Feedback-Type: abuse\r\nFeedback-Type: fraud","tenant-a","evidence:arf:4")
 assert(duplicate_type["ok"] == false && duplicate_type["code"] == "ARF_FEEDBACK_TYPE_REQUIRED", "duplicate ARF type rejected")
 
-print("feedback tests: 23 passed")
+let failure := dmarc_failure_parse("Feedback-Type: auth-failure\r\nVersion: 1\r\nUser-Agent: DMARC-Filter/1.2.3\r\nAuth-Failure: dmarc\r\nIdentity-Alignment: dkim, spf\r\nDelivery-Result: delivered\r\nDKIM-Domain: consumer.example\r\nDKIM-Identity: @consumer.example\r\nDKIM-Selector: epsilon\r\nSPF-DNS: txt: consumer.example. 300 IN TXT v=spf1 -all\r\nOriginal-Envelope-Id: 65E1A3F0A0\r\nOriginal-Mail-From: sender@example.net\r\nSource-IP: 192.0.2.2\r\nReported-Domain: consumer.example","tenant-a","evidence:dmarcfail:1")
+assert(failure["ok"] && failure["code"] == "DMARC_FAILURE_REPORT_PARSED" && failure["rfc"] == 9991, "RFC 9991 report parsed")
+assert(failure["failure_report"]["identity_alignment"] == ["dkim","spf"], "alignment methods normalized")
+assert(failure["failure_report"]["dkim_domain"] == "consumer.example" && failure["failure_report"]["dkim_selector"] == "epsilon", "DKIM evidence normalized")
+assert(starts_with(failure["failure_report"]["spf_dns"],"txt:"), "SPF evidence normalized")
+assert(failure["suppression_action"] == "none" && failure["raw_included"] == false && failure["canonicalized_content_included"] == false, "failure report is not a complaint and omits sensitive content")
+assert(json_schema_validate(failure,parse_json(read_file("schemas/dmarc-failure.schema.json")))["valid"], "RFC 9991 result satisfies schema")
+let none_aligned := dmarc_failure_parse("Feedback-Type: auth-failure\r\nVersion: 1\r\nAuth-Failure: dmarc\r\nIdentity-Alignment: none","tenant-a","evidence:dmarcfail:2")
+assert(none_aligned["ok"] && len(none_aligned["failure_report"]["identity_alignment"]) == 0, "none alignment accepted")
+assert(dmarc_failure_parse("Feedback-Type: auth-failure\r\nVersion: 1\r\nAuth-Failure: dmarc\r\nIdentity-Alignment: dkim, dkim","tenant-a","evidence:x")["code"] == "DMARC_FAILURE_ALIGNMENT_INVALID", "duplicate alignment denied")
+assert(dmarc_failure_parse("Feedback-Type: auth-failure\r\nVersion: 1\r\nAuth-Failure: dmarc\r\nIdentity-Alignment: dkim","tenant-a","evidence:x")["code"] == "DMARC_FAILURE_DKIM_EVIDENCE_REQUIRED", "DKIM evidence required")
+assert(dmarc_failure_parse("Feedback-Type: auth-failure\r\nVersion: 1\r\nAuth-Failure: dmarc\r\nIdentity-Alignment: spf","tenant-a","evidence:x")["code"] == "DMARC_FAILURE_SPF_EVIDENCE_REQUIRED", "SPF evidence required")
+assert(dmarc_failure_parse("Feedback-Type: auth-failure\r\nVersion: 1\r\nAuth-Failure: dmarc\r\nIdentity-Alignment: none\r\nIdentity-Alignment: spf","tenant-a","evidence:x")["code"] == "DMARC_FAILURE_ALIGNMENT_REQUIRED", "duplicate identity alignment denied")
+assert(dmarc_failure_parse("Feedback-Type: auth-failure\r\nVersion: 2\r\nAuth-Failure: dmarc\r\nIdentity-Alignment: none","tenant-a","evidence:x")["code"] == "DMARC_FAILURE_VERSION_INVALID", "unknown failure-report version denied")
+
+print("feedback tests: 36 passed")

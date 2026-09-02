@@ -1,4 +1,4 @@
-objective: "Implement and evidence fixed-memory MIME transfer decoding, deterministic content policy, inbound 8BITMIME and body-free reject/quarantine persistence without claiming antivirus."
+objective: "Implement exact bounded RFC 9990 aggregate reporting and RFC 9991 failure-report normalization, persistence and machine contracts on Kujo's reusable bounded namespace-aware XML primitive."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -21,12 +21,12 @@ eval_gates:
     command: "make check KUJO=../kujo/target/debug/kujo"
     required: true
 
-  - id: mime_transfer_vm_interpreter
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/mime_transfer_decode.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/mime_streaming_file.sh"
+  - id: dmarc_report_vm_interpreter
+    command: "../kujo/target/debug/kujo run tests/dmarc_report_test.kujo --interpreter && ../kujo/target/debug/kujo run tests/dmarc_report_test.kujo"
     required: true
 
-  - id: inbound_mime_integration
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_mime_policy.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_dmarc_enforcement.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_submission_interop.sh"
+  - id: rfc_reporting_integration
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/dmarc_report_integration.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/dmarc_failure_integration.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/compressed_dmarc_integration.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/feedback_api_integration.sh"
     required: true
 
   - id: spec_validate

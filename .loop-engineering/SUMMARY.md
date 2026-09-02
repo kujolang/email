@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_check, mime_transfer_vm_interpreter, inbound_mime_integration, spec_validate, preserved_evidence, packwrite_validate, diff_check
+- passed: kujo_check, dmarc_report_vm_interpreter, rfc_reporting_integration, spec_validate, preserved_evidence, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence fixed-memory MIME transfer decoding, deterministic content policy, inbound 8BITMIME and body-free reject/quarantine persistence without claiming antivirus.
+- Loop engineering: Implement exact bounded RFC 9990 aggregate reporting and RFC 9991 failure-report normalization, persistence and machine contracts on Kujo's reusable bounded namespace-aware XML primitive.
 
 ## Remaining
 

@@ -1,4 +1,4 @@
-from src.core import stable_id, canonical_address
+from src.core import stable_id, canonical_address, canonical_domain
 from src.smtp import smtp_byte_length
 
 const FEEDBACK_MAX_REPORT_BYTES := 262144
@@ -69,6 +69,15 @@ func feedback_count(fields, name) {
         if field["name"] == expected { count += 1 }
     }
     return count
+}
+
+func feedback_values(fields, name) {
+    let expected := to_lower(name)
+    mut values := []
+    for field in fields {
+        if field["name"] == expected { values = push(values,field["value"]) }
+    }
+    return values
 }
 
 func feedback_typed_value(value) {
@@ -198,6 +207,51 @@ func arf_ipv6_valid(value) {
 func arf_source_ip_valid(value) {
     if value == "" { return true }
     return arf_ipv4_valid(value) || arf_ipv6_valid(value)
+}
+
+func dmarc_failure_alignment(value) {
+    let lowered := to_lower(trim(value))
+    if lowered == "none" { return {"ok":true,"methods":[]} }
+    let parts := split(lowered,",")
+    if len(parts) == 0 || len(parts) > 2 { return {"ok":false,"methods":[]} }
+    mut methods := []
+    for part in parts {
+        let method := trim(part)
+        if (method != "dkim" && method != "spf") || contains(methods,method) { return {"ok":false,"methods":[]} }
+        methods = push(methods,method)
+    }
+    return {"ok":true,"methods":methods}
+}
+
+export func dmarc_failure_parse(report, tenant, evidence_ref) {
+    let parsed := feedback_parse_fields(report,true)
+    if parsed["ok"] == false { return parsed }
+    let fields := parsed["fields"]
+    if feedback_count(fields,"feedback-type") != 1 || to_lower(feedback_value(fields,"feedback-type","")) != "auth-failure" { return feedback_error("DMARC_FAILURE_FEEDBACK_TYPE_INVALID") }
+    if feedback_count(fields,"version") != 1 || trim(feedback_value(fields,"version","")) != "1" { return feedback_error("DMARC_FAILURE_VERSION_INVALID") }
+    if feedback_count(fields,"auth-failure") != 1 || to_lower(feedback_value(fields,"auth-failure","")) != "dmarc" { return feedback_error("DMARC_FAILURE_AUTH_TYPE_INVALID") }
+    if feedback_count(fields,"identity-alignment") != 1 { return feedback_error("DMARC_FAILURE_ALIGNMENT_REQUIRED") }
+    let alignment := dmarc_failure_alignment(feedback_value(fields,"identity-alignment",""))
+    if alignment["ok"] == false { return feedback_error("DMARC_FAILURE_ALIGNMENT_INVALID") }
+    let single_fields := ["delivery-result","dkim-domain","dkim-identity","dkim-selector","dkim-canonicalized-header","dkim-canonicalized-body","spf-dns","source-ip","reported-domain","original-envelope-id","original-mail-from","user-agent"]
+    for name in single_fields {
+        if feedback_count(fields,name) > 1 { return feedback_error("DMARC_FAILURE_SECURITY_FIELD_DUPLICATE") }
+    }
+    let has_dkim := contains(alignment["methods"],"dkim")
+    let has_spf := contains(alignment["methods"],"spf")
+    if has_dkim && (feedback_count(fields,"dkim-domain") != 1 || feedback_count(fields,"dkim-identity") != 1 || feedback_count(fields,"dkim-selector") != 1) { return feedback_error("DMARC_FAILURE_DKIM_EVIDENCE_REQUIRED") }
+    if has_spf && feedback_count(fields,"spf-dns") != 1 { return feedback_error("DMARC_FAILURE_SPF_EVIDENCE_REQUIRED") }
+    let dkim_domain := canonical_domain(feedback_value(fields,"dkim-domain",""))
+    let dkim_identity := feedback_value(fields,"dkim-identity","")
+    let dkim_selector := trim(feedback_value(fields,"dkim-selector",""))
+    if has_dkim && (dkim_domain == "" || contains(dkim_identity,"@") == false || dkim_selector == "" || len(dkim_selector) > 255) { return feedback_error("DMARC_FAILURE_DKIM_EVIDENCE_INVALID") }
+    let spf_dns := feedback_value(fields,"spf-dns","")
+    if has_spf && (spf_dns == "" || (starts_with(to_lower(spf_dns),"txt:") == false && starts_with(to_lower(spf_dns),"spf:") == false)) { return feedback_error("DMARC_FAILURE_SPF_EVIDENCE_INVALID") }
+    let source_ip := feedback_value(fields,"source-ip","")
+    if arf_source_ip_valid(source_ip) == false { return feedback_error("ARF_SOURCE_IP_INVALID") }
+    let reported_domain := canonical_domain(feedback_value(fields,"reported-domain",""))
+    let report_id := stable_id("dmarcfail",evidence_ref + ":" + join(alignment["methods"],",") + ":" + source_ip + ":" + reported_domain)
+    return {"ok":true,"code":"DMARC_FAILURE_REPORT_PARSED","schema":"dev.kujolang.email.dmarc-failure.v1","rfc":9991,"failure_report":{"rfc":9991,"failure_report_id":report_id,"tenant_id":tenant,"feedback_type":"auth-failure","auth_failure":"dmarc","identity_alignment":alignment["methods"],"delivery_result":feedback_value(fields,"delivery-result",""),"dkim_domain":dkim_domain,"dkim_identity":dkim_identity,"dkim_selector":dkim_selector,"dkim_canonicalized_header_present":feedback_count(fields,"dkim-canonicalized-header") == 1,"dkim_canonicalized_body_present":feedback_count(fields,"dkim-canonicalized-body") == 1,"spf_dns":spf_dns,"source_ip":source_ip,"reported_domain":reported_domain,"original_envelope_id":feedback_value(fields,"original-envelope-id",""),"original_mail_from":feedback_value(fields,"original-mail-from",""),"user_agent":feedback_value(fields,"user-agent",""),"raw_evidence_ref":evidence_ref},"suppression_action":"none","raw_included":false,"canonicalized_content_included":false}
 }
 
 export func arf_parse(report, tenant, evidence_ref) {

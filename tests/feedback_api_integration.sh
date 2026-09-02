@@ -28,6 +28,7 @@ arf_message_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"
 
 python3 "${repo_dir}/tests/feedback_fixture.py" "${repo_dir}/tests/dsn_hard.fixture" "${fixture_dir}/hard.dsn" "${dsn_message_id}" dsn-recipient@example.net
 python3 "${repo_dir}/tests/feedback_fixture.py" "${repo_dir}/tests/arf_complaint.fixture" "${fixture_dir}/complaint.arf" "${arf_message_id}" arf-recipient@example.net
+python3 "${repo_dir}/tests/feedback_fixture.py" "${repo_dir}/tests/dmarc_failure.fixture" "${fixture_dir}/dmarc-failure.arf" unused unused@example.invalid
 python3 - "${fixture_dir}" "${repo_dir}" <<'PY'
 import base64
 import gzip
@@ -40,6 +41,7 @@ repo = pathlib.Path(sys.argv[2])
 sources = {
     "dsn": (target / "hard.dsn", "text"),
     "arf": (target / "complaint.arf", "text"),
+    "dmarc-failure": (target / "dmarc-failure.arf", "text"),
     "tls-rpt": (repo / "tests/fixtures/tls-rpt.json", "json"),
 }
 for name, (path, format_name) in sources.items():
@@ -140,6 +142,14 @@ arf_replay_status="$(post_report arf "${feedback_secret}" "${fixture_dir}/arf.js
 test "${arf_replay_status}" = "200"
 rg -q '"idempotent_replay":true|"idempotent_replay": true' "${fixture_dir}/arf-replay.json"
 
+dmarc_failure_status="$(post_report dmarc-failure "${feedback_secret}" "${fixture_dir}/dmarc-failure.json" "${fixture_dir}/dmarc-failure-result.json")"
+test "${dmarc_failure_status}" = "201"
+rg -q '"rfc":9991|"rfc": 9991' "${fixture_dir}/dmarc-failure-result.json"
+rg -q '"suppression_action":"none"|"suppression_action": "none"' "${fixture_dir}/dmarc-failure-result.json"
+dmarc_failure_replay_status="$(post_report dmarc-failure "${feedback_secret}" "${fixture_dir}/dmarc-failure.json" "${fixture_dir}/dmarc-failure-replay.json")"
+test "${dmarc_failure_replay_status}" = "200"
+rg -q '"idempotent_replay":true|"idempotent_replay": true' "${fixture_dir}/dmarc-failure-replay.json"
+
 tls_status="$(post_report tls-rpt "${feedback_secret}" "${fixture_dir}/tls-rpt.json" "${fixture_dir}/tls-result.json")"
 test "${tls_status}" = "201"
 rg -q '"failure_details_inserted":1|"failure_details_inserted": 1' "${fixture_dir}/tls-result.json"
@@ -171,13 +181,14 @@ done
 
 test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" 'SELECT COUNT(*) FROM bounces;')" = "1"
 test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" 'SELECT COUNT(*) FROM complaints;')" = "1"
+test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" 'SELECT COUNT(*) FROM dmarc_failure_reports;')" = "1"
 test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" 'SELECT COUNT(*) FROM tls_reports;')" = "1"
 test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" 'SELECT COUNT(*) FROM dmarc_reports;')" = "1"
 test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "SELECT state FROM messages WHERE id='${dsn_message_id}';")" = "BOUNCED"
 test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "SELECT state FROM messages WHERE id='${arf_message_id}';")" = "SUPPRESSED"
-test "$(find "${KUJO_EMAIL_STATE_DIR}/evidence" -type f | wc -l | tr -d ' ')" = "4"
+test "$(find "${KUJO_EMAIL_STATE_DIR}/evidence" -type f | wc -l | tr -d ' ')" = "5"
 while IFS= read -r evidence_file; do
   test "$(stat -f '%Lp' "${evidence_file}")" = "600"
 done < <(find "${KUJO_EMAIL_STATE_DIR}/evidence" -type f -print)
 
-echo "authenticated feedback API integration tests: 49 passed"
+echo "authenticated feedback API integration tests: 57 passed"

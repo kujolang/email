@@ -106,6 +106,7 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/relay_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/delivery_crash_recovery.sh
 	KUJO_BIN=$(KUJO) bash tests/dmarc_report_integration.sh
+	KUJO_BIN=$(KUJO) bash tests/dmarc_failure_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/compressed_dmarc_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/open_relay_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/smtp_concurrent_service.sh

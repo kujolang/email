@@ -6,7 +6,7 @@ if gzip_path == "" || zip_path == "" { throw("fixture paths required") }
 
 let gzip_report := compressed_xml_report_read(gzip_path)
 assert(gzip_report["ok"] && gzip_report["format"] == "gzip", "gzip report decoded")
-assert(contains(gzip_report["text"],"<feedback>"), "gzip XML recovered")
+assert(contains(gzip_report["text"],"<feedback "), "gzip XML recovered")
 assert(gzip_report["entry_name"] == "" && gzip_report["input_bytes"] > 0, "gzip metadata bounded")
 assert(gzip_report["output_sha256"] == sha256(gzip_report["text"]), "gzip output hash")
 assert(gzip_report["output_bytes"] > gzip_report["input_bytes"], "gzip expansion measured")
@@ -14,7 +14,7 @@ assert(gzip_report["output_bytes"] > gzip_report["input_bytes"], "gzip expansion
 let zip_report := compressed_xml_report_read(zip_path)
 assert(zip_report["ok"] && zip_report["format"] == "zip", "ZIP report decoded")
 assert(zip_report["entry_name"] == "report.xml", "ZIP entry named")
-assert(contains(zip_report["text"],"<feedback>"), "ZIP XML recovered")
+assert(contains(zip_report["text"],"<feedback "), "ZIP XML recovered")
 assert(type(zip_report["artifact"]) == "bytes", "compressed artifact remains binary")
 assert(zip_report["raw_content_included"] == false, "machine metadata excludes raw marker")
 

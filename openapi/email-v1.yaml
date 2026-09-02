@@ -56,7 +56,7 @@ paths:
         - in: path
           name: report_type
           required: true
-          schema: {enum: [dsn, arf, tls-rpt, dmarc]}
+          schema: {enum: [dsn, arf, dmarc-failure, tls-rpt, dmarc]}
       requestBody:
         required: true
         content:

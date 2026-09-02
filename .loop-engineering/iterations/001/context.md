@@ -1,43 +1,31 @@
 # Context
 
-- objective: Implement and evidence fixed-memory MIME transfer decoding, deterministic content policy, inbound 8BITMIME and body-free reject/quarantine persistence without claiming antivirus.
-- git_head: f3d3bea
+- objective: Implement exact bounded RFC 9990 aggregate reporting and RFC 9991 failure-report normalization, persistence and machine contracts on Kujo's reusable bounded namespace-aware XML primitive.
+- git_head: 1bb753c
 - changed_files:
-  - .loop-engineering/iterations/001/context.md
-  - .loop-engineering/iterations/001/diff.patch
-  - .loop-engineering/iterations/001/eval.log
-  - .loop-engineering/iterations/001/gate-kujo_check.log
-  - .loop-engineering/iterations/001/gate-kujo_stdlib_contract.log
   - .loop-engineering/loop.yml
   - .loop-engineering/verify-evidence.py
   - Makefile
-  - README.md
-  - docs/ARCHITECTURE.md
-  - docs/DATA_MODEL.md
+  - docs/API.md
+  - docs/DEPENDENCIES_LICENSES.md
   - docs/IMPLEMENTATION_REPORT.md
   - docs/KUJO_CAPABILITY_GAPS.md
-  - docs/OPERATIONS.md
+  - docs/MIGRATIONS.md
   - docs/PRODUCTION_READINESS.md
   - docs/RFC_MATRIX.md
-  - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - eval.json
   - evidence/INDEX.md
-  - schemas/mime-message.schema.json
-  - specs/email-v1.spec.json
-  - src/inbound_smtp.kujo
-  - src/mime.kujo
-  - src/smtp_server.kujo
-  - tests/inbound_dkim_verification.sh
-  - tests/inbound_dmarc_enforcement.sh
-  - tests/inbound_smtp_interop.sh
-  - tests/inbound_smtp_test.kujo
-  - tests/inbound_spf_preaccept.sh
-  - tests/mime_file_test.kujo
-  - tests/mime_streaming_file.sh
-  - tests/smtp_certificate_reload.sh
-  - tests/smtp_concurrent_service.sh
-  - tests/smtp_service_drain.sh
-  - tests/smtp_streaming_data.sh
-  - tests/smtp_submission_interop.sh
+  - openapi/email-v1.yaml
+  - schemas/dmarc-aggregate.schema.json
+  - src/dmarc_report.kujo
+  - src/feedback.kujo
+  - src/main.kujo
+  - tests/compressed_dmarc_integration.sh
+  - tests/compressed_report_test.kujo
+  - tests/dmarc_aggregate.fixture.xml
+  - tests/dmarc_report_integration.sh
+  - tests/dmarc_report_test.kujo
+  - tests/feedback_api_integration.sh
+  - tests/feedback_test.kujo
 - checklist_classification: checklist.tsv

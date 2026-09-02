@@ -24,7 +24,7 @@ rg -q '"idempotent_replay": true' <<<"${replay}"
 rg -q '"inserted": 0' <<<"${replay}"
 
 listed="$("${repo_dir}/bin/kujo-email" feedback list)"
-rg -q '"external_report_id": "fixture-report-1"' <<<"${listed}"
+rg -q '"external_report_id": "report-fixture-9990"' <<<"${listed}"
 rg -q '"domain": "example.com"' <<<"${listed}"
 rg -q '"raw_included": false' <<<"${listed}"
 test "$(sqlite3 "${fixture_dir}/state/email.db" "SELECT signal_count FROM reputation_signals WHERE source_type='dmarc_record' AND signal_type='auth_failures';")" = "3"

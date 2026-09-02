@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/dmarc-failure.schema.json",
+  "title": "Kujo Email normalized RFC 9991 DMARC failure report",
+  "type": "object",
+  "required": ["ok", "code", "schema", "rfc", "failure_report", "suppression_action", "raw_included", "canonicalized_content_included"],
+  "properties": {
+    "ok": {"const": true},
+    "code": {"const": "DMARC_FAILURE_REPORT_PARSED"},
+    "schema": {"const": "dev.kujolang.email.dmarc-failure.v1"},
+    "rfc": {"const": 9991},
+    "failure_report": {
+      "type": "object",
+      "required": ["rfc", "failure_report_id", "tenant_id", "feedback_type", "auth_failure", "identity_alignment", "delivery_result", "dkim_domain", "dkim_identity", "dkim_selector", "dkim_canonicalized_header_present", "dkim_canonicalized_body_present", "spf_dns", "source_ip", "reported_domain", "original_envelope_id", "original_mail_from", "user_agent", "raw_evidence_ref"],
+      "properties": {
+        "rfc": {"const": 9991},
+        "failure_report_id": {"type": "string", "pattern": "^em_dmarcfail_[a-f0-9]+$"},
+        "tenant_id": {"type": "string", "minLength": 1},
+        "feedback_type": {"const": "auth-failure"},
+        "auth_failure": {"const": "dmarc"},
+        "identity_alignment": {"type": "array", "maxItems": 2, "items": {"enum": ["dkim", "spf"]}},
+        "delivery_result": {"type": "string", "maxLength": 8192},
+        "dkim_domain": {"type": "string", "maxLength": 253},
+        "dkim_identity": {"type": "string", "maxLength": 320},
+        "dkim_selector": {"type": "string", "maxLength": 255},
+        "dkim_canonicalized_header_present": {"type": "boolean"},
+        "dkim_canonicalized_body_present": {"type": "boolean"},
+        "spf_dns": {"type": "string", "maxLength": 8192},
+        "source_ip": {"type": "string", "maxLength": 45},
+        "reported_domain": {"type": "string", "maxLength": 253},
+        "original_envelope_id": {"type": "string", "maxLength": 8192},
+        "original_mail_from": {"type": "string", "maxLength": 8192},
+        "user_agent": {"type": "string", "maxLength": 8192},
+        "raw_evidence_ref": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "suppression_action": {"const": "none"},
+    "raw_included": {"const": false},
+    "canonicalized_content_included": {"const": false}
+  },
+  "additionalProperties": false
+}

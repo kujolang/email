@@ -1,39 +1,37 @@
 from src.dmarc_report import dmarc_aggregate_parse
 
-let valid := join([
-    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
-    "<feedback>",
-    "<report_metadata><org_name>Example &amp; Co</org_name><email>dmarc@example.net</email><report_id>report-1</report_id><date_range><begin>1788134400</begin><end>1788220800</end></date_range></report_metadata>",
-    "<policy_published><domain>EXAMPLE.COM.</domain><adkim>s</adkim><aspf>r</aspf><p>reject</p><sp>quarantine</sp><pct>100</pct></policy_published>",
-    "<record><row><source_ip>192.0.2.1</source_ip><count>3</count><policy_evaluated><disposition>reject</disposition><dkim>pass</dkim><spf>fail</spf></policy_evaluated></row><identifiers><header_from>example.com</header_from></identifiers><auth_results><dkim><domain>example.com</domain><selector>k1</selector><result>pass</result></dkim><spf><domain>bounce.example.com</domain><result>fail</result></spf></auth_results></record>",
-    "<record><row><source_ip>2001:db8::1</source_ip><count>2</count><policy_evaluated><disposition>quarantine</disposition><dkim>fail</dkim><spf>pass</spf></policy_evaluated></row><identifiers><header_from>mail.example.com</header_from></identifiers><auth_results><dkim><domain>other.example</domain><result>fail</result></dkim><spf><domain>mail.example.com</domain><result>pass</result></spf></auth_results></record>",
-    "</feedback>"
-],"\n")
-
+let valid := read_file("tests/dmarc_aggregate.fixture.xml")
 let parsed := dmarc_aggregate_parse(valid)
-assert(parsed["ok"] && parsed["code"] == "DMARC_AGGREGATE_NORMALIZED", "valid report normalized")
+assert(parsed["ok"] && parsed["code"] == "DMARC_AGGREGATE_NORMALIZED", "RFC 9990 report normalized")
+assert(parsed["schema"] == "dev.kujolang.email.dmarc-aggregate.v2" && parsed["rfc"] == 9990, "current contract identified")
+assert(parsed["xml_namespace"] == "urn:ietf:params:xml:ns:dmarc-2.0" && parsed["report_version"] == "1.0", "namespace and version exact")
 assert(parsed["domain"] == "example.com" && parsed["policy"]["p"] == "reject", "policy normalized")
-assert(parsed["organization_name"] == "Example & Co", "standard entity decoded")
+assert(parsed["policy"]["np"] == "reject" && parsed["policy"]["discovery_method"] == "treewalk" && parsed["policy"]["testing"] == "n", "RFC 9990 policy fields retained")
+assert(parsed["extra_contact_language"] == "en-us" && parsed["generator"] == "Kujo fixture reporter", "metadata retained")
 assert(parsed["summary"]["records"] == 2 && parsed["summary"]["messages"] == 5, "record counts summarized")
-assert(parsed["summary"]["dkim_pass_messages"] == 3 && parsed["summary"]["spf_pass_messages"] == 2, "authentication counts summarized")
-assert(parsed["summary"]["rejected_messages"] == 3 && parsed["summary"]["quarantined_messages"] == 2, "dispositions summarized")
-assert(parsed["records"][0]["source_scope"] == "documentation", "source scope deterministic")
-assert(parsed["records"][0]["dkim_auth_results"][0]["selector"] == "k1", "DKIM auth result parsed")
-assert(parsed["records"][1]["spf_auth_results"][0]["result"] == "pass", "SPF auth result parsed")
-assert(parsed["raw_content_included"] == false && starts_with(parsed["raw_evidence_ref"],"evidence:dmarc:"), "raw content excluded")
+assert(parsed["summary"]["passed_messages"] == 3 && parsed["summary"]["quarantined_messages"] == 2, "dispositions summarized")
+assert(parsed["records"][0]["envelope_from"] == "" && parsed["records"][0]["envelope_to"] == "recipient.example", "identifiers retained")
+assert(parsed["records"][0]["reasons"][0]["type"] == "trusted_forwarder", "override reason parsed")
+assert(parsed["records"][0]["dkim_auth_results"][0]["selector"] == "k1", "required DKIM selector parsed")
+assert(parsed["records"][0]["spf_auth_results"][0]["scope"] == "mfrom", "SPF scope parsed")
+assert(parsed["extension_count"] == 1 && parsed["records"][0]["extension_count"] == 1, "extensions accepted")
+assert(parsed["raw_content_included"] == false && starts_with(parsed["raw_evidence_ref"],"evidence:dmarc:"), "raw excluded")
 assert(parsed["report_id"] == dmarc_aggregate_parse(valid)["report_id"], "identity deterministic")
+assert(json_schema_validate(parsed,parse_json(read_file("schemas/dmarc-aggregate.schema.json")))["valid"], "normalized report satisfies schema")
 
-assert(dmarc_aggregate_parse("")["code"] == "DMARC_REPORT_SIZE_INVALID", "empty report denied")
-assert(dmarc_aggregate_parse("<!DOCTYPE feedback [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><feedback>&x;</feedback>")["code"] == "DMARC_XML_ACTIVE_CONTENT_DENIED", "DTD and entity denied")
-assert(dmarc_aggregate_parse("<!-- <feedback></feedback> -->")["code"] == "DMARC_XML_ACTIVE_CONTENT_DENIED", "comments denied")
-assert(dmarc_aggregate_parse("<?work test?><feedback></feedback>")["code"] == "DMARC_XML_PROCESSING_INSTRUCTION_DENIED", "processing instructions denied")
-assert(dmarc_aggregate_parse(replace(valid,"Example &amp; Co","Example &unknown; Co"))["code"] == "DMARC_XML_ENTITY_UNSUPPORTED", "unknown entity denied")
-assert(dmarc_aggregate_parse(replace(valid,"<report_id>report-1</report_id>","<report_id>a</report_id><report_id>b</report_id>"))["code"] == "DMARC_REPORT_METADATA_INVALID", "duplicate metadata denied")
-assert(dmarc_aggregate_parse(replace(valid,"<count>3</count>","<count>0</count>"))["code"] == "DMARC_RECORD_COUNT_INVALID", "zero count denied")
-assert(dmarc_aggregate_parse(replace(valid,"<source_ip>192.0.2.1</source_ip>","<source_ip>not-an-ip</source_ip>"))["code"] == "DMARC_RECORD_SOURCE_IP_INVALID", "invalid source IP denied")
-assert(dmarc_aggregate_parse(replace(valid,"<pct>100</pct>","<pct>101</pct>"))["code"] == "DMARC_POLICY_PUBLISHED_INVALID", "invalid percentage denied")
-assert(dmarc_aggregate_parse(replace(valid,"<disposition>reject</disposition>","<disposition>deliver</disposition>"))["code"] == "DMARC_POLICY_EVALUATED_INVALID", "unknown disposition denied")
-assert(dmarc_aggregate_parse(replace(valid,"<selector>k1</selector><result>pass</result>","<selector>k1</selector><result>invented</result>"))["code"] == "DMARC_AUTH_RESULT_INVALID", "unknown authentication result denied")
-assert(dmarc_aggregate_parse(replace(valid,"<end>1788220800</end>","<end>1</end>"))["code"] == "DMARC_REPORT_METADATA_INVALID", "reversed date range denied")
+assert(dmarc_aggregate_parse("")["code"] == "DMARC_REPORT_SIZE_INVALID", "empty denied")
+assert(dmarc_aggregate_parse("<!DOCTYPE feedback><feedback xmlns=\"urn:ietf:params:xml:ns:dmarc-2.0\"/>")["code"] == "DMARC_XML_INVALID", "DTD denied")
+assert(dmarc_aggregate_parse(replace(valid,"urn:ietf:params:xml:ns:dmarc-2.0","urn:wrong"))["code"] == "DMARC_FEEDBACK_INVALID", "wrong namespace denied")
+assert(dmarc_aggregate_parse(replace(valid,"<version>1.0</version>","<version>2.0</version>"))["code"] == "DMARC_REPORT_VERSION_UNSUPPORTED", "unknown version denied")
+assert(dmarc_aggregate_parse(replace(valid,"<report_id>report-fixture-9990</report_id>","<report_id>a</report_id><report_id>b</report_id>"))["code"] == "DMARC_REPORT_METADATA_INVALID", "duplicate denied")
+assert(dmarc_aggregate_parse(replace(valid,"<count>3</count>","<count>0</count>"))["code"] == "DMARC_RECORD_FIELD_INVALID", "zero count denied")
+assert(dmarc_aggregate_parse(replace(valid,"192.0.2.1","not-an-ip"))["code"] == "DMARC_RECORD_SOURCE_IP_INVALID", "bad IP denied")
+assert(dmarc_aggregate_parse(replace(valid,"<np>reject</np>","<np>invented</np>"))["code"] == "DMARC_POLICY_PUBLISHED_INVALID", "bad policy denied")
+assert(dmarc_aggregate_parse(replace(valid,"<disposition>pass</disposition><dkim>fail</dkim>","<dkim>fail</dkim><disposition>pass</disposition>"))["code"] == "DMARC_POLICY_EVALUATED_ORDER_INVALID", "sequence enforced")
+assert(dmarc_aggregate_parse(replace(valid,"<selector>k1</selector>",""))["code"] == "DMARC_AUTH_RESULT_INVALID", "selector required")
+assert(dmarc_aggregate_parse(replace(valid,"<scope>mfrom</scope>","<scope>helo</scope>"))["code"] == "DMARC_AUTH_RESULT_INVALID", "scope constrained")
+assert(dmarc_aggregate_parse(replace(valid,"<vendor:arc-result>pass</vendor:arc-result>","<arc-result>pass</arc-result>"))["code"] == "DMARC_RECORD_ORDER_INVALID", "unnamespaced extension denied")
+assert(dmarc_aggregate_parse(replace(valid,"<reason><type>trusted_forwarder</type><comment lang=\"en\">Known forwarder</comment></reason>",""))["code"] == "DMARC_POLICY_REASON_REQUIRED", "override reason required when failure disposition differs")
+assert(dmarc_aggregate_parse(replace(valid,"<end>1788220800</end>","<end>1</end>"))["code"] == "DMARC_REPORT_METADATA_INVALID", "range enforced")
 
-print("DMARC aggregate report tests: 23 passed")
+print("RFC 9990 DMARC aggregate report tests: 30 passed")

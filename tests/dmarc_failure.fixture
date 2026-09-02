@@ -1,0 +1,13 @@
+Feedback-Type: auth-failure
+Version: 1
+User-Agent: DMARC-Filter/1.2.3
+Auth-Failure: dmarc
+Authentication-Results: gen.example; dmarc=fail header.from=example.com
+Identity-Alignment: dkim
+DKIM-Domain: example.com
+DKIM-Identity: @example.com
+DKIM-Selector: epsilon
+Original-Envelope-Id: 65E1A3F0A0
+Original-Mail-From: sender@example.net
+Source-IP: 192.0.2.2
+Reported-Domain: example.com

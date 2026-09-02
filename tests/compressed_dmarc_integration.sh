@@ -19,7 +19,7 @@ source = pathlib.Path(sys.argv[1]).read_bytes()
 target = pathlib.Path(sys.argv[2])
 (target / "report.xml.gz").write_bytes(gzip.compress(source, mtime=0))
 with zipfile.ZipFile(target / "report.zip", "w", compression=zipfile.ZIP_DEFLATED) as archive:
-    archive.writestr("report.xml", source.replace(b"fixture-report-1", b"fixture-report-zip"))
+    archive.writestr("report.xml", source.replace(b"report-fixture-9990", b"report-fixture-zip"))
 with zipfile.ZipFile(target / "multiple.zip", "w", compression=zipfile.ZIP_DEFLATED) as archive:
     archive.writestr("one.xml", source)
     archive.writestr("two.xml", source)

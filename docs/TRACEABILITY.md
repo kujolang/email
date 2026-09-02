@@ -17,3 +17,7 @@ The full requirement text is in `MEGA_PROMPT.md`. This matrix records honest imp
 | R62–R66 secrets/docs/local/replay/examples | partial | local state exclusion, docs, deterministic clock fixture | quickstart; broad examples deferred |
 | R67–R74 acceptance | partial | local fresh-domain, nine relay-negative scenarios, signed external challenge/receipt promotion and expiry, suppression/determinism paths, scoped agent API workflow, logical lease-expiry recovery, real direct/relay worker process-kill quarantine, durable direct-MX fixture delivery, safe authenticated-relay fallback and ambiguous-DATA policy | public-listener relay receipt, live direct-delivery and hostile/full-agent gates incomplete |
 | R75–R76 deliverables/DoD | incomplete | foundation only | `docs/PRODUCTION_READINESS.md` |
+
+## 2026-09-02 inbound SPF evidence update
+
+R22–R26 and R32–R39 now additionally include peer-bound pre-accept SPF in `src/smtp_server.kujo`: live service DNS is bounded, offline DNS replay is double-gated, null reverse paths use HELO, fail/permerror reject before RCPT, temperror defers, and accepted normalized observations persist in `inbound_messages.authentication_json` plus `email.authentication_observed`. Evidence is `tests/inbound_smtp_test.kujo` (38 state/policy assertions) and `tests/inbound_spf_preaccept.sh` (15 independent TCP/TLS/persistence assertions). Inbound DKIM, post-DATA DMARC enforcement and SPF macro expansion remain incomplete.

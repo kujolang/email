@@ -124,6 +124,20 @@ export func inbound_smtp_sender_result(state, success) {
     return inbound_smtp_result(reset,553,"5.7.1","SMTP_SENDER_IDENTITY_UNAUTHORIZED","none")
 }
 
+export func inbound_smtp_spf_result(state, evaluation) {
+    if state["mode"] != "inbound" || state["phase"] != "MAIL" {
+        return inbound_smtp_result(state,503,"5.5.1","SMTP_SPF_BAD_SEQUENCE","none")
+    }
+    let result := get(evaluation,"result","")
+    if get(evaluation,"ok",false) && (result == "pass" || result == "softfail" || result == "neutral" || result == "none") {
+        return inbound_smtp_result(state,250,"2.1.0","SMTP_SPF_" + to_upper(result),"none")
+    }
+    let reset := inbound_smtp_state(state,"GREETED",state["tls"],false,"",[],state["command_count"],false)
+    if result == "fail" { return inbound_smtp_result(reset,550,"5.7.23","SMTP_SPF_FAIL","none") }
+    if result == "permerror" { return inbound_smtp_result(reset,550,"5.5.2","SMTP_SPF_PERMERROR","none") }
+    return inbound_smtp_result(reset,451,"4.4.3","SMTP_SPF_TEMPERROR","none")
+}
+
 export func inbound_smtp_step(state, raw_line, local_domains) {
     if state["closed"] { return inbound_smtp_result(state,421,"4.4.2","SMTP_SESSION_CLOSED","close") }
     let count := state["command_count"] + 1

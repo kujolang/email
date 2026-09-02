@@ -8,7 +8,7 @@ check passed: src/core.kujo
 Compiler optimization: 0 constants folded, 147 dead instructions removed, 0 peephole optimizations
 check passed: src/smtp.kujo
 ../kujo/target/debug/kujo check src/inbound_smtp.kujo
-Compiler optimization: 0 constants folded, 113 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 122 dead instructions removed, 0 peephole optimizations
 check passed: src/inbound_smtp.kujo
 ../kujo/target/debug/kujo check src/mime.kujo
 Compiler optimization: 3 constants folded, 205 dead instructions removed, 0 peephole optimizations
@@ -53,7 +53,7 @@ check passed: src/spf.kujo
 Compiler optimization: 0 constants folded, 33 dead instructions removed, 0 peephole optimizations
 check passed: src/unsubscribe.kujo
 ../kujo/target/debug/kujo check src/smtp_server.kujo
-Compiler optimization: 0 constants folded, 218 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 220 dead instructions removed, 0 peephole optimizations
 check passed: src/smtp_server.kujo
 ../kujo/target/debug/kujo check src/reputation.kujo
 Compiler optimization: 0 constants folded, 69 dead instructions removed, 0 peephole optimizations
@@ -129,16 +129,46 @@ check passed: tests/open_relay_probe_result_test.kujo
 check passed: tools/open_relay_probe.kujo
 gate kujo_check: pass
 
-## gate: spf_unit
-$ ../kujo/target/debug/kujo run tests/auth_policy_test.kujo && ../kujo/target/debug/kujo run tests/spf_evaluation_test.kujo
-auth policy tests: 35 passed
+## gate: smtp_spf_unit
+$ ../kujo/target/debug/kujo run tests/inbound_smtp_test.kujo && ../kujo/target/debug/kujo run tests/spf_evaluation_test.kujo
+inbound smtp tests: 38 passed
 SPF evaluation tests: 16 passed
-gate spf_unit: pass
+gate smtp_spf_unit: pass
 
-## gate: spf_integration
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/spf_evaluation_integration.sh
-SPF evaluation integration tests: 9 passed
-gate spf_integration: pass
+## gate: smtp_spf_integration
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_spf_preaccept.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_concurrent_service.sh
+inbound SPF pre-accept tests: 17 passed
+bounded concurrent SMTP service tests: 27 passed
+gate smtp_spf_integration: pass
+
+## gate: kujo_async_runtime
+$ cd ../kujo && OPENSSL_NO_VENDOR=1 OPENSSL_DIR=/usr/local/opt/openssl@3 SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk CARGO_BUILD_JOBS=1 cargo test --lib interpreter::async_runtime::tests::async_worker_stack_budget_is_bounded_and_nontrivial -- --exact
+warning: unused import: `SequentialWriter`
+ --> vendor/tiny_http-0.12.0/src/util/mod.rs:7:28
+  |
+7 | pub use self::sequential::{SequentialWriter, SequentialWriterBuilder};
+  |                            ^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: trait `MustBeShareDummy` is never used
+   --> vendor/tiny_http-0.12.0/src/lib.rs:164:7
+    |
+164 | trait MustBeShareDummy: Sync + Send {}
+    |       ^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `tiny_http` (lib) generated 2 warnings (run `cargo fix --lib -p tiny_http` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.92s
+     Running unittests src/lib.rs (target/debug/deps/kujo-b4bbf782896bb80a)
+
+running 1 test
+test interpreter::async_runtime::tests::async_worker_stack_budget_is_bounded_and_nontrivial ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 810 filtered out; finished in 0.03s
+
+gate kujo_async_runtime: pass
 
 ## gate: spec_validate
 $ KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json

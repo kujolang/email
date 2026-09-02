@@ -1,0 +1,14 @@
+{
+  "client.example.net": {
+    "TXT": ["v=spf1 ip4:127.0.0.1 -all"]
+  },
+  "fail.example": {
+    "TXT": ["v=spf1 -all"]
+  },
+  "pass.example": {
+    "TXT": ["v=spf1 ip4:127.0.0.1 -all"]
+  },
+  "remote.test": {
+    "TXT": ["v=spf1 ip4:127.0.0.1 -all"]
+  }
+}

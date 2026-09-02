@@ -3,7 +3,7 @@
   "$id": "https://schemas.kujolang.dev/email/v1/inbound-message.schema.json",
   "title": "Kujo Email inbound message metadata",
   "type": "object",
-  "required": ["id", "mail_from", "recipients", "peer_address", "message_sha256", "message_size", "mime", "state", "received_at"],
+  "required": ["id", "mail_from", "recipients", "peer_address", "message_sha256", "message_size", "mime", "authentication", "state", "received_at"],
   "properties": {
     "id": {"type": "string", "pattern": "^em_inbound_[a-f0-9]{24}$"},
     "mail_from": {"type": "string", "maxLength": 320},
@@ -12,6 +12,7 @@
     "message_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "message_size": {"type": "integer", "minimum": 0, "maximum": 26214400},
     "mime": {"$ref": "mime-message.schema.json"},
+    "authentication": {"$ref": "inbound-authentication.schema.json"},
     "state": {"const": "RECEIVED"},
     "received_at": {"type": "string"}
   },

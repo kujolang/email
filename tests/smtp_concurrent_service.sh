@@ -20,6 +20,7 @@ trap cleanup EXIT
 export KUJO_BIN="${KUJO_BIN:-${repo_dir}/../kujo/target/release/kujo}"
 export KUJO_EMAIL_STATE_DIR="${fixture_dir}/state"
 export KUJO_EMAIL_NOW="2026-09-01T00:00:00Z"
+export KUJO_EMAIL_ALLOW_DNS_FIXTURE=1
 
 port_for_test() {
   python3 - <<'PY'
@@ -47,6 +48,7 @@ inbound_port="$(port_for_test)"
 KUJO_EMAIL_ENABLE_SMTP_SERVICE=1 "${repo_dir}/bin/kujo-email" server smtp-inbound-service \
   --host 127.0.0.1 --port "${inbound_port}" --smtp-host mail.example.com \
   --max-connections 2 --max-concurrency 2 --collect-results \
+  --spf-fixture-file "${repo_dir}/tests/fixtures/inbound-spf.json" \
   --certificate-path "${fixture_dir}/cert.pem" --private-key-path "${fixture_dir}/key.pem" \
   --read-timeout-ms 5000 --write-timeout-ms 5000 \
   >"${fixture_dir}/inbound-server.json" 2>"${fixture_dir}/inbound-server.err" &

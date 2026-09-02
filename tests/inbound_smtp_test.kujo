@@ -1,4 +1,4 @@
-from src.inbound_smtp import inbound_smtp_new, inbound_smtp_step, inbound_smtp_tls_result, inbound_smtp_auth_result, inbound_smtp_sender_result, inbound_smtp_accept_data, inbound_smtp_accept_streamed_data
+from src.inbound_smtp import inbound_smtp_new, inbound_smtp_step, inbound_smtp_tls_result, inbound_smtp_auth_result, inbound_smtp_sender_result, inbound_smtp_spf_result, inbound_smtp_accept_data, inbound_smtp_accept_streamed_data
 
 let local_domains := ["example.com"]
 
@@ -63,6 +63,22 @@ assert(oversized_mail["reply"] == 552 && oversized_mail["reason_code"] == "SMTP_
 let unknown_parameter := inbound_smtp_step(bad_path_state,"MAIL FROM:<sender@remote.test> SMTPUTF8\r\n",local_domains)
 assert(unknown_parameter["reason_code"] == "SMTP_PATH_PARAMETERS_UNSUPPORTED", "unsupported MAIL parameter rejected")
 
+let spf_mail := inbound_smtp_step(bad_path_state,"MAIL FROM:<sender@remote.test>\r\n",local_domains)["state"]
+let spf_pass := inbound_smtp_spf_result(spf_mail,{"ok":true,"result":"pass"})
+assert(spf_pass["reply"] == 250 && spf_pass["reason_code"] == "SMTP_SPF_PASS" && spf_pass["state"]["phase"] == "MAIL", "SPF pass preserves envelope")
+let spf_softfail := inbound_smtp_spf_result(spf_mail,{"ok":true,"result":"softfail"})
+assert(spf_softfail["reply"] == 250 && spf_softfail["reason_code"] == "SMTP_SPF_SOFTFAIL", "SPF softfail is observed for later DMARC policy")
+let spf_fail := inbound_smtp_spf_result(spf_mail,{"ok":true,"result":"fail"})
+assert(spf_fail["reply"] == 550 && spf_fail["enhanced_code"] == "5.7.23" && spf_fail["state"]["phase"] == "GREETED", "SPF fail rejects before recipients")
+let spf_temperror := inbound_smtp_spf_result(spf_mail,{"ok":true,"result":"temperror"})
+assert(spf_temperror["reply"] == 451 && spf_temperror["state"]["phase"] == "GREETED", "SPF DNS error defers before recipients")
+let spf_permerror := inbound_smtp_spf_result(spf_mail,{"ok":true,"result":"permerror"})
+assert(spf_permerror["reply"] == 550 && spf_permerror["state"]["phase"] == "GREETED", "malformed SPF fails closed before recipients")
+let spf_invalid := inbound_smtp_spf_result(spf_mail,{"ok":false,"code":"SPF_INPUT_INVALID"})
+assert(spf_invalid["reply"] == 451 && spf_invalid["state"]["phase"] == "GREETED", "invalid SPF observation fails closed")
+let spf_submission := inbound_smtp_spf_result(submission,{"ok":true,"result":"pass"})
+assert(spf_submission["reply"] == 503, "SPF hook cannot alter submission authorization")
+
 let inbound_auth := inbound_smtp_step(bad_path_state,"AUTH PLAIN\r\n",local_domains)
 assert(inbound_auth["reply"] == 538, "inbound listener never authenticates relay")
 let rcpt_before_mail := inbound_smtp_step(bad_path_state,"RCPT TO:<inbox@example.com>\r\n",local_domains)
@@ -81,4 +97,4 @@ let command_limited := inbound_smtp_step({
 },"NOOP\r\n",local_domains)
 assert(command_limited["reply"] == 421 && command_limited["state"]["closed"], "command count bound closes")
 
-print("inbound smtp tests: 31 passed")
+print("inbound smtp tests: 38 passed")

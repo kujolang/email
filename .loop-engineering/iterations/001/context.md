@@ -1,19 +1,25 @@
 # Context
 
-- objective: Implement and evidence recursive live-capable SPF evaluation with A/AAAA/MX/exists/include/redirect, IPv4/IPv6 CIDR matching, DNS/void/depth limits and deterministic machine traces.
-- git_head: f39e954
+- objective: Implement and evidence peer-IP-bound inbound SPF evaluation before RCPT/DATA, including null reverse-path HELO identity, fail/defer policy, durable normalized observations and safe concurrent Kujo execution.
+- git_head: a8678f8
 - changed_files:
   - .loop-engineering/loop.yml
   - Makefile
+  - README.md
   - docs/ARCHITECTURE.md
   - docs/KUJO_CAPABILITY_GAPS.md
   - docs/OPERATIONS.md
+  - docs/PRODUCTION_READINESS.md
   - docs/RFC_MATRIX.md
+  - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - eval.json
+  - schemas/event.schema.json
+  - schemas/inbound-message.schema.json
   - specs/email-v1.spec.json
-  - src/auth_policy.kujo
+  - src/inbound_smtp.kujo
   - src/main.kujo
-  - tests/auth_policy_test.kujo
-  - tests/provider_feedback_test.kujo
+  - src/smtp_server.kujo
+  - tests/inbound_smtp_test.kujo
+  - tests/smtp_concurrent_service.sh
 - checklist_classification: checklist.tsv

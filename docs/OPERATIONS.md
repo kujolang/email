@@ -345,3 +345,18 @@ falls back, and an unknown response after message DATA is quarantined to avoid
 duplicate delivery.
 
 Back up the SQLite database with a SQLite-consistent snapshot, not a raw copy during writes. Body/blob storage, restore drills, migrations, retention and node draining remain incomplete.
+
+## Inbound SPF pre-accept policy
+
+`server smtp-inbound-service` always enables live SPF evaluation. The identity is the canonical `MAIL FROM` domain, or the accepted EHLO/HELO domain for `MAIL FROM:<>`; the client address always comes from `tcp_info` on the accepted socket. SPF `fail` and malformed-policy `permerror` reset the transaction with a permanent response, DNS `temperror` resets it with a temporary response, and pass/softfail/neutral/none continue to RCPT. Accepted messages persist the bounded evaluation and an immutable `email.authentication_observed` event before MIME parsing.
+
+Local deterministic fixtures may supply replay DNS only through both controls:
+
+```bash
+KUJO_EMAIL_ALLOW_SMTP_FIXTURE=1 KUJO_EMAIL_ALLOW_DNS_FIXTURE=1 \
+  ./bin/kujo-email server smtp-inbound --host 127.0.0.1 --port 2525 \
+  --certificate-path test-cert.pem --private-key-path test-key.pem \
+  --spf-fixture-file tests/fixtures/inbound-spf.json
+```
+
+The fixture must be a regular non-symlink JSON file no larger than 1 MiB. Omit the option to keep the fixture listener offline and mark its authentication observation as not evaluated. Do not use fixture observations as production evidence.

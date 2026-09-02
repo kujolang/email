@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/inbound-authentication.schema.json",
+  "title": "Kujo Email inbound SMTP authentication observation",
+  "type": "object",
+  "required": ["schema", "spf_evaluated", "identity_domain", "client_ip", "spf", "reason_code", "evidence_ref"],
+  "properties": {
+    "schema": {"const": "dev.kujolang.email.inbound-authentication.v1"},
+    "spf_evaluated": {"type": "boolean"},
+    "identity_domain": {"type": "string", "maxLength": 253},
+    "client_ip": {"type": "string", "maxLength": 45},
+    "spf": {
+      "oneOf": [
+        {"type": "null"},
+        {"$ref": "spf-evaluation.schema.json"}
+      ]
+    },
+    "reason_code": {"type": "string", "pattern": "^SMTP_SPF_[A-Z_]+$"},
+    "evidence_ref": {"type": "string", "pattern": "^evidence:spf:"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"spf_evaluated": {"const": true}}},
+      "then": {"properties": {"spf": {"$ref": "spf-evaluation.schema.json"}}}
+    },
+    {
+      "if": {"properties": {"spf_evaluated": {"const": false}}},
+      "then": {"properties": {"spf": {"type": "null"}, "identity_domain": {"const": ""}}}
+    }
+  ],
+  "additionalProperties": false
+}

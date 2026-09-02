@@ -1,4 +1,4 @@
-objective: "Implement and evidence recursive live-capable SPF evaluation with A/AAAA/MX/exists/include/redirect, IPv4/IPv6 CIDR matching, DNS/void/depth limits and deterministic machine traces."
+objective: "Implement and evidence peer-IP-bound inbound SPF evaluation before RCPT/DATA, including null reverse-path HELO identity, fail/defer policy, durable normalized observations and safe concurrent Kujo execution."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -21,12 +21,16 @@ eval_gates:
     command: "make check KUJO=../kujo/target/debug/kujo"
     required: true
 
-  - id: spf_unit
-    command: "../kujo/target/debug/kujo run tests/auth_policy_test.kujo && ../kujo/target/debug/kujo run tests/spf_evaluation_test.kujo"
+  - id: smtp_spf_unit
+    command: "../kujo/target/debug/kujo run tests/inbound_smtp_test.kujo && ../kujo/target/debug/kujo run tests/spf_evaluation_test.kujo"
     required: true
 
-  - id: spf_integration
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/spf_evaluation_integration.sh"
+  - id: smtp_spf_integration
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_spf_preaccept.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_concurrent_service.sh"
+    required: true
+
+  - id: kujo_async_runtime
+    command: "cd ../kujo && OPENSSL_NO_VENDOR=1 OPENSSL_DIR=/usr/local/opt/openssl@3 SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk CARGO_BUILD_JOBS=1 cargo test --lib interpreter::async_runtime::tests::async_worker_stack_budget_is_bounded_and_nontrivial -- --exact"
     required: true
 
   - id: spec_validate

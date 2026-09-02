@@ -81,6 +81,7 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/integration.sh
 	KUJO_BIN=$(KUJO) bash tests/smtp_interop.sh
 	KUJO_BIN=$(KUJO) bash tests/inbound_smtp_interop.sh
+	KUJO_BIN=$(KUJO) bash tests/inbound_spf_preaccept.sh
 	KUJO_BIN=$(KUJO) bash tests/smtp_submission_interop.sh
 	KUJO_BIN=$(KUJO) bash tests/api_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/feedback_api_integration.sh

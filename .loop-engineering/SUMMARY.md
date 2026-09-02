@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_check, spf_unit, spf_integration, spec_validate, preserved_evidence, packwrite_validate, diff_check
+- passed: kujo_check, smtp_spf_unit, smtp_spf_integration, kujo_async_runtime, spec_validate, preserved_evidence, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence recursive live-capable SPF evaluation with A/AAAA/MX/exists/include/redirect, IPv4/IPv6 CIDR matching, DNS/void/depth limits and deterministic machine traces.
+- Loop engineering: Implement and evidence peer-IP-bound inbound SPF evaluation before RCPT/DATA, including null reverse-path HELO identity, fail/defer policy, durable normalized observations and safe concurrent Kujo execution.
 
 ## Remaining
 

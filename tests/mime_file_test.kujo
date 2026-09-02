@@ -1,0 +1,22 @@
+from src.mime import mime_parse_file
+
+let argv := args()
+assert(len(argv) == 6,"usage: mime_file_test.kujo large size hash binary size hash")
+
+let large := mime_parse_file(argv[0],to_int(argv[1]),argv[2])
+assert(large["ok"] && large["source"] == "file_range","large file parsed through ranges")
+assert(large["media_type"] == "multipart/mixed" && large["part_count"] == 3,"multipart ranges parsed")
+assert(large["attachment_count"] == 1,"attachment counted")
+assert(large["parts"][0]["body_size"] > 4194304,"large leaf remained an offset range")
+assert(large["parts"][0]["body_included"] == false,"large body omitted")
+
+let binary := mime_parse_file(argv[3],to_int(argv[4]),argv[5])
+assert(binary["ok"] && binary["media_type"] == "application/octet-stream","binary file parsed")
+assert(binary["body_size"] == 5 && binary["body_included"] == false,"binary body represented by range")
+
+let bad_size := mime_parse_file(argv[0],to_int(argv[1]) - 1,argv[2])
+assert(bad_size["ok"] == false && bad_size["code"] == "MIME_FILE_SIZE_MISMATCH","size mismatch denied")
+let bad_hash := mime_parse_file(argv[0],to_int(argv[1]),repeat("0",64))
+assert(bad_hash["ok"] == false && bad_hash["code"] == "MIME_FILE_HASH_MISMATCH","hash mismatch denied")
+
+print("streaming MIME file tests: 10 passed")

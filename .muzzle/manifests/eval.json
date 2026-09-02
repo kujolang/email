@@ -1,0 +1,9 @@
+{
+  "name":"eval",
+  "summary":"Run the complete Kujo Email Eval suite while preserving full output.",
+  "runner":"bash",
+  "script":"workflows/eval.sh",
+  "args":[],
+  "quiet_by_default":true,
+  "safety":{"require_git_repo":true,"allow_dirty_tree":true,"requires_network":false,"human_approval_recommended":false}
+}

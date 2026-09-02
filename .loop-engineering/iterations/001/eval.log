@@ -1,120 +1,150 @@
 
 ## gate: kujo_check
-$ make check KUJO=../kujo/target/release/kujo
-../kujo/target/release/kujo check src/core.kujo
+$ make check KUJO=../kujo/target/debug/kujo
+../kujo/target/debug/kujo check src/core.kujo
+Compiler optimization: 0 constants folded, 104 dead instructions removed, 0 peephole optimizations
 check passed: src/core.kujo
-../kujo/target/release/kujo check src/smtp.kujo
+../kujo/target/debug/kujo check src/smtp.kujo
+Compiler optimization: 0 constants folded, 140 dead instructions removed, 0 peephole optimizations
 check passed: src/smtp.kujo
-../kujo/target/release/kujo check src/inbound_smtp.kujo
+../kujo/target/debug/kujo check src/inbound_smtp.kujo
+Compiler optimization: 0 constants folded, 113 dead instructions removed, 0 peephole optimizations
 check passed: src/inbound_smtp.kujo
-../kujo/target/release/kujo check src/mime.kujo
+../kujo/target/debug/kujo check src/mime.kujo
+Compiler optimization: 3 constants folded, 205 dead instructions removed, 0 peephole optimizations
 check passed: src/mime.kujo
-../kujo/target/release/kujo check src/feedback.kujo
+../kujo/target/debug/kujo check src/feedback.kujo
+Compiler optimization: 0 constants folded, 112 dead instructions removed, 0 peephole optimizations
 check passed: src/feedback.kujo
-../kujo/target/release/kujo check src/credential_auth.kujo
+../kujo/target/debug/kujo check src/credential_auth.kujo
+Compiler optimization: 0 constants folded, 13 dead instructions removed, 0 peephole optimizations
 check passed: src/credential_auth.kujo
-../kujo/target/release/kujo check src/tls_report.kujo
+../kujo/target/debug/kujo check src/tls_report.kujo
+Compiler optimization: 0 constants folded, 105 dead instructions removed, 0 peephole optimizations
 check passed: src/tls_report.kujo
-../kujo/target/release/kujo check src/mta_sts.kujo
+../kujo/target/debug/kujo check src/mta_sts.kujo
+Compiler optimization: 0 constants folded, 14 dead instructions removed, 0 peephole optimizations
 check passed: src/mta_sts.kujo
-../kujo/target/release/kujo check src/webhook.kujo
+../kujo/target/debug/kujo check src/webhook.kujo
+Compiler optimization: 0 constants folded, 34 dead instructions removed, 0 peephole optimizations
 check passed: src/webhook.kujo
-../kujo/target/release/kujo check src/routing.kujo
+../kujo/target/debug/kujo check src/routing.kujo
+Compiler optimization: 1 constants folded, 48 dead instructions removed, 2 peephole optimizations
 check passed: src/routing.kujo
-../kujo/target/release/kujo check src/relay.kujo
+../kujo/target/debug/kujo check src/relay.kujo
+Compiler optimization: 0 constants folded, 22 dead instructions removed, 0 peephole optimizations
 check passed: src/relay.kujo
-../kujo/target/release/kujo check src/dmarc_report.kujo
+../kujo/target/debug/kujo check src/dmarc_report.kujo
+Compiler optimization: 0 constants folded, 92 dead instructions removed, 0 peephole optimizations
 check passed: src/dmarc_report.kujo
-../kujo/target/release/kujo check src/compressed_report.kujo
+../kujo/target/debug/kujo check src/compressed_report.kujo
+Compiler optimization: 0 constants folded, 29 dead instructions removed, 0 peephole optimizations
 check passed: src/compressed_report.kujo
-../kujo/target/release/kujo check src/open_relay.kujo
+../kujo/target/debug/kujo check src/open_relay.kujo
+Compiler optimization: 0 constants folded, 29 dead instructions removed, 0 peephole optimizations
 check passed: src/open_relay.kujo
-../kujo/target/release/kujo check src/auth_policy.kujo
+../kujo/target/debug/kujo check src/auth_policy.kujo
+Compiler optimization: 0 constants folded, 118 dead instructions removed, 0 peephole optimizations
 check passed: src/auth_policy.kujo
-../kujo/target/release/kujo check src/unsubscribe.kujo
+../kujo/target/debug/kujo check src/unsubscribe.kujo
+Compiler optimization: 0 constants folded, 33 dead instructions removed, 0 peephole optimizations
 check passed: src/unsubscribe.kujo
-../kujo/target/release/kujo check src/smtp_server.kujo
+../kujo/target/debug/kujo check src/smtp_server.kujo
+Compiler optimization: 0 constants folded, 210 dead instructions removed, 0 peephole optimizations
 check passed: src/smtp_server.kujo
-../kujo/target/release/kujo check src/reputation.kujo
+../kujo/target/debug/kujo check src/reputation.kujo
+Compiler optimization: 0 constants folded, 69 dead instructions removed, 0 peephole optimizations
 check passed: src/reputation.kujo
-../kujo/target/release/kujo check src/dkim.kujo
+../kujo/target/debug/kujo check src/dkim.kujo
+Compiler optimization: 0 constants folded, 44 dead instructions removed, 0 peephole optimizations
 check passed: src/dkim.kujo
-../kujo/target/release/kujo check src/main.kujo
+../kujo/target/debug/kujo check src/main.kujo
 check passed: src/main.kujo
-../kujo/target/release/kujo check sdk/kujo/email.kujo
+../kujo/target/debug/kujo check sdk/kujo/email.kujo
+Compiler optimization: 0 constants folded, 51 dead instructions removed, 0 peephole optimizations
 check passed: sdk/kujo/email.kujo
-../kujo/target/release/kujo check tests/core_test.kujo
+../kujo/target/debug/kujo check tests/core_test.kujo
 check passed: tests/core_test.kujo
-../kujo/target/release/kujo check tests/smtp_test.kujo
+../kujo/target/debug/kujo check tests/smtp_test.kujo
 check passed: tests/smtp_test.kujo
-../kujo/target/release/kujo check tests/dkim_test.kujo
+../kujo/target/debug/kujo check tests/dkim_test.kujo
 check passed: tests/dkim_test.kujo
-../kujo/target/release/kujo check tests/inbound_smtp_test.kujo
+../kujo/target/debug/kujo check tests/inbound_smtp_test.kujo
 check passed: tests/inbound_smtp_test.kujo
-../kujo/target/release/kujo check tests/open_relay_test.kujo
+../kujo/target/debug/kujo check tests/open_relay_test.kujo
 check passed: tests/open_relay_test.kujo
-../kujo/target/release/kujo check tests/mime_test.kujo
+../kujo/target/debug/kujo check tests/mime_test.kujo
 check passed: tests/mime_test.kujo
-../kujo/target/release/kujo check tests/mime_parse_fixture.kujo
+../kujo/target/debug/kujo check tests/mime_file_test.kujo
+check passed: tests/mime_file_test.kujo
+../kujo/target/debug/kujo check tests/mime_parse_fixture.kujo
 check passed: tests/mime_parse_fixture.kujo
-../kujo/target/release/kujo check tests/feedback_test.kujo
+../kujo/target/debug/kujo check tests/feedback_test.kujo
 check passed: tests/feedback_test.kujo
-../kujo/target/release/kujo check tests/auth_policy_test.kujo
+../kujo/target/debug/kujo check tests/auth_policy_test.kujo
 check passed: tests/auth_policy_test.kujo
-../kujo/target/release/kujo check tests/unsubscribe_test.kujo
+../kujo/target/debug/kujo check tests/unsubscribe_test.kujo
 check passed: tests/unsubscribe_test.kujo
-../kujo/target/release/kujo check tests/reputation_test.kujo
+../kujo/target/debug/kujo check tests/reputation_test.kujo
 check passed: tests/reputation_test.kujo
-../kujo/target/release/kujo check tests/tls_report_test.kujo
+../kujo/target/debug/kujo check tests/tls_report_test.kujo
 check passed: tests/tls_report_test.kujo
-../kujo/target/release/kujo check tests/sdk_kujo_test.kujo
+../kujo/target/debug/kujo check tests/sdk_kujo_test.kujo
 check passed: tests/sdk_kujo_test.kujo
-../kujo/target/release/kujo check tests/sdk_kujo_live.kujo
+../kujo/target/debug/kujo check tests/sdk_kujo_live.kujo
 check passed: tests/sdk_kujo_live.kujo
-../kujo/target/release/kujo check tests/mta_sts_test.kujo
+../kujo/target/debug/kujo check tests/mta_sts_test.kujo
 check passed: tests/mta_sts_test.kujo
-../kujo/target/release/kujo check tests/webhook_test.kujo
+../kujo/target/debug/kujo check tests/webhook_test.kujo
 check passed: tests/webhook_test.kujo
-../kujo/target/release/kujo check tests/routing_test.kujo
+../kujo/target/debug/kujo check tests/routing_test.kujo
 check passed: tests/routing_test.kujo
-../kujo/target/release/kujo check tests/smtp_relay_fixture.kujo
+../kujo/target/debug/kujo check tests/smtp_relay_fixture.kujo
 check passed: tests/smtp_relay_fixture.kujo
-../kujo/target/release/kujo check tests/relay_test.kujo
+../kujo/target/debug/kujo check tests/relay_test.kujo
 check passed: tests/relay_test.kujo
-../kujo/target/release/kujo check tests/dmarc_report_test.kujo
+../kujo/target/debug/kujo check tests/dmarc_report_test.kujo
 check passed: tests/dmarc_report_test.kujo
-../kujo/target/release/kujo check tests/compressed_report_test.kujo
+../kujo/target/debug/kujo check tests/compressed_report_test.kujo
 check passed: tests/compressed_report_test.kujo
-../kujo/target/release/kujo check tests/open_relay_receipt_test.kujo
+../kujo/target/debug/kujo check tests/open_relay_receipt_test.kujo
 check passed: tests/open_relay_receipt_test.kujo
-../kujo/target/release/kujo check tests/open_relay_sign_fixture.kujo
+../kujo/target/debug/kujo check tests/open_relay_sign_fixture.kujo
 check passed: tests/open_relay_sign_fixture.kujo
-../kujo/target/release/kujo check tests/open_relay_challenge_fixture.kujo
+../kujo/target/debug/kujo check tests/open_relay_challenge_fixture.kujo
 check passed: tests/open_relay_challenge_fixture.kujo
-../kujo/target/release/kujo check tests/open_relay_probe_result_test.kujo
+../kujo/target/debug/kujo check tests/open_relay_probe_result_test.kujo
 check passed: tests/open_relay_probe_result_test.kujo
-../kujo/target/release/kujo check tools/open_relay_probe.kujo
+../kujo/target/debug/kujo check tools/open_relay_probe.kujo
 check passed: tools/open_relay_probe.kujo
 gate kujo_check: pass
 
 ## gate: streamed_smtp_data
-$ KUJO_BIN=../kujo/target/release/kujo bash tests/smtp_streaming_data.sh
-streaming SMTP DATA tests: 20 passed
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_streaming_data.sh
+streaming SMTP DATA tests: 24 passed
 gate streamed_smtp_data: pass
 
+## gate: streamed_mime_ranges
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/mime_streaming_file.sh
+streaming MIME file tests: 10 passed
+gate streamed_mime_ranges: pass
+
 ## gate: spool_crash_recovery
-$ KUJO_BIN=../kujo/target/release/kujo bash tests/smtp_spool_recovery.sh
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_spool_recovery.sh
 SMTP spool recovery tests: 38 passed
 gate spool_crash_recovery: pass
 
 ## gate: spec_validate
-$ KUJO_BIN=../kujo/target/release/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json
+$ KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json
 {"errors": [], "valid": true, "warnings": []}
 gate spec_validate: pass
 
 ## gate: preserved_evidence
 $ python3 .loop-engineering/verify-evidence.py
-gate preserved_evidence: pass
+Traceback (most recent call last):
+  File "/Users/robertdevore/2026/Kujolang/kujo-repos/email/.loop-engineering/verify-evidence.py", line 14, in <module>
+    assert eval_summary["passed"] == 63
+AssertionError
 
 ## gate: packwrite_validate
 $ KUJO=/Users/robertdevore/.local/bin/kujo /Users/robertdevore/.local/bin/packwrite validate

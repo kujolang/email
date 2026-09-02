@@ -1,6 +1,6 @@
 from src.core import stable_id, address_domain, canonical_domain, canonical_address, provider_group, suppression_decision
 from src.inbound_smtp import inbound_smtp_new, inbound_smtp_step, inbound_smtp_tls_result, inbound_smtp_auth_result, inbound_smtp_sender_result, inbound_smtp_accept_streamed_data
-from src.mime import mime_parse_message
+from src.mime import mime_parse_file
 from src.smtp import smtp_byte_length, smtp_header_safe
 from src.credential_auth import credential_authenticate
 
@@ -18,8 +18,37 @@ func smtp_server_send(client, secure, tls_on, value) {
 }
 
 func smtp_server_receive(client, secure, tls_on) {
-    if tls_on { return tls_receive(secure,SMTP_SERVER_READ_CHUNK) }
-    return tcp_receive(client,SMTP_SERVER_READ_CHUNK)
+    mut chunk := null
+    if tls_on { chunk = tls_receive(secure,SMTP_SERVER_READ_CHUNK) }
+    else { chunk = tcp_receive(client,SMTP_SERVER_READ_CHUNK) }
+    if type(chunk) == "string" { return decode_base64(encode_base64(chunk)) }
+    return chunk
+}
+
+func smtp_server_empty_bytes() { return bytes([]) }
+
+func smtp_server_bytes_concat(left, right) {
+    return concat(left,right)
+}
+
+func smtp_server_bytes_crlf(value) {
+    return index_of(value,bytes([13,10]))
+}
+
+func smtp_server_ascii_line(value) {
+    mut index := 0
+    while index < len(value) {
+        let terminal_crlf := index + 2 == len(value) && value[index] == 13 && value[index + 1] == 10
+        if terminal_crlf { index += 2 }
+        else {
+            if value[index] < 32 || value[index] > 126 { return {"ok":false,"code":"SMTP_COMMAND_OCTETS_INVALID","value":""} }
+            index += 1
+        }
+    }
+    mut decoded := ""
+    try { decoded = decode_base64_utf8(encode_base64(value)) }
+    except error { return {"ok":false,"code":"SMTP_COMMAND_OCTETS_INVALID","value":""} }
+    return {"ok":true,"code":"SMTP_COMMAND_OCTETS_VALID","value":decoded}
 }
 
 func smtp_server_close(client, secure, tls_on) {
@@ -37,17 +66,19 @@ func smtp_server_capabilities(host, tls_on, mode) {
 
 func smtp_server_read_line(client, secure, tls_on, initial) {
     mut buffer := initial
-    mut line_end := index_of(buffer,"\r\n")
-    while line_end < 0 && smtp_byte_length(buffer) <= 512 {
+    mut line_end := smtp_server_bytes_crlf(buffer)
+    while line_end < 0 && len(buffer) <= 512 {
         let chunk := smtp_server_receive(client,secure,tls_on)
-        if type(chunk) != "string" || chunk == "" { return {"ok":false,"code":"SMTP_AUTH_CONNECTION_CLOSED","line":"","buffer":""} }
-        buffer = buffer + chunk
-        line_end = index_of(buffer,"\r\n")
+        if type(chunk) != "bytes" || len(chunk) == 0 { return {"ok":false,"code":"SMTP_AUTH_CONNECTION_CLOSED","line":"","buffer":smtp_server_empty_bytes()} }
+        buffer = smtp_server_bytes_concat(buffer,chunk)
+        line_end = smtp_server_bytes_crlf(buffer)
     }
-    if line_end < 0 || smtp_byte_length(substring(buffer,0,line_end + 2)) > 512 {
-        return {"ok":false,"code":"SMTP_AUTH_LINE_TOO_LONG","line":"","buffer":""}
+    if line_end < 0 || line_end + 2 > 512 {
+        return {"ok":false,"code":"SMTP_AUTH_LINE_TOO_LONG","line":"","buffer":smtp_server_empty_bytes()}
     }
-    return {"ok":true,"code":"SMTP_AUTH_LINE_READ","line":substring(buffer,0,line_end),"buffer":substring(buffer,line_end + 2,len(buffer))}
+    let decoded := smtp_server_ascii_line(slice(buffer,0,line_end))
+    if decoded["ok"] == false { return {"ok":false,"code":decoded["code"],"line":"","buffer":smtp_server_empty_bytes()} }
+    return {"ok":true,"code":"SMTP_AUTH_LINE_READ","line":decoded["value"],"buffer":slice(buffer,line_end + 2,len(buffer))}
 }
 
 func smtp_server_decode_auth(value) {
@@ -279,53 +310,53 @@ func smtp_server_open_spool(state_dir, connection_id, sequence) {
 
 func smtp_server_receive_data_to_spool(client, secure, tls_on, initial, state_dir, connection_id, sequence) {
     let opened := smtp_server_open_spool(state_dir,connection_id,sequence)
-    if opened["ok"] == false { return {"ok":false,"code":opened["code"],"buffer":"","path":""} }
+    if opened["ok"] == false { return {"ok":false,"code":opened["code"],"buffer":smtp_server_empty_bytes(),"path":""} }
     let spool := opened["spool"]
     mut buffer := initial
-    mut pending := ""
+    mut pending := smtp_server_empty_bytes()
     mut has_pending := false
     loop {
-        let line_end := index_of(buffer,"\r\n")
+        let line_end := smtp_server_bytes_crlf(buffer)
         if line_end < 0 {
-            if smtp_byte_length(buffer) + 2 > SMTP_SERVER_MAX_DATA_LINE {
+            if len(buffer) + 2 > SMTP_SERVER_MAX_DATA_LINE {
                 try { io_private_spool_abort(spool) } except error {}
-                return {"ok":false,"code":"SMTP_DATA_LINE_TOO_LONG","buffer":"","path":""}
+                return {"ok":false,"code":"SMTP_DATA_LINE_TOO_LONG","buffer":smtp_server_empty_bytes(),"path":""}
             }
             let chunk := smtp_server_receive(client,secure,tls_on)
-            if type(chunk) != "string" || chunk == "" {
+            if type(chunk) != "bytes" || len(chunk) == 0 {
                 try { io_private_spool_abort(spool) } except error {}
-                return {"ok":false,"code":"SMTP_DATA_CONNECTION_CLOSED","buffer":"","path":""}
+                return {"ok":false,"code":"SMTP_DATA_CONNECTION_CLOSED","buffer":smtp_server_empty_bytes(),"path":""}
             }
-            buffer = buffer + chunk
+            buffer = smtp_server_bytes_concat(buffer,chunk)
         } else {
-            let wire_line := substring(buffer,0,line_end)
-            buffer = substring(buffer,line_end + 2,len(buffer))
-            if smtp_byte_length(wire_line) + 2 > SMTP_SERVER_MAX_DATA_LINE {
+            let wire_line := slice(buffer,0,line_end)
+            buffer = slice(buffer,line_end + 2,len(buffer))
+            if len(wire_line) + 2 > SMTP_SERVER_MAX_DATA_LINE {
                 try { io_private_spool_abort(spool) } except error {}
-                return {"ok":false,"code":"SMTP_DATA_LINE_TOO_LONG","buffer":"","path":""}
+                return {"ok":false,"code":"SMTP_DATA_LINE_TOO_LONG","buffer":smtp_server_empty_bytes(),"path":""}
             }
-            if wire_line == "." {
+            if len(wire_line) == 1 && wire_line[0] == 46 {
                 if has_pending {
                     mut final_write_failed := false
                     try { io_private_spool_write(spool,pending) }
                     except error { final_write_failed = true }
                     if final_write_failed {
                         try { io_private_spool_abort(spool) } except error {}
-                        return {"ok":false,"code":"SMTP_MESSAGE_TOO_LARGE","buffer":"","path":""}
+                        return {"ok":false,"code":"SMTP_MESSAGE_TOO_LARGE","buffer":smtp_server_empty_bytes(),"path":""}
                     }
                 }
                 mut receipt := null
                 try { receipt = io_private_spool_finish(spool) }
-                except error { return {"ok":false,"code":"SMTP_SPOOL_PUBLISH_FAILED","buffer":"","path":""} }
+                except error { return {"ok":false,"code":"SMTP_SPOOL_PUBLISH_FAILED","buffer":smtp_server_empty_bytes(),"path":""} }
                 if get(receipt,"verified",false) == false {
                     mut removed := false
                     if get(receipt,"published",false) && path_exists(opened["path"]) {
                         try { removed = delete_file(opened["path"]) } except error { removed = false }
                     }
                     if get(receipt,"published",false) && removed == false {
-                        return {"ok":false,"code":"SMTP_SPOOL_CLEANUP_FAILED","buffer":"","path":opened["path"]}
+                        return {"ok":false,"code":"SMTP_SPOOL_CLEANUP_FAILED","buffer":smtp_server_empty_bytes(),"path":opened["path"]}
                     }
-                    return {"ok":false,"code":"SMTP_SPOOL_PUBLISH_FAILED","buffer":"","path":""}
+                    return {"ok":false,"code":"SMTP_SPOOL_PUBLISH_FAILED","buffer":smtp_server_empty_bytes(),"path":""}
                 }
                 return {
                     "ok":true,"code":"SMTP_DATA_STREAMED","buffer":buffer,"path":opened["path"],
@@ -335,38 +366,41 @@ func smtp_server_receive_data_to_spool(client, secure, tls_on, initial, state_di
             }
             if has_pending {
                 mut write_failed := false
-                try { io_private_spool_write(spool,pending + "\r\n") }
+                try { io_private_spool_write(spool,smtp_server_bytes_concat(pending,bytes([13,10]))) }
                 except error { write_failed = true }
                 if write_failed {
                     try { io_private_spool_abort(spool) } except error {}
-                    return {"ok":false,"code":"SMTP_MESSAGE_TOO_LARGE","buffer":"","path":""}
+                    return {"ok":false,"code":"SMTP_MESSAGE_TOO_LARGE","buffer":smtp_server_empty_bytes(),"path":""}
                 }
             }
             pending = wire_line
-            if starts_with(pending,"..") { pending = substring(pending,1,len(pending)) }
+            if len(pending) >= 2 && pending[0] == 46 && pending[1] == 46 { pending = slice(pending,1,len(pending)) }
             has_pending = true
         }
     }
 }
 
-func smtp_server_persist_submission(db, state, raw, raw_path, message_hash, message_size, peer_address, tenant, credential_id, at) {
+func smtp_server_persist_submission(db, state, parsed, raw_path, message_hash, message_size, peer_address, tenant, credential_id, at) {
     if len(state["recipients"]) != 1 { return {"ok":false,"code":"SMTP_SUBMISSION_SINGLE_RECIPIENT_REQUIRED"} }
-    let parsed := mime_parse_message(raw)
     if parsed["ok"] == false { return {"ok":false,"code":parsed["code"]} }
     if parsed["media_type"] != "text/plain" { return {"ok":false,"code":"SMTP_SUBMISSION_TEXT_PLAIN_REQUIRED"} }
     let transfer_encoding := to_lower(smtp_server_message_header(parsed["headers"],"content-transfer-encoding","7bit"))
     if transfer_encoding != "7bit" && transfer_encoding != "8bit" { return {"ok":false,"code":"SMTP_SUBMISSION_TRANSFER_ENCODING_UNSUPPORTED"} }
     let subject := smtp_server_message_header(parsed["headers"],"subject","")
     if subject == "" || smtp_header_safe(subject) == false { return {"ok":false,"code":"SMTP_SUBMISSION_SUBJECT_INVALID"} }
-    let separator := index_of(raw,"\r\n\r\n")
-    if separator < 0 { return {"ok":false,"code":"MIME_HEADER_BODY_SEPARATOR_REQUIRED"} }
-    let text_body := substring(raw,separator + 4,len(raw))
-    if len(text_body) > 7340032 { return {"ok":false,"code":"EMAIL_SUBMISSION_LIMIT_INVALID"} }
+    if parsed["body_size"] > 7340032 { return {"ok":false,"code":"EMAIL_SUBMISSION_LIMIT_INVALID"} }
+    mut body_bytes := null
+    try { body_bytes = io_read_at(raw_path,parsed["body_start"],parsed["body_size"]) }
+    except error { return {"ok":false,"code":"SMTP_SUBMISSION_BODY_READ_FAILED"} }
+    if type(body_bytes) != "bytes" || len(body_bytes) != parsed["body_size"] { return {"ok":false,"code":"SMTP_SUBMISSION_BODY_READ_FAILED"} }
+    mut text_body := ""
+    try { text_body = decode_base64_utf8(encode_base64(body_bytes)) }
+    except error { return {"ok":false,"code":"SMTP_SUBMISSION_BODY_UTF8_INVALID"} }
     let recipient := canonical_address(state["recipients"][0])
     let suppressed_rows := db_query(db,"SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id IN (?, 'global') AND recipient=? ORDER BY scope LIMIT 1",[tenant,recipient])
     let suppression := suppression_decision(suppressed_rows)
     if suppression["suppressed"] { return {"ok":false,"code":suppression["code"]} }
-    if sha256(raw) != message_hash || smtp_byte_length(raw) != message_size { return {"ok":false,"code":"SMTP_SPOOL_RECEIPT_MISMATCH"} }
+    if parsed["message_sha256"] != message_hash || parsed["message_size"] != message_size { return {"ok":false,"code":"SMTP_SPOOL_RECEIPT_MISMATCH"} }
     let idem := "smtp:" + message_hash + ":" + recipient
     let existing := db_query(db,"SELECT id FROM messages WHERE tenant_id=? AND idempotency_key=?",[tenant,idem])
     if len(existing) == 1 {
@@ -406,7 +440,7 @@ func smtp_server_add_event(db, message_id, tenant, sequence, event_type, reason_
     return evidence
 }
 
-func smtp_server_persist(db, state, raw, raw_path, message_hash, message_size, peer_address, at) {
+func smtp_server_persist(db, state, parsed, raw_path, message_hash, message_size, peer_address, at) {
     mut tenant := ""
     for recipient in state["recipients"] {
         let domain := canonical_domain(address_domain(recipient))
@@ -415,9 +449,8 @@ func smtp_server_persist(db, state, raw, raw_path, message_hash, message_size, p
         if tenant == "" { tenant = rows[0]["tenant_id"] }
         else if tenant != rows[0]["tenant_id"] { return {"ok":false,"code":"SMTP_CROSS_TENANT_TRANSACTION_DENIED"} }
     }
-    let parsed := mime_parse_message(raw)
     if parsed["ok"] == false { return {"ok":false,"code":parsed["code"]} }
-    if sha256(raw) != message_hash || smtp_byte_length(raw) != message_size { return {"ok":false,"code":"SMTP_SPOOL_RECEIPT_MISMATCH"} }
+    if parsed["message_sha256"] != message_hash || parsed["message_size"] != message_size { return {"ok":false,"code":"SMTP_SPOOL_RECEIPT_MISMATCH"} }
     let counts := db_query(db,"SELECT COUNT(*) AS count FROM inbound_messages WHERE message_sha256=? AND tenant_id=?",[message_hash,tenant])
     let message_id := stable_id("inbound",tenant + ":" + message_hash + ":" + to_string(counts[0]["count"] + 1))
     db_begin(db)
@@ -434,7 +467,7 @@ func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domain
     if tcp_set_timeouts(client,read_timeout_ms,write_timeout_ms) != true { tcp_close(client); return {"ok":false,"code":"SMTP_TIMEOUT_POLICY_FAILED"} }
     let peer_address := info["peer_address"]
     mut state := inbound_smtp_new(mode)
-    mut buffer := ""
+    mut buffer := smtp_server_empty_bytes()
     mut tls_on := false
     mut secure := null
     mut accepted := 0
@@ -460,13 +493,10 @@ func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domain
             state = data_result["state"]
             if data_result["ok"] {
                 mut persisted := {"ok":false,"code":"SMTP_SERVER_MODE_INVALID"}
-                mut raw := ""
-                mut raw_read := true
-                try { raw = read_file(streamed["path"]) }
-                except error { raw_read = false }
-                if raw_read == false { persisted = {"ok":false,"code":"SMTP_SPOOL_READ_FAILED"} }
-                else if mode == "inbound" { persisted = smtp_server_persist(db,envelope_state,raw,streamed["path"],streamed["message_sha256"],streamed["message_size"],peer_address,at) }
-                else { persisted = smtp_server_persist_submission(db,envelope_state,raw,streamed["path"],streamed["message_sha256"],streamed["message_size"],peer_address,authenticated_tenant,authenticated_credential,at) }
+                let parsed := mime_parse_file(streamed["path"],streamed["message_size"],streamed["message_sha256"])
+                if parsed["ok"] == false { persisted = {"ok":false,"code":parsed["code"]} }
+                else if mode == "inbound" { persisted = smtp_server_persist(db,envelope_state,parsed,streamed["path"],streamed["message_sha256"],streamed["message_size"],peer_address,at) }
+                else { persisted = smtp_server_persist_submission(db,envelope_state,parsed,streamed["path"],streamed["message_sha256"],streamed["message_size"],peer_address,authenticated_tenant,authenticated_credential,at) }
                 if persisted["ok"] { accepted += 1; smtp_server_send(client,secure,tls_on,"250 2.0.0 SMTP_MESSAGE_ACCEPTED\r\n") }
                 else {
                     mut removed := false
@@ -477,22 +507,24 @@ func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domain
                 }
             } else { smtp_server_send(client,secure,tls_on,smtp_server_reply(data_result)) }
         } else {
-            let line_end := index_of(buffer,"\r\n")
+            let line_end := smtp_server_bytes_crlf(buffer)
             if line_end < 0 {
-                if smtp_byte_length(buffer) > 512 { smtp_server_send(client,secure,tls_on,"500 5.5.2 SMTP_LINE_TOO_LONG\r\n"); break }
+                if len(buffer) > 512 { smtp_server_send(client,secure,tls_on,"500 5.5.2 SMTP_LINE_TOO_LONG\r\n"); break }
                 let chunk := smtp_server_receive(client,secure,tls_on)
-                if type(chunk) != "string" || chunk == "" { break }
-                buffer = buffer + chunk
+                if type(chunk) != "bytes" || len(chunk) == 0 { break }
+                buffer = smtp_server_bytes_concat(buffer,chunk)
             } else {
-                let raw_line := substring(buffer,0,line_end + 2)
-                buffer = substring(buffer,line_end + 2,len(buffer))
+                let decoded_line := smtp_server_ascii_line(slice(buffer,0,line_end + 2))
+                if decoded_line["ok"] == false { smtp_server_send(client,secure,tls_on,"500 5.5.2 " + decoded_line["code"] + "\r\n"); break }
+                let raw_line := decoded_line["value"]
+                buffer = slice(buffer,line_end + 2,len(buffer))
                 let result := inbound_smtp_step(state,raw_line,local_domains)
                 state = result["state"]
                 if result["action"] == "capabilities" {
                     smtp_server_send(client,secure,tls_on,smtp_server_capabilities(host,tls_on,mode))
                 } else if result["action"] == "upgrade_tls" {
                     smtp_server_send(client,secure,tls_on,smtp_server_reply(result))
-                    if buffer != "" { break }
+                    if len(buffer) != 0 { break }
                     secure = tls_upgrade_server(client,acceptor)
                     if type(secure) == "error" { state = inbound_smtp_tls_result(state,false)["state"]; break }
                     tls_on = true

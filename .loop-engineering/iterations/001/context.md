@@ -1,31 +1,19 @@
 # Context
 
-- objective: Implement and evidence bounded receive-time SMTP DATA streaming through a Kujo retained private spool plus deterministic plan/apply crash-spool quarantine.
-- git_head: 4e9c99e
+- objective: Implement and evidence raw-octet-safe SMTP framing plus bounded post-receive file-range MIME parsing without whole-message reads.
+- git_head: a4990b2
 - changed_files:
   - .loop-engineering/loop.yml
-  - .loop-engineering/verify-evidence.py
+  - .muzzle/workflows/eval.sh
+  - .muzzle/workflows/verify.sh
   - Makefile
-  - README.md
-  - docs/AGENT_CONTRACTS.md
-  - docs/ARCHITECTURE.md
-  - docs/DATA_MODEL.md
-  - docs/IMPLEMENTATION_REPORT.md
   - docs/KUJO_CAPABILITY_GAPS.md
-  - docs/MIGRATIONS.md
-  - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
-  - docs/RFC_MATRIX.md
   - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - eval.json
-  - evidence/INDEX.md
-  - llms.txt
-  - specs/email-v1.spec.json
-  - src/inbound_smtp.kujo
-  - src/main.kujo
+  - src/mime.kujo
   - src/smtp_server.kujo
-  - tests/inbound_smtp_interop.sh
   - tests/inbound_smtp_test.kujo
-  - tests/smtp_submission_interop.sh
+  - tests/smtp_streaming_data.sh
 - checklist_classification: checklist.tsv

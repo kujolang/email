@@ -38,7 +38,7 @@ chmod 600 "${fixture_dir}/key.pem"
 
 "${repo_dir}/bin/kujo-email" init example.com >/dev/null
 "${repo_dir}/bin/kujo-email" server smtp-inbound \
-  --host 127.0.0.1 --port "${port}" --smtp-host mail.example.com --max-connections 3 \
+  --host 127.0.0.1 --port "${port}" --smtp-host mail.example.com --max-connections 4 \
   --certificate-path "${fixture_dir}/cert.pem" --private-key-path "${fixture_dir}/key.pem" \
   --read-timeout-ms 120000 --write-timeout-ms 120000 \
   >"${fixture_dir}/server.json" 2>"${fixture_dir}/server.err" &
@@ -137,6 +137,24 @@ assert pipelined.getreply()[0] == 250
 assert pipelined.getreply()[0] == 221
 pipelined.close()
 
+binary = connect()
+assert binary.mail("sender@remote.test")[0] == 250
+assert binary.rcpt("user@example.com")[0] == 250
+assert binary.docmd("DATA")[0] == 354
+binary.sock.sendall(
+    b"From: sender@remote.test\r\n"
+    b"To: user@example.com\r\n"
+    b"Subject: Binary framing\r\n"
+    b"Content-Type: application/octet-stream\r\n\r\n"
+    b"raw-\xff-octet\r\n.\r\n"
+)
+code, response = binary.getreply()
+assert code == 554 and b"MIME_7BIT_OCTET_INVALID" in response, (code, response)
+binary.sock.sendall(b"NO\xffOP\r\n")
+code, response = binary.getreply()
+assert code == 500 and b"SMTP_COMMAND_OCTETS_INVALID" in response, (code, response)
+binary.close()
+
 expected_path.with_suffix(".sha256").write_text(hashlib.sha256(expected).hexdigest())
 PY
 
@@ -165,4 +183,4 @@ test "$(sqlite3 "${fixture_dir}/state/email.db" 'SELECT COUNT(*) FROM inbound_me
 dot_path="$(sqlite3 "${fixture_dir}/state/email.db" "SELECT raw_path FROM inbound_messages ORDER BY message_size ASC LIMIT 1;")"
 rg -q '^\.hidden$' "${dot_path}"
 
-echo "streaming SMTP DATA tests: 20 passed"
+echo "streaming SMTP DATA tests: 24 passed"

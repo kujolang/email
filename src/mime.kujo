@@ -10,6 +10,7 @@ const MIME_MAX_PARTS := 100
 const MIME_MAX_ATTACHMENTS := 50
 const MIME_MAX_BOUNDARY_BYTES := 70
 const MIME_MAX_FILENAME_BYTES := 255
+const MIME_STREAM_CHUNK_BYTES := 65536
 
 func mime_error(code) {
     return {"ok":false,"code":code,"schema":"dev.kujolang.email.mime.v1"}
@@ -160,6 +161,171 @@ func mime_transfer_encoding(value) {
     return ""
 }
 
+func mime_string_bytes(value) { return decode_base64(encode_base64(value)) }
+
+func mime_file_range_hash(path, start, end) {
+    mut digest := ""
+    try { digest = sha256_file_range(path,to_int(start),to_int(end - start)) }
+    except error { return {"ok":false,"code":"MIME_FILE_RANGE_HASH_FAILED","sha256":""} }
+    return {"ok":true,"code":"MIME_FILE_RANGE_HASHED","sha256":digest}
+}
+
+func mime_file_range_is_ascii(path, start, end) {
+    mut offset := start
+    while offset < end {
+        let count := min(MIME_STREAM_CHUNK_BYTES,end - offset)
+        mut chunk := null
+        try { chunk = io_read_at(path,offset,count) }
+        except error { return {"ok":false,"code":"MIME_FILE_READ_FAILED","ascii":false} }
+        if type(chunk) != "bytes" || len(chunk) != count { return {"ok":false,"code":"MIME_FILE_READ_FAILED","ascii":false} }
+        if bytes_is_ascii(chunk) == false { return {"ok":true,"code":"MIME_7BIT_OCTET_INVALID","ascii":false} }
+        offset += count
+    }
+    return {"ok":true,"code":"MIME_7BIT_OCTETS_VALID","ascii":true}
+}
+
+func mime_file_find_all(path, start, end, needle, limit) {
+    if start < 0 || end < start || len(needle) == 0 || limit < 1 { return {"ok":false,"code":"MIME_STREAM_SEARCH_INVALID","positions":[]} }
+    mut positions := []
+    mut offset := start
+    mut carry := bytes([])
+    mut next_allowed := start
+    while offset < end {
+        let count := min(MIME_STREAM_CHUNK_BYTES,end - offset)
+        mut chunk := null
+        try { chunk = io_read_at(path,offset,count) }
+        except error { return {"ok":false,"code":"MIME_FILE_READ_FAILED","positions":[]} }
+        if type(chunk) != "bytes" || len(chunk) != count { return {"ok":false,"code":"MIME_FILE_READ_FAILED","positions":[]} }
+        let combined := concat(carry,chunk)
+        let base := offset - len(carry)
+        mut cursor := 0
+        while cursor <= len(combined) - len(needle) {
+            let found := index_of(slice(combined,cursor,len(combined)),needle)
+            if found < 0 { cursor = len(combined) + 1 }
+            else {
+                let local := cursor + found
+                let absolute := base + local
+                if absolute >= next_allowed && absolute + len(needle) <= end {
+                    positions = push(positions,absolute)
+                    if len(positions) > limit { return {"ok":false,"code":"MIME_PART_COUNT_EXCEEDED","positions":[]} }
+                    next_allowed = absolute + 1
+                }
+                cursor = local + 1
+            }
+        }
+        let overlap := min(len(combined),max(0,len(needle) - 1))
+        carry = slice(combined,len(combined) - overlap,len(combined))
+        offset += count
+    }
+    return {"ok":true,"code":"MIME_STREAM_SEARCH_COMPLETE","positions":positions}
+}
+
+func mime_file_boundary_kind(path, boundary_start, end, delimiter_size) {
+    let suffix_start := boundary_start + delimiter_size
+    if suffix_start > end { return {"ok":false,"closing":false,"content_start":0} }
+    let count := min(4,end - suffix_start)
+    mut suffix := null
+    try { suffix = io_read_at(path,suffix_start,count) }
+    except error { return {"ok":false,"closing":false,"content_start":0} }
+    if type(suffix) != "bytes" { return {"ok":false,"closing":false,"content_start":0} }
+    if len(suffix) >= 2 && suffix[0] == 45 && suffix[1] == 45 {
+        if len(suffix) == 2 || (len(suffix) >= 4 && suffix[2] == 13 && suffix[3] == 10) {
+            return {"ok":true,"closing":true,"content_start":0}
+        }
+        return {"ok":false,"closing":false,"content_start":0}
+    }
+    if len(suffix) >= 2 && suffix[0] == 13 && suffix[1] == 10 {
+        return {"ok":true,"closing":false,"content_start":suffix_start + 2}
+    }
+    return {"ok":false,"closing":false,"content_start":0}
+}
+
+func mime_entity_file(path, start, end, depth) {
+    if depth > MIME_MAX_NESTING { return mime_error("MIME_NESTING_EXCEEDED") }
+    if start < 0 || end < start || end - start > MIME_MAX_MESSAGE_BYTES { return mime_error("MIME_ENTITY_TOO_LARGE") }
+    let header_window_size := min(end - start,MIME_MAX_HEADER_BYTES + 4)
+    mut header_window := null
+    try { header_window = io_read_at(path,start,header_window_size) }
+    except error { return mime_error("MIME_FILE_READ_FAILED") }
+    if type(header_window) != "bytes" || len(header_window) != header_window_size { return mime_error("MIME_FILE_READ_FAILED") }
+    let separator := index_of(header_window,bytes([13,10,13,10]))
+    if separator < 0 {
+        if header_window_size >= MIME_MAX_HEADER_BYTES + 4 { return mime_error("MIME_HEADERS_TOO_LARGE") }
+        return mime_error("MIME_HEADER_BODY_SEPARATOR_REQUIRED")
+    }
+    mut header_text := ""
+    try { header_text = decode_base64_utf8(encode_base64(slice(header_window,0,separator))) }
+    except error { return mime_error("MIME_HEADER_UTF8_INVALID") }
+    let header_result := mime_parse_headers(header_text)
+    if header_result["ok"] == false { return header_result }
+    let headers := header_result["headers"]
+    if mime_header_count(headers,"content-type") > 1 || mime_header_count(headers,"content-transfer-encoding") > 1 || mime_header_count(headers,"content-disposition") > 1 { return mime_error("MIME_SECURITY_HEADER_DUPLICATE") }
+    let body_start := start + separator + 4
+    let body_size := end - body_start
+    let content_type_raw := mime_header_value(headers,"content-type","text/plain")
+    let media_type := mime_media_type(content_type_raw)
+    if media_type == "" { return mime_error("MIME_CONTENT_TYPE_INVALID") }
+    let transfer_encoding := mime_transfer_encoding(mime_header_value(headers,"content-transfer-encoding","7bit"))
+    if transfer_encoding == "" { return mime_error("MIME_TRANSFER_ENCODING_UNSUPPORTED") }
+    let disposition_raw := mime_header_value(headers,"content-disposition","")
+    let filename_result := mime_filename(disposition_raw)
+    if filename_result["ok"] == false { return mime_error(filename_result["code"]) }
+    let disposition_parts := mime_split_parameters(disposition_raw)
+    if disposition_parts["ok"] == false { return mime_error("MIME_DISPOSITION_MALFORMED") }
+    mut disposition := ""
+    if len(disposition_parts["parts"]) > 0 { disposition = to_lower(disposition_parts["parts"][0]) }
+    let attachment := disposition == "attachment" || filename_result["filename"] != ""
+    let body_hash := mime_file_range_hash(path,body_start,end)
+    if body_hash["ok"] == false { return mime_error(body_hash["code"]) }
+
+    if starts_with(media_type,"multipart/") {
+        let boundary_result := mime_parameter(content_type_raw,"boundary")
+        if boundary_result["ok"] == false || boundary_result["found"] == false || boundary_result["value"] == "" || smtp_byte_length(boundary_result["value"]) > MIME_MAX_BOUNDARY_BYTES { return mime_error("MIME_BOUNDARY_INVALID") }
+        let delimiter := mime_string_bytes("--" + boundary_result["value"])
+        let prefixed := concat(bytes([13,10]),delimiter)
+        let found := mime_file_find_all(path,body_start,end,prefixed,MIME_MAX_PARTS + 1)
+        if found["ok"] == false { return mime_error(found["code"]) }
+        mut candidates := []
+        if body_size >= len(delimiter) {
+            mut first := null
+            try { first = io_read_at(path,body_start,len(delimiter)) } except error { return mime_error("MIME_FILE_READ_FAILED") }
+            if type(first) == "bytes" && first == delimiter { candidates = push(candidates,{"boundary_start":body_start,"part_end":body_start}) }
+        }
+        for position in found["positions"] { candidates = push(candidates,{"boundary_start":position + 2,"part_end":position}) }
+        mut parts := []
+        mut part_count := 1
+        mut attachment_count := 0
+        mut pending_start := -1
+        mut closed := false
+        for candidate in candidates {
+            let kind := mime_file_boundary_kind(path,candidate["boundary_start"],end,len(delimiter))
+            if kind["ok"] {
+                if pending_start >= 0 {
+                    let child := mime_entity_file(path,pending_start,candidate["part_end"],depth + 1)
+                    if child["ok"] == false { return child }
+                    part_count += child["part_count"]
+                    attachment_count += child["attachment_count"]
+                    if part_count > MIME_MAX_PARTS { return mime_error("MIME_PART_COUNT_EXCEEDED") }
+                    if attachment_count > MIME_MAX_ATTACHMENTS { return mime_error("MIME_ATTACHMENT_COUNT_EXCEEDED") }
+                    parts = push(parts,child)
+                }
+                if kind["closing"] { closed = true; pending_start = -1 }
+                else { pending_start = kind["content_start"] }
+            }
+        }
+        if closed == false || len(parts) == 0 { return mime_error("MIME_MULTIPART_TERMINATOR_REQUIRED") }
+        return {"ok":true,"code":"MIME_MULTIPART_PARSED","schema":"dev.kujolang.email.mime.v1","media_type":media_type,"disposition":disposition,"filename":filename_result["filename"],"transfer_encoding":transfer_encoding,"headers":headers,"header_start":start,"body_start":body_start,"entity_end":end,"body_size":body_size,"body_sha256":body_hash["sha256"],"parts":parts,"part_count":part_count,"attachment_count":attachment_count,"depth":depth,"body_included":false,"source":"file_range"}
+    }
+    if transfer_encoding == "7bit" {
+        let ascii := mime_file_range_is_ascii(path,body_start,end)
+        if ascii["ok"] == false { return mime_error(ascii["code"]) }
+        if ascii["ascii"] == false { return mime_error("MIME_7BIT_OCTET_INVALID") }
+    }
+    mut attachment_count := 0
+    if attachment { attachment_count = 1 }
+    return {"ok":true,"code":"MIME_LEAF_PARSED","schema":"dev.kujolang.email.mime.v1","media_type":media_type,"disposition":disposition,"filename":filename_result["filename"],"transfer_encoding":transfer_encoding,"headers":headers,"header_start":start,"body_start":body_start,"entity_end":end,"body_size":body_size,"body_sha256":body_hash["sha256"],"parts":[],"part_count":1,"attachment_count":attachment_count,"depth":depth,"body_included":false,"source":"file_range"}
+}
+
 func mime_entity(raw, depth) {
     if depth > MIME_MAX_NESTING { return mime_error("MIME_NESTING_EXCEEDED") }
     if smtp_byte_length(raw) > MIME_MAX_MESSAGE_BYTES { return mime_error("MIME_ENTITY_TOO_LARGE") }
@@ -249,4 +415,16 @@ export func mime_parse_message(raw) {
         "part_count":parsed["part_count"],"attachment_count":parsed["attachment_count"],
         "body_sha256":parsed["body_sha256"],"body_size":parsed["body_size"],"body_included":false
     }
+}
+
+export func mime_parse_file(path, expected_size, expected_sha256) {
+    mut metadata := null
+    try { metadata = io_file_metadata(path) } except error { return mime_error("MIME_FILE_METADATA_FAILED") }
+    if type(metadata) != "dict" || get(metadata,"is_file",false) == false || get(metadata,"size",-1) != expected_size || expected_size < 0 || expected_size > MIME_MAX_MESSAGE_BYTES { return mime_error("MIME_FILE_SIZE_MISMATCH") }
+    mut actual_sha256 := ""
+    try { actual_sha256 = sha256_file(path) } except error { return mime_error("MIME_FILE_HASH_FAILED") }
+    if actual_sha256 != expected_sha256 { return mime_error("MIME_FILE_HASH_MISMATCH") }
+    let parsed := mime_entity_file(path,0,expected_size,0)
+    if parsed["ok"] == false { return parsed }
+    return {"ok":true,"code":"MIME_MESSAGE_PARSED","schema":"dev.kujolang.email.mime.v1","message_size":expected_size,"message_sha256":actual_sha256,"media_type":parsed["media_type"],"headers":parsed["headers"],"parts":parsed["parts"],"part_count":parsed["part_count"],"attachment_count":parsed["attachment_count"],"body_sha256":parsed["body_sha256"],"body_size":parsed["body_size"],"body_start":parsed["body_start"],"entity_end":parsed["entity_end"],"body_included":false,"source":"file_range"}
 }

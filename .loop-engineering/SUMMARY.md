@@ -2,21 +2,21 @@
 
 ## Verdict
 
-partial
+failed
 
 ## Completed
 
-- configured loop run completed through iteration 1
+- configured loop run completed through iteration 2
 
 ## Verification
 
-- passed: kujo_check, streamed_smtp_data, spool_crash_recovery, spec_validate, preserved_evidence, packwrite_validate, diff_check
+- passed: kujo_check, streamed_smtp_data, streamed_mime_ranges, spool_crash_recovery, spec_validate, packwrite_validate, diff_check
 - blocked: none
-- failed: none
+- failed: preserved_evidence
 
 ## Commits
 
-- Loop engineering: Implement and evidence bounded receive-time SMTP DATA streaming through a Kujo retained private spool plus deterministic plan/apply crash-spool quarantine.
+- Loop engineering: Implement and evidence raw-octet-safe SMTP framing plus bounded post-receive file-range MIME parsing without whole-message reads.
 
 ## Remaining
 
@@ -33,4 +33,4 @@ partial
 
 ## Next Start
 
-- remaining checklist items require another iteration or external action
+- required gate failed

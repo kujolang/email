@@ -1,4 +1,4 @@
-objective: "Implement and evidence bounded receive-time SMTP DATA streaming through a Kujo retained private spool plus deterministic plan/apply crash-spool quarantine."
+objective: "Implement and evidence raw-octet-safe SMTP framing plus bounded post-receive file-range MIME parsing without whole-message reads."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -18,19 +18,23 @@ blocked_actions:
 
 eval_gates:
   - id: kujo_check
-    command: "make check KUJO=../kujo/target/release/kujo"
+    command: "make check KUJO=../kujo/target/debug/kujo"
     required: true
 
   - id: streamed_smtp_data
-    command: "KUJO_BIN=../kujo/target/release/kujo bash tests/smtp_streaming_data.sh"
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_streaming_data.sh"
+    required: true
+
+  - id: streamed_mime_ranges
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/mime_streaming_file.sh"
     required: true
 
   - id: spool_crash_recovery
-    command: "KUJO_BIN=../kujo/target/release/kujo bash tests/smtp_spool_recovery.sh"
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_spool_recovery.sh"
     required: true
 
   - id: spec_validate
-    command: "KUJO_BIN=../kujo/target/release/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json"
+    command: "KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json"
     required: true
 
   - id: preserved_evidence

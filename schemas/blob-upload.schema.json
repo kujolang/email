@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/blob-upload-v1.json",
+  "title": "Kujo Email bounded streaming blob upload response",
+  "type": "object",
+  "required": ["code", "upload_id", "state", "expires_epoch", "size", "sha256", "idempotent_replay", "evidence_ref", "content_included"],
+  "properties": {
+    "code": {"const": "EMAIL_BLOB_UPLOADED"},
+    "upload_id": {"type": "string", "pattern": "^em_upload_[a-f0-9]{24}$"},
+    "state": {"enum": ["AVAILABLE", "CONSUMED", "EXPIRED"]},
+    "expires_epoch": {"type": "integer", "minimum": 1},
+    "size": {"type": "integer", "minimum": 1, "maximum": 20971520},
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "idempotent_replay": {"type": "boolean"},
+    "evidence_ref": {"type": "string", "pattern": "^evidence:blob:em_upload_[a-f0-9]{24}$"},
+    "content_included": {"const": false}
+  },
+  "additionalProperties": false
+}

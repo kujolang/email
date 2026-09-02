@@ -1,9 +1,13 @@
 """Typed zero-dependency client for the Kujo Email v1 HTTP contract."""
 
 from dataclasses import dataclass
+import http.client
 import json
-from typing import Any, Callable, Dict, List, Optional
+import os
+import stat
+from typing import Any, BinaryIO, Callable, Dict, List, Optional
 from urllib import request, error
+from urllib.parse import urlsplit
 
 
 class KujoEmailError(RuntimeError):
@@ -66,16 +70,18 @@ class Message:
 
 
 Transport = Callable[[str, str, Dict[str, str], bytes], tuple[int, bytes]]
+FileTransport = Callable[[str, str, Dict[str, str], BinaryIO, int], tuple[int, bytes]]
 
 
 class Client:
-    def __init__(self, base_url: str, credential: str, transport: Optional[Transport] = None):
+    def __init__(self, base_url: str, credential: str, transport: Optional[Transport] = None, file_transport: Optional[FileTransport] = None):
         base = base_url.rstrip("/")
         if not (base.startswith("https://") or base.startswith("http://127.0.0.1:") or base.startswith("http://localhost:")) or not credential:
             raise KujoEmailError("EMAIL_SDK_CLIENT_INVALID")
         self._base_url = base
         self._credential = credential
         self._transport = transport or self._urllib_transport
+        self._file_transport = file_transport or self._http_file_transport
 
     @staticmethod
     def _urllib_transport(url: str, method: str, headers: Dict[str, str], body: bytes) -> tuple[int, bytes]:
@@ -86,6 +92,40 @@ class Client:
         except error.HTTPError as exc:
             return exc.code, exc.read(8 * 1024 * 1024 + 1)
 
+    @staticmethod
+    def _http_file_transport(url: str, method: str, headers: Dict[str, str], body: BinaryIO, size: int) -> tuple[int, bytes]:
+        parsed = urlsplit(url)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password or parsed.fragment:
+            raise KujoEmailError("EMAIL_SDK_UPLOAD_URL_INVALID")
+        connection_type = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
+        connection = connection_type(parsed.hostname, parsed.port, timeout=30)
+        path = parsed.path or "/"
+        if parsed.query:
+            path += "?" + parsed.query
+        try:
+            connection.request(method, path, body=body, headers={**headers, "Content-Length": str(size)})
+            response = connection.getresponse()
+            return response.status, response.read(8 * 1024 * 1024 + 1)
+        except (OSError, http.client.HTTPException) as exc:
+            raise KujoEmailError("EMAIL_SDK_TRANSPORT_ERROR") from exc
+        finally:
+            connection.close()
+
+    @staticmethod
+    def _decode_response(status: int, response_body: bytes) -> Dict[str, Any]:
+        if len(response_body) > 8 * 1024 * 1024:
+            raise KujoEmailError("EMAIL_SDK_RESPONSE_TOO_LARGE", status)
+        try:
+            payload = json.loads(response_body)
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise KujoEmailError("EMAIL_SDK_RESPONSE_INVALID", status) from exc
+        if not isinstance(payload, dict) or payload.get("schema") != "dev.kujolang.email.api.v1":
+            raise KujoEmailError("EMAIL_SDK_RESPONSE_SCHEMA_INVALID", status, payload if isinstance(payload, dict) else None)
+        if status < 200 or status >= 300 or not payload.get("ok"):
+            code = payload.get("data", {}).get("result", {}).get("code", "EMAIL_SDK_REQUEST_FAILED")
+            raise KujoEmailError(code, status, payload)
+        return payload
+
     def _call(self, path: str, method: str, body: Optional[Dict[str, Any]] = None, headers: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
         request_headers = {"Authorization": f"Bearer {self._credential}", **(headers or {})}
         raw = b""
@@ -93,18 +133,40 @@ class Client:
             request_headers["Content-Type"] = "application/json"
             raw = json.dumps(body, separators=(",", ":"), sort_keys=True).encode("utf-8")
         status, response_body = self._transport(self._base_url + path, method, request_headers, raw)
-        if len(response_body) > 8 * 1024 * 1024:
-            raise KujoEmailError("EMAIL_SDK_RESPONSE_TOO_LARGE", status)
+        return self._decode_response(status, response_body)
+
+    def upload_blob(self, input_path: str, filename: str, content_type: str, idempotency_key: str) -> Dict[str, Any]:
+        if not filename or len(filename) > 255 or any(character in filename for character in ("/", "\\", "\r", "\n")):
+            raise KujoEmailError("EMAIL_SDK_BLOB_FILENAME_INVALID")
+        if not content_type or "/" not in content_type or "\r" in content_type or "\n" in content_type:
+            raise KujoEmailError("EMAIL_SDK_BLOB_CONTENT_TYPE_INVALID")
+        if not idempotency_key or len(idempotency_key) > 200 or "\r" in idempotency_key or "\n" in idempotency_key:
+            raise KujoEmailError("EMAIL_SDK_IDEMPOTENCY_KEY_INVALID")
+        flags = os.O_RDONLY
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
         try:
-            payload = json.loads(response_body)
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise KujoEmailError("EMAIL_SDK_RESPONSE_INVALID", status) from exc
-        if payload.get("schema") != "dev.kujolang.email.api.v1":
-            raise KujoEmailError("EMAIL_SDK_RESPONSE_SCHEMA_INVALID", status, payload)
-        if status < 200 or status >= 300 or not payload.get("ok"):
-            code = payload.get("data", {}).get("result", {}).get("code", "EMAIL_SDK_REQUEST_FAILED")
-            raise KujoEmailError(code, status, payload)
-        return payload
+            descriptor = os.open(input_path, flags)
+        except (OSError, TypeError, ValueError) as exc:
+            raise KujoEmailError("EMAIL_SDK_BLOB_FILE_INVALID") from exc
+        try:
+            metadata = os.fstat(descriptor)
+            if not stat.S_ISREG(metadata.st_mode):
+                raise KujoEmailError("EMAIL_SDK_BLOB_FILE_INVALID")
+            if metadata.st_size < 1 or metadata.st_size > 20 * 1024 * 1024:
+                raise KujoEmailError("EMAIL_SDK_BLOB_SIZE_INVALID")
+            headers = {
+                "Authorization": f"Bearer {self._credential}",
+                "Content-Type": content_type,
+                "Content-Length": str(metadata.st_size),
+                "X-Kujo-Filename": filename,
+                "Idempotency-Key": idempotency_key,
+            }
+            with os.fdopen(descriptor, "rb", closefd=False) as body:
+                status, response_body = self._file_transport(self._base_url + "/v1/blobs", "PUT", headers, body, metadata.st_size)
+            return self._decode_response(status, response_body)
+        finally:
+            os.close(descriptor)
 
     def send(self, message: Message, idempotency_key: str) -> Dict[str, Any]:
         if not idempotency_key or len(idempotency_key) > 200 or "\r" in idempotency_key or "\n" in idempotency_key:

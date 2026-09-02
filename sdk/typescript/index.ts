@@ -1,6 +1,24 @@
 export type MessageKind = "transactional" | "critical_transactional" | "notification" | "subscription" | "marketing";
 export type Transport = (url: string, init: RequestInit) => Promise<{status: number; text(): Promise<string>}>;
 
+export type InlineAttachment = {
+  filename: string;
+  contentType: string;
+  contentBase64: string;
+  disposition?: "attachment" | "inline";
+  contentId?: string;
+  uploadId?: never;
+};
+
+export type UploadedAttachment = {
+  uploadId: string;
+  disposition?: "attachment" | "inline";
+  contentId?: string;
+  filename?: never;
+  contentType?: never;
+  contentBase64?: never;
+};
+
 export interface MessageInput {
   from: string;
   to: string | string[];
@@ -12,7 +30,7 @@ export interface MessageInput {
   text?: string;
   html?: string;
   headers?: Array<{name: string; value: string}>;
-  attachments?: Array<{filename: string; contentType: string; contentBase64: string; disposition?: "attachment" | "inline"; contentId?: string}>;
+  attachments?: Array<InlineAttachment | UploadedAttachment>;
   tags?: Record<string, string>;
   metadata?: Record<string, string>;
   consentRef?: string;
@@ -62,7 +80,11 @@ export class KujoEmailClient {
     if (message.bcc?.length) body.bcc = message.bcc.map(address => address.trim().toLowerCase());
     if (message.replyTo) body.reply_to = message.replyTo;
     if (message.headers?.length) body.headers = message.headers;
-    if (message.attachments?.length) body.attachments = message.attachments.map(attachment => ({filename: attachment.filename, content_type: attachment.contentType, content_base64: attachment.contentBase64, ...(attachment.disposition ? {disposition: attachment.disposition} : {}), ...(attachment.contentId ? {content_id: attachment.contentId} : {})}));
+    if (message.attachments?.length) body.attachments = message.attachments.map(attachment => (
+      "uploadId" in attachment
+        ? {upload_id: attachment.uploadId, ...(attachment.disposition ? {disposition: attachment.disposition} : {}), ...(attachment.contentId ? {content_id: attachment.contentId} : {})}
+        : {filename: attachment.filename, content_type: attachment.contentType, content_base64: attachment.contentBase64, ...(attachment.disposition ? {disposition: attachment.disposition} : {}), ...(attachment.contentId ? {content_id: attachment.contentId} : {})}
+    ));
     if (message.tags) body.tags = message.tags;
     if (message.metadata) body.metadata = message.metadata;
     if (message.consentRef) body.consent_ref = message.consentRef;
@@ -70,6 +92,23 @@ export class KujoEmailClient {
     if (message.route) body.route = message.route;
     if (message.ipPool) body.ip_pool = message.ipPool;
     return this.call("/v1/messages", {method: "POST", headers: {Authorization: `Bearer ${this.credential}`, "Content-Type": "application/json", "Idempotency-Key": idempotencyKey}, body: JSON.stringify(body)});
+  }
+
+  async uploadBlob(blob: Blob, filename: string, contentType: string, idempotencyKey: string): Promise<Record<string, unknown>> {
+    if (blob == null || typeof blob.size !== "number" || typeof blob.stream !== "function" || !Number.isSafeInteger(blob.size) || blob.size < 1 || blob.size > 20 * 1024 * 1024) throw new KujoEmailError("EMAIL_SDK_BLOB_SIZE_INVALID");
+    if (!filename || filename.length > 255 || /[\\/\r\n]/.test(filename)) throw new KujoEmailError("EMAIL_SDK_BLOB_FILENAME_INVALID");
+    if (!contentType || !contentType.includes("/") || /[\r\n]/.test(contentType)) throw new KujoEmailError("EMAIL_SDK_BLOB_CONTENT_TYPE_INVALID");
+    if (!idempotencyKey || idempotencyKey.length > 200 || /[\r\n]/.test(idempotencyKey)) throw new KujoEmailError("EMAIL_SDK_IDEMPOTENCY_KEY_INVALID");
+    return this.call("/v1/blobs", {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${this.credential}`,
+        "Content-Type": contentType,
+        "X-Kujo-Filename": filename,
+        "Idempotency-Key": idempotencyKey,
+      },
+      body: blob,
+    });
   }
 
   async trace(messageId: string): Promise<Record<string, unknown>> {

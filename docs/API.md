@@ -20,6 +20,7 @@ valid credential without the required scope returns `403`.
 | Method and path | Scope | Contract |
 |---|---|---|
 | `GET /health` | none | Local process health only; not production readiness. |
+| `PUT /v1/blobs` | `email:blob:write` | Preflight-authorized, idempotent raw attachment upload streamed into private storage. Requires `Idempotency-Key`, `X-Kujo-Filename`, `Content-Type`, and a 1..20 MiB body. |
 | `POST /v1/messages` | `email:send:transactional` or `email:send:marketing`; optional overrides require their own scopes | Idempotent, suppression-first bounded multi-recipient submission. Requires `Idempotency-Key`. |
 | `GET /v1/messages/{message_id}/trace` | `email:message:read-own` | Tenant-bound body-free lifecycle trace. |
 | `POST /v1/suppressions/check` | `email:suppression:check` | Deterministic suppression decision. |
@@ -44,12 +45,30 @@ original submission. Reusing the key with a different request returns `409`
 and `EMAIL_IDEMPOTENCY_CONFLICT` without changing blobs, messages, or queues.
 
 Bodies and decoded attachments are stored once as private content-addressed blobs.
+An attachment is exactly one of an inline `filename`/`content_type`/
+`content_base64` object or an `upload_id` returned by `PUT /v1/blobs`.
+Uploaded blobs are tenant-bound, expire after one hour while available, and can
+be consumed only by one stable parent submission. An exact replay of that
+submission may reuse the consumed identity; a different submission cannot.
 Delivery builds deterministic multipart MIME through bounded file-range streaming,
 signs the exact streamed body, writes a mode-0600 SMTP artifact, and streams that
 artifact over TCP/TLS. SMTP acceptance means remote acceptance, not inbox placement.
-The current loopback HTTP listener still imposes an 8 MiB complete-request limit;
-larger submissions require a future streaming upload surface and are rejected before
-application parsing.
+JSON requests retain the 8 MiB complete-request limit. Larger attachments use
+`PUT /v1/blobs`, whose authorization callback runs before body intake and whose
+fixed 64 KiB stream buffer never places the complete body in Kujo or agent
+context. Declared or actual overflow returns `413`; interrupted private spools
+are collected only through the age-gated exact-plan artifact lifecycle.
+
+## Blob upload
+
+`PUT /v1/blobs` accepts a raw request body, not JSON. The credential must have
+`email:blob:write`. Filename, media type, idempotency key, declared size, and
+credential are validated before a spool file is created. Success conforms to
+`schemas/blob-upload.schema.json` and returns a body-free SHA-256/size receipt
+plus an opaque `em_upload_…` identifier. An exact replay returns `200`; a new
+upload returns `201`; changing content or metadata under the same idempotency
+key returns `409`. Publication is atomic and no-replace, with directory and
+inode verification before the database row becomes available.
 
 ## Feedback request
 

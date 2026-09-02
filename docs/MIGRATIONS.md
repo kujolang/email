@@ -59,6 +59,14 @@ outbound content after its retention window. Receipt state makes a process stop
 between unlink and metadata update restartable without losing hashes, queue
 history, events or trace evidence.
 
+Migration 30, `bounded-streaming-http-blob-uploads`, adds tenant- and
+idempotency-bound uploaded blob metadata, exact size/hash, private path,
+availability/consumption state, stable submission binding and expiry. It does
+not rewrite existing inline attachment blobs. HTTP upload spools are private
+filesystem artifacts rather than database rows until atomic no-replace
+publication succeeds; aged interruption residue is handled by the existing
+exact-plan lifecycle collector.
+
 Migration 9, `normalized-feedback-ingestion`, adds immutable normalized Bounce and Complaint rows. Complaint rows retain the recipient hash rather than a plaintext address; suppression resolves the address only through the tenant-bound original message.
 
 Before schema v1 is declared stable, replace the remaining opportunistic `CREATE TABLE IF NOT EXISTS` bootstrap with a fully ordered migration runner. Interrupted-migration tests must preserve queued messages, suppressions and reputation. Rolling upgrades require mixed-version read compatibility and node drain semantics. These gates are incomplete.

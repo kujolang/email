@@ -1,11 +1,17 @@
-from sdk.kujo.email import email_message, email_client, email_send, email_trace
+from sdk.kujo.email import email_message, email_message_full, email_client, email_send, email_trace, email_blob_upload
 
 let client := email_client(env_or("KUJO_EMAIL_SDK_BASE_URL",""),env_or("KUJO_EMAIL_SDK_CREDENTIAL",""))
 assert(client["ok"], "live fixture client ready")
+let uploaded := email_blob_upload(client,env_or("KUJO_EMAIL_SDK_UPLOAD_PATH",""),"sdk-upload.bin","application/octet-stream","sdk-live-upload-1")
+assert(uploaded["ok"] && uploaded["status"] == 201, "VM SDK streamed blob accepted")
+let upload_id := uploaded["response"]["data"]["result"]["upload_id"]
+let upload_message := email_message_full({"kind":"transactional","from":"billing@example.com","to":["upload@example.net"],"subject":"SDK upload","text":"Attached","attachments":[{"upload_id":upload_id}]})
+let upload_sent := email_send(client,upload_message,"sdk-live-upload-message-1")
+assert(upload_sent["ok"] && upload_sent["status"] == 202, "VM SDK upload reference consumed")
 let message := email_message("billing@example.com","customer@example.net","transactional","SDK receipt","Thanks","")
 let sent := email_send(client,message,"sdk-live-1")
 assert(sent["ok"] && sent["status"] == 202, "VM SDK submission accepted")
 let message_id := sent["response"]["data"]["result"]["message_id"]
 let traced := email_trace(client,message_id)
 assert(traced["ok"] && traced["response"]["data"]["result"]["body_included"] == false, "VM SDK trace body-free")
-print("Kujo SDK live VM tests: 6 passed")
+print("Kujo SDK live VM tests: 10 passed")

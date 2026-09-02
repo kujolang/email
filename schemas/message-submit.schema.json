@@ -32,14 +32,18 @@
       "maxItems": 20,
       "items": {
         "type": "object",
-        "required": ["filename", "content_type", "content_base64"],
         "properties": {
           "filename": {"type": "string", "minLength": 1, "maxLength": 255},
           "content_type": {"type": "string", "minLength": 3, "maxLength": 127},
           "content_base64": {"type": "string", "minLength": 1, "maxLength": 27962028, "contentEncoding": "base64"},
+          "upload_id": {"type": "string", "pattern": "^em_upload_[a-f0-9]{24}$"},
           "disposition": {"enum": ["attachment", "inline"]},
           "content_id": {"type": "string", "maxLength": 255}
         },
+        "oneOf": [
+          {"required": ["filename", "content_type", "content_base64"], "not": {"required": ["upload_id"]}},
+          {"required": ["upload_id"], "not": {"anyOf": [{"required": ["filename"]}, {"required": ["content_type"]}, {"required": ["content_base64"]}]}}
+        ],
         "additionalProperties": false
       }
     },

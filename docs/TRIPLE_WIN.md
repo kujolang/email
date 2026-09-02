@@ -10,3 +10,4 @@
 | Tenant-scoped IP pools | Separates critical and bulk reputation | Deterministic plan/apply and policy matching | Limits reputation spillover across traffic classes |
 | DNS plan-only default | Review before mutation | Structured action classes | Fewer auth/routing outages |
 | Body-free trace | Useful lifecycle without content spill | Compact evidence refs | Better recipient privacy |
+| Bounded streaming attachment upload | Large attachments avoid base64 and whole-body memory pressure | Versioned upload references, preflight authorization and deterministic receipts | Tenant isolation and suppression-first submission remain intact before delivery work begins |

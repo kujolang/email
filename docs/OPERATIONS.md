@@ -100,7 +100,8 @@ than 10,000 directory entries blocks the whole operation.
 
 Collect retained outbound content only through an exact plan/apply boundary.
 Terminal message blobs, generated MIME bodies and immutable SMTP wire files
-default to 30 days; unreferenced crash artifacts default to a one-day grace.
+default to 30 days; expired available uploads use the same terminal window and
+unreferenced crash artifacts, including HTTP upload spools, default to a one-day grace.
 Active queue content is never eligible. Apply requires the exact plan hash,
 revalidates mode, size and SHA-256 immediately before deletion, and preserves
 body-free hashes, events and trace facts.
@@ -112,7 +113,7 @@ plan_hash="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["pl
   --plan-hash "${plan_hash}" --apply
 ```
 
-The command scans only four mode-0700 state directories and accepts only the
+The command scans only five mode-0700 state directories and accepts only the
 expected mode-0600 file suffix for each artifact class. Symlinks, unexpected
 names, modes, sizes, reference conflicts or more than 10,000 entries per
 directory fail closed. Each run selects at most `--max-delete` files (100 by
@@ -165,6 +166,15 @@ receipt identifier and expiry, never the challenge nonce, signature, or key.
 DKIM rotation is `key rotate` -> publish returned TXT plan -> `key verify` -> `key activate` -> grace window -> `key retire --audit-reason ...`. Never remove the old DNS selector before the grace key is explicitly retired. `--fixture-record` is rejected unless `KUJO_EMAIL_ALLOW_DNS_FIXTURE=1`; never set that variable in production.
 
 Credential creation is plan-only until `--apply`; choose a private output path outside version control and ingest the one-time value into a secret manager. Revoke credentials with an audit reason. The built-in HTTP server refuses non-loopback hosts and cleartext Internet exposure. A production deployment must add a separately verified TLS reverse proxy, request/concurrency controls and trusted proxy policy; those gates are not yet complete.
+
+Large attachments use `PUT /v1/blobs` through one of the maintained SDKs. Give
+application credentials `email:blob:write` separately from send scopes. The
+SDK must stream a regular 1..20 MiB file/Blob with a stable idempotency key,
+then place only the returned `upload_id` in the message attachment. Available
+uploads expire after one hour and are consumed by one stable submission;
+reusing the same upload for a different submission fails closed. Never Base64
+large attachments into the JSON request and never delete files directly from
+`http-upload-spool`; use `artifact collect` after the configured grace.
 
 Webhook creation is also plan/apply and writes its signing secret to a private file:
 

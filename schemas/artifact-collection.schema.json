@@ -37,7 +37,7 @@
       "required": ["artifact_id", "artifact_type", "owner_id", "action", "reason_code", "size", "sha256", "path_included"],
       "properties": {
         "artifact_id": {"type": "string", "minLength": 1, "maxLength": 128},
-        "artifact_type": {"enum": ["MESSAGE_BLOB", "MIME_BODY", "MIME_SOURCE", "SMTP_WIRE"]},
+        "artifact_type": {"enum": ["MESSAGE_BLOB", "MIME_BODY", "MIME_SOURCE", "SMTP_WIRE", "HTTP_UPLOAD_SPOOL"]},
         "owner_id": {"type": "string", "maxLength": 128},
         "action": {"enum": ["DELETE", "RECONCILE", "BLOCKED"]},
         "reason_code": {"type": "string", "minLength": 1, "maxLength": 128},
@@ -54,7 +54,7 @@
         "artifact_id": {"type": "string", "minLength": 1, "maxLength": 128},
         "state": {"const": "DELETED"},
         "code": {"enum": ["EMAIL_ARTIFACT_COLLECTED", "EMAIL_ARTIFACT_ALREADY_COLLECTED"]},
-        "size": {"type": "integer", "minimum": 1, "maximum": 26214400},
+        "size": {"type": "integer", "minimum": 0, "maximum": 26214400},
         "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
         "evidence_ref": {"type": "string", "pattern": "^evidence:artifact-collection:"},
         "path_included": {"const": false}

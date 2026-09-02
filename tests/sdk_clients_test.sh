@@ -25,7 +25,7 @@ node "${fixture_dir}/typescript/tests/sdk_typescript_test.js"
 
 "${repo_dir}/bin/kujo-email" init example.com >/dev/null
 credential_out="$("${repo_dir}/bin/kujo-email" credential create --name sdk-live \
-  --scopes email:send:transactional,email:message:read-own \
+  --scopes email:send:transactional,email:message:read-own,email:blob:write \
   --secret-output-file "${fixture_dir}/sdk.secret" --apply)"
 rg -q '"secret_material_included": false' <<<"${credential_out}"
 credential="$(<"${fixture_dir}/sdk.secret")"
@@ -41,7 +41,10 @@ for _ in $(seq 1 200); do
   if ! kill -0 "${server_pid}" 2>/dev/null; then sed -n '1,120p' "${fixture_dir}/server.log"; exit 1; fi
   sleep 0.05
 done
+printf 'sdk-streamed-upload' >"${fixture_dir}/sdk-upload.bin"
+chmod 600 "${fixture_dir}/sdk-upload.bin"
 KUJO_EMAIL_SDK_BASE_URL="http://127.0.0.1:${port}" KUJO_EMAIL_SDK_CREDENTIAL="${credential}" \
+  KUJO_EMAIL_SDK_UPLOAD_PATH="${fixture_dir}/sdk-upload.bin" \
   "${KUJO_BIN}" run "${repo_dir}/tests/sdk_kujo_live.kujo"
 
 kill "${server_pid}"
@@ -49,4 +52,4 @@ wait "${server_pid}" 2>/dev/null || true
 server_pid=""
 if rg -q "${credential}" "${fixture_dir}/server.log"; then exit 1; fi
 
-echo "SDK client contract tests: 49 passed"
+echo "SDK client contract tests: 73 passed"

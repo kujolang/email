@@ -1,4 +1,4 @@
-from src.message import message_normalize, message_idempotency_hash
+from src.message import message_normalize, message_idempotency_hash, message_resolve_uploads
 
 let complete := message_normalize({
     "kind":"marketing","from":"Sender@Example.com","to":["a@example.net","a@example.net"],
@@ -30,4 +30,12 @@ assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b
 assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"x","text":"x","attachments":[{"filename":"x.txt","content_type":"text/plain","content_base64":"%%%"}]})["code"] == "EMAIL_MESSAGE_ATTACHMENT_BASE64_INVALID","invalid base64 denied")
 assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"x","text":"x","unknown":true})["code"] == "EMAIL_MESSAGE_FIELD_UNKNOWN","unknown fields denied")
 
-print("message contract tests: 16 passed")
+let upload_message := message_normalize({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"x","text":"x","attachments":[{"upload_id":"em_upload_0123456789abcdef01234567"}]})
+assert(upload_message["ok"] && upload_message["message"]["attachments"][0]["source"] == "upload","upload reference normalizes without materializing content")
+let resolved_upload := message_resolve_uploads(upload_message["message"],{"em_upload_0123456789abcdef01234567":{"filename":"large.bin","content_type":"application/octet-stream","path":"private/large.bin","size":9437184,"sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}})
+assert(resolved_upload["ok"] && resolved_upload["message"]["attachments"][0]["decoded_size"] == 9437184 && has_key(resolved_upload["message"]["attachments"][0],"decoded_bytes") == 0,"large upload resolves by file reference without body bytes")
+assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"x","text":"x","attachments":[{"upload_id":"em_upload_0123456789abcdef01234567","content_base64":"eA=="}]})["code"] == "EMAIL_MESSAGE_ATTACHMENT_INVALID","inline and upload sources are mutually exclusive")
+assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"x","text":"x","attachments":[{"upload_id":"em_upload_0123456789abcdef0123456g"}]})["code"] == "EMAIL_MESSAGE_ATTACHMENT_UPLOAD_INVALID","upload identifiers match the canonical schema")
+assert(message_resolve_uploads(upload_message["message"],{})["code"] == "EMAIL_MESSAGE_ATTACHMENT_UPLOAD_UNAVAILABLE","unknown upload reference fails closed")
+
+print("message contract tests: 21 passed")

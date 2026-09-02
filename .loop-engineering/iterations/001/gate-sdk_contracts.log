@@ -1,0 +1,5 @@
+Python SDK tests: 19 passed
+TypeScript SDK tests: 23 passed
+Kujo SDK tests: 21 passed
+Kujo SDK live VM tests: 10 passed
+SDK client contract tests: 73 passed

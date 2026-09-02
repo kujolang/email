@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_check, artifact_lifecycle, core_integration, schema_contracts, spec_validate, packwrite_validate, diff_check
+- passed: kujo_check, artifact_lifecycle, http_blob_upload, sdk_contracts, core_integration, schema_contracts, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Complete and evidence bounded retained outbound artifact lifecycle collection with exact plan/apply, active/shared-content safety, path/content privacy, orphan handling and process-interruption reconciliation.
+- Loop engineering: Complete and evidence preflight-authorized bounded streaming HTTP attachment uploads with tenant isolation, private atomic adoption, SDK parity and process-interruption recovery.
 
 ## Remaining
 

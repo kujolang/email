@@ -6,6 +6,44 @@ servers:
   - url: http://127.0.0.1:8787/v1
     description: local mode only
 paths:
+  /blobs:
+    put:
+      operationId: uploadBlob
+      description: Streams one raw attachment into private temporary storage without buffering or base64 expansion. The returned tenant-bound upload_id expires after one hour and may be consumed by one idempotent message submission.
+      security: [{bearerAuth: []}]
+      x-kujo-required-scope: email:blob:write
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: {type: string, minLength: 1, maxLength: 200}
+        - in: header
+          name: X-Kujo-Filename
+          required: true
+          schema: {type: string, minLength: 1, maxLength: 255}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary, minLength: 1, maxLength: 20971520}
+      responses:
+        "200":
+          description: Idempotent replay of an existing upload
+          content:
+            application/json:
+              schema: {$ref: ../schemas/api-envelope.schema.json}
+        "201":
+          description: Private blob accepted and available for message submission
+          content:
+            application/json:
+              schema: {$ref: ../schemas/api-envelope.schema.json}
+        "401": {description: Missing, invalid, expired, or revoked credential; rejected before body intake}
+        "403": {description: Blob-write scope denied before body intake}
+        "409": {description: Idempotency key reused with different content or metadata}
+        "413": {description: Declared or streamed body exceeds 20 MiB}
+        "415": {description: Missing or invalid media type}
+        "422": {description: Invalid filename, idempotency key, or artifact contract}
+        "503": {description: Private storage or adoption failure}
   /messages:
     post:
       operationId: submitMessage
@@ -40,7 +78,7 @@ paths:
         "401": {description: Missing, invalid, expired, or revoked credential}
         "403": {description: Scope or sending-identity denial}
         "409": {description: Suppressed recipient or idempotency key reused with different normalized content}
-        "413": {description: Request exceeds the runtime body limit}
+        "413": {description: Buffered JSON request exceeds 8 MiB; use PUT /blobs for large attachments}
         "415": {description: Content-Type is not application/json}
         "422": {description: Deterministic validation or policy rejection}
         "503": {description: Fail-closed production dependency or unsubscribe configuration gate}

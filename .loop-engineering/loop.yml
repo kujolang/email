@@ -1,4 +1,4 @@
-objective: "Complete and evidence bounded retained outbound artifact lifecycle collection with exact plan/apply, active/shared-content safety, path/content privacy, orphan handling and process-interruption reconciliation."
+objective: "Complete and evidence preflight-authorized bounded streaming HTTP attachment uploads with tenant isolation, private atomic adoption, SDK parity and process-interruption recovery."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -25,12 +25,20 @@ eval_gates:
     command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/artifact_lifecycle.sh"
     required: true
 
+  - id: http_blob_upload
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/api_integration.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/http_blob_upload_recovery.sh"
+    required: true
+
+  - id: sdk_contracts
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/sdk_clients_test.sh"
+    required: true
+
   - id: core_integration
     command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/integration.sh"
     required: true
 
   - id: schema_contracts
-    command: "python3 -m json.tool schemas/artifact-collection.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
+    command: "python3 -m json.tool schemas/artifact-collection.schema.json >/dev/null && python3 -m json.tool schemas/blob-upload.schema.json >/dev/null && python3 -m json.tool schemas/message-submit.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
     required: true
 
   - id: spec_validate

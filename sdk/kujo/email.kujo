@@ -23,7 +23,9 @@ export func email_message_full(input) {
     if len(message["attachments"]) > 0 {
         mut api_attachments := []
         for attachment in message["attachments"] {
-            mut api_attachment := {"filename":attachment["filename"],"content_type":attachment["content_type"],"content_base64":attachment["content_base64"]}
+            mut api_attachment := {}
+            if get(attachment,"source","inline") == "upload" { api_attachment["upload_id"] := attachment["upload_id"] }
+            else { api_attachment = {"filename":attachment["filename"],"content_type":attachment["content_type"],"content_base64":attachment["content_base64"]} }
             if attachment["disposition"] != "attachment" { api_attachment["disposition"] := attachment["disposition"] }
             if attachment["content_id"] != "" { api_attachment["content_id"] := attachment["content_id"] }
             api_attachments = push(api_attachments,api_attachment)
@@ -80,9 +82,12 @@ func email_sdk_response(result) {
         }
     }
     if request_error != "" { return {"ok":false,"status":0,"code":"EMAIL_SDK_TRANSPORT_ERROR","error":request_error} }
-    let status := response["_status"]
+    mut status := get(response,"_status",null)
+    mut response_body := get(response,"_body",null)
+    if status == null { status = get(response,"status",0) }
+    if response_body == null { response_body = get(response,"body","") }
     mut payload := null
-    try { payload = parse_json(response["_body"]) }
+    try { payload = parse_json(response_body) }
     except error { return {"ok":false,"status":status,"code":"EMAIL_SDK_RESPONSE_INVALID"} }
     if type(payload) != "dict" { return {"ok":false,"status":status,"code":"EMAIL_SDK_RESPONSE_SCHEMA_INVALID"} }
     if contains(keys(payload),"schema") == false || payload["schema"] != "dev.kujolang.email.api.v1" {
@@ -90,6 +95,26 @@ func email_sdk_response(result) {
     }
     let successful := status >= 200 && status < 300 && payload["ok"]
     return {"ok":successful,"status":status,"code":"EMAIL_SDK_RESPONSE","response":payload}
+}
+
+export func email_blob_upload_request(client, input_path, filename, content_type, idempotency_key) {
+    if client["ok"] == false { return client }
+    if type(input_path) != "string" || input_path == "" || type(filename) != "string" || filename == "" || len(filename) > 255 || contains(filename,"/") || contains(filename,"\\") || contains(filename,"\r") || contains(filename,"\n") || type(content_type) != "string" || contains(content_type,"/") == 0 || contains(content_type,"\r") || contains(content_type,"\n") || idempotency_key == "" || len(idempotency_key) > 200 || contains(idempotency_key,"\r") || contains(idempotency_key,"\n") {
+        return {"ok":false,"code":"EMAIL_SDK_BLOB_UPLOAD_INVALID"}
+    }
+    return {"ok":true,"url":client["base_url"] + "/v1/blobs","input_path":input_path,"options":{"method":"PUT","max_response_bytes":1048576,"headers":{"Authorization":"Bearer " + client["credential"],"Content-Type":content_type,"X-Kujo-Filename":filename,"Idempotency-Key":idempotency_key}}}
+}
+
+export func email_blob_upload_with_transport(client, input_path, filename, content_type, idempotency_key, transport) {
+    let request := email_blob_upload_request(client,input_path,filename,content_type,idempotency_key)
+    if request["ok"] == false { return request }
+    mut request_transport := transport
+    if type(request_transport) == "null" { request_transport = func(url,path,options) { return http_upload_file(url,path,options) } }
+    return email_sdk_response(request_transport(request["url"],request["input_path"],request["options"]))
+}
+
+export func email_blob_upload(client, input_path, filename, content_type, idempotency_key) {
+    return email_blob_upload_with_transport(client,input_path,filename,content_type,idempotency_key,null)
 }
 
 export func email_send_request(client, message, idempotency_key) {

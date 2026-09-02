@@ -2,16 +2,17 @@
 
 All CLI output is a `dev.kujolang.email.cli.v1` envelope. HTTP output is a `dev.kujolang.email.api.v1` envelope with a request ID. Success is determined by `ok`, never prose. Readiness uses explicit state and reason code. Trace excludes message bodies.
 
-Scopes are independent: `email:send:transactional`, `email:send:marketing`, `email:message:read-own`, `email:domain:read`, `email:reputation:read`, `email:ip-pool:read`, `email:ip-pool:write`, `email:queue:read`, `email:suppression:check`, `email:suppression:remove`, `email:dns:read`, `email:dns:write`, `email:key:rotate`, `email:doctor:read`, `email:feedback:ingest`, `email:tenant:admin`.
+Scopes are independent: `email:send:transactional`, `email:send:marketing`, `email:blob:write`, `email:message:read-own`, `email:domain:read`, `email:reputation:read`, `email:ip-pool:read`, `email:ip-pool:write`, `email:queue:read`, `email:suppression:check`, `email:suppression:remove`, `email:dns:read`, `email:dns:write`, `email:key:rotate`, `email:doctor:read`, `email:feedback:ingest`, `email:tenant:admin`.
 
-DNS mutation, key rotation, suppression removal, feedback ingestion and tenant administration are blocked by default. HTTP bearer credentials enforce the same canonical scopes and tenant boundary for submission, trace, suppression and bounded feedback ingestion. Feedback callers submit canonical base64 artifact requests for DSN, ARF, TLS-RPT or DMARC; tenant identity comes only from the credential, never request data. Lifecycle commands use plan/apply and audited revocation. Current MCP is a versioned manifest, not a running server. Public HTTPS, provider-specific authentication adapters, broader endpoint coverage and full cross-tenant adversarial tests remain incomplete.
+DNS mutation, key rotation, suppression removal, feedback ingestion and tenant administration are blocked by default. HTTP bearer credentials enforce the same canonical scopes and tenant boundary for submission, blob upload, trace, suppression and bounded feedback ingestion. Blob authorization completes before body intake; ordinary output exposes only upload identity, exact size/hash, state, expiry and evidence reference. Feedback callers submit canonical base64 artifact requests for DSN, ARF, TLS-RPT or DMARC; tenant identity comes only from the credential, never request data. Lifecycle commands use plan/apply and audited revocation. Current MCP is a versioned manifest, not a running server. Public HTTPS, provider-specific authentication adapters, broader endpoint coverage and full cross-tenant adversarial tests remain incomplete.
 
 `server spool-recover --now-epoch <epoch> --min-age-seconds <seconds>` is read-only and returns `schemas/smtp-spool-recovery.schema.json`: a canonical ordered action list, cutoff and plan hash. `--apply` is required to quarantine old unreferenced files. Ordinary plans do not create recovery rows or move files. Apply receipts expose identifiers, size, SHA-256 and evidence references but never message content. `BLOCKED` actions fail the entire plan; agents must not parse filenames or delete spool files directly.
 
 `artifact collect --now-epoch <epoch>` is read-only and returns
 `schemas/artifact-collection.schema.json`. An agent must pass the returned exact
 `--plan-hash` together with `--apply`; changing time or policy invalidates the
-plan. Active content is retained. Terminal blob/MIME/wire and expired orphan
+plan. Active content is retained. Terminal blob/MIME/wire, expired available
+uploads and aged interrupted HTTP upload spools and other expired orphan
 actions are bounded and ordered; symlinks, unsafe files and reference conflicts
 block mutation. Receipts exclude paths and content. `RECONCILE` means a prior
 apply crossed the unlink boundary and needs an explicit metadata-only apply.

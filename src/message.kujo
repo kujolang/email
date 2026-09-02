@@ -82,36 +82,96 @@ func message_content_type_valid(value) {
     return true
 }
 
+func message_upload_id_valid(value) {
+    if type(value) != "string" || len(value) != 34 || starts_with(value,"em_upload_") == false { return false }
+    mut i := 10
+    while i < len(value) {
+        if index_of("0123456789abcdef",substring(value,i,i + 1)) < 0 { return false }
+        i += 1
+    }
+    return true
+}
+
 func message_attachments(input) {
     if type(input) != "array" || len(input) > MESSAGE_MAX_ATTACHMENTS { return message_error("EMAIL_MESSAGE_ATTACHMENTS_INVALID") }
     mut normalized := []
     mut encoded_total := 0
     mut ordinal := 0
     for attachment in input {
-        if type(attachment) != "dict" || has_key(attachment,"filename") == 0 || has_key(attachment,"content_type") == 0 || has_key(attachment,"content_base64") == 0 {
+        if type(attachment) != "dict" {
             return message_error("EMAIL_MESSAGE_ATTACHMENT_INVALID")
         }
-        if message_filename_valid(attachment["filename"]) == false || message_content_type_valid(attachment["content_type"]) == false || type(attachment["content_base64"]) != "string" {
+        let allowed := ["filename","content_type","content_base64","upload_id","disposition","content_id"]
+        for name in keys(attachment) { if contains(allowed,name) == false { return message_error("EMAIL_MESSAGE_ATTACHMENT_FIELD_UNKNOWN") } }
+        let has_inline := has_key(attachment,"content_base64")
+        let has_upload := has_key(attachment,"upload_id")
+        if has_inline == has_upload {
             return message_error("EMAIL_MESSAGE_ATTACHMENT_INVALID")
         }
-        let encoded := attachment["content_base64"]
-        if len(encoded) < 1 || len(encoded) > MESSAGE_MAX_ATTACHMENT_ENCODED_BYTES { return message_error("EMAIL_MESSAGE_ATTACHMENT_LIMIT") }
-        mut decoded := null
-        try { decoded = decode_base64(encoded) }
-        except error { return message_error("EMAIL_MESSAGE_ATTACHMENT_BASE64_INVALID") }
-        if len(decoded) < 1 || len(decoded) > 20971520 { return message_error("EMAIL_MESSAGE_ATTACHMENT_LIMIT") }
-        encoded_total += len(encoded)
-        if encoded_total > MESSAGE_MAX_ATTACHMENT_ENCODED_BYTES { return message_error("EMAIL_MESSAGE_ATTACHMENT_TOTAL_LIMIT") }
         let disposition := get(attachment,"disposition","attachment")
         if disposition != "attachment" && disposition != "inline" { return message_error("EMAIL_MESSAGE_ATTACHMENT_DISPOSITION_INVALID") }
         let content_id := get(attachment,"content_id","")
         if type(content_id) != "string" || len(content_id) > 255 || smtp_header_safe(content_id) == false || (disposition == "inline" && content_id == "") {
             return message_error("EMAIL_MESSAGE_ATTACHMENT_CONTENT_ID_INVALID")
         }
-        normalized = push(normalized,{"ordinal":ordinal,"filename":attachment["filename"],"content_type":to_lower(attachment["content_type"]),"content_base64":encoded,"decoded_bytes":decoded,"decoded_size":len(decoded),"sha256":sha256(decoded),"disposition":disposition,"content_id":content_id})
+        if has_upload {
+            let upload_id := attachment["upload_id"]
+            if message_upload_id_valid(upload_id) == false || has_key(attachment,"filename") || has_key(attachment,"content_type") {
+                return message_error("EMAIL_MESSAGE_ATTACHMENT_UPLOAD_INVALID")
+            }
+            normalized = push(normalized,{"source":"upload","upload_id":upload_id,"ordinal":ordinal,"filename":"","content_type":"","decoded_size":0,"sha256":"","disposition":disposition,"content_id":content_id})
+        } else {
+            if has_key(attachment,"filename") == false || has_key(attachment,"content_type") == false || message_filename_valid(attachment["filename"]) == false || message_content_type_valid(attachment["content_type"]) == false || type(attachment["content_base64"]) != "string" {
+                return message_error("EMAIL_MESSAGE_ATTACHMENT_INVALID")
+            }
+            let encoded := attachment["content_base64"]
+            if len(encoded) < 1 || len(encoded) > MESSAGE_MAX_ATTACHMENT_ENCODED_BYTES { return message_error("EMAIL_MESSAGE_ATTACHMENT_LIMIT") }
+            mut decoded := null
+            try { decoded = decode_base64(encoded) }
+            except error { return message_error("EMAIL_MESSAGE_ATTACHMENT_BASE64_INVALID") }
+            if len(decoded) < 1 || len(decoded) > 20971520 { return message_error("EMAIL_MESSAGE_ATTACHMENT_LIMIT") }
+            encoded_total += len(encoded)
+            if encoded_total > MESSAGE_MAX_ATTACHMENT_ENCODED_BYTES { return message_error("EMAIL_MESSAGE_ATTACHMENT_TOTAL_LIMIT") }
+            normalized = push(normalized,{"source":"inline","upload_id":"","ordinal":ordinal,"filename":attachment["filename"],"content_type":to_lower(attachment["content_type"]),"content_base64":encoded,"decoded_bytes":decoded,"decoded_size":len(decoded),"sha256":sha256(decoded),"disposition":disposition,"content_id":content_id})
+        }
         ordinal += 1
     }
     return {"ok":true,"code":"EMAIL_MESSAGE_ATTACHMENTS_VALID","attachments":normalized,"encoded_total":encoded_total}
+}
+
+export func message_resolve_uploads(message, uploads) {
+    if type(message) != "dict" || type(uploads) != "dict" { return message_error("EMAIL_MESSAGE_UPLOAD_RESOLUTION_INVALID") }
+    mut resolved := []
+    mut seen := {}
+    for attachment in message["attachments"] {
+        if get(attachment,"source","inline") != "upload" {
+            resolved = push(resolved,attachment)
+        } else {
+            let upload_id := attachment["upload_id"]
+            if has_key(seen,upload_id) || has_key(uploads,upload_id) == 0 { return message_error("EMAIL_MESSAGE_ATTACHMENT_UPLOAD_UNAVAILABLE") }
+            seen[upload_id] := true
+            let upload := uploads[upload_id]
+            if type(upload) != "dict" || message_filename_valid(get(upload,"filename","")) == false || message_content_type_valid(get(upload,"content_type","")) == false || type(get(upload,"path",null)) != "string" || type(get(upload,"size",null)) != "int" || upload["size"] < 1 || upload["size"] > 20971520 || type(get(upload,"sha256",null)) != "string" || len(upload["sha256"]) != 64 {
+                return message_error("EMAIL_MESSAGE_ATTACHMENT_UPLOAD_INVALID")
+            }
+            resolved = push(resolved,{"source":"upload","upload_id":upload_id,"ordinal":attachment["ordinal"],"filename":upload["filename"],"content_type":to_lower(upload["content_type"]),"path":upload["path"],"decoded_size":upload["size"],"sha256":upload["sha256"],"disposition":attachment["disposition"],"content_id":attachment["content_id"]})
+        }
+    }
+    mut estimated_wire_bytes := 8192
+    let text_bytes := smtp_byte_length(message["text"])
+    let html_bytes := smtp_byte_length(message["html"])
+    if text_bytes > 0 { estimated_wire_bytes += ((text_bytes + 2) / 3) * 4 + ((text_bytes + 56) / 57) * 2 + 1024 }
+    if html_bytes > 0 { estimated_wire_bytes += ((html_bytes + 2) / 3) * 4 + ((html_bytes + 56) / 57) * 2 + 1024 }
+    for attachment in resolved {
+        let attachment_bytes := attachment["decoded_size"]
+        estimated_wire_bytes += ((attachment_bytes + 2) / 3) * 4 + ((attachment_bytes + 56) / 57) * 2 + 2048
+    }
+    if estimated_wire_bytes > MESSAGE_MAX_WIRE_BYTES { return message_error("EMAIL_MESSAGE_WIRE_LIMIT") }
+    mut next := message
+    next["attachments"] := resolved
+    next["attachment_count"] := len(resolved)
+    next["estimated_wire_bytes"] := estimated_wire_bytes
+    return {"ok":true,"code":"EMAIL_MESSAGE_UPLOADS_RESOLVED","schema":"dev.kujolang.email.message.v1","message":next,"upload_ids":sort(keys(seen))}
 }
 
 export func message_idempotency_hash(message) {

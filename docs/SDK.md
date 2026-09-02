@@ -5,19 +5,21 @@ Kujo Email ships maintained zero-dependency clients for Kujo, Python and TypeScr
 ## Kujo
 
 ```kujo
-from sdk.kujo.email import email_message_full, email_client, email_send, email_trace
+from sdk.kujo.email import email_message_full, email_client, email_blob_upload, email_send, email_trace
 
 let client := email_client("https://email.example.com",env("KUJO_EMAIL_CREDENTIAL"))
+let uploaded := email_blob_upload(client,"receipt.pdf","receipt.pdf","application/pdf","order-123-file")
 let message := email_message_full({
     "from":"billing@example.com","to":["customer@example.net"],
     "kind":"transactional","subject":"Receipt","text":"Thanks for your order",
-    "html":"<p>Thanks for your order</p>"
+    "html":"<p>Thanks for your order</p>",
+    "attachments":[{"upload_id":uploaded["response"]["data"]["result"]["upload_id"]}]
 })
 let accepted := email_send(client,message,"order-123-receipt")
 let trace := email_trace(client,accepted["response"]["data"]["result"]["message_id"])
 ```
 
-`email_message_full` validates and canonicalizes the same model as the server, including recipient deduplication, headers, attachments, metadata and overrides. The positional `email_message` helper remains for simple single-recipient text messages. `email_send_request` exposes the canonical deterministic request plan for agents and offline tests. `email_send_with_transport` and `email_trace_with_transport` are interpreter-compatible fixture hooks; production calls use `email_send` and `email_trace`, which run on the default VM and call Kujo's bounded HTTP client directly.
+`email_message_full` validates and canonicalizes the same model as the server, including recipient deduplication, inline or uploaded attachment references, metadata and overrides. `email_blob_upload` uses Kujo's bounded streaming file client; `email_blob_upload_request` and `email_blob_upload_with_transport` expose deterministic plan/fixture hooks without materializing content. The positional `email_message` helper remains for simple single-recipient text messages. `email_send_request` exposes the canonical deterministic request plan for agents and offline tests. Production calls run on the default VM and use Kujo's bounded HTTP clients directly.
 
 ## Python
 
@@ -25,13 +27,16 @@ let trace := email_trace(client,accepted["response"]["data"]["result"]["message_
 from kujo_email import Client, Message
 
 client = Client("https://email.example.com", credential)
+uploaded = client.upload_blob("receipt.pdf", "receipt.pdf", "application/pdf", "order-123-file")
 result = client.send(
-    Message("billing@example.com", "customer@example.net", "transactional", "Receipt", "Thanks", html="<p>Thanks</p>", cc=["finance@example.net"]),
+    Message("billing@example.com", "customer@example.net", "transactional", "Receipt", "Thanks", html="<p>Thanks</p>", cc=["finance@example.net"], attachments=[{"upload_id": uploaded["data"]["result"]["upload_id"]}]),
     "order-123-receipt",
 )
 ```
 
-The client supports Python 3.10+ and uses only the standard library.
+The client supports Python 3.10+ and uses only the standard library. File
+uploads use `O_NOFOLLOW` where available, require a regular 1..20 MiB file and
+stream the open descriptor through `http.client` with an exact Content-Length.
 
 ## TypeScript
 
@@ -39,6 +44,8 @@ The client supports Python 3.10+ and uses only the standard library.
 import {KujoEmailClient} from "./sdk/typescript";
 
 const client = new KujoEmailClient("https://email.example.com", credential);
+const attachment = new Blob(["receipt fixture"], {type: "application/pdf"});
+const uploaded = await client.uploadBlob(attachment, "receipt.pdf", "application/pdf", "order-123-file");
 const result = await client.send({
   from: "billing@example.com",
   to: ["customer@example.net"],
@@ -47,10 +54,11 @@ const result = await client.send({
   subject: "Receipt",
   text: "Thanks",
   html: "<p>Thanks</p>",
+  attachments: [{uploadId: (uploaded.data as any).result.upload_id}],
 }, "order-123-receipt");
 ```
 
-The source compiles under strict TypeScript 4.2+ with ES2020 and DOM libraries and has no package dependency.
+The source compiles under strict TypeScript 4.2+ with ES2020 and DOM libraries and has no package dependency. `uploadBlob` sends the `Blob` directly through `fetch`, validates the 1..20 MiB contract and never converts it to Base64. Fetch owns the `Content-Length` header so the client remains compatible with browser forbidden-header policy.
 
 ## Failure contract
 

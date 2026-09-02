@@ -2,7 +2,12 @@
 
 Outbound acceptance binds each idempotency key to a canonical request digest,
 atomically creates one parent plus independently queued recipient identities,
-and stores body/attachment blobs privately. Deterministic MIME and SMTP DATA
+and stores body/attachment blobs privately. Large HTTP attachments first pass
+a metadata-only authorization callback, stream through fixed memory into a
+private spool, and use atomic no-replace publication. The resulting tenant-
+bound opaque upload can be consumed by exactly one stable submission without
+loading content into the VM. Aged process-interruption residue joins the same
+bounded exact-plan artifact lifecycle. Deterministic MIME and SMTP DATA
 artifacts are built with bounded native file-range transforms and reused exactly
 on retry; Python MIME parsing and OpenSSL signature verification are independent
 oracles for attachment fidelity, BCC privacy, and DKIM correctness.

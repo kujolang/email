@@ -25,6 +25,7 @@ export KUJO_EMAIL_ALLOW_DNS_FIXTURE=1
 export KUJO_EMAIL_ALLOW_FIXTURE_DELIVERY=1
 
 "${repo_dir}/bin/kujo-email" init example.com >/dev/null
+"${repo_dir}/bin/kujo-email" init tenant-b.example --tenant tenant-b >/dev/null
 "${repo_dir}/bin/kujo-email" ip-pool create --name api-transactional --ip 127.0.0.1 --domain example.com --kind transactional --criticality normal --priority 1 --apply >/dev/null
 "${repo_dir}/bin/kujo-email" ip-pool verify --pool api-transactional --apply >/dev/null
 dkim_out="$("${repo_dir}/bin/kujo-email" key rotate --domain example.com --selector api1)"
@@ -49,7 +50,7 @@ export KUJO_EMAIL_ALLOW_INSECURE_UNSUBSCRIBE_FIXTURE=1
 
 primary_out="$("${repo_dir}/bin/kujo-email" credential create \
   --name api-primary \
-  --scopes email:send:transactional,email:send:marketing,email:message:read-own,email:suppression:check,email:ip-pool:override \
+  --scopes email:send:transactional,email:send:marketing,email:message:read-own,email:suppression:check,email:ip-pool:override,email:blob:write \
   --secret-output-file "${api_dir}/primary.secret" --apply)"
 primary_id="$(sed -n 's/.*"credential_id": "\([^"]*\)".*/\1/p' <<<"${primary_out}")"
 primary_secret="$(<"${api_dir}/primary.secret")"
@@ -69,6 +70,12 @@ admin_out="$("${repo_dir}/bin/kujo-email" credential create \
   --secret-output-file "${api_dir}/admin.secret" --apply)"
 admin_id="$(sed -n 's/.*"credential_id": "\([^"]*\)".*/\1/p' <<<"${admin_out}")"
 admin_secret="$(<"${api_dir}/admin.secret")"
+
+tenant_b_out="$("${repo_dir}/bin/kujo-email" credential create \
+  --tenant tenant-b --name api-tenant-b --scopes email:send:transactional,email:blob:write \
+  --secret-output-file "${api_dir}/tenant-b.secret" --apply)"
+rg -q '"tenant_id": "tenant-b"' <<<"${tenant_b_out}"
+tenant_b_secret="$(<"${api_dir}/tenant-b.secret")"
 
 "${repo_dir}/bin/kujo-email" server start --host 127.0.0.1 --port "${port}" \
   >"${api_dir}/server.log" 2>&1 &
@@ -269,6 +276,117 @@ oversized_status="$(curl --silent --output "${api_dir}/oversized.txt" --write-ou
 test "${oversized_status}" = "413"
 rg -q 'Payload Too Large' "${api_dir}/oversized.txt"
 
+upload_scope_status="$(curl --silent --output "${api_dir}/upload-scope-denied.json" --write-out '%{http_code}' \
+  -X PUT -H "Authorization: Bearer ${limited_secret}" -H 'Content-Type: application/octet-stream' \
+  -H 'X-Kujo-Filename: large.bin' -H 'Idempotency-Key: upload-scope-denied' \
+  --data-binary "@${api_dir}/oversized.bin" "http://127.0.0.1:${port}/v1/blobs")"
+test "${upload_scope_status}" = "403"
+rg -q 'EMAIL_AUTH_SCOPE_DENIED' "${api_dir}/upload-scope-denied.json"
+test "$(find "${api_dir}/state/http-upload-spool" -type f | wc -l | tr -d ' ')" = "0"
+
+upload_status="$(curl --silent --output "${api_dir}/upload.json" --write-out '%{http_code}' \
+  -X PUT -H "Authorization: Bearer ${primary_secret}" -H 'Content-Type: application/octet-stream' \
+  -H 'X-Kujo-Filename: large.bin' -H 'Idempotency-Key: upload-large-1' -H 'X-Request-Id: request-upload-1' \
+  --data-binary "@${api_dir}/oversized.bin" "http://127.0.0.1:${port}/v1/blobs")"
+if [[ "${upload_status}" != "201" ]]; then
+  sed -n '1,120p' "${api_dir}/upload.json"
+  sed -n '1,240p' "${api_dir}/server.log"
+  exit 1
+fi
+test "${upload_status}" = "201"
+upload_id="$(python3 -c 'import json,sys; value=json.load(sys.stdin)["data"]["result"]; assert value["size"] > 8*1024*1024 and value["content_included"] is False; print(value["upload_id"])' <"${api_dir}/upload.json")"
+upload_sha="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "${api_dir}/oversized.bin")"
+rg -q 'request-upload-1' "${api_dir}/upload.json"
+python3 -c 'import json,jsonschema,sys; payload=json.load(open(sys.argv[1]))["data"]["result"]; schema=json.load(open(sys.argv[2])); jsonschema.validate(payload,schema)' "${api_dir}/upload.json" "${repo_dir}/schemas/blob-upload.schema.json"
+test "$(sqlite3 "${api_dir}/state/email.db" "SELECT state FROM uploaded_blobs WHERE id='${upload_id}';")" = "AVAILABLE"
+test "$(sqlite3 "${api_dir}/state/email.db" "SELECT sha256 FROM uploaded_blobs WHERE id='${upload_id}';")" = "${upload_sha}"
+test "$(find "${api_dir}/state/http-upload-spool" -type f | wc -l | tr -d ' ')" = "0"
+
+printf 'tenant-b-content' >"${api_dir}/different-upload.bin"
+tenant_b_upload_status="$(curl --silent --output "${api_dir}/tenant-b-upload.json" --write-out '%{http_code}' \
+  -X PUT -H "Authorization: Bearer ${tenant_b_secret}" -H 'Content-Type: application/octet-stream' \
+  -H 'X-Kujo-Filename: tenant-b.bin' -H 'Idempotency-Key: upload-large-1' \
+  --data-binary "@${api_dir}/different-upload.bin" "http://127.0.0.1:${port}/v1/blobs")"
+test "${tenant_b_upload_status}" = "201"
+tenant_b_upload_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["result"]["upload_id"])' <"${api_dir}/tenant-b-upload.json")"
+test "${tenant_b_upload_id}" != "${upload_id}"
+test "$(sqlite3 "${api_dir}/state/email.db" "SELECT tenant_id FROM uploaded_blobs WHERE id='${tenant_b_upload_id}';")" = "tenant-b"
+
+python3 - "${upload_id}" "${api_dir}/tenant-b-cross-upload-message.json" <<'PY'
+import json, pathlib, sys
+pathlib.Path(sys.argv[2]).write_text(json.dumps({
+    "kind": "transactional", "from": "app@tenant-b.example", "to": ["recipient@example.net"],
+    "subject": "Cross-tenant denial", "text": "Attached",
+    "attachments": [{"upload_id": sys.argv[1]}],
+}, sort_keys=True), encoding="utf-8")
+PY
+tenant_b_cross_status="$(curl --silent --output "${api_dir}/tenant-b-cross-upload.json" --write-out '%{http_code}' \
+  -H "Authorization: Bearer ${tenant_b_secret}" -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: tenant-b-cross-upload' --data-binary "@${api_dir}/tenant-b-cross-upload-message.json" \
+  "http://127.0.0.1:${port}/v1/messages")"
+test "${tenant_b_cross_status}" = "422"
+rg -q 'EMAIL_MESSAGE_ATTACHMENT_UPLOAD_UNAVAILABLE' "${api_dir}/tenant-b-cross-upload.json"
+test "$(sqlite3 "${api_dir}/state/email.db" "SELECT state FROM uploaded_blobs WHERE id='${upload_id}';")" = "AVAILABLE"
+test "$(sqlite3 "${api_dir}/state/email.db" "SELECT COUNT(*) FROM message_submissions WHERE tenant_id='tenant-b' AND idempotency_key='tenant-b-cross-upload';")" = "0"
+
+python3 - "${tenant_b_upload_id}" "${api_dir}/tenant-a-cross-upload-message.json" <<'PY'
+import json, pathlib, sys
+pathlib.Path(sys.argv[2]).write_text(json.dumps({
+    "kind": "transactional", "from": "billing@example.com", "to": ["recipient@example.net"],
+    "subject": "Cross-tenant denial", "text": "Attached",
+    "attachments": [{"upload_id": sys.argv[1]}],
+}, sort_keys=True), encoding="utf-8")
+PY
+tenant_a_cross_status="$(curl --silent --output "${api_dir}/tenant-a-cross-upload.json" --write-out '%{http_code}' \
+  -H "Authorization: Bearer ${primary_secret}" -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: tenant-a-cross-upload' --data-binary "@${api_dir}/tenant-a-cross-upload-message.json" \
+  "http://127.0.0.1:${port}/v1/messages")"
+test "${tenant_a_cross_status}" = "422"
+rg -q 'EMAIL_MESSAGE_ATTACHMENT_UPLOAD_UNAVAILABLE' "${api_dir}/tenant-a-cross-upload.json"
+test "$(sqlite3 "${api_dir}/state/email.db" "SELECT state FROM uploaded_blobs WHERE id='${tenant_b_upload_id}';")" = "AVAILABLE"
+test "$(sqlite3 "${api_dir}/state/email.db" "SELECT COUNT(*) FROM message_submissions WHERE tenant_id='default' AND idempotency_key='tenant-a-cross-upload';")" = "0"
+
+upload_replay_status="$(curl --silent --output "${api_dir}/upload-replay.json" --write-out '%{http_code}' \
+  -X PUT -H "Authorization: Bearer ${primary_secret}" -H 'Content-Type: application/octet-stream' \
+  -H 'X-Kujo-Filename: large.bin' -H 'Idempotency-Key: upload-large-1' \
+  --data-binary "@${api_dir}/oversized.bin" "http://127.0.0.1:${port}/v1/blobs")"
+test "${upload_replay_status}" = "200"
+rg -q '"idempotent_replay":true|"idempotent_replay": true' "${api_dir}/upload-replay.json"
+python3 -c 'import json,jsonschema,sys; payload=json.load(open(sys.argv[1]))["data"]["result"]; schema=json.load(open(sys.argv[2])); jsonschema.validate(payload,schema)' "${api_dir}/upload-replay.json" "${repo_dir}/schemas/blob-upload.schema.json"
+
+printf 'different' >"${api_dir}/different-upload.bin"
+upload_conflict_status="$(curl --silent --output "${api_dir}/upload-conflict.json" --write-out '%{http_code}' \
+  -X PUT -H "Authorization: Bearer ${primary_secret}" -H 'Content-Type: application/octet-stream' \
+  -H 'X-Kujo-Filename: large.bin' -H 'Idempotency-Key: upload-large-1' \
+  --data-binary "@${api_dir}/different-upload.bin" "http://127.0.0.1:${port}/v1/blobs")"
+test "${upload_conflict_status}" = "409"
+rg -q 'EMAIL_BLOB_IDEMPOTENCY_CONFLICT' "${api_dir}/upload-conflict.json"
+
+python3 - "${upload_id}" "${api_dir}/upload-message.json" <<'PY'
+import json, pathlib, sys
+pathlib.Path(sys.argv[2]).write_text(json.dumps({
+    "kind": "transactional", "from": "billing@example.com", "to": ["large@example.net"],
+    "subject": "Large attachment", "text": "Attached",
+    "attachments": [{"upload_id": sys.argv[1]}],
+}, sort_keys=True), encoding="utf-8")
+PY
+upload_send_status="$(curl --silent --output "${api_dir}/upload-send.json" --write-out '%{http_code}' \
+  -H "Authorization: Bearer ${primary_secret}" -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: upload-message-1' --data-binary "@${api_dir}/upload-message.json" \
+  "http://127.0.0.1:${port}/v1/messages")"
+test "${upload_send_status}" = "202"
+upload_message_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["result"]["message_id"])' <"${api_dir}/upload-send.json")"
+test "$(sqlite3 "${api_dir}/state/email.db" "SELECT state || ':' || submission_id FROM uploaded_blobs WHERE id='${upload_id}';")" = "CONSUMED:${upload_message_id}"
+test "$(sqlite3 "${api_dir}/state/email.db" "SELECT size FROM message_blobs WHERE submission_id='${upload_message_id}' AND kind='attachment';")" = "8388609"
+test "$(sqlite3 "${api_dir}/state/email.db" "SELECT sha256 FROM message_blobs WHERE submission_id='${upload_message_id}' AND kind='attachment';")" = "${upload_sha}"
+
+upload_reuse_status="$(curl --silent --output "${api_dir}/upload-reuse.json" --write-out '%{http_code}' \
+  -H "Authorization: Bearer ${primary_secret}" -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: upload-message-2' --data-binary "@${api_dir}/upload-message.json" \
+  "http://127.0.0.1:${port}/v1/messages")"
+test "${upload_reuse_status}" = "422"
+rg -q 'EMAIL_MESSAGE_ATTACHMENT_UPLOAD_UNAVAILABLE' "${api_dir}/upload-reuse.json"
+
 marketing_json='{"kind":"marketing","from":"news@example.com","to":["subscriber@example.net"],"subject":"News","text":"Update","consent_ref":"list:customers"}'
 marketing_status="$(curl --silent --output "${api_dir}/marketing.json" --write-out '%{http_code}' \
   -H "Authorization: Bearer ${primary_secret}" -H 'Content-Type: application/json' \
@@ -343,4 +461,4 @@ revoked_status="$(curl --silent --output "${api_dir}/revoked.json" --write-out '
 test "${revoked_status}" = "401"
 rg -q 'EMAIL_AUTH_REVOKED' "${api_dir}/revoked.json"
 
-echo "api integration tests: 69 passed"
+echo "api integration tests: 102 passed"

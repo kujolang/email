@@ -99,6 +99,7 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/inbound_spf_preaccept.sh
 	KUJO_BIN=$(KUJO) bash tests/smtp_submission_interop.sh
 	KUJO_BIN=$(KUJO) bash tests/api_integration.sh
+	KUJO_BIN=$(KUJO) bash tests/http_blob_upload_recovery.sh
 	KUJO_BIN=$(KUJO) bash tests/feedback_api_integration.sh
 	KUJO_BIN=$(KUJO) python3 tests/mime_interop.py
 	KUJO_BIN=$(KUJO) bash tests/reputation_observed_integration.sh

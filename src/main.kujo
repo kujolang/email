@@ -16,9 +16,9 @@ from src.compressed_report import compressed_xml_report_read, compressed_xml_rep
 from src.provider_feedback import google_postmaster_normalize, google_postmaster_credentials_load, google_postmaster_request, google_postmaster_guard
 from src.open_relay import open_relay_challenge, open_relay_receipt_verify
 from src.spf import spf_evaluate_fixture, spf_evaluate_live
-from src.message import message_normalize, message_idempotency_hash
+from src.message import message_normalize, message_idempotency_hash, message_resolve_uploads
 from src.mime_outbound import mime_outbound_build, mime_outbound_append_blob_suffix
-from src.artifact_lifecycle import artifact_collection
+from src.artifact_lifecycle import artifact_collection, artifact_path_expected
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -57,6 +57,7 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS message_submissions (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, kind TEXT NOT NULL, sender TEXT NOT NULL, subject TEXT NOT NULL, reply_to TEXT NOT NULL DEFAULT '', headers_json TEXT NOT NULL DEFAULT '[]', tags_json TEXT NOT NULL DEFAULT '{}', metadata_json TEXT NOT NULL DEFAULT '{}', scheduled_epoch INTEGER NOT NULL DEFAULT 0, route_override TEXT NOT NULL DEFAULT '', ip_pool_override TEXT NOT NULL DEFAULT '', recipient_count INTEGER NOT NULL, attachment_count INTEGER NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,idempotency_key))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, submission_id TEXT, tenant_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, kind TEXT NOT NULL, sender TEXT NOT NULL, recipient TEXT NOT NULL, recipient_type TEXT NOT NULL DEFAULT 'to', recipient_ordinal INTEGER NOT NULL DEFAULT 0, subject TEXT NOT NULL, text_body TEXT NOT NULL DEFAULT '', mime_hash TEXT, mime_path TEXT, mime_size INTEGER, mime_deleted_at TEXT, wire_hash TEXT, wire_path TEXT, wire_size INTEGER, wire_deleted_at TEXT, wire_dkim_selector TEXT, wire_dkim_fingerprint TEXT, wire_body_hash TEXT, wire_requires_8bitmime INTEGER NOT NULL DEFAULT 0, ip_pool_id TEXT, state TEXT NOT NULL, provider TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,idempotency_key), FOREIGN KEY(submission_id) REFERENCES message_submissions(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS message_blobs (id TEXT PRIMARY KEY, submission_id TEXT NOT NULL, kind TEXT NOT NULL, ordinal INTEGER NOT NULL, path TEXT NOT NULL UNIQUE, size INTEGER NOT NULL, sha256 TEXT NOT NULL, filename TEXT NOT NULL DEFAULT '', content_type TEXT NOT NULL, disposition TEXT NOT NULL DEFAULT '', content_id TEXT NOT NULL DEFAULT '', retention_state TEXT NOT NULL DEFAULT 'RETAINED', deleted_at TEXT, created_at TEXT NOT NULL, UNIQUE(submission_id,kind,ordinal), FOREIGN KEY(submission_id) REFERENCES message_submissions(id))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS uploaded_blobs (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, path TEXT NOT NULL UNIQUE, size INTEGER NOT NULL, sha256 TEXT NOT NULL, filename TEXT NOT NULL, content_type TEXT NOT NULL, state TEXT NOT NULL, submission_id TEXT, expires_epoch INTEGER NOT NULL, created_at TEXT NOT NULL, consumed_at TEXT, UNIQUE(tenant_id,idempotency_key))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS queue (message_id TEXT PRIMARY KEY, state TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, lease_owner TEXT, lease_until INTEGER, next_attempt_at INTEGER NOT NULL DEFAULT 0, last_reason_code TEXT, last_evidence_ref TEXT, FOREIGN KEY(message_id) REFERENCES messages(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS suppressions (tenant_id TEXT NOT NULL, recipient TEXT NOT NULL, scope TEXT NOT NULL, reason TEXT NOT NULL, evidence_ref TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(tenant_id,recipient,scope))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, message_id TEXT, tenant_id TEXT NOT NULL, sequence INTEGER NOT NULL, event_type TEXT NOT NULL, reason_code TEXT NOT NULL, evidence_ref TEXT NOT NULL, occurred_at TEXT NOT NULL, UNIQUE(message_id,sequence))", [])
@@ -271,6 +272,7 @@ func open_db() {
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (27,'rfc9990-rfc9991-report-interoperability','1970-01-01T00:00:00Z')",[])
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (28,'submission-idempotency-payload-binding','1970-01-01T00:00:00Z')",[])
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (29,'retained-message-artifact-lifecycle','1970-01-01T00:00:00Z')",[])
+    db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (30,'bounded-streaming-http-blob-uploads','1970-01-01T00:00:00Z')",[])
     return db
 }
 
@@ -547,6 +549,45 @@ func select_persisted_ip_pool(db, tenant, domain, kind, criticality) {
     return ip_pool_select(pools,tenant,domain,kind,criticality)
 }
 
+func upload_filename_valid(value) {
+    if type(value) != "string" || len(value) < 1 || len(value) > 255 || value == "." || value == ".." || contains(value,"/") || contains(value,"\\") || contains(value,decode_base64_utf8("AA==")) { return false }
+    return smtp_header_safe(value)
+}
+
+func upload_content_type_valid(value) {
+    if type(value) != "string" || len(value) < 3 || len(value) > 127 || contains(value,"/") == 0 || smtp_header_safe(value) == false { return false }
+    return true
+}
+
+func submission_uploaded_attachments(db, tenant, message, submission_id, now_epoch) {
+    mut uploads := {}
+    for attachment in message["attachments"] {
+        if get(attachment,"source","inline") == "upload" {
+            let upload_id := attachment["upload_id"]
+            let rows := db_query(db,"SELECT id,tenant_id,path,size,sha256,filename,content_type,state,submission_id,expires_epoch FROM uploaded_blobs WHERE id=? AND tenant_id=?",[upload_id,tenant])
+            if len(rows) != 1 { return {"ok":false,"code":"EMAIL_MESSAGE_ATTACHMENT_UPLOAD_UNAVAILABLE"} }
+            let row := rows[0]
+            if row["expires_epoch"] < now_epoch || (row["state"] != "AVAILABLE" && (row["state"] != "CONSUMED" || row["submission_id"] != submission_id)) { return {"ok":false,"code":"EMAIL_MESSAGE_ATTACHMENT_UPLOAD_UNAVAILABLE"} }
+            let expected_prefix := env_or("KUJO_EMAIL_STATE_DIR",".email") + "/message-blobs/"
+            if starts_with(row["path"],expected_prefix) == false || path_is_symlink(row["path"]) { return {"ok":false,"code":"EMAIL_MESSAGE_ATTACHMENT_UPLOAD_STORAGE_INVALID"} }
+            let metadata := io_file_metadata(row["path"])
+            if type(metadata) != "dict" || metadata["is_file"] == false || get(metadata,"mode",0) != 384 || metadata["size"] != row["size"] || row["size"] < 1 || row["size"] > 20971520 || sha256_file_range(row["path"],0,row["size"]) != row["sha256"] {
+                return {"ok":false,"code":"EMAIL_MESSAGE_ATTACHMENT_UPLOAD_STORAGE_INVALID"}
+            }
+            uploads[upload_id] := row
+        }
+    }
+    return message_resolve_uploads(message,uploads)
+}
+
+func submission_uploaded_blob_adopt(submission_id, attachment) {
+    let metadata := io_file_metadata(attachment["path"])
+    if type(metadata) != "dict" || metadata["is_file"] == false || path_is_symlink(attachment["path"]) || get(metadata,"mode",0) != 384 || metadata["size"] != attachment["decoded_size"] || sha256_file_range(attachment["path"],0,attachment["decoded_size"]) != attachment["sha256"] {
+        return {"ok":false,"code":"EMAIL_BLOB_VERIFY_FAILED"}
+    }
+    return {"ok":true,"created":false,"id":stable_id("blob",submission_id + ":attachment:" + to_string(attachment["ordinal"]) + ":" + attachment["sha256"]),"submission_id":submission_id,"kind":"attachment","ordinal":attachment["ordinal"],"path":attachment["path"],"size":attachment["decoded_size"],"sha256":attachment["sha256"],"filename":attachment["filename"],"content_type":attachment["content_type"],"disposition":attachment["disposition"],"content_id":attachment["content_id"]}
+}
+
 func submission_blob_store(submission_id, kind, ordinal, content, filename, content_type, disposition, content_id) {
     let blob_dir := env_or("KUJO_EMAIL_STATE_DIR",".email") + "/message-blobs"
     if path_exists(blob_dir) == false { create_dir(blob_dir) }
@@ -579,7 +620,10 @@ func submission_blob_cleanup_created(blobs) {
 func submit_normalized_message(db, tenant, normalized, idem, at) {
     if normalized["ok"] == false { return {"ok":false,"status":422,"data":{"code":normalized["code"]}} }
     if idem == "" || len(idem) > 200 || smtp_header_safe(idem) == false { return {"ok":false,"status":422,"data":{"code":"EMAIL_SUBMISSION_LIMIT_INVALID"}} }
-    let message := normalized["message"]
+    let submission_id := stable_id("msg",tenant + ":" + idem)
+    let resolved := submission_uploaded_attachments(db,tenant,normalized["message"],submission_id,to_int(now()))
+    if resolved["ok"] == false { return {"ok":false,"status":422,"data":{"code":resolved["code"]}} }
+    let message := resolved["message"]
     let request_hash := message_idempotency_hash(message)
     let sender_domain := address_domain(message["from"])
     let sending_domains := db_query(db,"SELECT domain FROM domains WHERE tenant_id=? AND domain=?",[tenant,sender_domain])
@@ -600,7 +644,6 @@ func submit_normalized_message(db, tenant, normalized, idem, at) {
             return {"ok":false,"status":409,"data":suppression}
         }
     }
-    let submission_id := stable_id("msg",tenant + ":" + idem)
     mut override_pool_id := null
     if message["ip_pool"] != "" {
         let override_pools := db_query(db,"SELECT id,domain,message_kind,state FROM ip_pools WHERE tenant_id=? AND name=?",[tenant,message["ip_pool"]])
@@ -623,6 +666,11 @@ func submit_normalized_message(db, tenant, normalized, idem, at) {
         let concurrent_messages := db_query(db,"SELECT id,recipient,state FROM messages WHERE tenant_id=? AND submission_id=? ORDER BY recipient_ordinal,id",[tenant,concurrent_existing[0]["id"]])
         return {"ok":true,"status":200,"data":{"message_id":concurrent_existing[0]["id"],"recipient_messages":concurrent_messages,"state":"ACCEPTED","idempotent_replay":true}}
     }
+    for upload_id in resolved["upload_ids"] {
+        db_execute(db,"UPDATE uploaded_blobs SET state='CONSUMED',submission_id=?,consumed_at=? WHERE id=? AND tenant_id=? AND state='AVAILABLE'",[submission_id,at,upload_id,tenant])
+        let consumed := db_query(db,"SELECT state,submission_id FROM uploaded_blobs WHERE id=? AND tenant_id=?",[upload_id,tenant])
+        if len(consumed) != 1 || consumed[0]["state"] != "CONSUMED" || consumed[0]["submission_id"] != submission_id { db_rollback(db); return {"ok":false,"status":409,"data":{"code":"EMAIL_MESSAGE_ATTACHMENT_UPLOAD_CONFLICT"}} }
+    }
     db_execute(db,"INSERT INTO message_submissions (id,tenant_id,idempotency_key,request_hash,kind,sender,subject,reply_to,headers_json,tags_json,metadata_json,scheduled_epoch,route_override,ip_pool_override,recipient_count,attachment_count,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",[submission_id,tenant,idem,request_hash,message["kind"],message["from"],message["subject"],message["reply_to"],to_json(message["headers"]),to_json(message["tags"]),to_json(message["metadata"]),message["scheduled_epoch"],message["route"],message["ip_pool"],message["recipient_count"],message["attachment_count"],at])
     mut blobs := []
     if message["text"] != "" {
@@ -636,7 +684,9 @@ func submit_normalized_message(db, tenant, normalized, idem, at) {
         blobs = push(blobs,html_blob)
     }
     for attachment in message["attachments"] {
-        let blob := submission_blob_store(submission_id,"attachment",attachment["ordinal"],attachment["decoded_bytes"],attachment["filename"],attachment["content_type"],attachment["disposition"],attachment["content_id"])
+        mut blob := null
+        if get(attachment,"source","inline") == "upload" { blob = submission_uploaded_blob_adopt(submission_id,attachment) }
+        else { blob = submission_blob_store(submission_id,"attachment",attachment["ordinal"],attachment["decoded_bytes"],attachment["filename"],attachment["content_type"],attachment["disposition"],attachment["content_id"]) }
         if blob["ok"] == false { db_rollback(db); submission_blob_cleanup_created(blobs); return {"ok":false,"status":503,"data":{"code":blob["code"]}} }
         blobs = push(blobs,blob)
     }
@@ -1926,7 +1976,7 @@ func credential_scope_allowed(scope) {
     let allowed := [
         "email:send:transactional","email:send:marketing","email:message:read-own","email:domain:read",
         "email:reputation:read","email:ip-pool:read","email:ip-pool:write","email:ip-pool:override","email:route:override","email:queue:read","email:suppression:check","email:suppression:remove",
-        "email:dns:read","email:dns:write","email:key:rotate","email:doctor:read","email:feedback:ingest","email:tenant:admin"
+        "email:dns:read","email:dns:write","email:key:rotate","email:doctor:read","email:feedback:ingest","email:blob:write","email:tenant:admin"
     ]
     return contains(allowed,scope)
 }
@@ -2218,7 +2268,10 @@ func api_request_header(req, name) {
 func api_request_id(req) {
     let supplied := api_request_header(req,"X-Request-Id")
     if supplied != "" && len(supplied) <= 128 && contains(supplied,"\r") == 0 && contains(supplied,"\n") == 0 { return supplied }
-    return stable_id("req",req["method"] + ":" + req["raw_path"] + ":" + sha256(req["body"]))
+    mut body_hash := ""
+    if has_key(req,"body") { body_hash = sha256(req["body"]) }
+    else if has_key(req,"body_artifact") { body_hash = req["body_artifact"]["sha256"] }
+    return stable_id("req",req["method"] + ":" + req["raw_path"] + ":" + body_hash)
 }
 
 func api_json_response(status, command, ok, data, request_id) {
@@ -2236,6 +2289,70 @@ func api_authenticate(db, req, required_scope, now_epoch) {
     let secret_parts := split(secret,".")
     if len(secret_parts) != 2 || starts_with(secret_parts[0],"em_cred_") == false { return {"ok":false,"status":401,"code":"EMAIL_AUTH_INVALID"} }
     return credential_authenticate(db,secret_parts[0],secret,[required_scope],now_epoch)
+}
+
+func api_blob_upload_preflight(db, req) {
+    let request_id := api_request_id(req)
+    let auth := api_authenticate(db,req,"email:blob:write",to_int(now()))
+    if auth["ok"] == false { return api_json_response(auth["status"],"api.blobs.upload",false,auth,request_id) }
+    let idem := api_request_header(req,"Idempotency-Key")
+    let filename := api_request_header(req,"X-Kujo-Filename")
+    let content_type := to_lower(api_request_header(req,"Content-Type"))
+    let declared := get(req,"declared_body_bytes",null)
+    if idem == "" || len(idem) > 200 || smtp_header_safe(idem) == false { return api_json_response(422,"api.blobs.upload",false,{"code":"EMAIL_BLOB_IDEMPOTENCY_KEY_INVALID"},request_id) }
+    if upload_filename_valid(filename) == false { return api_json_response(422,"api.blobs.upload",false,{"code":"EMAIL_BLOB_FILENAME_INVALID"},request_id) }
+    if upload_content_type_valid(content_type) == false { return api_json_response(415,"api.blobs.upload",false,{"code":"EMAIL_BLOB_CONTENT_TYPE_INVALID"},request_id) }
+    if declared != null && (declared < 1 || declared > 20971520) { return api_json_response(413,"api.blobs.upload",false,{"code":"EMAIL_BLOB_SIZE_LIMIT"},request_id) }
+    return true
+}
+
+func api_blob_upload(db, req) {
+    let request_id := api_request_id(req)
+    let auth := api_authenticate(db,req,"email:blob:write",to_int(now()))
+    if auth["ok"] == false { return api_json_response(auth["status"],"api.blobs.upload",false,auth,request_id) }
+    let artifact := req["body_artifact"]
+    let idem := api_request_header(req,"Idempotency-Key")
+    let filename := api_request_header(req,"X-Kujo-Filename")
+    let content_type := to_lower(api_request_header(req,"Content-Type"))
+    let state_dir := env_or("KUJO_EMAIL_STATE_DIR",".email")
+    if type(artifact) != "dict" || get(artifact,"schema_version","") != "kujo.http.upload-artifact.v1" || type(get(artifact,"path",null)) != "string" || artifact_path_expected(state_dir,"HTTP_UPLOAD_SPOOL",get(artifact,"path","")) == false || type(get(artifact,"bytes",null)) != "int" || artifact["bytes"] < 1 || artifact["bytes"] > 20971520 || type(get(artifact,"sha256",null)) != "string" || len(artifact["sha256"]) != 64 || path_is_symlink(artifact["path"]) {
+        return api_json_response(422,"api.blobs.upload",false,{"code":"EMAIL_BLOB_ARTIFACT_INVALID"},request_id)
+    }
+    let metadata := io_file_metadata(artifact["path"])
+    if type(metadata) != "dict" || metadata["is_file"] == false || get(metadata,"mode",0) != 384 || metadata["size"] != artifact["bytes"] || sha256_file_range(artifact["path"],0,artifact["bytes"]) != artifact["sha256"] {
+        return api_json_response(422,"api.blobs.upload",false,{"code":"EMAIL_BLOB_ARTIFACT_INVALID"},request_id)
+    }
+    let request_hash := sha256(to_json({"filename":filename,"content_type":content_type,"size":artifact["bytes"],"sha256":artifact["sha256"]}))
+    let upload_id := stable_id("upload",auth["tenant_id"] + ":" + idem)
+    let existing := db_query(db,"SELECT id,request_hash,state,expires_epoch FROM uploaded_blobs WHERE tenant_id=? AND idempotency_key=?",[auth["tenant_id"],idem])
+    if len(existing) == 1 {
+        if existing[0]["request_hash"] != request_hash { return api_json_response(409,"api.blobs.upload",false,{"code":"EMAIL_BLOB_IDEMPOTENCY_CONFLICT","idempotent_replay":false},request_id) }
+        return api_json_response(200,"api.blobs.upload",true,{"code":"EMAIL_BLOB_UPLOADED","upload_id":existing[0]["id"],"state":existing[0]["state"],"expires_epoch":existing[0]["expires_epoch"],"size":artifact["bytes"],"sha256":artifact["sha256"],"idempotent_replay":true,"evidence_ref":"evidence:blob:" + existing[0]["id"],"content_included":false},request_id)
+    }
+    let blob_dir := state_dir + "/message-blobs"
+    if path_exists(blob_dir) == false { create_dir(blob_dir) }
+    let permission := io_set_permissions(blob_dir,448)
+    if get(permission,"verified",false) == false { return api_json_response(503,"api.blobs.upload",false,{"code":"EMAIL_BLOB_DIRECTORY_PERMISSION_FAILED"},request_id) }
+    let path := blob_dir + "/" + upload_id + "-" + artifact["sha256"] + ".blob"
+    mut publication := null
+    try { publication = publish_file_noreplace(artifact["path"],path) }
+    except error { return api_json_response(503,"api.blobs.upload",false,{"code":"EMAIL_BLOB_ADOPTION_FAILED"},request_id) }
+    if type(publication) != "dict" || get(publication,"published",false) == false || get(publication,"verified",false) == false {
+        try { delete_file(path) }
+        except error { }
+        return api_json_response(503,"api.blobs.upload",false,{"code":"EMAIL_BLOB_ADOPTION_VERIFY_FAILED"},request_id)
+    }
+    let stored := io_file_metadata(path)
+    if type(stored) != "dict" || stored["is_file"] == false || get(stored,"mode",0) != 384 || stored["size"] != artifact["bytes"] || sha256_file_range(path,0,artifact["bytes"]) != artifact["sha256"] {
+        try { delete_file(path) }
+        except error { }
+        return api_json_response(503,"api.blobs.upload",false,{"code":"EMAIL_BLOB_ADOPTION_VERIFY_FAILED"},request_id)
+    }
+    let now_epoch := to_int(now())
+    let expires_epoch := now_epoch + 3600
+    let at := env_or("KUJO_EMAIL_NOW",format_date(now_epoch,"YYYY-MM-DDTHH:mm:ssZ"))
+    db_execute(db,"INSERT INTO uploaded_blobs (id,tenant_id,idempotency_key,request_hash,path,size,sha256,filename,content_type,state,expires_epoch,created_at) VALUES (?,?,?,?,?,?,?,?,?,'AVAILABLE',?,?)",[upload_id,auth["tenant_id"],idem,request_hash,path,artifact["bytes"],artifact["sha256"],filename,content_type,expires_epoch,at])
+    return api_json_response(201,"api.blobs.upload",true,{"code":"EMAIL_BLOB_UPLOADED","upload_id":upload_id,"state":"AVAILABLE","expires_epoch":expires_epoch,"size":artifact["bytes"],"sha256":artifact["sha256"],"idempotent_replay":false,"evidence_ref":"evidence:blob:" + upload_id,"content_included":false},request_id)
 }
 
 func api_parse_json(body) {
@@ -2540,6 +2657,15 @@ func cmd_server(db, argv) {
         emit(false,"server.start",{"code":"EMAIL_API_LOOPBACK_REQUIRED"}); return
     }
     mut server := http_listen(host,port)
+    let upload_spool_dir := env_or("KUJO_EMAIL_STATE_DIR",".email") + "/http-upload-spool"
+    if path_exists(upload_spool_dir) == false { create_dir(upload_spool_dir) }
+    let upload_spool_permission := io_set_permissions(upload_spool_dir,448)
+    if get(upload_spool_permission,"verified",false) == false { emit(false,"server.start",{"code":"EMAIL_UPLOAD_SPOOL_DIRECTORY_UNSAFE"}); return }
+    server = server.route_upload("PUT","/v1/blobs",upload_spool_dir,20971520,func(req) {
+        return api_blob_upload_preflight(db,req)
+    },func(req) {
+        return api_blob_upload(db,req)
+    })
     let mta_sts_domain := canonical_domain(arg_value(argv,"--mta-sts-domain",""))
     let mta_sts_mode := arg_value(argv,"--mta-sts-mode","enforce")
     let mta_sts_max_age := parse_int(arg_value(argv,"--mta-sts-max-age","604800"))

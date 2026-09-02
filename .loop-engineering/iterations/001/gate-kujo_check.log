@@ -50,7 +50,7 @@ check passed: src/spf.kujo
 Compiler optimization: 0 constants folded, 33 dead instructions removed, 0 peephole optimizations
 check passed: src/unsubscribe.kujo
 ../kujo/target/debug/kujo check src/smtp_server.kujo
-Compiler optimization: 0 constants folded, 220 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 223 dead instructions removed, 0 peephole optimizations
 check passed: src/smtp_server.kujo
 ../kujo/target/debug/kujo check src/reputation.kujo
 Compiler optimization: 0 constants folded, 69 dead instructions removed, 0 peephole optimizations
@@ -59,8 +59,11 @@ check passed: src/reputation.kujo
 Compiler optimization: 1 constants folded, 85 dead instructions removed, 0 peephole optimizations
 check passed: src/provider_feedback.kujo
 ../kujo/target/debug/kujo check src/dkim.kujo
-Compiler optimization: 0 constants folded, 44 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 49 dead instructions removed, 0 peephole optimizations
 check passed: src/dkim.kujo
+../kujo/target/debug/kujo check src/dkim_verify.kujo
+Compiler optimization: 1 constants folded, 127 dead instructions removed, 0 peephole optimizations
+check passed: src/dkim_verify.kujo
 ../kujo/target/debug/kujo check src/main.kujo
 check passed: src/main.kujo
 ../kujo/target/debug/kujo check sdk/kujo/email.kujo
@@ -72,6 +75,8 @@ check passed: tests/core_test.kujo
 check passed: tests/smtp_test.kujo
 ../kujo/target/debug/kujo check tests/dkim_test.kujo
 check passed: tests/dkim_test.kujo
+../kujo/target/debug/kujo check tests/dkim_inbound_fixture.kujo
+check passed: tests/dkim_inbound_fixture.kujo
 ../kujo/target/debug/kujo check tests/inbound_smtp_test.kujo
 check passed: tests/inbound_smtp_test.kujo
 ../kujo/target/debug/kujo check tests/open_relay_test.kujo

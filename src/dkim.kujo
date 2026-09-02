@@ -20,6 +20,20 @@ func dkim_sha256_base64(value) {
     return encode_base64(bytes(octets))
 }
 
+export func dkim_sha256_hex_base64(digest) {
+    if type(digest) != "string" || len(digest) != 64 { return "" }
+    mut octets := []
+    mut index := 0
+    while index < len(digest) {
+        let high := dkim_hex_value(substring(digest,index,index + 1))
+        let low := dkim_hex_value(substring(digest,index + 1,index + 2))
+        if high < 0 || low < 0 { return "" }
+        octets = push(octets,high * 16 + low)
+        index += 2
+    }
+    return encode_base64(bytes(octets))
+}
+
 func dkim_relaxed_whitespace(value, preserve_leading) {
     mut result := ""
     mut whitespace := false

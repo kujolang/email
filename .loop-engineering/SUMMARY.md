@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_check, smtp_spf_unit, smtp_spf_integration, kujo_async_runtime, spec_validate, preserved_evidence, packwrite_validate, diff_check
+- passed: kujo_check, dkim_unit_and_runtime_parity, inbound_dkim_integration, kujo_crypto_runtime, kujo_stdlib_contract, spec_validate, preserved_evidence, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence peer-IP-bound inbound SPF evaluation before RCPT/DATA, including null reverse-path HELO identity, fail/defer policy, durable normalized observations and safe concurrent Kujo execution.
+- Loop engineering: Implement and evidence bounded inbound RSA-SHA256 DKIM verification over the raw SMTP spool, including live/gated-fixture DNS, strict tag/key/header policy, durable normalized observations and VM/interpreter parity.
 
 ## Remaining
 

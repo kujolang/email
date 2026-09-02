@@ -1,0 +1,2 @@
+inbound DKIM verification tests: 11 passed
+inbound SPF pre-accept tests: 19 passed

@@ -1,0 +1,25 @@
+from src.dkim import dkim_sign, dkim_public_key_value
+
+let private_key := read_file(env_or("KUJO_EMAIL_DKIM_TEST_PRIVATE_KEY",""))
+let public_key := read_file(env_or("KUJO_EMAIL_DKIM_TEST_PUBLIC_KEY",""))
+let public_value := dkim_public_key_value(public_key)
+assert(public_value["ok"],"fixture public key valid")
+let headers := [
+    {"name":"Date","value":"Mon, 31 Aug 2026 00:00:00 +0000"},
+    {"name":"From","value":"Sender <sender@example.com>"},
+    {"name":"To","value":"User <user@example.com>"},
+    {"name":"Subject","value":"Inbound DKIM fixture"},
+    {"name":"Message-ID","value":"<dkim-inbound@example.com>"},
+    {"name":"MIME-Version","value":"1.0"},
+    {"name":"Content-Type","value":"text/plain; charset=UTF-8"},
+    {"name":"Content-Transfer-Encoding","value":"7bit"}
+]
+let body := "DKIM protected inbound body\r\n"
+let signed := dkim_sign(headers,body,"example.com","k1",1788134400,private_key)
+assert(signed["ok"],"fixture signed")
+mut message_lines := [signed["header"]]
+for header in headers { message_lines = push(message_lines,header["name"] + ": " + header["value"]) }
+write_file(env_or("KUJO_EMAIL_DKIM_MESSAGE_PATH",""),join(message_lines,"\r\n") + "\r\n\r\n" + body)
+let fixture := {"k1._domainkey.example.com":{"TXT":["v=DKIM1; k=rsa; h=sha256; s=email; p=" + public_value["value"]]}}
+write_file(env_or("KUJO_EMAIL_DKIM_FIXTURE_PATH",""),to_json(fixture))
+print("inbound DKIM fixture ready")

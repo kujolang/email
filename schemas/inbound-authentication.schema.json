@@ -3,7 +3,7 @@
   "$id": "https://schemas.kujolang.dev/email/v1/inbound-authentication.schema.json",
   "title": "Kujo Email inbound SMTP authentication observation",
   "type": "object",
-  "required": ["schema", "spf_evaluated", "identity_domain", "client_ip", "spf", "reason_code", "evidence_ref"],
+  "required": ["schema", "spf_evaluated", "identity_domain", "client_ip", "spf", "dkim_evaluated", "dkim", "dkim_reason_code", "reason_code", "evidence_ref"],
   "properties": {
     "schema": {"const": "dev.kujolang.email.inbound-authentication.v1"},
     "spf_evaluated": {"type": "boolean"},
@@ -15,6 +15,14 @@
         {"$ref": "spf-evaluation.schema.json"}
       ]
     },
+    "dkim_evaluated": {"type": "boolean"},
+    "dkim": {
+      "oneOf": [
+        {"type": "null"},
+        {"$ref": "dkim-evaluation.schema.json"}
+      ]
+    },
+    "dkim_reason_code": {"type": "string", "pattern": "^SMTP_DKIM_[A-Z_]+$"},
     "reason_code": {"type": "string", "pattern": "^SMTP_SPF_[A-Z_]+$"},
     "evidence_ref": {"type": "string", "pattern": "^evidence:spf:"}
   },
@@ -26,6 +34,14 @@
     {
       "if": {"properties": {"spf_evaluated": {"const": false}}},
       "then": {"properties": {"spf": {"type": "null"}, "identity_domain": {"const": ""}}}
+    },
+    {
+      "if": {"properties": {"dkim_evaluated": {"const": true}}},
+      "then": {"properties": {"dkim": {"$ref": "dkim-evaluation.schema.json"}}}
+    },
+    {
+      "if": {"properties": {"dkim_evaluated": {"const": false}}},
+      "then": {"properties": {"dkim": {"type": "null"}}}
     }
   ],
   "additionalProperties": false

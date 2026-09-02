@@ -360,3 +360,19 @@ KUJO_EMAIL_ALLOW_SMTP_FIXTURE=1 KUJO_EMAIL_ALLOW_DNS_FIXTURE=1 \
 ```
 
 The fixture must be a regular non-symlink JSON file no larger than 1 MiB. Omit the option to keep the fixture listener offline and mark its authentication observation as not evaluated. Do not use fixture observations as production evidence.
+
+## Inbound DKIM verification
+
+`server smtp-inbound-service` also enables live DKIM verification. After DATA is safely published and MIME headers pass their bounds, the verifier hashes the raw body without loading it into active Kujo memory, resolves `<selector>._domainkey.<signing-domain>` and records a normalized `email.dkim_observed` event before the final SMTP reply. It accepts at most eight signatures, uses only RSA-SHA256 relaxed/relaxed, requires From coverage, denies `l=`, and enforces RSA keys from 1024 through 4096 bits. Failure remains an authentication observation until DMARC enforcement is complete; do not treat a locally accepted DKIM failure as production policy success.
+
+Deterministic DKIM fixtures require the same two environment gates and a separate exact file argument:
+
+```bash
+KUJO_EMAIL_ALLOW_SMTP_FIXTURE=1 KUJO_EMAIL_ALLOW_DNS_FIXTURE=1 \
+  ./bin/kujo-email server smtp-inbound --host 127.0.0.1 --port 2525 \
+  --certificate-path test-cert.pem --private-key-path test-key.pem \
+  --spf-fixture-file tests/fixtures/inbound-spf.json \
+  --dkim-fixture-file /secure/path/inbound-dkim-fixture.json
+```
+
+The DKIM fixture is also limited to a regular non-symlink JSON file of at most 1 MiB. Normal output stores domain, selector, result codes, key strength/fingerprint and evidence references; it never returns `b=`, DNS `p=` or PEM key material.

@@ -1,0 +1,236 @@
+from src.core import canonical_domain, stable_id
+from src.dkim import dkim_domain_safe, dkim_identifier_safe, dkim_relaxed_header, dkim_sha256_hex_base64
+
+const DKIM_VERIFY_MAX_SIGNATURES := 8
+const DKIM_VERIFY_MAX_TAGS := 32
+const DKIM_VERIFY_MAX_SIGNED_HEADERS := 64
+const DKIM_VERIFY_MAX_DNS_RECORDS := 8
+const DKIM_VERIFY_MAX_VALUE_BYTES := 8192
+
+func dkim_verify_error(code, result, signatures, evidence_seed) {
+    return {
+        "ok":true,"schema":"dev.kujolang.email.dkim-evaluation.v1","code":code,
+        "result":result,"signatures":signatures,"signature_count":len(signatures),
+        "evidence_ref":"evidence:dkim:" + stable_id("dkim_evaluation",evidence_seed + ":" + code + ":" + to_json(signatures))
+    }
+}
+
+func dkim_remove_wsp(value) { return replace(replace(value," ",""),"\t","") }
+
+func dkim_parse_tags(value) {
+    if type(value) != "string" || len(value) == 0 || len(value) > DKIM_VERIFY_MAX_VALUE_BYTES {
+        return {"ok":false,"code":"DKIM_SIGNATURE_VALUE_INVALID","tags":{}}
+    }
+    let segments := split(value,";")
+    if len(segments) == 0 || len(segments) > DKIM_VERIFY_MAX_TAGS { return {"ok":false,"code":"DKIM_SIGNATURE_TAG_LIMIT","tags":{}} }
+    mut tags := {}
+    for segment in segments {
+        let normalized := trim(segment)
+        if normalized != "" {
+            let separator := index_of(normalized,"=")
+            if separator <= 0 { return {"ok":false,"code":"DKIM_SIGNATURE_TAG_INVALID","tags":{}} }
+            let name := to_lower(trim(substring(normalized,0,separator)))
+            let tag_value := trim(substring(normalized,separator + 1,len(normalized)))
+            if dkim_identifier_safe(name) == false || contains(keys(tags),name) { return {"ok":false,"code":"DKIM_SIGNATURE_TAG_DUPLICATE","tags":{}} }
+            tags[name] = tag_value
+        }
+    }
+    return {"ok":true,"code":"DKIM_SIGNATURE_TAGS_PARSED","tags":tags}
+}
+
+func dkim_required_tags(tags) {
+    for name in ["v","a","b","bh","d","h","s"] { if contains(keys(tags),name) == false { return false } }
+    return true
+}
+
+func dkim_without_signature_value(value) {
+    let segments := split(value,";")
+    mut output := []
+    mut found := false
+    for segment in segments {
+        let separator := index_of(segment,"=")
+        if separator >= 0 && to_lower(trim(substring(segment,0,separator))) == "b" {
+            if found { return {"ok":false,"value":""} }
+            output = push(output,substring(segment,0,separator + 1))
+            found = true
+        } else { output = push(output,segment) }
+    }
+    return {"ok":found,"value":join(output,";")}
+}
+
+func dkim_signed_header_names(value) {
+    let candidates := split(value,":")
+    if len(candidates) == 0 || len(candidates) > DKIM_VERIFY_MAX_SIGNED_HEADERS { return {"ok":false,"code":"DKIM_SIGNED_HEADER_LIMIT","names":[]} }
+    mut names := []
+    mut from_signed := false
+    for candidate in candidates {
+        let name := to_lower(trim(candidate))
+        if dkim_identifier_safe(name) == false || name == "dkim-signature" { return {"ok":false,"code":"DKIM_SIGNED_HEADER_INVALID","names":[]} }
+        if name == "from" { from_signed = true }
+        names = push(names,name)
+    }
+    if from_signed == false { return {"ok":false,"code":"DKIM_FROM_NOT_SIGNED","names":[]} }
+    return {"ok":true,"code":"DKIM_SIGNED_HEADERS_VALID","names":names}
+}
+
+func dkim_verification_input(headers, signature_index, names, unsigned_value) {
+    mut used := []
+    mut input := ""
+    for name in names {
+        mut found := -1
+        mut index := len(headers) - 1
+        while index >= 0 && found < 0 {
+            if index != signature_index && headers[index]["name"] == name && contains(used,index) == false { found = index }
+            index -= 1
+        }
+        if found < 0 { return {"ok":false,"code":"DKIM_SIGNED_HEADER_MISSING","input":""} }
+        used = push(used,found)
+        let canonical := dkim_relaxed_header(headers[found]["name"],headers[found]["value"])
+        if canonical == "" { return {"ok":false,"code":"DKIM_SIGNED_HEADER_INVALID","input":""} }
+        input = input + canonical
+    }
+    let signature_header := dkim_relaxed_header("DKIM-Signature",unsigned_value)
+    if signature_header == "" { return {"ok":false,"code":"DKIM_SIGNATURE_HEADER_INVALID","input":""} }
+    return {"ok":true,"code":"DKIM_VERIFICATION_INPUT_READY","input":input + substring(signature_header,0,len(signature_header) - 2)}
+}
+
+func dkim_fixture_records(fixture, query) {
+    if type(fixture) != "dict" || contains(keys(fixture),query) == false { return [] }
+    let node := fixture[query]
+    if type(node) != "dict" || contains(keys(node),"TXT") == false || type(node["TXT"]) != "array" { return [] }
+    return node["TXT"]
+}
+
+func dkim_query(mode, fixture, query) {
+    mut records := []
+    if mode == "fixture" { records = dkim_fixture_records(fixture,query) }
+    else if mode == "live" {
+        mut response := null
+        try { response = dns_lookup_txt(query,{"timeout_ms":5000,"attempts":2,"max_records":DKIM_VERIFY_MAX_DNS_RECORDS,"dnssec":false}) }
+        except error { return {"ok":false,"code":"DKIM_DNS_TEMPERROR","records":[]} }
+        if type(response) != "dict" || get(response,"schema_version","") != "kujo.dns.lookup.v1" || get(response,"dnssec_status","") == "BOGUS" {
+            return {"ok":false,"code":"DKIM_DNS_TEMPERROR","records":[]}
+        }
+        for record in response["records"] { records = push(records,record["value"]) }
+    } else { return {"ok":false,"code":"DKIM_MODE_INVALID","records":[]} }
+    if type(records) != "array" || len(records) > DKIM_VERIFY_MAX_DNS_RECORDS { return {"ok":false,"code":"DKIM_DNS_RESPONSE_INVALID","records":[]} }
+    for record in records { if type(record) != "string" || len(record) == 0 || len(record) > 4096 { return {"ok":false,"code":"DKIM_DNS_RESPONSE_INVALID","records":[]} } }
+    return {"ok":true,"code":"DKIM_DNS_QUERIED","records":records}
+}
+
+func dkim_key_record(records) {
+    mut candidates := []
+    for record in records {
+        if starts_with(to_lower(trim(record)),"v=dkim1") { candidates = push(candidates,record) }
+    }
+    if len(candidates) == 0 { return {"ok":false,"code":"DKIM_KEY_NOT_FOUND"} }
+    if len(candidates) != 1 { return {"ok":false,"code":"DKIM_KEY_MULTIPLE"} }
+    let parsed := dkim_parse_tags(candidates[0])
+    if parsed["ok"] == false { return parsed }
+    let tags := parsed["tags"]
+    if get(tags,"v","") != "DKIM1" || (contains(keys(tags),"k") && to_lower(tags["k"]) != "rsa") { return {"ok":false,"code":"DKIM_KEY_RECORD_INVALID"} }
+    if contains(keys(tags),"h") && contains(split(to_lower(tags["h"]),":"),"sha256") == false { return {"ok":false,"code":"DKIM_KEY_HASH_DENIED"} }
+    if contains(keys(tags),"s") {
+        let services := split(to_lower(tags["s"]),":")
+        if contains(services,"*") == false && contains(services,"email") == false { return {"ok":false,"code":"DKIM_KEY_SERVICE_DENIED"} }
+    }
+    if contains(keys(tags),"p") == false { return {"ok":false,"code":"DKIM_KEY_VALUE_MISSING"} }
+    let encoded := dkim_remove_wsp(tags["p"])
+    if encoded == "" { return {"ok":false,"code":"DKIM_KEY_REVOKED"} }
+    mut der := null
+    try { der = decode_base64(encoded) }
+    except error { return {"ok":false,"code":"DKIM_KEY_BASE64_INVALID"} }
+    mut info := null
+    try { info = rsa_public_key_info(der) }
+    except error { return {"ok":false,"code":"DKIM_KEY_DER_INVALID"} }
+    if type(info) != "dict" || info["algorithm"] != "rsa" || info["bits"] < 1024 || info["bits"] > 4096 { return {"ok":false,"code":"DKIM_KEY_SIZE_INVALID"} }
+    return {"ok":true,"code":"DKIM_KEY_READY","pem":info["pem"],"bits":info["bits"],"fingerprint":info["sha256"]}
+}
+
+func dkim_verify_one(parsed_message, signature_index, mode, fixture, now_epoch, relaxed_body_hash) {
+    let header := parsed_message["headers"][signature_index]
+    let parsed := dkim_parse_tags(header["value"])
+    if parsed["ok"] == false { return {"result":"permerror","code":parsed["code"],"domain":"","selector":""} }
+    let tags := parsed["tags"]
+    if dkim_required_tags(tags) == false { return {"result":"permerror","code":"DKIM_REQUIRED_TAG_MISSING","domain":"","selector":""} }
+    let domain := canonical_domain(tags["d"])
+    let selector := to_lower(trim(tags["s"]))
+    if tags["v"] != "1" || to_lower(tags["a"]) != "rsa-sha256" || dkim_domain_safe(domain) == false || dkim_identifier_safe(selector) == false {
+        return {"result":"permerror","code":"DKIM_SIGNATURE_POLICY_INVALID","domain":domain,"selector":selector}
+    }
+    if contains(keys(tags),"q") && contains(split(to_lower(tags["q"]),":"),"dns/txt") == false {
+        return {"result":"policy","code":"DKIM_QUERY_METHOD_UNSUPPORTED","domain":domain,"selector":selector}
+    }
+    if contains(keys(tags),"i") {
+        let identity_parts := split(tags["i"],"@")
+        if len(identity_parts) != 2 {
+            return {"result":"permerror","code":"DKIM_IDENTITY_INVALID","domain":domain,"selector":selector}
+        }
+        let identity_domain := canonical_domain(identity_parts[1])
+        if identity_domain != domain && ends_with(identity_domain,"." + domain) == false {
+            return {"result":"permerror","code":"DKIM_IDENTITY_DOMAIN_MISMATCH","domain":domain,"selector":selector}
+        }
+    }
+    if contains(keys(tags),"l") { return {"result":"policy","code":"DKIM_BODY_LENGTH_DENIED","domain":domain,"selector":selector} }
+    mut canonicalization := "simple/simple"
+    if contains(keys(tags),"c") { canonicalization = to_lower(tags["c"]) }
+    if canonicalization != "relaxed/relaxed" { return {"result":"policy","code":"DKIM_CANONICALIZATION_UNSUPPORTED","domain":domain,"selector":selector} }
+    mut timestamp := 0
+    if contains(keys(tags),"t") { try { timestamp = to_int(tags["t"]) } except error { return {"result":"permerror","code":"DKIM_TIMESTAMP_INVALID","domain":domain,"selector":selector} } }
+    if timestamp < 0 || timestamp > now_epoch + 3600 { return {"result":"permerror","code":"DKIM_TIMESTAMP_INVALID","domain":domain,"selector":selector} }
+    if contains(keys(tags),"x") {
+        mut expires := 0
+        try { expires = to_int(tags["x"]) } except error { return {"result":"permerror","code":"DKIM_EXPIRY_INVALID","domain":domain,"selector":selector} }
+        if expires <= timestamp || expires < now_epoch { return {"result":"fail","code":"DKIM_SIGNATURE_EXPIRED","domain":domain,"selector":selector} }
+    }
+    let names := dkim_signed_header_names(tags["h"])
+    if names["ok"] == false { return {"result":"permerror","code":names["code"],"domain":domain,"selector":selector} }
+    if dkim_remove_wsp(tags["bh"]) != relaxed_body_hash { return {"result":"fail","code":"DKIM_BODY_HASH_MISMATCH","domain":domain,"selector":selector} }
+    let unsigned := dkim_without_signature_value(header["value"])
+    if unsigned["ok"] == false { return {"result":"permerror","code":"DKIM_SIGNATURE_VALUE_INVALID","domain":domain,"selector":selector} }
+    let input := dkim_verification_input(parsed_message["headers"],signature_index,names["names"],unsigned["value"])
+    if input["ok"] == false { return {"result":"permerror","code":input["code"],"domain":domain,"selector":selector} }
+    let query := selector + "._domainkey." + domain
+    let queried := dkim_query(mode,fixture,query)
+    if queried["ok"] == false { return {"result":"temperror","code":queried["code"],"domain":domain,"selector":selector} }
+    let key := dkim_key_record(queried["records"])
+    if key["ok"] == false { return {"result":"fail","code":key["code"],"domain":domain,"selector":selector} }
+    let signature := dkim_remove_wsp(tags["b"])
+    if signature == "" { return {"result":"permerror","code":"DKIM_SIGNATURE_EMPTY","domain":domain,"selector":selector} }
+    mut verified := false
+    try { verified = rsa_verify(input["input"],signature,key["pem"]) }
+    except error { return {"result":"fail","code":"DKIM_SIGNATURE_CRYPTO_INVALID","domain":domain,"selector":selector,"key_bits":key["bits"],"key_fingerprint":key["fingerprint"]} }
+    if verified == false { return {"result":"fail","code":"DKIM_SIGNATURE_MISMATCH","domain":domain,"selector":selector,"key_bits":key["bits"],"key_fingerprint":key["fingerprint"]} }
+    return {"result":"pass","code":"DKIM_PASS","domain":domain,"selector":selector,"key_bits":key["bits"],"key_fingerprint":key["fingerprint"]}
+}
+
+export func dkim_verify_message_file(path, parsed_message, mode, fixture, now_epoch) {
+    if type(path) != "string" || type(parsed_message) != "dict" || parsed_message["ok"] == false || (mode != "fixture" && mode != "live") || type(now_epoch) != "int" || now_epoch < 1 {
+        return dkim_verify_error("DKIM_INPUT_INVALID","permerror",[],path)
+    }
+    mut signature_indices := []
+    mut index := 0
+    for header in parsed_message["headers"] {
+        if header["name"] == "dkim-signature" { signature_indices = push(signature_indices,index) }
+        index += 1
+    }
+    if len(signature_indices) == 0 { return dkim_verify_error("DKIM_NONE","none",[],parsed_message["message_sha256"]) }
+    if len(signature_indices) > DKIM_VERIFY_MAX_SIGNATURES { return dkim_verify_error("DKIM_SIGNATURE_LIMIT","permerror",[],parsed_message["message_sha256"]) }
+    mut body_hex := ""
+    try { body_hex = sha256_canonical_text_file_range(path,parsed_message["body_start"],parsed_message["body_size"],"relaxed-crlf") }
+    except error { return dkim_verify_error("DKIM_BODY_CANONICALIZATION_FAILED","temperror",[],parsed_message["message_sha256"]) }
+    let relaxed_body_hash := dkim_sha256_hex_base64(body_hex)
+    if relaxed_body_hash == "" { return dkim_verify_error("DKIM_BODY_CANONICALIZATION_FAILED","temperror",[],parsed_message["message_sha256"]) }
+    mut signatures := []
+    mut any_pass := false
+    mut any_temperror := false
+    for signature_index in signature_indices {
+        let result := dkim_verify_one(parsed_message,signature_index,mode,fixture,now_epoch,relaxed_body_hash)
+        signatures = push(signatures,result)
+        if result["result"] == "pass" { any_pass = true }
+        if result["result"] == "temperror" { any_temperror = true }
+    }
+    if any_pass { return dkim_verify_error("DKIM_PASS","pass",signatures,parsed_message["message_sha256"]) }
+    if any_temperror { return dkim_verify_error("DKIM_TEMPERROR","temperror",signatures,parsed_message["message_sha256"]) }
+    return dkim_verify_error("DKIM_FAIL","fail",signatures,parsed_message["message_sha256"])
+}

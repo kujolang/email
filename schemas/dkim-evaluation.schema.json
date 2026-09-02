@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/dkim-evaluation.schema.json",
+  "title": "Kujo Email DKIM evaluation",
+  "type": "object",
+  "required": ["ok", "schema", "code", "result", "signatures", "signature_count", "evidence_ref"],
+  "properties": {
+    "ok": {"const": true},
+    "schema": {"const": "dev.kujolang.email.dkim-evaluation.v1"},
+    "code": {"type": "string", "pattern": "^DKIM_[A-Z_]+$"},
+    "result": {"enum": ["none", "pass", "fail", "temperror", "permerror"]},
+    "signatures": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "required": ["result", "code", "domain", "selector"],
+        "properties": {
+          "result": {"enum": ["pass", "fail", "temperror", "permerror", "policy"]},
+          "code": {"type": "string", "pattern": "^DKIM_[A-Z_]+$"},
+          "domain": {"type": "string", "maxLength": 253},
+          "selector": {"type": "string", "maxLength": 63},
+          "key_bits": {"type": "integer", "minimum": 1024, "maximum": 4096},
+          "key_fingerprint": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "signature_count": {"type": "integer", "minimum": 0, "maximum": 8},
+    "evidence_ref": {"type": "string", "pattern": "^evidence:dkim:"}
+  },
+  "additionalProperties": false
+}

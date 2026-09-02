@@ -1,7 +1,7 @@
 # Context
 
-- objective: Implement and evidence peer-IP-bound inbound SPF evaluation before RCPT/DATA, including null reverse-path HELO identity, fail/defer policy, durable normalized observations and safe concurrent Kujo execution.
-- git_head: a8678f8
+- objective: Implement and evidence bounded inbound RSA-SHA256 DKIM verification over the raw SMTP spool, including live/gated-fixture DNS, strict tag/key/header policy, durable normalized observations and VM/interpreter parity.
+- git_head: 4e13248
 - changed_files:
   - .loop-engineering/loop.yml
   - Makefile
@@ -15,11 +15,12 @@
   - docs/TRACEABILITY.md
   - eval.json
   - schemas/event.schema.json
-  - schemas/inbound-message.schema.json
+  - schemas/inbound-authentication.schema.json
   - specs/email-v1.spec.json
-  - src/inbound_smtp.kujo
+  - src/dkim.kujo
   - src/main.kujo
   - src/smtp_server.kujo
-  - tests/inbound_smtp_test.kujo
-  - tests/smtp_concurrent_service.sh
+  - tests/dkim_test.kujo
+  - tests/dkim_test.sh
+  - tests/inbound_spf_preaccept.sh
 - checklist_classification: checklist.tsv

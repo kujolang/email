@@ -1,4 +1,5 @@
 from src.dkim import dkim_relaxed_body, dkim_relaxed_header, dkim_sign, dkim_signing_input, dkim_public_key_value, dkim_dns_key_matches, dkim_verify_artifact
+from src.dkim_verify import dkim_verify_message_file
 
 assert(dkim_relaxed_body("") == "", "empty relaxed body canonicalizes to null input")
 assert(dkim_relaxed_body(" C  \r\nD \t E \r\n\r\n") == " C\r\nD E\r\n", "relaxed body whitespace and trailing lines")
@@ -31,6 +32,70 @@ assert(dkim_verify_artifact(headers, "tampered\r\n", signed, public_key) == fals
 let signed_empty := dkim_sign(headers, "", "example.com", "k1", 1788134400, private_key)
 assert(signed_empty["body_hash"] == "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=", "RFC relaxed empty-body SHA-256")
 
+let body_path := env_or("KUJO_EMAIL_DKIM_BODY_PATH", "")
+write_file(body_path,"Thanks for your order\r\n")
+mut parsed_headers := [{"name":"dkim-signature","value":substring(signed["header"],16,len(signed["header"]))}]
+for header in headers { parsed_headers = push(parsed_headers,{"name":to_lower(header["name"]),"value":header["value"]}) }
+let parsed_message := {"ok":true,"headers":parsed_headers,"body_start":0,"body_size":23,"message_sha256":sha256("fixture-message")}
+mut fixture := {}
+fixture["k1._domainkey.example.com"] = {"TXT":["v=DKIM1; k=rsa; h=sha256; s=email; p=" + public_value["value"]]}
+let inbound_verified := dkim_verify_message_file(body_path,parsed_message,"fixture",fixture,1788138000)
+assert(inbound_verified["result"] == "pass", "inbound file verifier validates signed message")
+assert(inbound_verified["signatures"][0]["key_bits"] == 2048, "inbound verifier enforces and reports key strength")
+assert(contains(keys(inbound_verified["signatures"][0]),"pem") == false, "inbound result excludes public key material")
+write_file(body_path,"tampered body\r\n",true)
+mut tampered_message := parsed_message
+tampered_message["body_size"] = 15
+let tampered_result := dkim_verify_message_file(body_path,tampered_message,"fixture",fixture,1788138000)
+assert(tampered_result["signatures"][0]["code"] == "DKIM_BODY_HASH_MISMATCH", "inbound verifier detects tampered body")
+let revoked_fixture := {"k1._domainkey.example.com":{"TXT":["v=DKIM1; k=rsa; p="]}}
+write_file(body_path,"Thanks for your order\r\n",true)
+let revoked_result := dkim_verify_message_file(body_path,parsed_message,"fixture",revoked_fixture,1788138000)
+assert(revoked_result["signatures"][0]["code"] == "DKIM_KEY_REVOKED", "revoked selector fails closed")
+mut length_headers := parsed_headers
+length_headers[0] = {"name":"dkim-signature","value":parsed_headers[0]["value"] + "; l=23"}
+mut length_message := parsed_message
+length_message["headers"] = length_headers
+let length_result := dkim_verify_message_file(body_path,length_message,"fixture",fixture,1788138000)
+assert(length_result["signatures"][0]["code"] == "DKIM_BODY_LENGTH_DENIED", "partial-body signatures denied by policy")
+mut unsigned_headers := []
+for header in headers { unsigned_headers = push(unsigned_headers,{"name":to_lower(header["name"]),"value":header["value"]}) }
+mut unsigned_message := parsed_message
+unsigned_message["headers"] = unsigned_headers
+assert(dkim_verify_message_file(body_path,unsigned_message,"fixture",fixture,1788138000)["result"] == "none", "unsigned message produces deterministic none")
+mut duplicate_headers := parsed_headers
+duplicate_headers[0] = {"name":"dkim-signature","value":parsed_headers[0]["value"] + "; b=again"}
+mut duplicate_message := parsed_message
+duplicate_message["headers"] = duplicate_headers
+assert(dkim_verify_message_file(body_path,duplicate_message,"fixture",fixture,1788138000)["signatures"][0]["code"] == "DKIM_SIGNATURE_TAG_DUPLICATE", "duplicate signature tags fail closed")
+mut expired_headers := parsed_headers
+expired_headers[0] = {"name":"dkim-signature","value":parsed_headers[0]["value"] + "; x=1788134401"}
+mut expired_message := parsed_message
+expired_message["headers"] = expired_headers
+assert(dkim_verify_message_file(body_path,expired_message,"fixture",fixture,1788138000)["signatures"][0]["code"] == "DKIM_SIGNATURE_EXPIRED", "expired signatures fail")
+mut multiple_headers := [{"name":"dkim-signature","value":"v=1"}]
+for header in parsed_headers { multiple_headers = push(multiple_headers,header) }
+mut multiple_message := parsed_message
+multiple_message["headers"] = multiple_headers
+assert(dkim_verify_message_file(body_path,multiple_message,"fixture",fixture,1788138000)["result"] == "pass", "one valid signature wins across bounded multiple signatures")
+mut excessive_headers := []
+mut excessive_index := 0
+while excessive_index < 9 { excessive_headers = push(excessive_headers,{"name":"dkim-signature","value":"v=1"}); excessive_index += 1 }
+for header in unsigned_headers { excessive_headers = push(excessive_headers,header) }
+mut excessive_message := parsed_message
+excessive_message["headers"] = excessive_headers
+assert(dkim_verify_message_file(body_path,excessive_message,"fixture",fixture,1788138000)["code"] == "DKIM_SIGNATURE_LIMIT", "signature count is bounded")
+mut query_headers := parsed_headers
+query_headers[0] = {"name":"dkim-signature","value":parsed_headers[0]["value"] + "; q=https"}
+mut query_message := parsed_message
+query_message["headers"] = query_headers
+assert(dkim_verify_message_file(body_path,query_message,"fixture",fixture,1788138000)["signatures"][0]["code"] == "DKIM_QUERY_METHOD_UNSUPPORTED", "unsupported key query methods are denied")
+mut identity_headers := parsed_headers
+identity_headers[0] = {"name":"dkim-signature","value":parsed_headers[0]["value"] + "; i=user@attacker.example"}
+mut identity_message := parsed_message
+identity_message["headers"] = identity_headers
+assert(dkim_verify_message_file(body_path,identity_message,"fixture",fixture,1788138000)["signatures"][0]["code"] == "DKIM_IDENTITY_DOMAIN_MISMATCH", "AUID must be inside the signing domain")
+
 let missing_from := dkim_sign([{"name":"Subject","value":"No sender"}], "body", "example.com", "k1", 1788134400, private_key)
 assert(missing_from["code"] == "DKIM_FROM_HEADER_REQUIRED", "From header mandatory")
 let injected := dkim_sign([{"name":"From","value":"a@example.com\r\nBcc: x@example.net"}], "body", "example.com", "k1", 1788134400, private_key)
@@ -43,4 +108,4 @@ if signing_input_path != "" {
     write_file(env_or("KUJO_EMAIL_DKIM_BODY_HASH", ""), signed["body_hash"])
 }
 
-print("dkim tests: 16 passed")
+print("dkim tests: 30 passed")

@@ -215,6 +215,46 @@ ambiguous DATA outcome. This command is read-only. The underlying relay client r
 credentials, authenticates before the envelope transaction, and will not
 downgrade to unauthenticated relay.
 
+Configure Google Postmaster Tools with an owner-only JSON credential containing
+exactly one `access_token` field. The token file must be a regular non-symlink
+file with mode 0600 and is never returned by list, status, trace, or evidence
+commands. Integration creation is deterministic plan/apply:
+
+```bash
+./bin/kujo-email provider add --provider google-postmaster \
+  --domain example.com --credential-path .email/google-postmaster.json
+./bin/kujo-email provider add --provider google-postmaster \
+  --domain example.com --credential-path .email/google-postmaster.json --apply
+KUJO_EMAIL_ENABLE_PROVIDER_LIVE=1 ./bin/kujo-email provider sync \
+  --provider google-postmaster --domain example.com \
+  --start-date 2026-08-01 --end-date 2026-08-31
+./bin/kujo-email provider status --provider google-postmaster \
+  --domain example.com
+```
+
+The client calls only the official Google Postmaster v2 API over verified HTTPS
+with the read-only traffic scope,
+pins DNS for each request, denies private destinations, follows no redirects,
+caps responses at 2 MiB, caps pagination at 20 pages and retains at most 366
+daily records. The v2 API supplies metrics rather than the retired v1
+domain/IP reputation categories, so Kujo derives a versioned HIGH/MEDIUM/LOW/BAD
+health class from spam, authentication, TLS and delivery-error thresholds. Raw replies are mode-0600 evidence; normal output contains only
+observation identifiers, freshness, counts and normalized reputation. A fresh
+BAD signal stops Google-bound delivery; LOW and MEDIUM signals lower the local
+ceiling conservatively. An unavailable or stale provider API does not stop core
+SMTP processing and cannot relax a stricter local Reputation Guard decision.
+Fixture sync requires the explicit `KUJO_EMAIL_ALLOW_PROVIDER_FIXTURE=1` test
+gate and must never be enabled in production.
+
+The v1 classification thresholds are deterministic and intentionally stricter
+than a minimum acceptance posture. BAD means spam at or above 0.3%, DMARC below
+80%, or permanent rejects at or above 20%. LOW means spam at or above 0.1%, any
+authentication/TLS success below 95%, permanent rejects at or above 10%, or
+temporary failures at or above 20%. MEDIUM means any authentication/TLS success
+below 99%, permanent rejects at or above 2%, or temporary failures at or above
+5%. A complete observation below those thresholds is HIGH; an incomplete day
+is UNKNOWN and cannot relax local policy.
+
 Configure an authenticated relay without passing credentials through process
 arguments. Create an owner-only (`0600`) JSON file with exactly `username` and
 `password`, then use plan/apply:

@@ -1,4 +1,4 @@
-objective: "Implement and evidence durable deterministic plan/apply SMTP service drain and resume with nonblocking accept workers and lease-safe shutdown."
+objective: "Implement and evidence the current Google Postmaster Tools v2 adapter as a bounded optional Reputation Guard input with deterministic classification, private evidence and secret-safe plan/apply contracts."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -21,12 +21,12 @@ eval_gates:
     command: "make check KUJO=../kujo/target/debug/kujo"
     required: true
 
-  - id: service_drain
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_service_drain.sh"
+  - id: provider_unit
+    command: "../kujo/target/debug/kujo run tests/provider_feedback_test.kujo"
     required: true
 
-  - id: concurrent_service
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_concurrent_service.sh"
+  - id: provider_integration
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/provider_feedback_integration.sh"
     required: true
 
   - id: spec_validate

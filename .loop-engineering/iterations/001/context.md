@@ -1,15 +1,18 @@
 # Context
 
-- objective: Implement and evidence durable deterministic plan/apply SMTP service drain and resume with nonblocking accept workers and lease-safe shutdown.
-- git_head: 5502f0d
+- objective: Implement and evidence the current Google Postmaster Tools v2 adapter as a bounded optional Reputation Guard input with deterministic classification, private evidence and secret-safe plan/apply contracts.
+- git_head: bdcb7ae
 - changed_files:
   - .loop-engineering/loop.yml
+  - Makefile
   - README.md
-  - docs/KUJO_CAPABILITY_GAPS.md
+  - docs/ARCHITECTURE.md
+  - docs/DEPENDENCIES_LICENSES.md
   - docs/OPERATIONS.md
-  - docs/PRODUCTION_READINESS.md
+  - docs/PROVIDER_REQUIREMENTS_2026-08-31.md
+  - docs/SECURITY.md
+  - docs/TRACEABILITY.md
   - eval.json
-  - schemas/smtp-service.schema.json
+  - specs/email-v1.spec.json
   - src/main.kujo
-  - src/smtp_server.kujo
 - checklist_classification: checklist.tsv

@@ -55,6 +55,9 @@ check passed: src/smtp_server.kujo
 ../kujo/target/debug/kujo check src/reputation.kujo
 Compiler optimization: 0 constants folded, 69 dead instructions removed, 0 peephole optimizations
 check passed: src/reputation.kujo
+../kujo/target/debug/kujo check src/provider_feedback.kujo
+Compiler optimization: 1 constants folded, 85 dead instructions removed, 0 peephole optimizations
+check passed: src/provider_feedback.kujo
 ../kujo/target/debug/kujo check src/dkim.kujo
 Compiler optimization: 0 constants folded, 44 dead instructions removed, 0 peephole optimizations
 check passed: src/dkim.kujo
@@ -87,6 +90,8 @@ check passed: tests/auth_policy_test.kujo
 check passed: tests/unsubscribe_test.kujo
 ../kujo/target/debug/kujo check tests/reputation_test.kujo
 check passed: tests/reputation_test.kujo
+../kujo/target/debug/kujo check tests/provider_feedback_test.kujo
+check passed: tests/provider_feedback_test.kujo
 ../kujo/target/debug/kujo check tests/tls_report_test.kujo
 check passed: tests/tls_report_test.kujo
 ../kujo/target/debug/kujo check tests/sdk_kujo_test.kujo
@@ -119,15 +124,15 @@ check passed: tests/open_relay_probe_result_test.kujo
 check passed: tools/open_relay_probe.kujo
 gate kujo_check: pass
 
-## gate: service_drain
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_service_drain.sh
-smtp service drain tests: 14 passed
-gate service_drain: pass
+## gate: provider_unit
+$ ../kujo/target/debug/kujo run tests/provider_feedback_test.kujo
+provider feedback tests: 15 passed
+gate provider_unit: pass
 
-## gate: concurrent_service
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_concurrent_service.sh
-bounded concurrent SMTP service tests: 27 passed
-gate concurrent_service: pass
+## gate: provider_integration
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/provider_feedback_integration.sh
+provider feedback integration tests: 23 passed
+gate provider_integration: pass
 
 ## gate: spec_validate
 $ KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json

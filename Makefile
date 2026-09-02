@@ -21,6 +21,7 @@ check:
 	$(KUJO) check src/unsubscribe.kujo
 	$(KUJO) check src/smtp_server.kujo
 	$(KUJO) check src/reputation.kujo
+	$(KUJO) check src/provider_feedback.kujo
 	$(KUJO) check src/dkim.kujo
 	$(KUJO) check src/main.kujo
 	$(KUJO) check sdk/kujo/email.kujo
@@ -36,6 +37,7 @@ check:
 	$(KUJO) check tests/auth_policy_test.kujo
 	$(KUJO) check tests/unsubscribe_test.kujo
 	$(KUJO) check tests/reputation_test.kujo
+	$(KUJO) check tests/provider_feedback_test.kujo
 	$(KUJO) check tests/tls_report_test.kujo
 	$(KUJO) check tests/sdk_kujo_test.kujo
 	$(KUJO) check tests/sdk_kujo_live.kujo
@@ -63,6 +65,7 @@ unit:
 	$(KUJO) run tests/auth_policy_test.kujo
 	$(KUJO) run tests/unsubscribe_test.kujo
 	$(KUJO) run tests/reputation_test.kujo
+	$(KUJO) run tests/provider_feedback_test.kujo
 	$(KUJO) run tests/tls_report_test.kujo
 	$(KUJO) run tests/mta_sts_test.kujo
 	$(KUJO) run tests/webhook_test.kujo
@@ -80,6 +83,7 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/feedback_api_integration.sh
 	KUJO_BIN=$(KUJO) python3 tests/mime_interop.py
 	KUJO_BIN=$(KUJO) bash tests/reputation_observed_integration.sh
+	KUJO_BIN=$(KUJO) bash tests/provider_feedback_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/tls_report_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/sdk_clients_test.sh
 	KUJO_BIN=$(KUJO) bash tests/mta_sts_integration.sh

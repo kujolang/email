@@ -1,0 +1,211 @@
+from src.core import canonical_domain, stable_id
+
+const PROVIDER_MAX_STATS := 366
+const PROVIDER_MAX_DELIVERY_ERRORS := 64
+const PROVIDER_MAX_SAMPLE_IPS := 100
+const PROVIDER_MAX_METRIC_VALUES := 2562
+
+func provider_error(code) { return {"ok":false,"code":code,"schema":"dev.kujolang.email.provider-feedback.v1"} }
+
+func provider_ratio(value) {
+    if type(value) != "int" && type(value) != "float" { return {"ok":false,"code":"PROVIDER_RATIO_INVALID"} }
+    if value < 0 || value > 1 { return {"ok":false,"code":"PROVIDER_RATIO_INVALID"} }
+    return {"ok":true,"value":value}
+}
+
+func provider_leap_year(year) {
+    if year % 400 == 0 { return true }
+    if year % 100 == 0 { return false }
+    return year % 4 == 0
+}
+
+func provider_date_parts(value) {
+    if type(value) != "dict" || len(keys(value)) != 3 || type(get(value,"year",null)) != "int" || type(get(value,"month",null)) != "int" || type(get(value,"day",null)) != "int" { return {"ok":false} }
+    let year := value["year"]
+    let month := value["month"]
+    let day := value["day"]
+    if year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 { return {"ok":false} }
+    let month_days := [31,28,31,30,31,30,31,31,30,31,30,31]
+    mut max_day := month_days[month - 1]
+    if month == 2 && provider_leap_year(year) { max_day = 29 }
+    if day > max_day { return {"ok":false} }
+    let month_text := to_string(month)
+    let day_text := to_string(day)
+    mut normalized_month := month_text
+    mut normalized_day := day_text
+    if len(month_text) == 1 { normalized_month = "0" + month_text }
+    if len(day_text) == 1 { normalized_day = "0" + day_text }
+    return {"ok":true,"date":to_string(year) + "-" + normalized_month + "-" + normalized_day,"year":year,"month":month,"day":day}
+}
+
+func provider_google_metric_value(value) {
+    if type(value) != "dict" || len(keys(value)) != 1 { return provider_error("GOOGLE_POSTMASTER_METRIC_VALUE_INVALID") }
+    mut metric_value := null
+    if has_key(value,"doubleValue") { metric_value = value["doubleValue"] }
+    else if has_key(value,"floatValue") { metric_value = value["floatValue"] }
+    else { return provider_error("GOOGLE_POSTMASTER_METRIC_VALUE_INVALID") }
+    let ratio := provider_ratio(metric_value)
+    if ratio["ok"] == false { return provider_error("GOOGLE_POSTMASTER_METRIC_VALUE_INVALID") }
+    return {"ok":true,"value":ratio["value"]}
+}
+
+func provider_google_classify(ratios, errors) {
+    let required := ["userReportedSpamRatio","spfSuccessRatio","dkimSuccessRatio","dmarcSuccessRatio","inboundEncryptionRatio"]
+    for name in required { if has_key(ratios,name) == false { return {"reputation":"UNKNOWN","reason_codes":["GOOGLE_POSTMASTER_METRICS_INCOMPLETE"]} } }
+    mut reject_rate := 0
+    mut temporary_rate := 0
+    for item in errors {
+        if item["error_class"] == "PERMANENT_ERROR" { reject_rate = item["error_ratio"] }
+        if item["error_class"] == "TEMPORARY_ERROR" { temporary_rate = item["error_ratio"] }
+    }
+    let spam := ratios["userReportedSpamRatio"]
+    let spf := ratios["spfSuccessRatio"]
+    let dkim := ratios["dkimSuccessRatio"]
+    let dmarc := ratios["dmarcSuccessRatio"]
+    let tls := ratios["inboundEncryptionRatio"]
+    if spam >= 0.003 || dmarc < 0.8 || reject_rate >= 0.2 {
+        return {"reputation":"BAD","reason_codes":["GOOGLE_POSTMASTER_V2_CRITICAL_THRESHOLD"]}
+    }
+    if spam >= 0.001 || spf < 0.95 || dkim < 0.95 || dmarc < 0.95 || tls < 0.95 || reject_rate >= 0.1 || temporary_rate >= 0.2 {
+        return {"reputation":"LOW","reason_codes":["GOOGLE_POSTMASTER_V2_LOW_THRESHOLD"]}
+    }
+    if spf < 0.99 || dkim < 0.99 || dmarc < 0.99 || tls < 0.99 || reject_rate >= 0.02 || temporary_rate >= 0.05 {
+        return {"reputation":"MEDIUM","reason_codes":["GOOGLE_POSTMASTER_V2_WATCH_THRESHOLD"]}
+    }
+    return {"reputation":"HIGH","reason_codes":["GOOGLE_POSTMASTER_V2_HEALTHY_THRESHOLDS"]}
+}
+
+export func google_postmaster_normalize(payload, expected_domain, observed_epoch) {
+    let domain := canonical_domain(expected_domain)
+    if domain == "" || type(payload) != "dict" || type(observed_epoch) != "int" || observed_epoch < 0 { return provider_error("GOOGLE_POSTMASTER_INPUT_INVALID") }
+    let stats := get(payload,"domainStats",[])
+    if type(stats) != "array" || len(stats) > PROVIDER_MAX_METRIC_VALUES { return provider_error("GOOGLE_POSTMASTER_STATS_INVALID") }
+    let metric_map := {"spam_rate":"userReportedSpamRatio","spf_success_rate":"spfSuccessRatio","dkim_success_rate":"dkimSuccessRatio","dmarc_success_rate":"dmarcSuccessRatio","inbound_tls_rate":"inboundEncryptionRatio"}
+    mut buckets := []
+    for item in stats {
+        if type(item) != "dict" || len(keys(item)) > 4 { return provider_error("GOOGLE_POSTMASTER_STAT_INVALID") }
+        let metric := get(item,"metric","")
+        if has_key(metric_map,metric) == false && metric != "reject_rate" && metric != "temp_fail_rate" { return provider_error("GOOGLE_POSTMASTER_METRIC_UNKNOWN") }
+        let date_result := provider_date_parts(get(item,"date",null))
+        let value_result := provider_google_metric_value(get(item,"value",null))
+        if date_result["ok"] == false || value_result["ok"] == false { return provider_error("GOOGLE_POSTMASTER_STAT_INVALID") }
+        let date := date_result["date"]
+        mut bucket_index := -1
+        mut scan_index := 0
+        while scan_index < len(buckets) {
+            if buckets[scan_index]["date"] == date { bucket_index = scan_index }
+            scan_index += 1
+        }
+        if bucket_index < 0 {
+            if len(buckets) >= PROVIDER_MAX_STATS { return provider_error("GOOGLE_POSTMASTER_STATS_INVALID") }
+            buckets = push(buckets,{"date":date,"ratios":{},"delivery_errors":[]})
+            bucket_index = len(buckets) - 1
+        }
+        mut bucket := buckets[bucket_index]
+        if has_key(metric_map,metric) {
+            let ratio_name := metric_map[metric]
+            if has_key(bucket["ratios"],ratio_name) { return provider_error("GOOGLE_POSTMASTER_METRIC_DUPLICATE") }
+            mut updated_ratios := bucket["ratios"]
+            updated_ratios[ratio_name] := value_result["value"]
+            bucket["ratios"] := updated_ratios
+        } else {
+            mut error_class := "PERMANENT_ERROR"
+            if metric == "temp_fail_rate" { error_class = "TEMPORARY_ERROR" }
+            for existing_error in bucket["delivery_errors"] { if existing_error["error_class"] == error_class { return provider_error("GOOGLE_POSTMASTER_METRIC_DUPLICATE") } }
+            bucket["delivery_errors"] = push(bucket["delivery_errors"],{"error_class":error_class,"error_type":metric,"error_ratio":value_result["value"]})
+        }
+        mut updated_buckets := []
+        mut update_index := 0
+        while update_index < len(buckets) {
+            if update_index == bucket_index { updated_buckets = push(updated_buckets,bucket) }
+            else { updated_buckets = push(updated_buckets,buckets[update_index]) }
+            update_index += 1
+        }
+        buckets = updated_buckets
+    }
+    mut dates := []
+    for bucket in buckets { dates = push(dates,bucket["date"]) }
+    dates = sort(dates)
+    mut normalized := []
+    for date in dates {
+        mut bucket := null
+        for candidate in buckets { if candidate["date"] == date { bucket = candidate } }
+        let classification := provider_google_classify(bucket["ratios"],bucket["delivery_errors"])
+        normalized = push(normalized,{"date":date,"domain_reputation":classification["reputation"],"classification_reason_codes":classification["reason_codes"],"ratios":bucket["ratios"],"ip_reputations":[],"delivery_errors":bucket["delivery_errors"]})
+    }
+    let next_page_token := get(payload,"nextPageToken","")
+    if type(next_page_token) != "string" || len(next_page_token) > 2048 { return provider_error("GOOGLE_POSTMASTER_PAGE_TOKEN_INVALID") }
+    return {"ok":true,"code":"GOOGLE_POSTMASTER_NORMALIZED","schema":"dev.kujolang.email.provider-feedback.v1","provider":"google-postmaster","api_version":"v2","domain":domain,"observed_epoch":observed_epoch,"fresh_until_epoch":observed_epoch + 172800,"stats":normalized,"stat_count":len(normalized),"next_page_token":next_page_token,"raw_included":false,"normalization_id":stable_id("google_postmaster",domain + ":v2:" + to_string(observed_epoch) + ":" + to_json(normalized))}
+}
+
+export func google_postmaster_credentials_load(path) {
+    if type(path) != "string" || path == "" || path_exists(path) == false || path_is_symlink(path) { return provider_error("GOOGLE_POSTMASTER_CREDENTIAL_FILE_UNSAFE") }
+    mut metadata := null
+    try { metadata = io_file_metadata(path) }
+    except error { return provider_error("GOOGLE_POSTMASTER_CREDENTIAL_FILE_UNSAFE") }
+    if type(metadata) != "dict" || metadata["is_file"] == false || metadata["size"] < 20 || metadata["size"] > 16384 || get(metadata,"mode",0) != 384 { return provider_error("GOOGLE_POSTMASTER_CREDENTIAL_FILE_UNSAFE") }
+    mut parsed := null
+    try { parsed = parse_json(read_file(path)) }
+    except error { return provider_error("GOOGLE_POSTMASTER_CREDENTIAL_FILE_INVALID") }
+    if type(parsed) != "dict" || len(keys(parsed)) != 1 || type(get(parsed,"access_token",null)) != "string" { return provider_error("GOOGLE_POSTMASTER_CREDENTIAL_FILE_INVALID") }
+    let token := parsed["access_token"]
+    if len(token) < 16 || len(token) > 8192 || contains(token,"\r") || contains(token,"\n") { return provider_error("GOOGLE_POSTMASTER_CREDENTIAL_FILE_INVALID") }
+    return {"ok":true,"code":"GOOGLE_POSTMASTER_CREDENTIAL_READY","access_token":token,"fingerprint":sha256(token),"secret_material_included":true}
+}
+
+func provider_date_valid(value) {
+    if type(value) != "string" || len(value) != 10 || substring(value,4,5) != "-" || substring(value,7,8) != "-" { return false }
+    mut i := 0
+    while i < len(value) {
+        if i != 4 && i != 7 && index_of("0123456789",substring(value,i,i + 1)) < 0 { return false }
+        i += 1
+    }
+    let parts := provider_date_parts({"year":parse_int(substring(value,0,4)),"month":parse_int(substring(value,5,7)),"day":parse_int(substring(value,8,10))})
+    return parts["ok"]
+}
+
+export func google_postmaster_request(domain_input, start_date, end_date, access_token, page_token) {
+    let domain := canonical_domain(domain_input)
+    if domain == "" || provider_date_valid(start_date) == false || provider_date_valid(end_date) == false || start_date > end_date || type(access_token) != "string" || len(access_token) < 16 || len(access_token) > 8192 || type(page_token) != "string" || len(page_token) > 2048 {
+        return provider_error("GOOGLE_POSTMASTER_REQUEST_INVALID")
+    }
+    let start_parts := provider_date_parts({"year":parse_int(substring(start_date,0,4)),"month":parse_int(substring(start_date,5,7)),"day":parse_int(substring(start_date,8,10))})
+    let end_parts := provider_date_parts({"year":parse_int(substring(end_date,0,4)),"month":parse_int(substring(end_date,5,7)),"day":parse_int(substring(end_date,8,10))})
+    let metrics := [
+        {"name":"spam_rate","baseMetric":{"standardMetric":"SPAM_RATE"}},
+        {"name":"spf_success_rate","baseMetric":{"standardMetric":"AUTH_SUCCESS_RATE"},"filter":"auth_type = \"spf\""},
+        {"name":"dkim_success_rate","baseMetric":{"standardMetric":"AUTH_SUCCESS_RATE"},"filter":"auth_type = \"dkim\""},
+        {"name":"dmarc_success_rate","baseMetric":{"standardMetric":"AUTH_SUCCESS_RATE"},"filter":"auth_type = \"dmarc\""},
+        {"name":"inbound_tls_rate","baseMetric":{"standardMetric":"TLS_ENCRYPTION_RATE"},"filter":"traffic_direction = \"inbound\""},
+        {"name":"reject_rate","baseMetric":{"standardMetric":"DELIVERY_ERROR_RATE"},"filter":"error_type = \"reject\""},
+        {"name":"temp_fail_rate","baseMetric":{"standardMetric":"DELIVERY_ERROR_RATE"},"filter":"error_type = \"temp_fail\""}
+    ]
+    mut body := {"metricDefinitions":metrics,"timeQuery":{"dateRanges":{"dateRanges":[{"start":{"year":start_parts["year"],"month":start_parts["month"],"day":start_parts["day"]},"end":{"year":end_parts["year"],"month":end_parts["month"],"day":end_parts["day"]}}]}},"pageSize":200,"aggregationGranularity":"DAILY"}
+    if page_token != "" { body["pageToken"] := page_token }
+    let url := "https://gmailpostmastertools.googleapis.com/v2/domains/" + encode_uri_component(domain) + "/domainStats:query"
+    return {"ok":true,"code":"GOOGLE_POSTMASTER_REQUEST_READY","url":url,"options":{"method":"POST","timeout":30,"headers":{"Authorization":"Bearer " + access_token,"Accept":"application/json","Content-Type":"application/json","User-Agent":"Kujo-Email/1"},"body":to_json(body),"pin_dns":true,"redirects":"none","max_response_bytes":2097152,"destination_policy":"deny_private"},"secret_material_included":true}
+}
+
+export func google_postmaster_guard(local_reputation, normalized) {
+    if type(local_reputation) != "dict" || type(normalized) != "dict" || normalized["ok"] == false || type(get(normalized,"stats",null)) != "array" { return provider_error("GOOGLE_POSTMASTER_GUARD_INPUT_INVALID") }
+    mut latest_date := ""
+    mut external := "UNKNOWN"
+    for stat in normalized["stats"] {
+        if stat["date"] > latest_date { latest_date = stat["date"]; external = stat["domain_reputation"] }
+    }
+    mut result := local_reputation
+    mut applied := false
+    if external == "BAD" {
+        result = {"state":"QUARANTINED","limits":{"rate_per_hour":0,"concurrency":0},"reason_codes":["REPUTATION_GOOGLE_POSTMASTER_BAD"]}
+        applied = true
+    } else if external == "LOW" && local_reputation["state"] != "QUARANTINED" {
+        result = {"state":"DEGRADED","limits":{"rate_per_hour":min(get(local_reputation["limits"],"rate_per_hour",10),10),"concurrency":1},"reason_codes":["REPUTATION_GOOGLE_POSTMASTER_LOW"]}
+        applied = true
+    } else if external == "MEDIUM" && local_reputation["state"] == "HEALTHY" {
+        result = {"state":"WATCH","limits":{"rate_per_hour":min(get(local_reputation["limits"],"rate_per_hour",50),50),"concurrency":1},"reason_codes":["REPUTATION_GOOGLE_POSTMASTER_MEDIUM"]}
+        applied = true
+    }
+    mut code := "GOOGLE_POSTMASTER_GUARD_UNCHANGED"
+    if applied { code = "GOOGLE_POSTMASTER_GUARD_APPLIED" }
+    return {"ok":true,"code":code,"reputation":result,"external_reputation":external,"latest_date":latest_date,"applied":applied}
+}

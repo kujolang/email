@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/provider-integration.schema.json",
+  "title": "Kujo Email provider integration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "integration_id", "tenant_id", "provider", "domain", "credential_ref", "credential_fingerprint", "state", "secret_material_included"],
+  "properties": {
+    "schema": {"const": "dev.kujolang.email.provider-integration.v1"},
+    "integration_id": {"type": "string", "pattern": "^em_provider_integration_[a-f0-9]{24}$"},
+    "tenant_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "provider": {"const": "google-postmaster"},
+    "domain": {"type": "string", "minLength": 1, "maxLength": 253},
+    "credential_ref": {"type": "string", "pattern": "^provider:em_provider_integration_[a-f0-9]{24}$"},
+    "credential_fingerprint": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "state": {"const": "ACTIVE"},
+    "secret_material_included": {"const": false}
+  }
+}

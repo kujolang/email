@@ -11,3 +11,18 @@ This is versioned input to Doctor, not folklore. Refresh from primary provider s
 
 Sources: Google Email sender guidelines and FAQ (https://support.google.com/mail/answer/81126, https://support.google.com/mail/answer/14229414), Yahoo Sender Hub (https://senders.yahooinc.com/best-practices/), Microsoft high-volume announcement and authentication guidance (https://techcommunity.microsoft.com/blog/microsoftdefenderforoffice365blog/strengthening-email-ecosystem-outlook%E2%80%99s-new-requirements-for-high%E2%80%90volume-senders/4399730, https://learn.microsoft.com/en-us/defender-office-365/email-authentication-about), Apple iCloud Postmaster (https://support.apple.com/en-us/102322).
 
+## Provider feedback implementation status
+
+Google Postmaster Tools traffic statistics are implemented through Google's
+current v2 `domains.domainStats.query` API as an optional, bounded,
+credential-isolated Reputation Guard input. The adapter requests daily spam,
+SPF, DKIM, DMARC, inbound-TLS, reject and temporary-failure rates and applies a
+versioned Kujo classification; v2 does not expose the former v1 domain/IP
+reputation categories. The adapter records source freshness, preserves raw
+evidence privately, and cannot relax local policy. Yahoo Complaint Feedback
+Loop and Microsoft
+SNDS/JMRP still require operator enrollment and provider-origin ingestion
+adapters; they remain explicitly incomplete and are not inferred from scraped
+dashboards.
+
+Primary API sources: https://developers.google.com/workspace/gmail/postmaster/reference/rest/v2/domains.domainStats/query and https://developers.google.com/workspace/gmail/postmaster/guides/migration-v2 (observed 2026-09-02).

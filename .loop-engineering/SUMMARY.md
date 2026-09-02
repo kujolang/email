@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_check, service_drain, concurrent_service, spec_validate, preserved_evidence, packwrite_validate, diff_check
+- passed: kujo_check, provider_unit, provider_integration, spec_validate, preserved_evidence, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence durable deterministic plan/apply SMTP service drain and resume with nonblocking accept workers and lease-safe shutdown.
+- Loop engineering: Implement and evidence the current Google Postmaster Tools v2 adapter as a bounded optional Reputation Guard input with deterministic classification, private evidence and secret-safe plan/apply contracts.
 
 ## Remaining
 

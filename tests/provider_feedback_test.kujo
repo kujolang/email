@@ -1,0 +1,45 @@
+from src.provider_feedback import google_postmaster_normalize, google_postmaster_request, google_postmaster_guard
+
+let payload := {"domainStats":[
+    {"metric":"spam_rate","date":{"year":2026,"month":9,"day":1},"value":{"doubleValue":0.0004}},
+    {"metric":"spf_success_rate","date":{"year":2026,"month":9,"day":1},"value":{"doubleValue":0.995}},
+    {"metric":"dkim_success_rate","date":{"year":2026,"month":9,"day":1},"value":{"doubleValue":0.995}},
+    {"metric":"dmarc_success_rate","date":{"year":2026,"month":9,"day":1},"value":{"doubleValue":0.995}},
+    {"metric":"inbound_tls_rate","date":{"year":2026,"month":9,"day":1},"value":{"doubleValue":1.0}},
+    {"metric":"reject_rate","date":{"year":2026,"month":9,"day":1},"value":{"doubleValue":0.01}},
+    {"metric":"temp_fail_rate","date":{"year":2026,"month":9,"day":1},"value":{"doubleValue":0.02}}
+]}
+let first := google_postmaster_normalize(payload,"EXAMPLE.COM",1788307200)
+let second := google_postmaster_normalize(payload,"example.com",1788307200)
+assert(first["ok"] && first == second,"normalization deterministic")
+assert(first["stat_count"] == 1 && first["stats"][0]["date"] == "2026-09-01","dated stat normalized")
+assert(first["stats"][0]["domain_reputation"] == "HIGH","domain reputation normalized")
+assert(first["api_version"] == "v2" && len(first["stats"][0]["ip_reputations"]) == 0,"current API and absent v1 IP samples explicit")
+assert(first["stats"][0]["delivery_errors"][0]["error_type"] == "reject_rate","delivery errors normalized")
+assert(first["fresh_until_epoch"] == 1788480000 && first["raw_included"] == false,"freshness and privacy explicit")
+
+let bad_ratio := google_postmaster_normalize({"domainStats":[{"metric":"spam_rate","date":{"year":2026,"month":9,"day":1},"value":{"doubleValue":1.1}}]},"example.com",1)
+assert(bad_ratio["code"] == "GOOGLE_POSTMASTER_STAT_INVALID","ratio bounded")
+let bad_date := google_postmaster_normalize({"domainStats":[{"metric":"spam_rate","date":{"year":2026,"month":2,"day":30},"value":{"doubleValue":0.1}}]},"example.com",1)
+assert(bad_date["code"] == "GOOGLE_POSTMASTER_STAT_INVALID","calendar date validated")
+
+let request := google_postmaster_request("example.com","2026-09-01","2026-09-02","fixture-access-token-1234","page+/=")
+assert(request["ok"] && contains(request["url"],"/v2/domains/example.com/domainStats:query"),"current v2 query endpoint")
+assert(request["options"]["method"] == "POST" && contains(request["options"]["body"],"page+/="),"bounded v2 POST body")
+assert(request["options"]["pin_dns"] && request["options"]["redirects"] == "none" && request["options"]["destination_policy"] == "deny_private","request transport bounded")
+assert(contains(to_json({"url":request["url"],"code":request["code"]}),"fixture-access-token") == 0,"token absent from public request metadata")
+
+let bad_payload := {"domainStats":[
+    {"metric":"spam_rate","date":{"year":2026,"month":9,"day":1},"value":{"doubleValue":0.004}},
+    {"metric":"spf_success_rate","date":{"year":2026,"month":9,"day":1},"value":{"doubleValue":0.99}},
+    {"metric":"dkim_success_rate","date":{"year":2026,"month":9,"day":1},"value":{"doubleValue":0.99}},
+    {"metric":"dmarc_success_rate","date":{"year":2026,"month":9,"day":1},"value":{"doubleValue":0.99}},
+    {"metric":"inbound_tls_rate","date":{"year":2026,"month":9,"day":1},"value":{"doubleValue":1.0}}
+]}
+let guard := google_postmaster_guard({"state":"HEALTHY","limits":{"rate_per_hour":1000,"concurrency":10},"reason_codes":["REPUTATION_HEALTHY"]},google_postmaster_normalize(bad_payload,"example.com",1))
+assert(guard["applied"] && guard["reputation"]["state"] == "QUARANTINED","bad external reputation quarantines")
+assert(guard["reputation"]["limits"]["rate_per_hour"] == 0 && guard["reputation"]["reason_codes"][0] == "REPUTATION_GOOGLE_POSTMASTER_BAD","external guard is explainable")
+let preserved := google_postmaster_guard({"state":"QUARANTINED","limits":{"rate_per_hour":0,"concurrency":0},"reason_codes":["LOCAL"]},first)
+assert(preserved["applied"] == false && preserved["reputation"]["state"] == "QUARANTINED","healthy external signal never overrides local quarantine")
+
+print("provider feedback tests: 15 passed")

@@ -52,6 +52,9 @@ check passed: src/smtp_server.kujo
 ../kujo/target/debug/kujo check src/reputation.kujo
 Compiler optimization: 0 constants folded, 69 dead instructions removed, 0 peephole optimizations
 check passed: src/reputation.kujo
+../kujo/target/debug/kujo check src/provider_feedback.kujo
+Compiler optimization: 1 constants folded, 85 dead instructions removed, 0 peephole optimizations
+check passed: src/provider_feedback.kujo
 ../kujo/target/debug/kujo check src/dkim.kujo
 Compiler optimization: 0 constants folded, 44 dead instructions removed, 0 peephole optimizations
 check passed: src/dkim.kujo
@@ -84,6 +87,8 @@ check passed: tests/auth_policy_test.kujo
 check passed: tests/unsubscribe_test.kujo
 ../kujo/target/debug/kujo check tests/reputation_test.kujo
 check passed: tests/reputation_test.kujo
+../kujo/target/debug/kujo check tests/provider_feedback_test.kujo
+check passed: tests/provider_feedback_test.kujo
 ../kujo/target/debug/kujo check tests/tls_report_test.kujo
 check passed: tests/tls_report_test.kujo
 ../kujo/target/debug/kujo check tests/sdk_kujo_test.kujo

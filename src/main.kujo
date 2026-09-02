@@ -13,6 +13,7 @@ from src.routing import delivery_route_plan, route_fallback_decision, route_deli
 from src.relay import relay_definition, relay_credentials_load
 from src.dmarc_report import dmarc_aggregate_parse
 from src.compressed_report import compressed_xml_report_read, compressed_xml_report_decode
+from src.provider_feedback import google_postmaster_normalize, google_postmaster_credentials_load, google_postmaster_request, google_postmaster_guard
 from src.open_relay import open_relay_challenge, open_relay_receipt_verify
 
 func envelope(ok, command, data) {
@@ -81,6 +82,8 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_connection_leases (id TEXT PRIMARY KEY, service_id TEXT NOT NULL, peer_ip TEXT NOT NULL, peer_address TEXT NOT NULL, worker_id TEXT NOT NULL, started_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_connection_events (id TEXT PRIMARY KEY, service_id TEXT NOT NULL, peer_ip TEXT NOT NULL, peer_address TEXT NOT NULL, admitted INTEGER NOT NULL, reason_code TEXT NOT NULL, observed_epoch INTEGER NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_service_controls (service_id TEXT PRIMARY KEY, state TEXT NOT NULL, reason TEXT NOT NULL, updated_at TEXT NOT NULL)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS provider_integrations (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, provider TEXT NOT NULL, domain TEXT NOT NULL, credential_path TEXT NOT NULL, credential_fingerprint TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(tenant_id,provider,domain))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS provider_reputation_observations (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, provider TEXT NOT NULL, domain TEXT NOT NULL, observed_epoch INTEGER NOT NULL, fresh_until_epoch INTEGER NOT NULL, stat_count INTEGER NOT NULL, normalized_json TEXT NOT NULL, raw_evidence_ref TEXT NOT NULL, raw_path TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,provider,domain,observed_epoch))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_spool_recoveries (id TEXT PRIMARY KEY, original_path TEXT NOT NULL UNIQUE, quarantine_path TEXT NOT NULL UNIQUE, size INTEGER NOT NULL, modified_epoch INTEGER NOT NULL, sha256 TEXT, state TEXT NOT NULL, reason_code TEXT NOT NULL, planned_at TEXT NOT NULL, completed_at TEXT)", [])
     db_execute(db, "CREATE INDEX IF NOT EXISTS webhook_deliveries_due_idx ON webhook_deliveries(state,next_attempt_at,id)", [])
     db_execute(db, "CREATE INDEX IF NOT EXISTS reputation_signals_window_idx ON reputation_signals(tenant_id,domain,destination,message_kind,observed_epoch,signal_type)", [])
@@ -643,6 +646,16 @@ func scheduler_guard(db, message, now_epoch) {
     let snapshots := db_query(db,"SELECT state,limits_json,reason_codes_json,destination,message_kind FROM reputation_snapshots WHERE tenant_id=? AND domain=? AND (destination=? OR destination='all') AND (message_kind=? OR message_kind='all') ORDER BY rowid DESC LIMIT 1",[message["tenant_id"],domain,message["provider"],message["kind"]])
     mut reputation := {"state":"NEW","limits":{"rate_per_hour":10,"concurrency":1},"reason_codes":["REPUTATION_DEFAULT_NEW"]}
     if len(snapshots) == 1 { reputation = {"state":snapshots[0]["state"],"limits":parse_json(snapshots[0]["limits_json"]),"reason_codes":parse_json(snapshots[0]["reason_codes_json"]),"destination":snapshots[0]["destination"],"message_kind":snapshots[0]["message_kind"]} }
+    let provider_observations := db_query(db,"SELECT normalized_json,observed_epoch,fresh_until_epoch,raw_evidence_ref FROM provider_reputation_observations WHERE tenant_id=? AND domain=? AND provider='google-postmaster' AND fresh_until_epoch>=? ORDER BY observed_epoch DESC,id DESC LIMIT 1",[message["tenant_id"],domain,now_epoch])
+    mut external_reputation := "UNAVAILABLE"
+    mut external_evidence := ""
+    if message["provider"] == "google" && len(provider_observations) == 1 {
+        let normalized := parse_json(provider_observations[0]["normalized_json"])
+        let provider_guard := google_postmaster_guard(reputation,normalized)
+        external_reputation = provider_guard["external_reputation"]
+        external_evidence = provider_observations[0]["raw_evidence_ref"]
+        reputation = provider_guard["reputation"]
+    }
     let warmups := db_query(db,"SELECT state,ceiling_per_hour FROM warmup_states WHERE tenant_id=? AND domain=?",[message["tenant_id"],domain])
     mut warmup := {"state":"WARMING","ceiling_per_hour":10}
     if len(warmups) == 1 { warmup = warmups[0] }
@@ -660,6 +673,8 @@ func scheduler_guard(db, message, now_epoch) {
     decision["sent_this_hour"] := sent
     decision["inflight"] := inflight
     decision["ip_pool_id"] := message["ip_pool_id"]
+    decision["external_reputation"] := external_reputation
+    decision["external_reputation_evidence_ref"] := external_evidence
     return decision
 }
 
@@ -1938,6 +1953,122 @@ func api_object_keys_allowed(value, allowed) {
     return true
 }
 
+func provider_google_fetch(domain, start_date, end_date, access_token) {
+    mut page_token := ""
+    mut stats := []
+    mut pages := 0
+    while pages < 20 {
+        let request := google_postmaster_request(domain,start_date,end_date,access_token,page_token)
+        if request["ok"] == false { return request }
+        mut response := null
+        mut transport_failed := false
+        try {
+            let result := http_request(request["url"],request["options"])
+            match result {
+                case Ok(value): { response = value }
+                case Err(error): { transport_failed = true }
+            }
+        } except error { transport_failed = true }
+        if transport_failed || type(response) != "dict" { return {"ok":false,"code":"GOOGLE_POSTMASTER_TRANSPORT_FAILED"} }
+        if response["_status"] != 200 { return {"ok":false,"code":"GOOGLE_POSTMASTER_HTTP_FAILED","status":response["_status"]} }
+        mut payload := null
+        try { payload = parse_json(response["_body"]) }
+        except error { return {"ok":false,"code":"GOOGLE_POSTMASTER_RESPONSE_INVALID"} }
+        if type(payload) != "dict" || type(get(payload,"domainStats",[])) != "array" { return {"ok":false,"code":"GOOGLE_POSTMASTER_RESPONSE_INVALID"} }
+        for stat in get(payload,"domainStats",[]) {
+            if len(stats) >= 2562 { return {"ok":false,"code":"GOOGLE_POSTMASTER_STATS_INVALID"} }
+            stats = push(stats,stat)
+        }
+        page_token = get(payload,"nextPageToken","")
+        if type(page_token) != "string" || len(page_token) > 2048 { return {"ok":false,"code":"GOOGLE_POSTMASTER_PAGE_TOKEN_INVALID"} }
+        pages += 1
+        if page_token == "" { return {"ok":true,"code":"GOOGLE_POSTMASTER_FETCHED","payload":{"domainStats":stats},"pages":pages} }
+    }
+    return {"ok":false,"code":"GOOGLE_POSTMASTER_PAGE_LIMIT_EXCEEDED"}
+}
+
+func cmd_provider(db, argv) {
+    if len(argv) < 2 { emit(false,"provider",{"code":"EMAIL_USAGE_PROVIDER_ACTION_REQUIRED"}); return }
+    let action := argv[1]
+    let tenant := arg_value(argv,"--tenant","default")
+    let provider := arg_value(argv,"--provider","google-postmaster")
+    let domain := canonical_domain(arg_value(argv,"--domain",""))
+    if provider != "google-postmaster" { emit(false,"provider." + action,{"code":"EMAIL_PROVIDER_UNSUPPORTED"}); return }
+    if action == "list" {
+        let rows := db_query(db,"SELECT id,tenant_id,provider,domain,credential_fingerprint,state,created_at,updated_at FROM provider_integrations WHERE tenant_id=? ORDER BY provider,domain",[tenant])
+        emit(true,"provider.list",{"integrations":rows,"secret_material_included":false}); return
+    }
+    if domain == "" { emit(false,"provider." + action,{"code":"EMAIL_PROVIDER_DOMAIN_REQUIRED"}); return }
+    let owned := db_query(db,"SELECT domain FROM domains WHERE tenant_id=? AND domain=?",[tenant,domain])
+    if len(owned) != 1 { emit(false,"provider." + action,{"code":"EMAIL_PROVIDER_DOMAIN_NOT_OWNED"}); return }
+    if action == "add" {
+        let credential_path := arg_value(argv,"--credential-path","")
+        let credentials := google_postmaster_credentials_load(credential_path)
+        if credentials["ok"] == false { emit(false,"provider.add",credentials); return }
+        let integration_id := stable_id("provider_integration",tenant + ":google-postmaster:" + domain)
+        let plan := {"schema":"dev.kujolang.email.provider-integration.v1","integration_id":integration_id,"tenant_id":tenant,"provider":"google-postmaster","domain":domain,"credential_ref":"provider:" + integration_id,"credential_fingerprint":credentials["fingerprint"],"state":"ACTIVE","secret_material_included":false}
+        let plan_hash := stable_id("provider_integration_plan",to_json(plan))
+        if has_arg(argv,"--apply") == false { emit(true,"provider.add",{"code":"EMAIL_PROVIDER_INTEGRATION_PLANNED","applied":false,"plan":plan,"plan_hash":plan_hash}); return }
+        let at := env_or("KUJO_EMAIL_NOW",format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ"))
+        let existing := db_query(db,"SELECT id,credential_fingerprint,state FROM provider_integrations WHERE tenant_id=? AND provider='google-postmaster' AND domain=?",[tenant,domain])
+        if len(existing) == 1 && existing[0]["credential_fingerprint"] == credentials["fingerprint"] && existing[0]["state"] == "ACTIVE" { emit(true,"provider.add",{"code":"EMAIL_PROVIDER_INTEGRATION_APPLIED","applied":true,"idempotent_replay":true,"integration":plan,"plan_hash":plan_hash}); return }
+        db_execute(db,"INSERT INTO provider_integrations (id,tenant_id,provider,domain,credential_path,credential_fingerprint,state,created_at,updated_at) VALUES (?,?,?,?,?,?, 'ACTIVE',?,?) ON CONFLICT(tenant_id,provider,domain) DO UPDATE SET credential_path=excluded.credential_path,credential_fingerprint=excluded.credential_fingerprint,state='ACTIVE',updated_at=excluded.updated_at",[integration_id,tenant,"google-postmaster",domain,credential_path,credentials["fingerprint"],at,at])
+        emit(true,"provider.add",{"code":"EMAIL_PROVIDER_INTEGRATION_APPLIED","applied":true,"idempotent_replay":false,"integration":plan,"plan_hash":plan_hash}); return
+    }
+    if action == "status" {
+        let integration := db_query(db,"SELECT id,tenant_id,provider,domain,credential_fingerprint,state,created_at,updated_at FROM provider_integrations WHERE tenant_id=? AND provider='google-postmaster' AND domain=?",[tenant,domain])
+        let observations := db_query(db,"SELECT id,provider,domain,observed_epoch,fresh_until_epoch,stat_count,raw_evidence_ref,created_at FROM provider_reputation_observations WHERE tenant_id=? AND provider='google-postmaster' AND domain=? ORDER BY observed_epoch DESC,id DESC LIMIT 10",[tenant,domain])
+        let normalized_rows := db_query(db,"SELECT normalized_json FROM provider_reputation_observations WHERE tenant_id=? AND provider='google-postmaster' AND domain=? ORDER BY observed_epoch DESC,id DESC LIMIT 1",[tenant,domain])
+        mut latest_reputation := "UNAVAILABLE"
+        mut latest_date := ""
+        if len(normalized_rows) == 1 {
+            let normalized := parse_json(normalized_rows[0]["normalized_json"])
+            for stat in normalized["stats"] { if stat["date"] > latest_date { latest_date = stat["date"]; latest_reputation = stat["domain_reputation"] } }
+        }
+        emit(true,"provider.status",{"configured":len(integration) == 1,"integration":integration,"observations":observations,"latest_external_reputation":latest_reputation,"latest_external_date":latest_date,"guard_reason_code":"REPUTATION_GOOGLE_POSTMASTER_" + latest_reputation,"raw_included":false,"secret_material_included":false}); return
+    }
+    if action == "sync" {
+        let integrations := db_query(db,"SELECT id,credential_path,credential_fingerprint,state FROM provider_integrations WHERE tenant_id=? AND provider='google-postmaster' AND domain=?",[tenant,domain])
+        if len(integrations) != 1 || integrations[0]["state"] != "ACTIVE" { emit(false,"provider.sync",{"code":"EMAIL_PROVIDER_INTEGRATION_REQUIRED"}); return }
+        let credentials := google_postmaster_credentials_load(integrations[0]["credential_path"])
+        if credentials["ok"] == false || credentials["fingerprint"] != integrations[0]["credential_fingerprint"] { emit(false,"provider.sync",{"code":"GOOGLE_POSTMASTER_CREDENTIAL_MISMATCH"}); return }
+        let observed_epoch := parse_int(arg_value(argv,"--observed-epoch",to_string(to_int(now()))))
+        mut payload := null
+        mut pages := 1
+        let source := arg_value(argv,"--source","")
+        if source != "" {
+            if env_or("KUJO_EMAIL_ALLOW_PROVIDER_FIXTURE","0") != "1" || path_is_symlink(source) { emit(false,"provider.sync",{"code":"EMAIL_PROVIDER_FIXTURE_DENIED"}); return }
+            let metadata := io_file_metadata(source)
+            if type(metadata) != "dict" || metadata["is_file"] == false || metadata["size"] > 2097152 { emit(false,"provider.sync",{"code":"GOOGLE_POSTMASTER_RESPONSE_INVALID"}); return }
+            try { payload = parse_json(read_file(source)) }
+            except error { emit(false,"provider.sync",{"code":"GOOGLE_POSTMASTER_RESPONSE_INVALID"}); return }
+        } else {
+            if env_or("KUJO_EMAIL_ENABLE_PROVIDER_LIVE","0") != "1" { emit(false,"provider.sync",{"code":"EMAIL_PROVIDER_LIVE_DISABLED"}); return }
+            let fetched := provider_google_fetch(domain,arg_value(argv,"--start-date",""),arg_value(argv,"--end-date",""),credentials["access_token"])
+            if fetched["ok"] == false { emit(false,"provider.sync",fetched); return }
+            payload = fetched["payload"]
+            pages = fetched["pages"]
+        }
+        let normalized := google_postmaster_normalize(payload,domain,observed_epoch)
+        if normalized["ok"] == false { emit(false,"provider.sync",normalized); return }
+        let observation_id := stable_id("provider_observation",tenant + ":" + normalized["normalization_id"])
+        let evidence := "evidence:provider:" + observation_id
+        let existing := db_query(db,"SELECT id FROM provider_reputation_observations WHERE id=?",[observation_id])
+        if len(existing) == 1 { emit(true,"provider.sync",{"code":"EMAIL_PROVIDER_OBSERVATION_RECORDED","id":observation_id,"idempotent_replay":true,"provider":"google-postmaster","domain":domain,"observed_epoch":observed_epoch,"fresh_until_epoch":normalized["fresh_until_epoch"],"stat_count":normalized["stat_count"],"pages":pages,"evidence_ref":evidence,"raw_included":false,"secret_material_included":false}); return }
+        let evidence_dir := env_or("KUJO_EMAIL_STATE_DIR",".email") + "/provider-evidence"
+        if path_exists(evidence_dir) == false { create_dir(evidence_dir) }
+        let permission := io_set_permissions(evidence_dir,448)
+        if get(permission,"verified",false) == false { emit(false,"provider.sync",{"code":"EMAIL_PROVIDER_EVIDENCE_DIRECTORY_UNSAFE"}); return }
+        let raw_path := evidence_dir + "/" + observation_id + ".json"
+        let receipt := io_write_private_file(raw_path,to_json(payload),384)
+        if get(receipt,"verified",false) == false { emit(false,"provider.sync",{"code":"EMAIL_PROVIDER_EVIDENCE_WRITE_FAILED"}); return }
+        let at := env_or("KUJO_EMAIL_NOW",format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ"))
+        db_execute(db,"INSERT INTO provider_reputation_observations (id,tenant_id,provider,domain,observed_epoch,fresh_until_epoch,stat_count,normalized_json,raw_evidence_ref,raw_path,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",[observation_id,tenant,"google-postmaster",domain,observed_epoch,normalized["fresh_until_epoch"],normalized["stat_count"],to_json(normalized),evidence,raw_path,at])
+        emit(true,"provider.sync",{"code":"EMAIL_PROVIDER_OBSERVATION_RECORDED","id":observation_id,"idempotent_replay":false,"provider":"google-postmaster","domain":domain,"observed_epoch":observed_epoch,"fresh_until_epoch":normalized["fresh_until_epoch"],"stat_count":normalized["stat_count"],"pages":pages,"evidence_ref":evidence,"raw_included":false,"secret_material_included":false}); return
+    }
+    emit(false,"provider",{"code":"EMAIL_USAGE_PROVIDER_ACTION_UNKNOWN"})
+}
+
 func api_trace_data(db, tenant, message_id) {
     let messages := db_query(db,"SELECT id,tenant_id,kind,sender,recipient,state,provider,ip_pool_id,created_at FROM messages WHERE tenant_id=? AND id=?",[tenant,message_id])
     if len(messages) == 0 { return {"ok":false,"status":404,"data":{"code":"EMAIL_MESSAGE_UNKNOWN"}} }
@@ -2138,7 +2269,7 @@ func cmd_server(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-tls-rpt|ingest-dmarc","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission (fixture only)","server smtp-inbound-service|smtp-submission-service (explicitly enabled, bounded concurrent)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server control drain|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission (fixture only)","server smtp-inbound-service|smtp-submission-service (explicitly enabled, bounded concurrent)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
 }
 
 let argv := args()
@@ -2157,6 +2288,7 @@ if len(argv) == 0 { print_help() } else {
     else if command == "queue" { cmd_queue(db,argv) }
     else if command == "reputation" { cmd_reputation(db,argv) }
     else if command == "feedback" { cmd_feedback(db,argv) }
+    else if command == "provider" { cmd_provider(db,argv) }
     else if command == "unsubscribe" { cmd_unsubscribe(db,argv) }
     else if command == "inbound" { cmd_inbound(db,argv) }
     else if command == "warmup" { cmd_warmup(db,argv) }

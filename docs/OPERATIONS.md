@@ -34,8 +34,29 @@ Use `smtp-submission-service` for authenticated submission. `--max-connections
 `--collect-results` is rejected for that unbounded mode. Each worker owns a
 SQLite/WAL connection, connection leases expire after the configured session
 ceiling, and socket-derived peer IPs drive active/rate admission. The current
-service has no graceful drain protocol, certificate reload, streamed DATA or
-live public-listener proof, so it must not be exposed as a production MTA.
+service streams DATA line-by-line into a bounded mode-0600 private spool before
+no-overwrite publication. Post-receive MIME parsing still reads that bounded
+file as a whole, and the service has no raw arbitrary-octet framing, graceful
+drain protocol, certificate reload or live public-listener proof, so it must not
+be exposed as a production MTA.
+
+Inspect old unreferenced SMTP spool files without changing state, then quarantine
+only the reviewed plan. The minimum age cannot be lower than one hour and defaults
+to one day. Referenced message evidence and younger active spools are retained.
+
+```bash
+./bin/kujo-email server spool-recover --now-epoch 1788220800 \
+  --min-age-seconds 86400
+./bin/kujo-email server spool-recover --now-epoch 1788220800 \
+  --min-age-seconds 86400 --apply
+```
+
+Apply atomically renames eligible files into `.email/smtp-spool/quarantine`,
+keeps mode 0600, and records size, SHA-256, reason code and evidence identifier.
+A process kill after rename but before database completion leaves a `PLANNED`
+record; the next plan reports the reconciliation without mutation and the next
+apply completes it. A symlink, unsafe mode, path conflict, missing file or more
+than 10,000 directory entries blocks the whole operation.
 
 Provision an external relay probe key and issue a bounded challenge using plan/apply:
 

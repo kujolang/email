@@ -9,7 +9,11 @@ cleanup() {
     kill "${server_pid}" 2>/dev/null || true
     wait "${server_pid}" 2>/dev/null || true
   fi
-  rm -rf "${fixture_dir}"
+  if [[ "${KUJO_EMAIL_KEEP_TEST_FIXTURE:-0}" == "1" ]]; then
+    echo "inbound SMTP fixture retained: ${fixture_dir}" >&2
+  else
+    rm -rf "${fixture_dir}"
+  fi
 }
 trap cleanup EXIT
 
@@ -63,7 +67,7 @@ code, _ = client.starttls(context=context)
 assert code == 220
 code, _ = client.ehlo("client.example.net")
 assert code == 250
-code, _ = client.mail("sender@remote.test", options=["SIZE=512", "BODY=8BITMIME"])
+code, _ = client.mail("sender@remote.test", options=["SIZE=512", "BODY=7BIT"])
 assert code == 250
 code, _ = client.rcpt("victim@external.test")
 assert code == 550
@@ -103,8 +107,10 @@ rg -q '"body_included": false' <<<"${inbound_show}"
 rg -q '"body_sha256":' <<<"${inbound_show}"
 rg -q 'evidence:inbound:' <<<"${inbound_show}"
 if rg -q 'hostile input remained bounded' <<<"${inbound_show}"; then exit 1; fi
-raw_file="${fixture_dir}/state/inbound/${message_id}.eml"
+raw_file="$(sqlite3 "${fixture_dir}/state/email.db" "SELECT raw_path FROM inbound_messages WHERE id='${message_id}';")"
 test -f "${raw_file}"
 test "$(stat -f '%Lp' "${raw_file}")" = "600"
+test "$(stat -f '%Lp' "${fixture_dir}/state/smtp-spool")" = "700"
+test "$(find "${fixture_dir}/state/smtp-spool" -type f -name '.kujo-private-spool-*.tmp' | wc -l | tr -d ' ')" = "0"
 
-echo "inbound SMTP interoperability tests: 23 passed"
+echo "inbound SMTP interoperability tests: 26 passed"

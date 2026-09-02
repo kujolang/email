@@ -1,4 +1,4 @@
-from src.inbound_smtp import inbound_smtp_new, inbound_smtp_step, inbound_smtp_tls_result, inbound_smtp_auth_result, inbound_smtp_sender_result, inbound_smtp_accept_data
+from src.inbound_smtp import inbound_smtp_new, inbound_smtp_step, inbound_smtp_tls_result, inbound_smtp_auth_result, inbound_smtp_sender_result, inbound_smtp_accept_data, inbound_smtp_accept_streamed_data
 
 let local_domains := ["example.com"]
 
@@ -18,6 +18,12 @@ let accepted := inbound_smtp_accept_data(data_ready["state"],"Subject: test\r\n\
 assert(accepted["reply"] == 250 && accepted["action"] == "queue_message", "bounded data accepted")
 assert(contains(accepted["message"],"\r\n.hidden"), "dot unstuffed")
 assert(len(accepted["message_sha256"]) == 64, "message evidence hash")
+let streamed := inbound_smtp_accept_streamed_data(data_ready["state"],accepted["message_size"],accepted["message_sha256"])
+assert(streamed["reply"] == 250 && streamed["streamed"] && streamed["state"]["phase"] == "GREETED", "streamed receipt advances state")
+let streamed_bad_hash := inbound_smtp_accept_streamed_data(data_ready["state"],12,"not-a-digest")
+assert(streamed_bad_hash["reply"] == 554 && streamed_bad_hash["state"]["closed"], "streamed receipt hash fails closed")
+let streamed_oversize := inbound_smtp_accept_streamed_data(data_ready["state"],26214401,repeat("a",64))
+assert(streamed_oversize["reply"] == 552 && streamed_oversize["state"]["phase"] == "GREETED", "streamed receipt size bound enforced")
 
 mut submission := inbound_smtp_new("submission")
 submission = inbound_smtp_step(submission,"EHLO app.example\r\n",local_domains)["state"]
@@ -48,8 +54,10 @@ assert(malformed["reply"] == 500 && malformed["state"]["closed"], "unterminated 
 let bad_path_state := inbound_smtp_step(inbound_smtp_new("inbound"),"EHLO remote.test\r\n",local_domains)["state"]
 let bad_path := inbound_smtp_step(bad_path_state,"MAIL FROM:sender@remote.test\r\n",local_domains)
 assert(bad_path["reply"] == 501, "path brackets required")
-let sized_mail := inbound_smtp_step(bad_path_state,"MAIL FROM:<sender@remote.test> SIZE=1024 BODY=8BITMIME\r\n",local_domains)
+let sized_mail := inbound_smtp_step(bad_path_state,"MAIL FROM:<sender@remote.test> SIZE=1024 BODY=7BIT\r\n",local_domains)
 assert(sized_mail["reply"] == 250, "bounded MAIL parameters accepted")
+let unsupported_body := inbound_smtp_step(bad_path_state,"MAIL FROM:<sender@remote.test> BODY=8BITMIME\r\n",local_domains)
+assert(unsupported_body["reply"] == 501 && unsupported_body["reason_code"] == "SMTP_PATH_PARAMETERS_UNSUPPORTED", "8BITMIME denied until raw-byte framing exists")
 let oversized_mail := inbound_smtp_step(bad_path_state,"MAIL FROM:<sender@remote.test> SIZE=26214401\r\n",local_domains)
 assert(oversized_mail["reply"] == 552 && oversized_mail["reason_code"] == "SMTP_MESSAGE_TOO_LARGE", "declared oversized message rejected")
 let unknown_parameter := inbound_smtp_step(bad_path_state,"MAIL FROM:<sender@remote.test> SMTPUTF8\r\n",local_domains)
@@ -73,4 +81,4 @@ let command_limited := inbound_smtp_step({
 },"NOOP\r\n",local_domains)
 assert(command_limited["reply"] == 421 && command_limited["state"]["closed"], "command count bound closes")
 
-print("inbound smtp tests: 30 passed")
+print("inbound smtp tests: 31 passed")

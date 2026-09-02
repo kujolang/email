@@ -2,7 +2,7 @@ from src.core import canonical_domain, canonical_address, stable_id, address_dom
 from src.smtp import smtp_header_safe, smtp_message_headers, smtp_serialize_message, smtp_client_deliver, smtp_client_deliver_bound, smtp_client_deliver_relay
 from src.dkim import dkim_identifier_safe, dkim_domain_safe, dkim_public_key_value, dkim_dns_key_matches, dkim_sign
 from src.unsubscribe import unsubscribe_artifact, unsubscribe_request_validate
-from src.smtp_server import smtp_server_run, smtp_server_run_service
+from src.smtp_server import smtp_server_run, smtp_server_run_service, smtp_server_spool_recovery
 from src.reputation import reputation_evaluate, warmup_evaluate, ip_pool_definition, ip_pool_select, delivery_guard
 from src.feedback import dsn_parse, arf_parse
 from src.credential_auth import credential_authenticate
@@ -80,6 +80,7 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS open_relay_receipts (id TEXT PRIMARY KEY, challenge_id TEXT NOT NULL UNIQUE, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, probe_id TEXT NOT NULL, source_ip TEXT NOT NULL, observed_at INTEGER NOT NULL, valid_until INTEGER NOT NULL, evidence_ref TEXT NOT NULL, raw_path TEXT NOT NULL, receipt_json TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY(challenge_id) REFERENCES open_relay_challenges(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_connection_leases (id TEXT PRIMARY KEY, service_id TEXT NOT NULL, peer_ip TEXT NOT NULL, peer_address TEXT NOT NULL, worker_id TEXT NOT NULL, started_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_connection_events (id TEXT PRIMARY KEY, service_id TEXT NOT NULL, peer_ip TEXT NOT NULL, peer_address TEXT NOT NULL, admitted INTEGER NOT NULL, reason_code TEXT NOT NULL, observed_epoch INTEGER NOT NULL)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_spool_recoveries (id TEXT PRIMARY KEY, original_path TEXT NOT NULL UNIQUE, quarantine_path TEXT NOT NULL UNIQUE, size INTEGER NOT NULL, modified_epoch INTEGER NOT NULL, sha256 TEXT, state TEXT NOT NULL, reason_code TEXT NOT NULL, planned_at TEXT NOT NULL, completed_at TEXT)", [])
     db_execute(db, "CREATE INDEX IF NOT EXISTS webhook_deliveries_due_idx ON webhook_deliveries(state,next_attempt_at,id)", [])
     db_execute(db, "CREATE INDEX IF NOT EXISTS reputation_signals_window_idx ON reputation_signals(tenant_id,domain,destination,message_kind,observed_epoch,signal_type)", [])
     db_execute(db, "CREATE INDEX IF NOT EXISTS smtp_connection_leases_limit_idx ON smtp_connection_leases(service_id,peer_ip,expires_at)", [])
@@ -188,6 +189,7 @@ func open_db() {
         db_execute(db,"INSERT INTO schema_migrations (version,name,applied_at) VALUES (21,'signed-external-open-relay-readiness','1970-01-01T00:00:00Z')",[])
     }
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (22,'bounded-concurrent-smtp-services','1970-01-01T00:00:00Z')",[])
+    db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (23,'streamed-smtp-spool-recovery','1970-01-01T00:00:00Z')",[])
     return db
 }
 
@@ -1941,6 +1943,12 @@ func api_trace_data(db, tenant, message_id) {
 }
 
 func cmd_server(db, argv) {
+    if len(argv) >= 2 && argv[1] == "spool-recover" {
+        let now_epoch := parse_int(arg_value(argv,"--now-epoch",to_string(to_int(now()))))
+        let min_age_seconds := parse_int(arg_value(argv,"--min-age-seconds","86400"))
+        let result := smtp_server_spool_recovery(db,env_or("KUJO_EMAIL_STATE_DIR",".email"),now_epoch,min_age_seconds,has_arg(argv,"--apply"))
+        emit(result["ok"],"server.spool-recover",result); return
+    }
     if len(argv) >= 2 && (argv[1] == "smtp-inbound" || argv[1] == "smtp-submission" || argv[1] == "smtp-inbound-service" || argv[1] == "smtp-submission-service") {
         let server_command := argv[1]
         let service_mode := ends_with(server_command,"-service")
@@ -2103,7 +2111,7 @@ func cmd_server(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-tls-rpt|ingest-dmarc","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server smtp-inbound|smtp-submission (fixture only)","server smtp-inbound-service|smtp-submission-service (explicitly enabled, bounded concurrent)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-tls-rpt|ingest-dmarc","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission (fixture only)","server smtp-inbound-service|smtp-submission-service (explicitly enabled, bounded concurrent)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
 }
 
 let argv := args()

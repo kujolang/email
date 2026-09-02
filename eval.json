@@ -22,6 +22,7 @@
     {"name":"Relay schema exists","check":"file_exists","params":{"path":"schemas/relay.schema.json"}},
     {"name":"Open-relay challenge and receipt schemas exist","check":"command_succeeds","params":{"command":"test -f schemas/open-relay-challenge.schema.json && test -f schemas/open-relay-receipt.schema.json"}},
     {"name":"SMTP service schema exists","check":"file_exists","params":{"path":"schemas/smtp-service.schema.json"}},
+    {"name":"SMTP spool recovery schema exists","check":"file_exists","params":{"path":"schemas/smtp-spool-recovery.schema.json"}},
     {"name":"Delivery execution schema exists","check":"file_exists","params":{"path":"schemas/delivery-execution.schema.json"}},
     {"name":"SPF analysis schema exists","check":"file_exists","params":{"path":"schemas/spf-analysis.schema.json"}},
     {"name":"DMARC analysis schema exists","check":"file_exists","params":{"path":"schemas/dmarc-analysis.schema.json"}},
@@ -63,6 +64,8 @@
     {"name":"Signed bounded webhook routing","check":"command_succeeds","params":{"command":"$KUJO_BIN run tests/webhook_test.kujo && KUJO_BIN=$KUJO_BIN bash tests/webhook_integration.sh"},"timeout_seconds":180},
     {"name":"Deterministic direct and relay routing","check":"command_succeeds","params":{"command":"$KUJO_BIN run tests/routing_test.kujo && KUJO_BIN=$KUJO_BIN bash tests/routing_integration.sh"},"timeout_seconds":120},
     {"name":"Tenant-bound relay configuration","check":"command_succeeds","params":{"command":"$KUJO_BIN run tests/relay_test.kujo && KUJO_BIN=$KUJO_BIN bash tests/relay_integration.sh"},"timeout_seconds":120},
-    {"name":"Durable direct and relay execution plus process-kill recovery","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/smtp_interop.sh && KUJO_BIN=$KUJO_BIN bash tests/delivery_crash_recovery.sh"},"timeout_seconds":480}
+    {"name":"Durable direct and relay execution plus process-kill recovery","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/smtp_interop.sh && KUJO_BIN=$KUJO_BIN bash tests/delivery_crash_recovery.sh"},"timeout_seconds":480},
+    {"name":"Bounded streaming SMTP DATA","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/smtp_streaming_data.sh"},"timeout_seconds":240},
+    {"name":"Plan/apply SMTP spool crash recovery","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/smtp_spool_recovery.sh"},"timeout_seconds":180}
   ]
 }

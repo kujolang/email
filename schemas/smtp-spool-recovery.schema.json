@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/smtp-spool-recovery.schema.json",
+  "title": "Kujo Email SMTP spool recovery plan or receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ok", "code", "applied", "actions"],
+  "properties": {
+    "ok": { "type": "boolean" },
+    "code": {
+      "enum": [
+        "SMTP_SPOOL_RECOVERY_CLEAR",
+        "SMTP_SPOOL_RECOVERY_PLANNED",
+        "SMTP_SPOOL_RECOVERY_APPLIED",
+        "SMTP_SPOOL_RECOVERY_INPUT_INVALID",
+        "SMTP_SPOOL_RECOVERY_RECONCILE_BLOCKED",
+        "SMTP_SPOOL_RECOVERY_BLOCKED",
+        "SMTP_SPOOL_RECOVERY_ENTRY_LIMIT",
+        "SMTP_SPOOL_DIRECTORY_UNSAFE",
+        "SMTP_SPOOL_QUARANTINE_DIRECTORY_UNSAFE",
+        "SMTP_SPOOL_RECOVERY_ID_CONFLICT",
+        "SMTP_SPOOL_RECOVERY_PATH_CONFLICT",
+        "SMTP_SPOOL_RECOVERY_RENAME_FAILED",
+        "SMTP_SPOOL_RECOVERY_TARGET_INVALID"
+      ]
+    },
+    "applied": { "type": "boolean" },
+    "partial": { "type": "boolean" },
+    "cutoff_epoch": { "type": "integer", "minimum": 0 },
+    "plan_hash": { "type": "string", "minLength": 16, "maxLength": 128 },
+    "actions": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "path", "size", "modified_epoch", "action", "reason_code"],
+        "properties": {
+          "id": { "type": "string", "minLength": 16, "maxLength": 128 },
+          "kind": { "enum": ["TEMPORARY", "PUBLISHED"] },
+          "path": { "type": "string", "minLength": 1, "maxLength": 4096 },
+          "size": { "type": "integer", "minimum": 0, "maximum": 26214400 },
+          "modified_epoch": { "type": "integer", "minimum": 0 },
+          "action": { "enum": ["QUARANTINE", "RETAIN", "IGNORE_ACTIVE", "BLOCKED"] },
+          "reason_code": { "type": "string", "pattern": "^SMTP_[A-Z0-9_]+$" }
+        }
+      }
+    },
+    "receipts": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": {
+        "type": "object",
+        "required": ["id", "state", "code"],
+        "properties": {
+          "id": { "type": "string", "minLength": 16, "maxLength": 128 },
+          "state": { "enum": ["QUARANTINED", "BLOCKED"] },
+          "code": { "type": "string", "pattern": "^SMTP_[A-Z0-9_]+$" },
+          "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "size": { "type": "integer", "minimum": 0, "maximum": 26214400 },
+          "would_apply": { "type": "boolean" },
+          "evidence_ref": { "type": "string", "pattern": "^evidence:smtp-spool-recovery:" }
+        }
+      }
+    }
+  }
+}

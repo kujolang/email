@@ -1,13 +1,15 @@
 # Context
 
-- objective: Implement and evidence bounded concurrent STARTTLS inbound and authenticated-submission services with socket-derived per-IP admission and isolated durable worker state.
-- git_head: 2c9b714
+- objective: Implement and evidence bounded receive-time SMTP DATA streaming through a Kujo retained private spool plus deterministic plan/apply crash-spool quarantine.
+- git_head: 4e9c99e
 - changed_files:
   - .loop-engineering/loop.yml
   - .loop-engineering/verify-evidence.py
   - Makefile
   - README.md
+  - docs/AGENT_CONTRACTS.md
   - docs/ARCHITECTURE.md
+  - docs/DATA_MODEL.md
   - docs/IMPLEMENTATION_REPORT.md
   - docs/KUJO_CAPABILITY_GAPS.md
   - docs/MIGRATIONS.md
@@ -18,7 +20,12 @@
   - docs/TRACEABILITY.md
   - eval.json
   - evidence/INDEX.md
+  - llms.txt
   - specs/email-v1.spec.json
+  - src/inbound_smtp.kujo
   - src/main.kujo
   - src/smtp_server.kujo
+  - tests/inbound_smtp_interop.sh
+  - tests/inbound_smtp_test.kujo
+  - tests/smtp_submission_interop.sh
 - checklist_classification: checklist.tsv

@@ -29,6 +29,14 @@ crashed workers leave only bounded leases that expire after the configured
 maximum session window. The migration does not enable a listener;
 `KUJO_EMAIL_ENABLE_SMTP_SERVICE=1` remains an explicit operator gate.
 
+Migration 23, `streamed-smtp-spool-recovery`, adds body-free recovery records
+for old unreferenced temporary or published SMTP spools. A row moves from
+`PLANNED` to `QUARANTINED` only after same-filesystem rename, private-mode/size
+verification and SHA-256 calculation. Startup does not silently delete files.
+If a process stops after rename but before the database update, the next
+read-only plan reports the pending reconciliation and explicit apply completes
+it. Existing referenced inbound/submission evidence is never selected.
+
 Migration 18, `dmarc-aggregate-reports`, adds immutable tenant-bound report summaries and normalized per-source records. Raw XML is stored separately as mode-0600 evidence; ordinary list and ingestion receipts remain raw-content-free.
 
 Migration 19, `destination-reputation-signal-ledger`, adds immutable, deduplicated reputation facts keyed by tenant, sending domain, destination group and message kind. Delivery attempts, permanent DSNs, ARF complaints and DMARC failures from explicitly configured source IPs feed bounded observed-window evaluation without changing existing snapshot contracts.

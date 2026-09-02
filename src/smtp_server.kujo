@@ -1,11 +1,12 @@
 from src.core import stable_id, address_domain, canonical_domain, canonical_address, provider_group, suppression_decision
-from src.inbound_smtp import inbound_smtp_new, inbound_smtp_step, inbound_smtp_tls_result, inbound_smtp_auth_result, inbound_smtp_sender_result, inbound_smtp_accept_data
+from src.inbound_smtp import inbound_smtp_new, inbound_smtp_step, inbound_smtp_tls_result, inbound_smtp_auth_result, inbound_smtp_sender_result, inbound_smtp_accept_streamed_data
 from src.mime import mime_parse_message
 from src.smtp import smtp_byte_length, smtp_header_safe
 from src.credential_auth import credential_authenticate
 
 const SMTP_SERVER_READ_CHUNK := 4096
-const SMTP_SERVER_MAX_BUFFER := 26220000
+const SMTP_SERVER_MAX_BUFFER := 26214400
+const SMTP_SERVER_MAX_DATA_LINE := 1000
 
 func smtp_server_reply(result) {
     return to_string(result["reply"]) + " " + result["enhanced_code"] + " " + result["reason_code"] + "\r\n"
@@ -27,7 +28,7 @@ func smtp_server_close(client, secure, tls_on) {
 }
 
 func smtp_server_capabilities(host, tls_on, mode) {
-    mut lines := ["250-" + host,"250-SIZE 26214400","250-8BITMIME","250-PIPELINING"]
+    mut lines := ["250-" + host,"250-SIZE 26214400","250-PIPELINING"]
     if tls_on == false { lines = push(lines,"250-STARTTLS") }
     if tls_on && mode == "submission" { lines = push(lines,"250-AUTH PLAIN LOGIN") }
     lines = push(lines,"250 HELP")
@@ -119,7 +120,236 @@ func smtp_server_message_header(headers, name, fallback) {
     return fallback
 }
 
-func smtp_server_persist_submission(db, state_dir, state, raw, peer_address, tenant, credential_id, at) {
+func smtp_server_spool_candidate_kind(name) {
+    if type(name) != "string" || len(name) < 8 || len(name) > 160 { return "" }
+    mut i := 0
+    let safe := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-"
+    while i < len(name) {
+        if index_of(safe,substring(name,i,i + 1)) < 0 { return "" }
+        i += 1
+    }
+    if starts_with(name,".kujo-private-spool-") && ends_with(name,".tmp") { return "TEMPORARY" }
+    if starts_with(name,"em_smtp_spool_") && ends_with(name,".eml") { return "PUBLISHED" }
+    return ""
+}
+
+func smtp_server_spool_reconcile_planned(db, apply, now_epoch) {
+    let planned := db_query(db,"SELECT id,original_path,quarantine_path,size,modified_epoch FROM smtp_spool_recoveries WHERE state='PLANNED' ORDER BY id",[])
+    mut receipts := []
+    mut blocked := false
+    for row in planned {
+        let source_exists := path_exists(row["original_path"])
+        let target_exists := path_exists(row["quarantine_path"])
+        if source_exists == false && target_exists {
+            let target_metadata := io_file_metadata(row["quarantine_path"])
+            mut digest := ""
+            try { digest = sha256_file(row["quarantine_path"]) } except error {}
+            if type(target_metadata) == "dict" && target_metadata["is_file"] && target_metadata["size"] == row["size"] && get(target_metadata,"mode",0) == 384 && type(digest) == "string" && len(digest) == 64 {
+                if apply { db_execute(db,"UPDATE smtp_spool_recoveries SET state='QUARANTINED',sha256=?,reason_code='SMTP_STALE_SPOOL_QUARANTINED',completed_at=? WHERE id=? AND state='PLANNED'",[digest,format_date(now_epoch,"YYYY-MM-DDTHH:mm:ssZ"),row["id"]]) }
+                receipts = push(receipts,{"id":row["id"],"state":"QUARANTINED","code":"SMTP_STALE_SPOOL_QUARANTINED","would_apply":apply == false,"evidence_ref":"evidence:smtp-spool-recovery:" + row["id"]})
+            } else {
+                blocked = true
+                if apply { db_execute(db,"UPDATE smtp_spool_recoveries SET state='BLOCKED',reason_code='SMTP_SPOOL_RECOVERY_TARGET_INVALID' WHERE id=? AND state='PLANNED'",[row["id"]]) }
+                receipts = push(receipts,{"id":row["id"],"state":"BLOCKED","code":"SMTP_SPOOL_RECOVERY_TARGET_INVALID"})
+            }
+        } else if source_exists && target_exists {
+            blocked = true
+            if apply { db_execute(db,"UPDATE smtp_spool_recoveries SET state='BLOCKED',reason_code='SMTP_SPOOL_RECOVERY_PATH_CONFLICT' WHERE id=? AND state='PLANNED'",[row["id"]]) }
+            receipts = push(receipts,{"id":row["id"],"state":"BLOCKED","code":"SMTP_SPOOL_RECOVERY_PATH_CONFLICT"})
+        } else if source_exists == false && target_exists == false {
+            blocked = true
+            if apply { db_execute(db,"UPDATE smtp_spool_recoveries SET state='BLOCKED',reason_code='SMTP_SPOOL_RECOVERY_FILE_MISSING' WHERE id=? AND state='PLANNED'",[row["id"]]) }
+            receipts = push(receipts,{"id":row["id"],"state":"BLOCKED","code":"SMTP_SPOOL_RECOVERY_FILE_MISSING"})
+        }
+    }
+    return {"ok":blocked == false,"receipts":receipts}
+}
+
+export func smtp_server_spool_recovery(db, state_dir, now_epoch, min_age_seconds, apply) {
+    if type(state_dir) != "string" || state_dir == "" || type(now_epoch) != "int" || now_epoch < 1 || type(min_age_seconds) != "int" || min_age_seconds < 3600 || min_age_seconds > 2678400 || type(apply) != "bool" {
+        return {"ok":false,"code":"SMTP_SPOOL_RECOVERY_INPUT_INVALID","applied":false,"actions":[]}
+    }
+    let reconciled := smtp_server_spool_reconcile_planned(db,apply,now_epoch)
+    if reconciled["ok"] == false { return {"ok":false,"code":"SMTP_SPOOL_RECOVERY_RECONCILE_BLOCKED","applied":false,"actions":[],"receipts":reconciled["receipts"]} }
+    let spool_dir := state_dir + "/smtp-spool"
+    if path_exists(spool_dir) == false {
+        return {"ok":true,"code":"SMTP_SPOOL_RECOVERY_CLEAR","applied":apply,"cutoff_epoch":now_epoch - min_age_seconds,"actions":[],"receipts":reconciled["receipts"],"plan_hash":stable_id("smtp_spool_recovery_plan","empty:" + to_string(now_epoch - min_age_seconds))}
+    }
+    if path_is_symlink(spool_dir) { return {"ok":false,"code":"SMTP_SPOOL_DIRECTORY_UNSAFE","applied":false,"actions":[]} }
+    let directory_metadata := io_file_metadata(spool_dir)
+    if type(directory_metadata) != "dict" || directory_metadata["is_dir"] == false || get(directory_metadata,"mode",0) != 448 {
+        return {"ok":false,"code":"SMTP_SPOOL_DIRECTORY_UNSAFE","applied":false,"actions":[]}
+    }
+    let entries := sort(list_dir(spool_dir))
+    if len(entries) > 10000 { return {"ok":false,"code":"SMTP_SPOOL_RECOVERY_ENTRY_LIMIT","applied":false,"actions":[]} }
+    let cutoff := now_epoch - min_age_seconds
+    mut actions := []
+    mut blocked := false
+    for name in entries {
+        let kind := smtp_server_spool_candidate_kind(name)
+        if kind != "" {
+            let path := spool_dir + "/" + name
+            mut action := "IGNORE_ACTIVE"
+            mut reason := "SMTP_SPOOL_WITHIN_RECOVERY_GRACE"
+            mut size := 0
+            mut modified := 0
+            if path_is_symlink(path) {
+                action = "BLOCKED"; reason = "SMTP_SPOOL_SYMLINK_DENIED"; blocked = true
+            } else {
+                let metadata := io_file_metadata(path)
+                if type(metadata) != "dict" || metadata["is_file"] == false || get(metadata,"mode",0) != 384 || metadata["size"] < 0 || metadata["size"] > SMTP_SERVER_MAX_BUFFER {
+                    action = "BLOCKED"; reason = "SMTP_SPOOL_FILE_UNSAFE"; blocked = true
+                } else {
+                    size = metadata["size"]
+                    modified = get(metadata,"modified",0)
+                    let inbound_ref := db_query(db,"SELECT id FROM inbound_messages WHERE raw_path=? LIMIT 1",[path])
+                    let submission_ref := db_query(db,"SELECT message_id FROM smtp_submissions WHERE raw_path=? LIMIT 1",[path])
+                    if len(inbound_ref) > 0 || len(submission_ref) > 0 { action = "RETAIN"; reason = "SMTP_SPOOL_REFERENCED" }
+                    else if modified < 1 { action = "BLOCKED"; reason = "SMTP_SPOOL_MTIME_REQUIRED"; blocked = true }
+                    else if modified <= cutoff { action = "QUARANTINE"; reason = "SMTP_STALE_SPOOL_UNREFERENCED" }
+                }
+            }
+            let recovery_id := stable_id("smtp_spool_recovery",path + ":" + to_string(size) + ":" + to_string(modified))
+            actions = push(actions,{"id":recovery_id,"kind":kind,"path":path,"size":size,"modified_epoch":modified,"action":action,"reason_code":reason})
+        }
+    }
+    let plan_hash := stable_id("smtp_spool_recovery_plan",to_json(actions) + ":" + to_string(cutoff))
+    if blocked { return {"ok":false,"code":"SMTP_SPOOL_RECOVERY_BLOCKED","applied":false,"cutoff_epoch":cutoff,"actions":actions,"receipts":reconciled["receipts"],"plan_hash":plan_hash} }
+    if apply == false { return {"ok":true,"code":"SMTP_SPOOL_RECOVERY_PLANNED","applied":false,"cutoff_epoch":cutoff,"actions":actions,"receipts":reconciled["receipts"],"plan_hash":plan_hash} }
+    let quarantine_dir := spool_dir + "/quarantine"
+    if path_exists(quarantine_dir) == false { create_dir(quarantine_dir) }
+    if path_is_symlink(quarantine_dir) { return {"ok":false,"code":"SMTP_SPOOL_QUARANTINE_DIRECTORY_UNSAFE","applied":len(reconciled["receipts"]) > 0,"partial":len(reconciled["receipts"]) > 0,"actions":actions,"receipts":reconciled["receipts"],"plan_hash":plan_hash} }
+    let permission := io_set_permissions(quarantine_dir,448)
+    if get(permission,"verified",false) == false || get(permission,"actual_mode",0) != 448 { return {"ok":false,"code":"SMTP_SPOOL_QUARANTINE_DIRECTORY_UNSAFE","applied":false,"actions":actions,"plan_hash":plan_hash} }
+    mut receipts := reconciled["receipts"]
+    for action in actions {
+        if action["action"] == "QUARANTINE" {
+            let target := quarantine_dir + "/" + action["id"] + ".eml"
+            let existing := db_query(db,"SELECT original_path,quarantine_path,size,modified_epoch,state FROM smtp_spool_recoveries WHERE id=?",[action["id"]])
+            if len(existing) == 0 {
+                db_execute(db,"INSERT INTO smtp_spool_recoveries (id,original_path,quarantine_path,size,modified_epoch,state,reason_code,planned_at) VALUES (?,?,?,?,?,'PLANNED','SMTP_STALE_SPOOL_UNREFERENCED',?)",[action["id"],action["path"],target,action["size"],action["modified_epoch"],format_date(now_epoch,"YYYY-MM-DDTHH:mm:ssZ")])
+            } else if existing[0]["original_path"] != action["path"] || existing[0]["quarantine_path"] != target || existing[0]["size"] != action["size"] || existing[0]["modified_epoch"] != action["modified_epoch"] {
+                return {"ok":false,"code":"SMTP_SPOOL_RECOVERY_ID_CONFLICT","applied":len(receipts) > 0,"partial":len(receipts) > 0,"actions":actions,"receipts":receipts,"plan_hash":plan_hash}
+            }
+            if path_exists(target) { return {"ok":false,"code":"SMTP_SPOOL_RECOVERY_PATH_CONFLICT","applied":len(receipts) > 0,"partial":len(receipts) > 0,"actions":actions,"receipts":receipts,"plan_hash":plan_hash} }
+            mut renamed := false
+            try { renamed = rename_file(action["path"],target) } except error { renamed = false }
+            if renamed == false || path_exists(action["path"]) || path_exists(target) == false {
+                return {"ok":false,"code":"SMTP_SPOOL_RECOVERY_RENAME_FAILED","applied":len(receipts) > 0,"partial":len(receipts) > 0,"actions":actions,"receipts":receipts,"plan_hash":plan_hash}
+            }
+            let target_metadata := io_file_metadata(target)
+            mut digest := ""
+            try { digest = sha256_file(target) } except error {}
+            if type(target_metadata) != "dict" || target_metadata["is_file"] == false || target_metadata["size"] != action["size"] || get(target_metadata,"mode",0) != 384 || type(digest) != "string" || len(digest) != 64 {
+                db_execute(db,"UPDATE smtp_spool_recoveries SET state='BLOCKED',reason_code='SMTP_SPOOL_RECOVERY_TARGET_INVALID' WHERE id=?",[action["id"]])
+                return {"ok":false,"code":"SMTP_SPOOL_RECOVERY_TARGET_INVALID","applied":len(receipts) > 0,"partial":len(receipts) > 0,"actions":actions,"receipts":receipts,"plan_hash":plan_hash}
+            }
+            let completed_at := format_date(now_epoch,"YYYY-MM-DDTHH:mm:ssZ")
+            db_execute(db,"UPDATE smtp_spool_recoveries SET state='QUARANTINED',sha256=?,reason_code='SMTP_STALE_SPOOL_QUARANTINED',completed_at=? WHERE id=? AND state='PLANNED'",[digest,completed_at,action["id"]])
+            receipts = push(receipts,{"id":action["id"],"state":"QUARANTINED","code":"SMTP_STALE_SPOOL_QUARANTINED","sha256":digest,"size":action["size"],"evidence_ref":"evidence:smtp-spool-recovery:" + action["id"]})
+        }
+    }
+    return {"ok":true,"code":"SMTP_SPOOL_RECOVERY_APPLIED","applied":true,"cutoff_epoch":cutoff,"actions":actions,"receipts":receipts,"plan_hash":plan_hash}
+}
+
+func smtp_server_open_spool(state_dir, connection_id, sequence) {
+    let spool_dir := state_dir + "/smtp-spool"
+    if path_exists(spool_dir) == false { create_dir(spool_dir) }
+    if path_is_symlink(spool_dir) { return {"ok":false,"code":"SMTP_SPOOL_DIRECTORY_UNSAFE"} }
+    mut permission := null
+    try { permission = io_set_permissions(spool_dir,448) }
+    except error { return {"ok":false,"code":"SMTP_SPOOL_DIRECTORY_UNSAFE"} }
+    if get(permission,"verified",false) == false || get(permission,"actual_mode",0) != 448 {
+        return {"ok":false,"code":"SMTP_SPOOL_DIRECTORY_UNSAFE"}
+    }
+    mut collision := 0
+    while collision < 10000 {
+        let spool_id := stable_id("smtp_spool",connection_id + ":" + to_string(sequence) + ":" + to_string(collision))
+        let path := spool_dir + "/" + spool_id + ".eml"
+        if path_exists(path) == false {
+            mut spool := null
+            try { spool = io_private_spool_open(path,SMTP_SERVER_MAX_BUFFER,384) }
+            except error { return {"ok":false,"code":"SMTP_SPOOL_OPEN_FAILED"} }
+            return {"ok":true,"code":"SMTP_SPOOL_OPENED","spool":spool,"path":path,"spool_id":spool_id}
+        }
+        collision += 1
+    }
+    return {"ok":false,"code":"SMTP_SPOOL_ID_EXHAUSTED"}
+}
+
+func smtp_server_receive_data_to_spool(client, secure, tls_on, initial, state_dir, connection_id, sequence) {
+    let opened := smtp_server_open_spool(state_dir,connection_id,sequence)
+    if opened["ok"] == false { return {"ok":false,"code":opened["code"],"buffer":"","path":""} }
+    let spool := opened["spool"]
+    mut buffer := initial
+    mut pending := ""
+    mut has_pending := false
+    loop {
+        let line_end := index_of(buffer,"\r\n")
+        if line_end < 0 {
+            if smtp_byte_length(buffer) + 2 > SMTP_SERVER_MAX_DATA_LINE {
+                try { io_private_spool_abort(spool) } except error {}
+                return {"ok":false,"code":"SMTP_DATA_LINE_TOO_LONG","buffer":"","path":""}
+            }
+            let chunk := smtp_server_receive(client,secure,tls_on)
+            if type(chunk) != "string" || chunk == "" {
+                try { io_private_spool_abort(spool) } except error {}
+                return {"ok":false,"code":"SMTP_DATA_CONNECTION_CLOSED","buffer":"","path":""}
+            }
+            buffer = buffer + chunk
+        } else {
+            let wire_line := substring(buffer,0,line_end)
+            buffer = substring(buffer,line_end + 2,len(buffer))
+            if smtp_byte_length(wire_line) + 2 > SMTP_SERVER_MAX_DATA_LINE {
+                try { io_private_spool_abort(spool) } except error {}
+                return {"ok":false,"code":"SMTP_DATA_LINE_TOO_LONG","buffer":"","path":""}
+            }
+            if wire_line == "." {
+                if has_pending {
+                    mut final_write_failed := false
+                    try { io_private_spool_write(spool,pending) }
+                    except error { final_write_failed = true }
+                    if final_write_failed {
+                        try { io_private_spool_abort(spool) } except error {}
+                        return {"ok":false,"code":"SMTP_MESSAGE_TOO_LARGE","buffer":"","path":""}
+                    }
+                }
+                mut receipt := null
+                try { receipt = io_private_spool_finish(spool) }
+                except error { return {"ok":false,"code":"SMTP_SPOOL_PUBLISH_FAILED","buffer":"","path":""} }
+                if get(receipt,"verified",false) == false {
+                    mut removed := false
+                    if get(receipt,"published",false) && path_exists(opened["path"]) {
+                        try { removed = delete_file(opened["path"]) } except error { removed = false }
+                    }
+                    if get(receipt,"published",false) && removed == false {
+                        return {"ok":false,"code":"SMTP_SPOOL_CLEANUP_FAILED","buffer":"","path":opened["path"]}
+                    }
+                    return {"ok":false,"code":"SMTP_SPOOL_PUBLISH_FAILED","buffer":"","path":""}
+                }
+                return {
+                    "ok":true,"code":"SMTP_DATA_STREAMED","buffer":buffer,"path":opened["path"],
+                    "message_size":receipt["bytes_written"],"message_sha256":receipt["sha256"],
+                    "mode":receipt["mode"],"body_included":false
+                }
+            }
+            if has_pending {
+                mut write_failed := false
+                try { io_private_spool_write(spool,pending + "\r\n") }
+                except error { write_failed = true }
+                if write_failed {
+                    try { io_private_spool_abort(spool) } except error {}
+                    return {"ok":false,"code":"SMTP_MESSAGE_TOO_LARGE","buffer":"","path":""}
+                }
+            }
+            pending = wire_line
+            if starts_with(pending,"..") { pending = substring(pending,1,len(pending)) }
+            has_pending = true
+        }
+    }
+}
+
+func smtp_server_persist_submission(db, state, raw, raw_path, message_hash, message_size, peer_address, tenant, credential_id, at) {
     if len(state["recipients"]) != 1 { return {"ok":false,"code":"SMTP_SUBMISSION_SINGLE_RECIPIENT_REQUIRED"} }
     let parsed := mime_parse_message(raw)
     if parsed["ok"] == false { return {"ok":false,"code":parsed["code"]} }
@@ -136,21 +366,22 @@ func smtp_server_persist_submission(db, state_dir, state, raw, peer_address, ten
     let suppressed_rows := db_query(db,"SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id IN (?, 'global') AND recipient=? ORDER BY scope LIMIT 1",[tenant,recipient])
     let suppression := suppression_decision(suppressed_rows)
     if suppression["suppressed"] { return {"ok":false,"code":suppression["code"]} }
-    let message_hash := sha256(raw)
+    if sha256(raw) != message_hash || smtp_byte_length(raw) != message_size { return {"ok":false,"code":"SMTP_SPOOL_RECEIPT_MISMATCH"} }
     let idem := "smtp:" + message_hash + ":" + recipient
     let existing := db_query(db,"SELECT id FROM messages WHERE tenant_id=? AND idempotency_key=?",[tenant,idem])
-    if len(existing) == 1 { return {"ok":true,"code":"SMTP_MESSAGE_ACCEPTED","message_id":existing[0]["id"],"idempotent_replay":true} }
+    if len(existing) == 1 {
+        mut removed := false
+        try { removed = delete_file(raw_path) }
+        except error { return {"ok":false,"code":"SMTP_SPOOL_CLEANUP_FAILED"} }
+        if removed == false { return {"ok":false,"code":"SMTP_SPOOL_CLEANUP_FAILED"} }
+        return {"ok":true,"code":"SMTP_MESSAGE_ACCEPTED","message_id":existing[0]["id"],"idempotent_replay":true}
+    }
     let message_id := stable_id("msg",tenant + ":" + idem)
-    let submission_dir := state_dir + "/submission"
-    if path_exists(submission_dir) == false { create_dir(submission_dir) }
-    let raw_path := submission_dir + "/" + message_id + ".eml"
-    let receipt := io_write_private_file(raw_path,raw,384)
-    if type(receipt) == "error" { return {"ok":false,"code":"SMTP_SUBMISSION_EVIDENCE_WRITE_FAILED"} }
     let provider := provider_group(address_domain(recipient))
     db_begin(db)
     db_execute(db,"INSERT INTO messages (id,tenant_id,idempotency_key,kind,sender,recipient,subject,text_body,state,provider,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",[message_id,tenant,idem,"transactional",state["mail_from"],recipient,subject,text_body,"QUEUED",provider,at])
     db_execute(db,"INSERT INTO queue (message_id,state,next_attempt_at) VALUES (?,?,?)",[message_id,"QUEUED",0])
-    db_execute(db,"INSERT INTO smtp_submissions (message_id,tenant_id,credential_id,peer_address,message_sha256,message_size,raw_path,received_at) VALUES (?,?,?,?,?,?,?,?)",[message_id,tenant,credential_id,peer_address,message_hash,smtp_byte_length(raw),raw_path,at])
+    db_execute(db,"INSERT INTO smtp_submissions (message_id,tenant_id,credential_id,peer_address,message_sha256,message_size,raw_path,received_at) VALUES (?,?,?,?,?,?,?,?)",[message_id,tenant,credential_id,peer_address,message_hash,message_size,raw_path,at])
     smtp_server_add_event(db,message_id,tenant,1,"email.accepted","EMAIL_SMTP_SUBMISSION_ACCEPTED",at)
     smtp_server_add_event(db,message_id,tenant,2,"email.policy_passed","EMAIL_POLICY_ALLOWED",at)
     let evidence := smtp_server_add_event(db,message_id,tenant,3,"email.queued","EMAIL_QUEUED_LOCAL_ONLY",at)
@@ -175,7 +406,7 @@ func smtp_server_add_event(db, message_id, tenant, sequence, event_type, reason_
     return evidence
 }
 
-func smtp_server_persist(db, state_dir, state, raw, peer_address, at) {
+func smtp_server_persist(db, state, raw, raw_path, message_hash, message_size, peer_address, at) {
     mut tenant := ""
     for recipient in state["recipients"] {
         let domain := canonical_domain(address_domain(recipient))
@@ -186,23 +417,18 @@ func smtp_server_persist(db, state_dir, state, raw, peer_address, at) {
     }
     let parsed := mime_parse_message(raw)
     if parsed["ok"] == false { return {"ok":false,"code":parsed["code"]} }
-    let message_hash := sha256(raw)
+    if sha256(raw) != message_hash || smtp_byte_length(raw) != message_size { return {"ok":false,"code":"SMTP_SPOOL_RECEIPT_MISMATCH"} }
     let counts := db_query(db,"SELECT COUNT(*) AS count FROM inbound_messages WHERE message_sha256=? AND tenant_id=?",[message_hash,tenant])
     let message_id := stable_id("inbound",tenant + ":" + message_hash + ":" + to_string(counts[0]["count"] + 1))
-    let inbound_dir := state_dir + "/inbound"
-    if path_exists(inbound_dir) == false { create_dir(inbound_dir) }
-    let raw_path := inbound_dir + "/" + message_id + ".eml"
-    let receipt := io_write_private_file(raw_path,raw,384)
-    if type(receipt) == "error" { return {"ok":false,"code":"SMTP_INBOUND_EVIDENCE_WRITE_FAILED"} }
     db_begin(db)
-    db_execute(db,"INSERT INTO inbound_messages (id,tenant_id,mail_from,recipients_json,peer_address,message_sha256,message_size,raw_path,mime_json,state,received_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",[message_id,tenant,state["mail_from"],to_json(state["recipients"]),peer_address,message_hash,smtp_byte_length(raw),raw_path,to_json(parsed),"RECEIVED",at])
+    db_execute(db,"INSERT INTO inbound_messages (id,tenant_id,mail_from,recipients_json,peer_address,message_sha256,message_size,raw_path,mime_json,state,received_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",[message_id,tenant,state["mail_from"],to_json(state["recipients"]),peer_address,message_hash,message_size,raw_path,to_json(parsed),"RECEIVED",at])
     smtp_server_add_event(db,message_id,tenant,1,"email.accepted","EMAIL_INBOUND_SMTP_ACCEPTED",at)
     let evidence := smtp_server_add_event(db,message_id,tenant,2,"email.inbound_parsed","EMAIL_INBOUND_MIME_PARSED",at)
     db_commit(db)
     return {"ok":true,"code":"SMTP_MESSAGE_ACCEPTED","message_id":message_id,"evidence_ref":evidence,"body_included":false}
 }
 
-func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domains, host, mode, read_timeout_ms, write_timeout_ms, at, now_epoch) {
+func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domains, host, mode, read_timeout_ms, write_timeout_ms, at, now_epoch, connection_id) {
     let info := tcp_info(client)
     if type(info) == "error" { tcp_close(client); return {"ok":false,"code":"SMTP_PEER_INFO_FAILED"} }
     if tcp_set_timeouts(client,read_timeout_ms,write_timeout_ms) != true { tcp_close(client); return {"ok":false,"code":"SMTP_TIMEOUT_POLICY_FAILED"} }
@@ -215,34 +441,40 @@ func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domain
     mut auth_failures := 0
     mut authenticated_tenant := ""
     mut authenticated_credential := ""
+    mut data_sequence := 0
     smtp_server_send(client,secure,tls_on,"220 " + host + " ESMTP Kujo Email\r\n")
     loop {
         if state["closed"] { break }
         if state["phase"] == "DATA" {
-            mut terminator := index_of(buffer,"\r\n.\r\n")
-            while terminator < 0 && smtp_byte_length(buffer) <= SMTP_SERVER_MAX_BUFFER {
-                let chunk := smtp_server_receive(client,secure,tls_on)
-                if type(chunk) != "string" || chunk == "" { state["closed"] := true; break }
-                buffer = buffer + chunk
-                terminator = index_of(buffer,"\r\n.\r\n")
-            }
-            if state["closed"] { break }
-            if terminator < 0 || smtp_byte_length(buffer) > SMTP_SERVER_MAX_BUFFER {
-                smtp_server_send(client,secure,tls_on,"552 5.3.4 SMTP_MESSAGE_TOO_LARGE\r\n")
+            let envelope_state := state
+            data_sequence += 1
+            let streamed := smtp_server_receive_data_to_spool(client,secure,tls_on,buffer,state_dir,connection_id,data_sequence)
+            buffer = streamed["buffer"]
+            if streamed["ok"] == false {
+                mut reply_code := "554 5.6.0 "
+                if streamed["code"] == "SMTP_MESSAGE_TOO_LARGE" { reply_code = "552 5.3.4 " }
+                smtp_server_send(client,secure,tls_on,reply_code + streamed["code"] + "\r\n")
                 break
             }
-            let data_end := terminator + 5
-            let raw_data := substring(buffer,0,data_end)
-            buffer = substring(buffer,data_end,len(buffer))
-            let envelope_state := state
-            let data_result := inbound_smtp_accept_data(state,raw_data)
+            let data_result := inbound_smtp_accept_streamed_data(state,streamed["message_size"],streamed["message_sha256"])
             state = data_result["state"]
             if data_result["ok"] {
                 mut persisted := {"ok":false,"code":"SMTP_SERVER_MODE_INVALID"}
-                if mode == "inbound" { persisted = smtp_server_persist(db,state_dir,envelope_state,data_result["message"],peer_address,at) }
-                else { persisted = smtp_server_persist_submission(db,state_dir,envelope_state,data_result["message"],peer_address,authenticated_tenant,authenticated_credential,at) }
+                mut raw := ""
+                mut raw_read := true
+                try { raw = read_file(streamed["path"]) }
+                except error { raw_read = false }
+                if raw_read == false { persisted = {"ok":false,"code":"SMTP_SPOOL_READ_FAILED"} }
+                else if mode == "inbound" { persisted = smtp_server_persist(db,envelope_state,raw,streamed["path"],streamed["message_sha256"],streamed["message_size"],peer_address,at) }
+                else { persisted = smtp_server_persist_submission(db,envelope_state,raw,streamed["path"],streamed["message_sha256"],streamed["message_size"],peer_address,authenticated_tenant,authenticated_credential,at) }
                 if persisted["ok"] { accepted += 1; smtp_server_send(client,secure,tls_on,"250 2.0.0 SMTP_MESSAGE_ACCEPTED\r\n") }
-                else { smtp_server_send(client,secure,tls_on,"554 5.6.0 " + persisted["code"] + "\r\n") }
+                else {
+                    mut removed := false
+                    try { removed = delete_file(streamed["path"]) }
+                    except error { removed = false }
+                    if removed == false { persisted = {"ok":false,"code":"SMTP_SPOOL_CLEANUP_FAILED"} }
+                    smtp_server_send(client,secure,tls_on,"554 5.6.0 " + persisted["code"] + "\r\n")
+                }
             } else { smtp_server_send(client,secure,tls_on,smtp_server_reply(data_result)) }
         } else {
             let line_end := index_of(buffer,"\r\n")
@@ -311,7 +543,8 @@ export func smtp_server_run(db, config) {
     while i < max_connections {
         let client := tcp_accept(listener)
         if type(client) == "error" { tcp_close(listener); return {"ok":false,"code":"SMTP_ACCEPT_FAILED","connections":connections} }
-        let result := smtp_server_handle_connection(db,config["state_dir"],client,acceptor,local_domains,config["smtp_host"],mode,config["read_timeout_ms"],config["write_timeout_ms"],config["now"],config["now_epoch"])
+        let connection_id := stable_id("smtp_fixture_connection",host + ":" + to_string(port) + ":" + to_string(config["now_epoch"]) + ":" + to_string(i))
+        let result := smtp_server_handle_connection(db,config["state_dir"],client,acceptor,local_domains,config["smtp_host"],mode,config["read_timeout_ms"],config["write_timeout_ms"],config["now"],config["now_epoch"],connection_id)
         connections = push(connections,result)
         i += 1
     }
@@ -360,7 +593,7 @@ async func smtp_server_service_worker(listener, config, acceptor, local_domains,
             if admitted { db_execute(worker_db,"INSERT INTO smtp_connection_leases (id,service_id,peer_ip,peer_address,worker_id,started_at,expires_at) VALUES (?,?,?,?,?,?,?)",[lease_id,service_id,peer_ip,peer_address,to_string(worker_id),now_epoch,now_epoch + config["max_session_seconds"]]) }
             db_commit(worker_db)
             if admitted {
-                result = smtp_server_handle_connection(worker_db,config["state_dir"],client,acceptor,local_domains,config["smtp_host"],config["mode"],config["read_timeout_ms"],config["write_timeout_ms"],observed_at,now_epoch)
+                result = smtp_server_handle_connection(worker_db,config["state_dir"],client,acceptor,local_domains,config["smtp_host"],config["mode"],config["read_timeout_ms"],config["write_timeout_ms"],observed_at,now_epoch,lease_id)
                 db_execute(worker_db,"DELETE FROM smtp_connection_leases WHERE id=?",[lease_id])
             } else {
                 smtp_server_send(client,null,false,"421 4.7.0 " + admission_code + "\r\n")

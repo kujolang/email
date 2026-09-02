@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_check, bounded_concurrent_smtp_services, spec_validate, preserved_evidence, packwrite_validate, diff_check
+- passed: kujo_check, streamed_smtp_data, spool_crash_recovery, spec_validate, preserved_evidence, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence bounded concurrent STARTTLS inbound and authenticated-submission services with socket-derived per-IP admission and isolated durable worker state.
+- Loop engineering: Implement and evidence bounded receive-time SMTP DATA streaming through a Kujo retained private spool plus deterministic plan/apply crash-spool quarantine.
 
 ## Remaining
 

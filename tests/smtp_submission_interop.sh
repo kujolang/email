@@ -124,8 +124,10 @@ message_id="$(sqlite3 "${fixture_dir}/state/email.db" 'SELECT message_id FROM sm
 trace_out="$("${repo_dir}/bin/kujo-email" trace "${message_id}")"
 rg -q 'EMAIL_SMTP_SUBMISSION_ACCEPTED' <<<"${trace_out}"
 rg -q 'EMAIL_QUEUED_LOCAL_ONLY' <<<"${trace_out}"
-raw_file="${fixture_dir}/state/submission/${message_id}.eml"
+raw_file="$(sqlite3 "${fixture_dir}/state/email.db" "SELECT raw_path FROM smtp_submissions WHERE message_id='${message_id}';")"
 test -f "${raw_file}"
 test "$(stat -f '%Lp' "${raw_file}")" = "600"
+test "$(stat -f '%Lp' "${fixture_dir}/state/smtp-spool")" = "700"
+test "$(find "${fixture_dir}/state/smtp-spool" -type f -name '.kujo-private-spool-*.tmp' | wc -l | tr -d ' ')" = "0"
 
-echo "SMTP submission interoperability tests: 32 passed"
+echo "SMTP submission interoperability tests: 35 passed"

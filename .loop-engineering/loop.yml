@@ -1,4 +1,4 @@
-objective: "Implement and evidence bounded concurrent STARTTLS inbound and authenticated-submission services with socket-derived per-IP admission and isolated durable worker state."
+objective: "Implement and evidence bounded receive-time SMTP DATA streaming through a Kujo retained private spool plus deterministic plan/apply crash-spool quarantine."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -21,8 +21,12 @@ eval_gates:
     command: "make check KUJO=../kujo/target/release/kujo"
     required: true
 
-  - id: bounded_concurrent_smtp_services
-    command: "KUJO_BIN=../kujo/target/release/kujo bash tests/smtp_concurrent_service.sh"
+  - id: streamed_smtp_data
+    command: "KUJO_BIN=../kujo/target/release/kujo bash tests/smtp_streaming_data.sh"
+    required: true
+
+  - id: spool_crash_recovery
+    command: "KUJO_BIN=../kujo/target/release/kujo bash tests/smtp_spool_recovery.sh"
     required: true
 
   - id: spec_validate

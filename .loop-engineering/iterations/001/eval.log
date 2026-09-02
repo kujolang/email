@@ -50,7 +50,7 @@ check passed: src/auth_policy.kujo
 Compiler optimization: 0 constants folded, 33 dead instructions removed, 0 peephole optimizations
 check passed: src/unsubscribe.kujo
 ../kujo/target/debug/kujo check src/smtp_server.kujo
-Compiler optimization: 0 constants folded, 210 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 214 dead instructions removed, 0 peephole optimizations
 check passed: src/smtp_server.kujo
 ../kujo/target/debug/kujo check src/reputation.kujo
 Compiler optimization: 0 constants folded, 69 dead instructions removed, 0 peephole optimizations
@@ -119,15 +119,15 @@ check passed: tests/open_relay_probe_result_test.kujo
 check passed: tools/open_relay_probe.kujo
 gate kujo_check: pass
 
-## gate: smtp_policy
-$ ../kujo/target/debug/kujo run tests/smtp_test.kujo
-smtp tests: 27 passed
-gate smtp_policy: pass
+## gate: certificate_reload
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_certificate_reload.sh
+smtp certificate reload tests: 9 passed
+gate certificate_reload: pass
 
-## gate: smtp_interoperability
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_interop.sh
-smtp interoperability tests: 78 passed
-gate smtp_interoperability: pass
+## gate: concurrent_service
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_concurrent_service.sh
+bounded concurrent SMTP service tests: 27 passed
+gate concurrent_service: pass
 
 ## gate: spec_validate
 $ KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json

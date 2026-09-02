@@ -1,4 +1,4 @@
-objective: "Implement deterministic outbound 7bit/8bit classification, explicit BODY parameters and fail-closed 8BITMIME capability negotiation before MAIL FROM."
+objective: "Implement and evidence per-connection SMTP certificate/key reload with deterministic fail-closed handling for an invalid or mismatched rotation."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -21,12 +21,12 @@ eval_gates:
     command: "make check KUJO=../kujo/target/debug/kujo"
     required: true
 
-  - id: smtp_policy
-    command: "../kujo/target/debug/kujo run tests/smtp_test.kujo"
+  - id: certificate_reload
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_certificate_reload.sh"
     required: true
 
-  - id: smtp_interoperability
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_interop.sh"
+  - id: concurrent_service
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_concurrent_service.sh"
     required: true
 
   - id: spec_validate

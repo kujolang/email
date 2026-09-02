@@ -56,6 +56,14 @@ func smtp_server_close(client, secure, tls_on) {
     return tcp_close(client)
 }
 
+func smtp_server_load_acceptor(config) {
+    mut acceptor := null
+    try { acceptor = tls_acceptor(config["certificate_path"],config["private_key_path"],{"min_version":"1.2"}) }
+    except error { return {"ok":false,"code":"SMTP_TLS_CERTIFICATE_RELOAD_FAILED"} }
+    if type(acceptor) == "error" { return {"ok":false,"code":"SMTP_TLS_CERTIFICATE_RELOAD_FAILED"} }
+    return {"ok":true,"code":"SMTP_TLS_CERTIFICATE_READY","acceptor":acceptor}
+}
+
 func smtp_server_capabilities(host, tls_on, mode) {
     mut lines := ["250-" + host,"250-SIZE 26214400","250-PIPELINING"]
     if tls_on == false { lines = push(lines,"250-STARTTLS") }
@@ -562,8 +570,8 @@ export func smtp_server_run(db, config) {
     if (mode != "inbound" && mode != "submission") || (host != "127.0.0.1" && host != "localhost" && host != "::1") || port < 1 || port > 65535 || max_connections < 1 || max_connections > 1000 {
         return {"ok":false,"code":"SMTP_FIXTURE_SERVER_CONFIG_INVALID"}
     }
-    let acceptor := tls_acceptor(config["certificate_path"],config["private_key_path"],{"min_version":"1.2"})
-    if type(acceptor) == "error" { return {"ok":false,"code":"SMTP_TLS_ACCEPTOR_INVALID"} }
+    let initial_acceptor := smtp_server_load_acceptor(config)
+    if initial_acceptor["ok"] == false { return {"ok":false,"code":"SMTP_TLS_ACCEPTOR_INVALID"} }
     let domains := db_query(db,"SELECT domain FROM domains ORDER BY domain",[])
     mut local_domains := []
     for row in domains { local_domains = push(local_domains,row["domain"]) }
@@ -576,7 +584,14 @@ export func smtp_server_run(db, config) {
         let client := tcp_accept(listener)
         if type(client) == "error" { tcp_close(listener); return {"ok":false,"code":"SMTP_ACCEPT_FAILED","connections":connections} }
         let connection_id := stable_id("smtp_fixture_connection",host + ":" + to_string(port) + ":" + to_string(config["now_epoch"]) + ":" + to_string(i))
-        let result := smtp_server_handle_connection(db,config["state_dir"],client,acceptor,local_domains,config["smtp_host"],mode,config["read_timeout_ms"],config["write_timeout_ms"],config["now"],config["now_epoch"],connection_id)
+        let loaded_acceptor := smtp_server_load_acceptor(config)
+        mut result := {"ok":false,"code":"SMTP_TLS_CERTIFICATE_RELOAD_FAILED","accepted_messages":0}
+        if loaded_acceptor["ok"] == false {
+            smtp_server_send(client,null,false,"421 4.7.0 SMTP_TLS_CERTIFICATE_RELOAD_FAILED\r\n")
+            tcp_close(client)
+        } else {
+            result = smtp_server_handle_connection(db,config["state_dir"],client,loaded_acceptor["acceptor"],local_domains,config["smtp_host"],mode,config["read_timeout_ms"],config["write_timeout_ms"],config["now"],config["now_epoch"],connection_id)
+        }
         connections = push(connections,result)
         i += 1
     }
@@ -584,7 +599,7 @@ export func smtp_server_run(db, config) {
     return {"ok":true,"code":"SMTP_FIXTURE_SERVER_COMPLETE","mode":mode,"connections":connections,"production":false}
 }
 
-async func smtp_server_service_worker(listener, config, acceptor, local_domains, quota, worker_id) {
+async func smtp_server_service_worker(listener, config, local_domains, quota, worker_id) {
     let worker_db := db_connect("sqlite",config["database_path"])
     if type(worker_db) == "error" { return {"ok":false,"code":"SMTP_SERVICE_DATABASE_OPEN_FAILED","worker_id":worker_id,"handled":0,"connections":[]} }
     db_query(worker_db,"PRAGMA journal_mode=WAL",[])
@@ -625,7 +640,15 @@ async func smtp_server_service_worker(listener, config, acceptor, local_domains,
             if admitted { db_execute(worker_db,"INSERT INTO smtp_connection_leases (id,service_id,peer_ip,peer_address,worker_id,started_at,expires_at) VALUES (?,?,?,?,?,?,?)",[lease_id,service_id,peer_ip,peer_address,to_string(worker_id),now_epoch,now_epoch + config["max_session_seconds"]]) }
             db_commit(worker_db)
             if admitted {
-                result = smtp_server_handle_connection(worker_db,config["state_dir"],client,acceptor,local_domains,config["smtp_host"],config["mode"],config["read_timeout_ms"],config["write_timeout_ms"],observed_at,now_epoch,lease_id)
+                let loaded_acceptor := smtp_server_load_acceptor(config)
+                if loaded_acceptor["ok"] == false {
+                    smtp_server_send(client,null,false,"421 4.7.0 SMTP_TLS_CERTIFICATE_RELOAD_FAILED\r\n")
+                    tcp_close(client)
+                    result = {"ok":false,"code":"SMTP_TLS_CERTIFICATE_RELOAD_FAILED","accepted_messages":0,"peer_address":peer_address}
+                    rejected += 1
+                } else {
+                    result = smtp_server_handle_connection(worker_db,config["state_dir"],client,loaded_acceptor["acceptor"],local_domains,config["smtp_host"],config["mode"],config["read_timeout_ms"],config["write_timeout_ms"],observed_at,now_epoch,lease_id)
+                }
                 db_execute(worker_db,"DELETE FROM smtp_connection_leases WHERE id=?",[lease_id])
             } else {
                 smtp_server_send(client,null,false,"421 4.7.0 " + admission_code + "\r\n")
@@ -653,8 +676,8 @@ export func smtp_server_run_service(db, config) {
     if max_connections == 0 && config["collect_results"] {
         return {"ok":false,"code":"SMTP_SERVICE_UNBOUNDED_RESULTS_DENIED"}
     }
-    let acceptor := tls_acceptor(config["certificate_path"],config["private_key_path"],{"min_version":"1.2"})
-    if type(acceptor) == "error" { return {"ok":false,"code":"SMTP_TLS_ACCEPTOR_INVALID"} }
+    let initial_acceptor := smtp_server_load_acceptor(config)
+    if initial_acceptor["ok"] == false { return {"ok":false,"code":"SMTP_TLS_ACCEPTOR_INVALID"} }
     let domains := db_query(db,"SELECT domain FROM domains ORDER BY domain",[])
     mut local_domains := []
     for row in domains { local_domains = push(local_domains,row["domain"]) }
@@ -671,7 +694,7 @@ export func smtp_server_run_service(db, config) {
             quota = to_int(max_connections / worker_count)
             if worker_index < max_connections % worker_count { quota += 1 }
         }
-        workers = push(workers,smtp_server_service_worker(listener,config,acceptor,local_domains,quota,worker_index + 1))
+        workers = push(workers,smtp_server_service_worker(listener,config,local_domains,quota,worker_index + 1))
         worker_index += 1
     }
     let summaries := await promise_all(workers,worker_count)

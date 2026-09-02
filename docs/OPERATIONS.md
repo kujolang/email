@@ -36,8 +36,10 @@ SQLite/WAL connection, connection leases expire after the configured session
 ceiling, and socket-derived peer IPs drive active/rate admission. The current
 service streams raw-octet DATA into a bounded mode-0600 private spool before
 no-overwrite publication. Post-receive MIME metadata uses bounded file-range
-reads. The service still has no graceful drain protocol, certificate reload or
-live public-listener proof, so it must not
+reads. Certificate/key files are reloaded for every accepted connection; use
+atomic same-filesystem replacement and expect a fail-closed rejection during
+any transient mismatch. The service still has no graceful drain protocol or live
+public-listener proof, so it must not
 be exposed as a production MTA.
 
 Inspect old unreferenced SMTP spool files without changing state, then quarantine

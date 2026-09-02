@@ -1,47 +1,23 @@
 # Context
 
-- objective: Complete and evidence canonical multi-recipient HTTP/SDK submission, payload-bound idempotency, private content blobs, deterministic streaming MIME/DKIM/SMTP artifacts, BCC privacy and queue cancellation.
-- git_head: 052c291
+- objective: Complete and evidence bounded retained outbound artifact lifecycle collection with exact plan/apply, active/shared-content safety, path/content privacy, orphan handling and process-interruption reconciliation.
+- git_head: 68549d6
 - changed_files:
-  - .gitignore
-  - .loop-engineering/iterations/001/action.md
-  - .loop-engineering/iterations/001/context.md
-  - .loop-engineering/iterations/001/diff.patch
-  - .loop-engineering/iterations/001/eval.log
-  - .loop-engineering/iterations/001/gate-kujo_check.log
   - .loop-engineering/loop.yml
   - Makefile
   - README.md
-  - docs/API.md
+  - docs/AGENT_CONTRACTS.md
   - docs/ARCHITECTURE.md
   - docs/DATA_MODEL.md
-  - docs/KUJO_CAPABILITY_GAPS.md
+  - docs/IMPLEMENTATION_REPORT.md
   - docs/MIGRATIONS.md
+  - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
-  - docs/SDK.md
   - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - eval.json
   - evidence/INDEX.md
-  - mcp/mcp.manifest.json
-  - openapi/email-v1.yaml
-  - schemas/message-submit.schema.json
-  - sdk/kujo/email.kujo
-  - sdk/python/__pycache__/kujo_email.cpython-310.pyc
-  - sdk/python/kujo_email.py
-  - sdk/typescript/index.ts
-  - src/dkim.kujo
+  - llms.txt
+  - specs/email-v1.spec.json
   - src/main.kujo
-  - src/smtp.kujo
-  - tests/api_integration.sh
-  - tests/feedback_api_integration.sh
-  - tests/integration.sh
-  - tests/reputation_observed_integration.sh
-  - tests/sdk_clients_test.sh
-  - tests/sdk_kujo_test.kujo
-  - tests/sdk_python_test.py
-  - tests/sdk_typescript_test.ts
-  - tests/smtp_fixture.py
-  - tests/smtp_interop.sh
-  - tests/smtp_relay_fixture.kujo
 - checklist_classification: checklist.tsv

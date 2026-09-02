@@ -1,46 +1,24 @@
 
 ## gate: kujo_check
-$ ../kujo/target/debug/kujo check src/message.kujo && ../kujo/target/debug/kujo check src/mime_outbound.kujo && ../kujo/target/debug/kujo check src/smtp.kujo && ../kujo/target/debug/kujo check src/main.kujo
-Compiler optimization: 0 constants folded, 96 dead instructions removed, 0 peephole optimizations
-check passed: src/message.kujo
-Compiler optimization: 0 constants folded, 47 dead instructions removed, 0 peephole optimizations
-check passed: src/mime_outbound.kujo
-Compiler optimization: 0 constants folded, 191 dead instructions removed, 0 peephole optimizations
-check passed: src/smtp.kujo
+$ ../kujo/target/debug/kujo check src/artifact_lifecycle.kujo && ../kujo/target/debug/kujo check src/main.kujo
+Compiler optimization: 0 constants folded, 86 dead instructions removed, 0 peephole optimizations
+check passed: src/artifact_lifecycle.kujo
 check passed: src/main.kujo
 gate kujo_check: pass
 
-## gate: complete_message_vm_interpreter
-$ ../kujo/target/debug/kujo run tests/message_test.kujo --interpreter && ../kujo/target/debug/kujo run tests/message_test.kujo
-Type checking warnings:
-  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
-  --> 0:0
-   = note: Function must be defined before it is called
+## gate: artifact_lifecycle
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/artifact_lifecycle.sh
+artifact lifecycle checks: 42
+gate artifact_lifecycle: pass
 
-  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
-  --> 0:0
-   = note: Function must be defined before it is called
+## gate: core_integration
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/integration.sh
+integration tests: 108 passed
+gate core_integration: pass
 
-
-message contract tests: 16 passed
-message contract tests: 16 passed
-gate complete_message_vm_interpreter: pass
-
-## gate: outbound_mime_vm_interpreter
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/mime_outbound.sh
-outbound MIME streaming tests: 15 passed
-outbound MIME streaming tests: 15 passed
-gate outbound_mime_vm_interpreter: pass
-
-## gate: api_sdk_queue_integration
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/api_integration.sh
-api integration tests: 69 passed
-gate api_sdk_queue_integration: pass
-
-## gate: smtp_interoperability
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_interop.sh
-smtp interoperability tests: 78 passed
-gate smtp_interoperability: pass
+## gate: schema_contracts
+$ python3 -m json.tool schemas/artifact-collection.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null
+gate schema_contracts: pass
 
 ## gate: spec_validate
 $ KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json

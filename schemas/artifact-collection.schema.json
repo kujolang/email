@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/artifact-collection.schema.json",
+  "title": "Kujo Email retained artifact collection",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ok", "code", "schema", "applied", "plan_hash", "summary", "actions", "path_material_included"],
+  "properties": {
+    "ok": {"type": "boolean"},
+    "code": {"type": "string", "enum": ["EMAIL_ARTIFACT_COLLECTION_PLANNED", "EMAIL_ARTIFACT_COLLECTION_APPLIED", "EMAIL_ARTIFACT_COLLECTION_BLOCKED", "EMAIL_ARTIFACT_COLLECTION_PLAN_MISMATCH"]},
+    "schema": {"const": "dev.kujolang.email.artifact-collection.v1"},
+    "applied": {"type": "boolean"},
+    "plan_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "terminal_cutoff_epoch": {"type": "integer", "minimum": 0},
+    "orphan_cutoff_epoch": {"type": "integer", "minimum": 0},
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scanned", "retained", "eligible", "selected", "deferred", "blocked"],
+      "properties": {
+        "scanned": {"type": "integer", "minimum": 0},
+        "retained": {"type": "integer", "minimum": 0},
+        "eligible": {"type": "integer", "minimum": 0},
+        "selected": {"type": "integer", "minimum": 0, "maximum": 1000},
+        "deferred": {"type": "integer", "minimum": 0},
+        "blocked": {"type": "integer", "minimum": 0}
+      }
+    },
+    "actions": {"type": "array", "maxItems": 2000, "items": {"$ref": "#/$defs/action"}},
+    "receipts": {"type": "array", "maxItems": 1000, "items": {"$ref": "#/$defs/receipt"}},
+    "path_material_included": {"const": false}
+  },
+  "$defs": {
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact_id", "artifact_type", "owner_id", "action", "reason_code", "size", "sha256", "path_included"],
+      "properties": {
+        "artifact_id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "artifact_type": {"enum": ["MESSAGE_BLOB", "MIME_BODY", "MIME_SOURCE", "SMTP_WIRE"]},
+        "owner_id": {"type": "string", "maxLength": 128},
+        "action": {"enum": ["DELETE", "RECONCILE", "BLOCKED"]},
+        "reason_code": {"type": "string", "minLength": 1, "maxLength": 128},
+        "size": {"type": "integer", "minimum": 0, "maximum": 26214400},
+        "sha256": {"type": "string", "pattern": "^$|^[a-f0-9]{64}$"},
+        "path_included": {"const": false}
+      }
+    },
+    "receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact_id", "state", "code", "size", "sha256", "evidence_ref", "path_included"],
+      "properties": {
+        "artifact_id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "state": {"const": "DELETED"},
+        "code": {"enum": ["EMAIL_ARTIFACT_COLLECTED", "EMAIL_ARTIFACT_ALREADY_COLLECTED"]},
+        "size": {"type": "integer", "minimum": 1, "maximum": 26214400},
+        "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "evidence_ref": {"type": "string", "pattern": "^evidence:artifact-collection:"},
+        "path_included": {"const": false}
+      }
+    }
+  }
+}

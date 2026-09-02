@@ -1,6 +1,3 @@
 # Action
 
-$ true
-
-
-Result: command completed.
+No LOOP_ACT_CMD supplied. This iteration classified context and ran configured gates only.

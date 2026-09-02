@@ -9,6 +9,7 @@ Webhook contract: src/webhook.kujo, schemas/webhook.schema.json, and schemas/web
 Route contract: src/routing.kujo and schemas/delivery-route.schema.json
 Relay contract: src/relay.kujo and schemas/relay.schema.json
 SMTP streaming/recovery contract: src/smtp_server.kujo and schemas/smtp-spool-recovery.schema.json
+Outbound retention contract: src/artifact_lifecycle.kujo and schemas/artifact-collection.schema.json
 Current readiness: docs/PRODUCTION_READINESS.md
 Traceability: docs/TRACEABILITY.md
 

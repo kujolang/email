@@ -28,6 +28,7 @@ check:
 	$(KUJO) check src/dmarc.kujo
 	$(KUJO) check src/message.kujo
 	$(KUJO) check src/mime_outbound.kujo
+	$(KUJO) check src/artifact_lifecycle.kujo
 	$(KUJO) check src/main.kujo
 	$(KUJO) check sdk/kujo/email.kujo
 	$(KUJO) check tests/core_test.kujo
@@ -121,6 +122,7 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/inbound_mime_policy.sh
 	KUJO_BIN=$(KUJO) bash tests/smtp_spool_recovery.sh
 	KUJO_BIN=$(KUJO) bash tests/mime_outbound.sh
+	KUJO_BIN=$(KUJO) bash tests/artifact_lifecycle.sh
 
 smoke:
 	KUJO_EMAIL_STATE_DIR=.email-test KUJO_EMAIL_NOW=2026-08-31T00:00:00Z $(KUJO) run src/main.kujo -- init example.com

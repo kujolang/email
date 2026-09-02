@@ -98,6 +98,29 @@ record; the next plan reports the reconciliation without mutation and the next
 apply completes it. A symlink, unsafe mode, path conflict, missing file or more
 than 10,000 directory entries blocks the whole operation.
 
+Collect retained outbound content only through an exact plan/apply boundary.
+Terminal message blobs, generated MIME bodies and immutable SMTP wire files
+default to 30 days; unreferenced crash artifacts default to a one-day grace.
+Active queue content is never eligible. Apply requires the exact plan hash,
+revalidates mode, size and SHA-256 immediately before deletion, and preserves
+body-free hashes, events and trace facts.
+
+```bash
+plan="$(./bin/kujo-email artifact collect --now-epoch 1788220800)"
+plan_hash="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["plan_hash"])' <<<"${plan}")"
+./bin/kujo-email artifact collect --now-epoch 1788220800 \
+  --plan-hash "${plan_hash}" --apply
+```
+
+The command scans only four mode-0700 state directories and accepts only the
+expected mode-0600 file suffix for each artifact class. Symlinks, unexpected
+names, modes, sizes, reference conflicts or more than 10,000 entries per
+directory fail closed. Each run selects at most `--max-delete` files (100 by
+default, 1,000 maximum), emits no filesystem paths or content, and records a
+durable deletion receipt. If a process stops after unlink but before its
+database update, the next read-only plan emits `RECONCILE`; explicit apply
+finishes the metadata transition without deleting anything else.
+
 Provision an external relay probe key and issue a bounded challenge using plan/apply:
 
 ```bash

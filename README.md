@@ -25,6 +25,8 @@ KUJO_EMAIL_ENABLE_LIVE_DELIVERY=1 ./bin/kujo-email queue deliver-relay --message
 ./bin/kujo-email credential create --name local-api --scopes email:send:transactional,email:message:read-own --secret-output-file .email/local-api.secret --apply
 ./bin/kujo-email webhook add --name inbound-app --url https://app.example.net/email/inbound --events email.inbound_parsed --secret-output-file .email/inbound-app.secret --apply
 ./bin/kujo-email server start --host 127.0.0.1 --port 8080
+# Retention mutation always requires a reviewed, exact plan hash.
+./bin/kujo-email artifact collect --now-epoch 1788220800
 ```
 
 CLI machine output uses `dev.kujolang.email.cli.v1`; HTTP responses use `dev.kujolang.email.api.v1`. Marketing and subscription mail require consent; Kujo Email automatically creates signed RFC 8058 one-click headers when its HTTPS base URL and 32+ byte signing secret are configured. Suppression is checked before queue insertion. Credentials are tenant-bound, bcrypt-hashed, scope-limited and written once to a mode-0600 file; secret values never appear in JSON. The HTTP API binds only to loopback and requires external production TLS termination.
@@ -40,6 +42,13 @@ applies the exact signed receipt with `host relay-verify`. The probe exercises
 nine unauthenticated relay bypass cases without sending `DATA`; Doctor and live
 delivery require the immutable receipt to exist and remain within its 24-hour
 maximum lifetime. See `docs/OPERATIONS.md` for the plan/apply workflow.
+
+Terminal outbound blobs, generated MIME bodies and immutable SMTP wire files
+have a bounded deterministic collection workflow. `artifact collect` is
+read-only by default; apply requires its exact plan hash, revalidates every
+private file, preserves hashes/events/traces, emits no content or local paths,
+and durably reconciles interruption after unlink. Active queue artifacts are
+never eligible.
 
 Tenant events can be routed through durable signed webhooks. Creation uses plan/apply and a mode-0600 secret file; deliveries carry a canonical body-free event, timestamp, idempotency key and HMAC signature. Worker leases, deterministic retries and dead-letter state are persistent. Production destinations require HTTPS, pinned public DNS answers, no redirects and a 64 KiB response ceiling. The current dispatcher is operator-invoked and not yet a supervised production worker.
 

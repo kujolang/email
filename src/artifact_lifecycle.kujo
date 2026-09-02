@@ -1,0 +1,234 @@
+from src.core import stable_id
+
+const ARTIFACT_MAX_DIRECTORY_ENTRIES := 10000
+const ARTIFACT_MAX_DELETE_ACTIONS := 1000
+const ARTIFACT_MAX_FILE_BYTES := 26214400
+
+func artifact_error(code) {
+    return {"ok":false,"code":code,"schema":"dev.kujolang.email.artifact-collection.v1","applied":false,"actions":[]}
+}
+
+func artifact_terminal_state(state) {
+    if type(state) != "string" { return false }
+    return contains(["DELIVERED","BOUNCED","SUPPRESSED","QUARANTINED","CANCELLED","EXPIRED","REJECTED"],state)
+}
+
+func artifact_directory_type(name) {
+    if name == "message-blobs" { return "MESSAGE_BLOB" }
+    if name == "outbound-bodies" { return "MIME_BODY" }
+    if name == "outbound-body-sources" { return "MIME_SOURCE" }
+    if name == "outbound-wires" { return "SMTP_WIRE" }
+    return ""
+}
+
+func artifact_name_allowed(kind, name) {
+    if name == "" || contains(name,"/") || contains(name,"\\") || name == "." || name == ".." { return false }
+    if kind == "MESSAGE_BLOB" { return ends_with(name,".blob") }
+    if kind == "MIME_BODY" { return ends_with(name,".mime") }
+    if kind == "MIME_SOURCE" { return ends_with(name,".source") }
+    if kind == "SMTP_WIRE" { return ends_with(name,".smtp") }
+    return false
+}
+
+func artifact_path_expected(state_dir, kind, path) {
+    mut directory_name := ""
+    if kind == "MESSAGE_BLOB" { directory_name = "message-blobs" }
+    else if kind == "MIME_BODY" { directory_name = "outbound-bodies" }
+    else if kind == "MIME_SOURCE" { directory_name = "outbound-body-sources" }
+    else if kind == "SMTP_WIRE" { directory_name = "outbound-wires" }
+    if directory_name == "" || type(path) != "string" { return false }
+    let prefix := state_dir + "/" + directory_name + "/"
+    if starts_with(path,prefix) == false { return false }
+    let name := substring(path,len(prefix),len(path))
+    return artifact_name_allowed(kind,name)
+}
+
+func artifact_reference(db, kind, path) {
+    if kind == "MESSAGE_BLOB" {
+        let rows := db_query(db,"SELECT id,submission_id,created_at,retention_state FROM message_blobs WHERE path=?",[path])
+        if len(rows) == 0 { return {"referenced":false} }
+        if len(rows) != 1 { return {"referenced":true,"blocked":true,"code":"EMAIL_ARTIFACT_REFERENCE_CONFLICT"} }
+        let row := rows[0]
+        let total := db_query(db,"SELECT COUNT(*) AS count FROM messages WHERE submission_id=?",[row["submission_id"]])[0]["count"]
+        let queue_total := db_query(db,"SELECT COUNT(*) AS count FROM messages m JOIN queue q ON q.message_id=m.id WHERE m.submission_id=?",[row["submission_id"]])[0]["count"]
+        let active := db_query(db,"SELECT COUNT(*) AS count FROM messages m JOIN queue q ON q.message_id=m.id WHERE m.submission_id=? AND (m.state NOT IN ('DELIVERED','BOUNCED','SUPPRESSED','QUARANTINED','CANCELLED','EXPIRED','REJECTED') OR q.state NOT IN ('DELIVERED','BOUNCED','SUPPRESSED','QUARANTINED','CANCELLED','EXPIRED','REJECTED'))",[row["submission_id"]])[0]["count"]
+        if total < 1 || queue_total != total || row["retention_state"] != "RETAINED" { return {"referenced":true,"blocked":true,"code":"EMAIL_ARTIFACT_REFERENCE_STATE_INVALID"} }
+        return {"referenced":true,"blocked":false,"owner_id":row["id"],"created_at":row["created_at"],"terminal":active == 0}
+    }
+    if kind == "MIME_BODY" {
+        let rows := db_query(db,"SELECT m.id,m.state,m.created_at,q.state AS queue_state FROM messages m LEFT JOIN queue q ON q.message_id=m.id WHERE m.mime_path=?",[path])
+        if len(rows) == 0 { return {"referenced":false} }
+        if len(rows) != 1 { return {"referenced":true,"blocked":true,"code":"EMAIL_ARTIFACT_REFERENCE_CONFLICT"} }
+        let row := rows[0]
+        let terminal := artifact_terminal_state(row["state"]) && artifact_terminal_state(row["queue_state"])
+        return {"referenced":true,"blocked":false,"owner_id":row["id"],"created_at":row["created_at"],"terminal":terminal}
+    }
+    if kind == "SMTP_WIRE" {
+        let rows := db_query(db,"SELECT m.id,m.state,m.created_at,q.state AS queue_state FROM messages m LEFT JOIN queue q ON q.message_id=m.id WHERE m.wire_path=?",[path])
+        if len(rows) == 0 { return {"referenced":false} }
+        if len(rows) != 1 { return {"referenced":true,"blocked":true,"code":"EMAIL_ARTIFACT_REFERENCE_CONFLICT"} }
+        let row := rows[0]
+        let terminal := artifact_terminal_state(row["state"]) && artifact_terminal_state(row["queue_state"])
+        return {"referenced":true,"blocked":false,"owner_id":row["id"],"created_at":row["created_at"],"terminal":terminal}
+    }
+    return {"referenced":false}
+}
+
+func artifact_public_action(action) {
+    return {
+        "artifact_id":action["artifact_id"],"artifact_type":action["artifact_type"],"owner_id":action["owner_id"],
+        "action":action["action"],"reason_code":action["reason_code"],"size":action["size"],
+        "sha256":action["sha256"],"path_included":false
+    }
+}
+
+func artifact_mark_deleted(db, action, deleted_at) {
+    if action["artifact_type"] == "MESSAGE_BLOB" && action["referenced"] {
+        db_execute(db,"UPDATE message_blobs SET retention_state='DELETED',deleted_at=? WHERE id=? AND retention_state='RETAINED'",[deleted_at,action["owner_id"]])
+    } else if action["artifact_type"] == "MIME_BODY" && action["referenced"] {
+        db_execute(db,"UPDATE messages SET mime_path=NULL,mime_deleted_at=? WHERE id=? AND mime_path=?",[deleted_at,action["owner_id"],action["path"]])
+    } else if action["artifact_type"] == "SMTP_WIRE" && action["referenced"] {
+        db_execute(db,"UPDATE messages SET wire_path=NULL,wire_deleted_at=? WHERE id=? AND wire_path=?",[deleted_at,action["owner_id"],action["path"]])
+    }
+}
+
+export func artifact_collection(db, state_dir, now_epoch, terminal_retention_seconds, orphan_grace_seconds, max_delete, requested_plan_hash, apply) {
+    if type(state_dir) != "string" || state_dir == "" || type(now_epoch) != "int" || now_epoch < 1 ||
+       type(terminal_retention_seconds) != "int" || terminal_retention_seconds < 3600 || terminal_retention_seconds > 31536000 ||
+       type(orphan_grace_seconds) != "int" || orphan_grace_seconds < 3600 || orphan_grace_seconds > 2678400 ||
+       type(max_delete) != "int" || max_delete < 1 || max_delete > ARTIFACT_MAX_DELETE_ACTIONS ||
+       type(requested_plan_hash) != "string" || type(apply) != "bool" {
+        return artifact_error("EMAIL_ARTIFACT_COLLECTION_INPUT_INVALID")
+    }
+    let terminal_cutoff_epoch := now_epoch - terminal_retention_seconds
+    let orphan_cutoff_epoch := now_epoch - orphan_grace_seconds
+    let terminal_cutoff := format_date(terminal_cutoff_epoch,"YYYY-MM-DDTHH:mm:ssZ")
+    let directories := ["message-blobs","outbound-bodies","outbound-body-sources","outbound-wires"]
+    mut actions := []
+    mut blocked_actions := []
+    mut retained := 0
+    mut eligible := 0
+    mut deferred := 0
+    mut scanned := 0
+    let pending := db_query(db,"SELECT id,artifact_type,owner_id,path,path_hash,sha256,size,referenced,reason_code FROM artifact_collection_receipts WHERE state='PLANNED' ORDER BY id",[])
+    if len(pending) > max_delete { return artifact_error("EMAIL_ARTIFACT_PENDING_RECEIPT_LIMIT") }
+    for row in pending {
+        if path_exists(row["path"]) == false {
+            if artifact_path_expected(state_dir,row["artifact_type"],row["path"]) == false || sha256(row["path"]) != row["path_hash"] {
+                return artifact_error("EMAIL_ARTIFACT_PENDING_RECEIPT_UNSAFE")
+            }
+            actions = push(actions,{"artifact_id":row["id"],"artifact_type":row["artifact_type"],"owner_id":row["owner_id"],"path":row["path"],"path_hash":row["path_hash"],"action":"RECONCILE","reason_code":row["reason_code"],"size":row["size"],"sha256":row["sha256"],"referenced":row["referenced"] == 1})
+            eligible += 1
+        }
+    }
+    for directory_name in directories {
+        let kind := artifact_directory_type(directory_name)
+        let directory := state_dir + "/" + directory_name
+        if path_exists(directory) {
+            if path_is_symlink(directory) { return artifact_error("EMAIL_ARTIFACT_DIRECTORY_SYMLINK_DENIED") }
+            let directory_metadata := io_file_metadata(directory)
+            if type(directory_metadata) != "dict" || directory_metadata["is_dir"] == false || get(directory_metadata,"mode",0) != 448 {
+                return artifact_error("EMAIL_ARTIFACT_DIRECTORY_UNSAFE")
+            }
+            let entries := sort(list_dir(directory))
+            if len(entries) > ARTIFACT_MAX_DIRECTORY_ENTRIES { return artifact_error("EMAIL_ARTIFACT_DIRECTORY_ENTRY_LIMIT") }
+            for name in entries {
+                scanned += 1
+                let path := directory + "/" + name
+                mut blocked_code := ""
+                mut metadata := null
+                if artifact_name_allowed(kind,name) == false { blocked_code = "EMAIL_ARTIFACT_FILENAME_UNSAFE" }
+                else if path_is_symlink(path) { blocked_code = "EMAIL_ARTIFACT_SYMLINK_DENIED" }
+                else {
+                    metadata = io_file_metadata(path)
+                    if type(metadata) != "dict" || metadata["is_file"] == false || get(metadata,"mode",0) != 384 || metadata["size"] < 1 || metadata["size"] > ARTIFACT_MAX_FILE_BYTES || get(metadata,"modified",0) < 1 {
+                        blocked_code = "EMAIL_ARTIFACT_FILE_UNSAFE"
+                    }
+                }
+                if blocked_code != "" {
+                    let blocked_id := stable_id("artifact",kind + ":" + name)
+                    blocked_actions = push(blocked_actions,{"artifact_id":blocked_id,"artifact_type":kind,"owner_id":"","action":"BLOCKED","reason_code":blocked_code,"size":0,"sha256":"","path_included":false})
+                } else {
+                    let reference := artifact_reference(db,kind,path)
+                    if get(reference,"blocked",false) {
+                        let blocked_id := stable_id("artifact",kind + ":" + name)
+                        blocked_actions = push(blocked_actions,{"artifact_id":blocked_id,"artifact_type":kind,"owner_id":"","action":"BLOCKED","reason_code":reference["code"],"size":metadata["size"],"sha256":"","path_included":false})
+                    } else {
+                        let referenced := get(reference,"referenced",false)
+                        mut should_delete := false
+                        mut reason := "EMAIL_ARTIFACT_RETAINED"
+                        if referenced {
+                            should_delete = get(reference,"terminal",false) && reference["created_at"] <= terminal_cutoff && metadata["modified"] <= terminal_cutoff_epoch
+                            if should_delete { reason = "EMAIL_ARTIFACT_TERMINAL_RETENTION_EXPIRED" }
+                            else { reason = "EMAIL_ARTIFACT_ACTIVE_OR_WITHIN_RETENTION" }
+                        } else {
+                            should_delete = metadata["modified"] <= orphan_cutoff_epoch
+                            if should_delete { reason = "EMAIL_ARTIFACT_ORPHAN_GRACE_EXPIRED" }
+                            else { reason = "EMAIL_ARTIFACT_ORPHAN_WITHIN_GRACE" }
+                        }
+                        if should_delete {
+                            eligible += 1
+                            if len(actions) < max_delete {
+                                let digest := sha256_file(path)
+                                let owner_id := get(reference,"owner_id",stable_id("orphan",kind + ":" + name))
+                                let artifact_id := stable_id("artifact",kind + ":" + owner_id + ":" + digest)
+                                actions = push(actions,{"artifact_id":artifact_id,"artifact_type":kind,"owner_id":owner_id,"path":path,"path_hash":sha256(path),"action":"DELETE","reason_code":reason,"size":metadata["size"],"sha256":digest,"referenced":referenced})
+                            } else { deferred += 1 }
+                        } else { retained += 1 }
+                    }
+                }
+            }
+        }
+    }
+    mut public_actions := []
+    for action in actions { public_actions = push(public_actions,artifact_public_action(action)) }
+    for action in blocked_actions { public_actions = push(public_actions,action) }
+    let plan_material := {"schema":"dev.kujolang.email.artifact-collection-plan.v1","terminal_cutoff_epoch":terminal_cutoff_epoch,"orphan_cutoff_epoch":orphan_cutoff_epoch,"max_delete":max_delete,"actions":public_actions}
+    let plan_hash := sha256(to_json(plan_material))
+    let summary := {"scanned":scanned,"retained":retained,"eligible":eligible,"selected":len(actions),"deferred":deferred,"blocked":len(blocked_actions)}
+    if len(blocked_actions) > max_delete { return artifact_error("EMAIL_ARTIFACT_BLOCKED_ACTION_LIMIT") }
+    if len(blocked_actions) > 0 { return {"ok":false,"code":"EMAIL_ARTIFACT_COLLECTION_BLOCKED","schema":"dev.kujolang.email.artifact-collection.v1","applied":false,"plan_hash":plan_hash,"terminal_cutoff_epoch":terminal_cutoff_epoch,"orphan_cutoff_epoch":orphan_cutoff_epoch,"summary":summary,"actions":public_actions,"path_material_included":false} }
+    if apply == false { return {"ok":true,"code":"EMAIL_ARTIFACT_COLLECTION_PLANNED","schema":"dev.kujolang.email.artifact-collection.v1","applied":false,"plan_hash":plan_hash,"terminal_cutoff_epoch":terminal_cutoff_epoch,"orphan_cutoff_epoch":orphan_cutoff_epoch,"summary":summary,"actions":public_actions,"path_material_included":false} }
+    if requested_plan_hash == "" || requested_plan_hash != plan_hash { return {"ok":false,"code":"EMAIL_ARTIFACT_COLLECTION_PLAN_MISMATCH","schema":"dev.kujolang.email.artifact-collection.v1","applied":false,"plan_hash":plan_hash,"terminal_cutoff_epoch":terminal_cutoff_epoch,"orphan_cutoff_epoch":orphan_cutoff_epoch,"summary":summary,"actions":public_actions,"path_material_included":false} }
+    let deleted_at := format_date(now_epoch,"YYYY-MM-DDTHH:mm:ssZ")
+    mut receipts := []
+    for action in actions {
+        let current_reference := artifact_reference(db,action["artifact_type"],action["path"])
+        if action["referenced"] {
+            if get(current_reference,"blocked",false) || get(current_reference,"referenced",false) == false || get(current_reference,"owner_id","") != action["owner_id"] || get(current_reference,"terminal",false) == false {
+                return artifact_error("EMAIL_ARTIFACT_APPLY_REFERENCE_CHANGED")
+            }
+        } else if get(current_reference,"referenced",false) {
+            return artifact_error("EMAIL_ARTIFACT_APPLY_REFERENCE_CHANGED")
+        }
+        let existing := db_query(db,"SELECT artifact_type,owner_id,path_hash,sha256,size,reason_code,state FROM artifact_collection_receipts WHERE id=?",[action["artifact_id"]])
+        if len(existing) > 1 { return artifact_error("EMAIL_ARTIFACT_RECEIPT_CONFLICT") }
+        if len(existing) == 1 {
+            let prior := existing[0]
+            if prior["artifact_type"] != action["artifact_type"] || prior["owner_id"] != action["owner_id"] || prior["path_hash"] != action["path_hash"] || prior["sha256"] != action["sha256"] || prior["size"] != action["size"] || prior["reason_code"] != action["reason_code"] {
+                return artifact_error("EMAIL_ARTIFACT_RECEIPT_CONFLICT")
+            }
+            if prior["state"] == "DELETED" && path_exists(action["path"]) == false {
+                receipts = push(receipts,{"artifact_id":action["artifact_id"],"state":"DELETED","code":"EMAIL_ARTIFACT_ALREADY_COLLECTED","size":action["size"],"sha256":action["sha256"],"evidence_ref":"evidence:artifact-collection:" + action["artifact_id"],"path_included":false})
+            }
+        } else {
+            db_execute(db,"INSERT INTO artifact_collection_receipts (id,artifact_type,owner_id,path,path_hash,sha256,size,referenced,reason_code,state,plan_hash,planned_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[action["artifact_id"],action["artifact_type"],action["owner_id"],action["path"],action["path_hash"],action["sha256"],action["size"],action["referenced"],action["reason_code"],"PLANNED",plan_hash,deleted_at])
+        }
+        if path_exists(action["path"]) {
+            if path_is_symlink(action["path"]) { return artifact_error("EMAIL_ARTIFACT_APPLY_SYMLINK_DENIED") }
+            let current := io_file_metadata(action["path"])
+            if type(current) != "dict" || current["is_file"] == false || get(current,"mode",0) != 384 || current["size"] != action["size"] || sha256_file(action["path"]) != action["sha256"] {
+                return artifact_error("EMAIL_ARTIFACT_APPLY_CHANGED")
+            }
+            mut removed := false
+            try { removed = delete_file(action["path"]) } except error { removed = false }
+            if removed == false || path_exists(action["path"]) { return artifact_error("EMAIL_ARTIFACT_DELETE_FAILED") }
+        }
+        artifact_mark_deleted(db,action,deleted_at)
+        db_execute(db,"UPDATE artifact_collection_receipts SET state='DELETED',deleted_at=? WHERE id=? AND state IN ('PLANNED','DELETED')",[deleted_at,action["artifact_id"]])
+        if len(existing) == 0 || existing[0]["state"] != "DELETED" {
+            receipts = push(receipts,{"artifact_id":action["artifact_id"],"state":"DELETED","code":"EMAIL_ARTIFACT_COLLECTED","size":action["size"],"sha256":action["sha256"],"evidence_ref":"evidence:artifact-collection:" + action["artifact_id"],"path_included":false})
+        }
+    }
+    return {"ok":true,"code":"EMAIL_ARTIFACT_COLLECTION_APPLIED","schema":"dev.kujolang.email.artifact-collection.v1","applied":true,"plan_hash":plan_hash,"terminal_cutoff_epoch":terminal_cutoff_epoch,"orphan_cutoff_epoch":orphan_cutoff_epoch,"summary":summary,"actions":public_actions,"receipts":receipts,"path_material_included":false}
+}

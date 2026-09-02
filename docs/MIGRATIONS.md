@@ -51,6 +51,14 @@ legacy rows with no reconstructable digest fail closed instead of accepting an
 unproven replay. The same slice adds parent submissions, per-recipient message
 identities, private message blobs and immutable wire metadata additively.
 
+Migration 29, `retained-message-artifact-lifecycle`, adds MIME artifact
+metadata, blob/wire deletion timestamps and durable body-free collection
+receipts. Existing content remains `RETAINED`; migration never deletes files.
+Only a later exact-hash `artifact collect --apply` can transition terminal
+outbound content after its retention window. Receipt state makes a process stop
+between unlink and metadata update restartable without losing hashes, queue
+history, events or trace evidence.
+
 Migration 9, `normalized-feedback-ingestion`, adds immutable normalized Bounce and Complaint rows. Complaint rows retain the recipient hash rather than a plaintext address; suppression resolves the address only through the tenant-bound original message.
 
 Before schema v1 is declared stable, replace the remaining opportunistic `CREATE TABLE IF NOT EXISTS` bootstrap with a fully ordered migration runner. Interrupted-migration tests must preserve queued messages, suppressions and reputation. Rolling upgrades require mixed-version read compatibility and node drain semantics. These gates are incomplete.

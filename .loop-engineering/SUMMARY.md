@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_check, complete_message_vm_interpreter, outbound_mime_vm_interpreter, api_sdk_queue_integration, smtp_interoperability, spec_validate, packwrite_validate, diff_check
+- passed: kujo_check, artifact_lifecycle, core_integration, schema_contracts, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Complete and evidence canonical multi-recipient HTTP/SDK submission, payload-bound idempotency, private content blobs, deterministic streaming MIME/DKIM/SMTP artifacts, BCC privacy and queue cancellation.
+- Loop engineering: Complete and evidence bounded retained outbound artifact lifecycle collection with exact plan/apply, active/shared-content safety, path/content privacy, orphan handling and process-interruption reconciliation.
 
 ## Remaining
 

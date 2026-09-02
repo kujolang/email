@@ -1,7 +1,3 @@
-Compiler optimization: 0 constants folded, 96 dead instructions removed, 0 peephole optimizations
-check passed: src/message.kujo
-Compiler optimization: 0 constants folded, 47 dead instructions removed, 0 peephole optimizations
-check passed: src/mime_outbound.kujo
-Compiler optimization: 0 constants folded, 191 dead instructions removed, 0 peephole optimizations
-check passed: src/smtp.kujo
+Compiler optimization: 0 constants folded, 86 dead instructions removed, 0 peephole optimizations
+check passed: src/artifact_lifecycle.kujo
 check passed: src/main.kujo

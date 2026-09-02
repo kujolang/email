@@ -1,4 +1,4 @@
-objective: "Complete and evidence canonical multi-recipient HTTP/SDK submission, payload-bound idempotency, private content blobs, deterministic streaming MIME/DKIM/SMTP artifacts, BCC privacy and queue cancellation."
+objective: "Complete and evidence bounded retained outbound artifact lifecycle collection with exact plan/apply, active/shared-content safety, path/content privacy, orphan handling and process-interruption reconciliation."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -18,23 +18,19 @@ blocked_actions:
 
 eval_gates:
   - id: kujo_check
-    command: "../kujo/target/debug/kujo check src/message.kujo && ../kujo/target/debug/kujo check src/mime_outbound.kujo && ../kujo/target/debug/kujo check src/smtp.kujo && ../kujo/target/debug/kujo check src/main.kujo"
+    command: "../kujo/target/debug/kujo check src/artifact_lifecycle.kujo && ../kujo/target/debug/kujo check src/main.kujo"
     required: true
 
-  - id: complete_message_vm_interpreter
-    command: "../kujo/target/debug/kujo run tests/message_test.kujo --interpreter && ../kujo/target/debug/kujo run tests/message_test.kujo"
+  - id: artifact_lifecycle
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/artifact_lifecycle.sh"
     required: true
 
-  - id: outbound_mime_vm_interpreter
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/mime_outbound.sh"
+  - id: core_integration
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/integration.sh"
     required: true
 
-  - id: api_sdk_queue_integration
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/api_integration.sh"
-    required: true
-
-  - id: smtp_interoperability
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_interop.sh"
+  - id: schema_contracts
+    command: "python3 -m json.tool schemas/artifact-collection.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
     required: true
 
   - id: spec_validate

@@ -9,6 +9,7 @@
     {"name":"OpenAPI contract exists","check":"file_exists","params":{"path":"openapi/email-v1.yaml"}},
     {"name":"CLI schema exists","check":"file_exists","params":{"path":"schemas/cli-envelope.schema.json"}},
     {"name":"API envelope schema exists","check":"file_exists","params":{"path":"schemas/api-envelope.schema.json"}},
+    {"name":"Artifact collection schema exists","check":"file_exists","params":{"path":"schemas/artifact-collection.schema.json"}},
     {"name":"Message submit schema exists","check":"file_exists","params":{"path":"schemas/message-submit.schema.json"}},
     {"name":"SMTP session schema exists","check":"file_exists","params":{"path":"schemas/smtp-session.schema.json"}},
     {"name":"MIME message schema exists","check":"file_exists","params":{"path":"schemas/mime-message.schema.json"}},
@@ -85,6 +86,7 @@
     {"name":"Bounded streaming SMTP DATA","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/smtp_streaming_data.sh"},"timeout_seconds":240},
     {"name":"Streaming MIME file ranges","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/mime_streaming_file.sh"},"timeout_seconds":240},
     {"name":"Bounded MIME transfer decoding and inspection","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/mime_transfer_decode.sh && KUJO_BIN=$KUJO_BIN bash tests/inbound_mime_policy.sh"},"timeout_seconds":240},
-    {"name":"Plan/apply SMTP spool crash recovery","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/smtp_spool_recovery.sh"},"timeout_seconds":180}
+    {"name":"Plan/apply SMTP spool crash recovery","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/smtp_spool_recovery.sh"},"timeout_seconds":180},
+    {"name":"Retained message artifact lifecycle and crash reconciliation","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/artifact_lifecycle.sh"},"timeout_seconds":240}
   ]
 }

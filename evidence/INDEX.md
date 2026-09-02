@@ -8,6 +8,12 @@
   verifies the exact streamed DKIM signing input. Kujo core commit `d62dd01`
   is the capability/bounds evidence for private-spool file-range transforms.
 
+- Retained outbound artifact lifecycle: `tests/artifact_lifecycle.sh` exercises
+  42 plan/apply, exact-hash, active/shared-retention, terminal blob/MIME/wire deletion,
+  orphan source/wire collection, mode/path secrecy, receipt, plan-mismatch,
+  symlink denial and process-interruption reconciliation checks. The stable
+  contract is `schemas/artifact-collection.schema.json`.
+
 | Evidence | Result | Path/reference |
 |---|---|---|
 | PackWrite package | valid, 0 warnings | `agent/` |

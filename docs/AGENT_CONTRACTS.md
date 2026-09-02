@@ -7,3 +7,11 @@ Scopes are independent: `email:send:transactional`, `email:send:marketing`, `ema
 DNS mutation, key rotation, suppression removal, feedback ingestion and tenant administration are blocked by default. HTTP bearer credentials enforce the same canonical scopes and tenant boundary for submission, trace, suppression and bounded feedback ingestion. Feedback callers submit canonical base64 artifact requests for DSN, ARF, TLS-RPT or DMARC; tenant identity comes only from the credential, never request data. Lifecycle commands use plan/apply and audited revocation. Current MCP is a versioned manifest, not a running server. Public HTTPS, provider-specific authentication adapters, broader endpoint coverage and full cross-tenant adversarial tests remain incomplete.
 
 `server spool-recover --now-epoch <epoch> --min-age-seconds <seconds>` is read-only and returns `schemas/smtp-spool-recovery.schema.json`: a canonical ordered action list, cutoff and plan hash. `--apply` is required to quarantine old unreferenced files. Ordinary plans do not create recovery rows or move files. Apply receipts expose identifiers, size, SHA-256 and evidence references but never message content. `BLOCKED` actions fail the entire plan; agents must not parse filenames or delete spool files directly.
+
+`artifact collect --now-epoch <epoch>` is read-only and returns
+`schemas/artifact-collection.schema.json`. An agent must pass the returned exact
+`--plan-hash` together with `--apply`; changing time or policy invalidates the
+plan. Active content is retained. Terminal blob/MIME/wire and expired orphan
+actions are bounded and ordered; symlinks, unsafe files and reference conflicts
+block mutation. Receipts exclude paths and content. `RECONCILE` means a prior
+apply crossed the unlink boundary and needs an explicit metadata-only apply.

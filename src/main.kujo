@@ -18,6 +18,7 @@ from src.open_relay import open_relay_challenge, open_relay_receipt_verify
 from src.spf import spf_evaluate_fixture, spf_evaluate_live
 from src.message import message_normalize, message_idempotency_hash
 from src.mime_outbound import mime_outbound_build, mime_outbound_append_blob_suffix
+from src.artifact_lifecycle import artifact_collection
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -54,8 +55,8 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS domains (tenant_id TEXT NOT NULL, domain TEXT PRIMARY KEY, host TEXT NOT NULL, dns_verified INTEGER NOT NULL DEFAULT 0, dkim_verified INTEGER NOT NULL DEFAULT 0, tls_ready INTEGER NOT NULL DEFAULT 0, open_relay_safe INTEGER NOT NULL DEFAULT 0, open_relay_verified_at INTEGER NOT NULL DEFAULT 0, open_relay_expires_at INTEGER NOT NULL DEFAULT 0, open_relay_receipt_id TEXT, warming INTEGER NOT NULL DEFAULT 1, reputation_state TEXT NOT NULL DEFAULT 'NEW', created_at TEXT NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS message_submissions (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, kind TEXT NOT NULL, sender TEXT NOT NULL, subject TEXT NOT NULL, reply_to TEXT NOT NULL DEFAULT '', headers_json TEXT NOT NULL DEFAULT '[]', tags_json TEXT NOT NULL DEFAULT '{}', metadata_json TEXT NOT NULL DEFAULT '{}', scheduled_epoch INTEGER NOT NULL DEFAULT 0, route_override TEXT NOT NULL DEFAULT '', ip_pool_override TEXT NOT NULL DEFAULT '', recipient_count INTEGER NOT NULL, attachment_count INTEGER NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,idempotency_key))", [])
-    db_execute(db, "CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, submission_id TEXT, tenant_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, kind TEXT NOT NULL, sender TEXT NOT NULL, recipient TEXT NOT NULL, recipient_type TEXT NOT NULL DEFAULT 'to', recipient_ordinal INTEGER NOT NULL DEFAULT 0, subject TEXT NOT NULL, text_body TEXT NOT NULL DEFAULT '', wire_hash TEXT, wire_path TEXT, wire_size INTEGER, wire_dkim_selector TEXT, wire_dkim_fingerprint TEXT, wire_body_hash TEXT, wire_requires_8bitmime INTEGER NOT NULL DEFAULT 0, ip_pool_id TEXT, state TEXT NOT NULL, provider TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,idempotency_key), FOREIGN KEY(submission_id) REFERENCES message_submissions(id))", [])
-    db_execute(db, "CREATE TABLE IF NOT EXISTS message_blobs (id TEXT PRIMARY KEY, submission_id TEXT NOT NULL, kind TEXT NOT NULL, ordinal INTEGER NOT NULL, path TEXT NOT NULL UNIQUE, size INTEGER NOT NULL, sha256 TEXT NOT NULL, filename TEXT NOT NULL DEFAULT '', content_type TEXT NOT NULL, disposition TEXT NOT NULL DEFAULT '', content_id TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, UNIQUE(submission_id,kind,ordinal), FOREIGN KEY(submission_id) REFERENCES message_submissions(id))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, submission_id TEXT, tenant_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, kind TEXT NOT NULL, sender TEXT NOT NULL, recipient TEXT NOT NULL, recipient_type TEXT NOT NULL DEFAULT 'to', recipient_ordinal INTEGER NOT NULL DEFAULT 0, subject TEXT NOT NULL, text_body TEXT NOT NULL DEFAULT '', mime_hash TEXT, mime_path TEXT, mime_size INTEGER, mime_deleted_at TEXT, wire_hash TEXT, wire_path TEXT, wire_size INTEGER, wire_deleted_at TEXT, wire_dkim_selector TEXT, wire_dkim_fingerprint TEXT, wire_body_hash TEXT, wire_requires_8bitmime INTEGER NOT NULL DEFAULT 0, ip_pool_id TEXT, state TEXT NOT NULL, provider TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,idempotency_key), FOREIGN KEY(submission_id) REFERENCES message_submissions(id))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS message_blobs (id TEXT PRIMARY KEY, submission_id TEXT NOT NULL, kind TEXT NOT NULL, ordinal INTEGER NOT NULL, path TEXT NOT NULL UNIQUE, size INTEGER NOT NULL, sha256 TEXT NOT NULL, filename TEXT NOT NULL DEFAULT '', content_type TEXT NOT NULL, disposition TEXT NOT NULL DEFAULT '', content_id TEXT NOT NULL DEFAULT '', retention_state TEXT NOT NULL DEFAULT 'RETAINED', deleted_at TEXT, created_at TEXT NOT NULL, UNIQUE(submission_id,kind,ordinal), FOREIGN KEY(submission_id) REFERENCES message_submissions(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS queue (message_id TEXT PRIMARY KEY, state TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, lease_owner TEXT, lease_until INTEGER, next_attempt_at INTEGER NOT NULL DEFAULT 0, last_reason_code TEXT, last_evidence_ref TEXT, FOREIGN KEY(message_id) REFERENCES messages(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS suppressions (tenant_id TEXT NOT NULL, recipient TEXT NOT NULL, scope TEXT NOT NULL, reason TEXT NOT NULL, evidence_ref TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(tenant_id,recipient,scope))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, message_id TEXT, tenant_id TEXT NOT NULL, sequence INTEGER NOT NULL, event_type TEXT NOT NULL, reason_code TEXT NOT NULL, evidence_ref TEXT NOT NULL, occurred_at TEXT NOT NULL, UNIQUE(message_id,sequence))", [])
@@ -91,6 +92,7 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS provider_integrations (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, provider TEXT NOT NULL, domain TEXT NOT NULL, credential_path TEXT NOT NULL, credential_fingerprint TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(tenant_id,provider,domain))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS provider_reputation_observations (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, provider TEXT NOT NULL, domain TEXT NOT NULL, observed_epoch INTEGER NOT NULL, fresh_until_epoch INTEGER NOT NULL, stat_count INTEGER NOT NULL, normalized_json TEXT NOT NULL, raw_evidence_ref TEXT NOT NULL, raw_path TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,provider,domain,observed_epoch))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_spool_recoveries (id TEXT PRIMARY KEY, original_path TEXT NOT NULL UNIQUE, quarantine_path TEXT NOT NULL UNIQUE, size INTEGER NOT NULL, modified_epoch INTEGER NOT NULL, sha256 TEXT, state TEXT NOT NULL, reason_code TEXT NOT NULL, planned_at TEXT NOT NULL, completed_at TEXT)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS artifact_collection_receipts (id TEXT PRIMARY KEY, artifact_type TEXT NOT NULL, owner_id TEXT NOT NULL, path TEXT NOT NULL, path_hash TEXT NOT NULL, sha256 TEXT NOT NULL, size INTEGER NOT NULL, referenced INTEGER NOT NULL, reason_code TEXT NOT NULL, state TEXT NOT NULL, plan_hash TEXT NOT NULL, planned_at TEXT NOT NULL, deleted_at TEXT)", [])
     db_execute(db, "CREATE INDEX IF NOT EXISTS webhook_deliveries_due_idx ON webhook_deliveries(state,next_attempt_at,id)", [])
     db_execute(db, "CREATE INDEX IF NOT EXISTS reputation_signals_window_idx ON reputation_signals(tenant_id,domain,destination,message_kind,observed_epoch,signal_type)", [])
     db_execute(db, "CREATE INDEX IF NOT EXISTS smtp_connection_leases_limit_idx ON smtp_connection_leases(service_id,peer_ip,expires_at)", [])
@@ -130,6 +132,11 @@ func open_db() {
     mut has_recipient_type := false
     mut has_recipient_ordinal := false
     mut has_ip_pool_id := false
+    mut has_mime_hash := false
+    mut has_mime_path := false
+    mut has_mime_size := false
+    mut has_mime_deleted_at := false
+    mut has_wire_deleted_at := false
     for column in message_columns {
         if column["name"] == "text_body" { has_text_body = true }
         if column["name"] == "wire_hash" { has_wire_hash = true }
@@ -143,6 +150,11 @@ func open_db() {
         if column["name"] == "recipient_type" { has_recipient_type = true }
         if column["name"] == "recipient_ordinal" { has_recipient_ordinal = true }
         if column["name"] == "ip_pool_id" { has_ip_pool_id = true }
+        if column["name"] == "mime_hash" { has_mime_hash = true }
+        if column["name"] == "mime_path" { has_mime_path = true }
+        if column["name"] == "mime_size" { has_mime_size = true }
+        if column["name"] == "mime_deleted_at" { has_mime_deleted_at = true }
+        if column["name"] == "wire_deleted_at" { has_wire_deleted_at = true }
     }
     if has_text_body == false { db_execute(db, "ALTER TABLE messages ADD COLUMN text_body TEXT NOT NULL DEFAULT ''", []) }
     if has_wire_hash == false { db_execute(db, "ALTER TABLE messages ADD COLUMN wire_hash TEXT", []) }
@@ -156,6 +168,20 @@ func open_db() {
     if has_recipient_type == false { db_execute(db, "ALTER TABLE messages ADD COLUMN recipient_type TEXT NOT NULL DEFAULT 'to'", []) }
     if has_recipient_ordinal == false { db_execute(db, "ALTER TABLE messages ADD COLUMN recipient_ordinal INTEGER NOT NULL DEFAULT 0", []) }
     if has_ip_pool_id == false { db_execute(db, "ALTER TABLE messages ADD COLUMN ip_pool_id TEXT", []) }
+    if has_mime_hash == false { db_execute(db, "ALTER TABLE messages ADD COLUMN mime_hash TEXT", []) }
+    if has_mime_path == false { db_execute(db, "ALTER TABLE messages ADD COLUMN mime_path TEXT", []) }
+    if has_mime_size == false { db_execute(db, "ALTER TABLE messages ADD COLUMN mime_size INTEGER", []) }
+    if has_mime_deleted_at == false { db_execute(db, "ALTER TABLE messages ADD COLUMN mime_deleted_at TEXT", []) }
+    if has_wire_deleted_at == false { db_execute(db, "ALTER TABLE messages ADD COLUMN wire_deleted_at TEXT", []) }
+    let message_blob_columns := db_query(db,"PRAGMA table_info(message_blobs)",[])
+    mut has_blob_retention_state := false
+    mut has_blob_deleted_at := false
+    for column in message_blob_columns {
+        if column["name"] == "retention_state" { has_blob_retention_state = true }
+        if column["name"] == "deleted_at" { has_blob_deleted_at = true }
+    }
+    if has_blob_retention_state == false { db_execute(db,"ALTER TABLE message_blobs ADD COLUMN retention_state TEXT NOT NULL DEFAULT 'RETAINED'",[]) }
+    if has_blob_deleted_at == false { db_execute(db,"ALTER TABLE message_blobs ADD COLUMN deleted_at TEXT",[]) }
     let ip_address_columns := db_query(db, "PRAGMA table_info(ip_pool_addresses)", [])
     mut has_bind_verified := false
     mut has_ip_scope := false
@@ -244,6 +270,7 @@ func open_db() {
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (26,'rfc9989-inbound-dmarc-enforcement','1970-01-01T00:00:00Z')",[])
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (27,'rfc9990-rfc9991-report-interoperability','1970-01-01T00:00:00Z')",[])
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (28,'submission-idempotency-payload-binding','1970-01-01T00:00:00Z')",[])
+    db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (29,'retained-message-artifact-lifecycle','1970-01-01T00:00:00Z')",[])
     return db
 }
 
@@ -825,7 +852,7 @@ func signed_stream_delivery_message(db, row, message_id, now_epoch, persist_wire
     let submission_rows := db_query(db,"SELECT sender,subject,reply_to,headers_json FROM message_submissions WHERE id=? AND tenant_id=?",[row["submission_id"],row["tenant_id"]])
     if len(submission_rows) != 1 { return {"ok":false,"code":"EMAIL_MESSAGE_SUBMISSION_MISSING"} }
     let submission := submission_rows[0]
-    let blob_rows := db_query(db,"SELECT kind,ordinal,path,size,sha256,filename,content_type,disposition,content_id FROM message_blobs WHERE submission_id=? ORDER BY CASE kind WHEN 'text' THEN 0 WHEN 'html' THEN 1 ELSE 2 END,ordinal,id",[row["submission_id"]])
+    let blob_rows := db_query(db,"SELECT kind,ordinal,path,size,sha256,filename,content_type,disposition,content_id FROM message_blobs WHERE submission_id=? AND retention_state='RETAINED' ORDER BY CASE kind WHEN 'text' THEN 0 WHEN 'html' THEN 1 ELSE 2 END,ordinal,id",[row["submission_id"]])
     if len(blob_rows) < 1 || len(blob_rows) > 22 { return {"ok":false,"code":"EMAIL_MESSAGE_BLOBS_MISSING"} }
     let recipient_rows := db_query(db,"SELECT recipient,recipient_type,recipient_ordinal FROM messages WHERE submission_id=? AND tenant_id=? ORDER BY recipient_ordinal,id",[row["submission_id"],row["tenant_id"]])
     mut to_headers := []
@@ -889,7 +916,7 @@ func signed_stream_delivery_message(db, row, message_id, now_epoch, persist_wire
     let wire_path := wire_dir + "/" + message_id + "-" + wire_contract_hash + ".smtp"
     let serialized := smtp_stream_wire(header_components["headers"],signed["header"],body["path"],body["size"],wire_path)
     if serialized["ok"] == false { return serialized }
-    db_execute(db,"UPDATE messages SET wire_hash=?,wire_path=?,wire_size=?,wire_dkim_selector=?,wire_dkim_fingerprint=?,wire_body_hash=?,wire_requires_8bitmime=? WHERE id=? AND tenant_id=?",[serialized["wire_hash"],serialized["wire_path"],serialized["wire_size"],active_key["selector"],active_key["fingerprint"],signed["body_hash"],0,message_id,row["tenant_id"]])
+    db_execute(db,"UPDATE messages SET mime_hash=?,mime_path=?,mime_size=?,wire_hash=?,wire_path=?,wire_size=?,wire_dkim_selector=?,wire_dkim_fingerprint=?,wire_body_hash=?,wire_requires_8bitmime=? WHERE id=? AND tenant_id=?",[body["sha256"],body["path"],body["size"],serialized["wire_hash"],serialized["wire_path"],serialized["wire_size"],active_key["selector"],active_key["fingerprint"],signed["body_hash"],0,message_id,row["tenant_id"]])
     return {"ok":true,"wire_path":serialized["wire_path"],"wire_offset":0,"wire_size":serialized["wire_size"],"wire_hash":serialized["wire_hash"],"envelope_from":row["sender"],"envelope_to":row["recipient"],"requires_8bitmime":false,"persisted":true,"reused":serialized["code"] == "SMTP_STREAM_WIRE_REUSED","dkim":{"selector":active_key["selector"],"fingerprint":active_key["fingerprint"],"body_hash":signed["body_hash"]},"mime":{"schema":body["schema"],"content_type":body["content_type"],"content_transfer_encoding":body["content_transfer_encoding"],"body_size":body["size"],"body_sha256":body["sha256"],"streamed":true}}
 }
 
@@ -2642,8 +2669,19 @@ func cmd_server(db, argv) {
     server.listen()
 }
 
+func cmd_artifact(db, argv) {
+    if len(argv) < 2 || argv[1] != "collect" { emit(false,"artifact",{"code":"EMAIL_USAGE_ARTIFACT_COLLECT_REQUIRED"}); return }
+    let now_epoch := parse_int(arg_value(argv,"--now-epoch","0"))
+    let terminal_retention := parse_int(arg_value(argv,"--terminal-retention-seconds",env_or("KUJO_EMAIL_TERMINAL_ARTIFACT_RETENTION_SECONDS","2592000")))
+    let orphan_grace := parse_int(arg_value(argv,"--orphan-grace-seconds",env_or("KUJO_EMAIL_ORPHAN_ARTIFACT_GRACE_SECONDS","86400")))
+    let max_delete := parse_int(arg_value(argv,"--max-delete","100"))
+    let plan_hash := arg_value(argv,"--plan-hash","")
+    let result := artifact_collection(db,env_or("KUJO_EMAIL_STATE_DIR",".email"),now_epoch,terminal_retention,orphan_grace,max_delete,plan_hash,has_arg(argv,"--apply"))
+    emit(result["ok"],"artifact.collect",result)
+}
+
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server control drain|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission (fixture only)","server smtp-inbound-service|smtp-submission-service (explicitly enabled, bounded concurrent)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","artifact collect --now-epoch <epoch> [--terminal-retention-seconds seconds] [--orphan-grace-seconds seconds] [--max-delete count] [--plan-hash hash --apply]","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server control drain|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission (fixture only)","server smtp-inbound-service|smtp-submission-service (explicitly enabled, bounded concurrent)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
 }
 
 let argv := args()
@@ -2660,6 +2698,7 @@ if len(argv) == 0 { print_help() } else {
     else if command == "trace" { cmd_trace(db,argv) }
     else if command == "suppression" { cmd_suppression(db,argv) }
     else if command == "queue" { cmd_queue(db,argv) }
+    else if command == "artifact" { cmd_artifact(db,argv) }
     else if command == "reputation" { cmd_reputation(db,argv) }
     else if command == "feedback" { cmd_feedback(db,argv) }
     else if command == "provider" { cmd_provider(db,argv) }

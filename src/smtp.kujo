@@ -180,6 +180,104 @@ export func smtp_message_headers(message) {
     return {"ok":true,"code":"SMTP_MESSAGE_HEADERS_READY","headers":headers,"message_id":message_id,"body":body,"requires_8bitmime":requires_8bitmime}
 }
 
+func smtp_encoded_word(value) {
+    let octets := decode_base64(encode_base64(value))
+    if bytes_is_ascii(octets) { return value }
+    return "=?UTF-8?B?" + encode_base64(value) + "?="
+}
+
+func smtp_visible_address_list(addresses) {
+    if type(addresses) != "array" || len(addresses) > 100 { return "" }
+    mut values := []
+    for address in addresses {
+        let normalized := canonical_address(address)
+        if normalized == "" || address_domain(normalized) == "" || smtp_header_safe(normalized) == false || bytes_is_ascii(decode_base64(encode_base64(normalized))) == false { return "" }
+        values = push(values,"<" + normalized + ">")
+    }
+    return join(values,", ")
+}
+
+export func smtp_stream_message_headers(message) {
+    let sender := canonical_address(get(message,"from",""))
+    let subject := get(message,"subject","")
+    let date := get(message,"date","")
+    let seed := get(message,"id_seed","")
+    let to_value := smtp_visible_address_list(get(message,"to_headers",[]))
+    let cc_value := smtp_visible_address_list(get(message,"cc_headers",[]))
+    let reply_to := canonical_address(get(message,"reply_to",""))
+    let content_type := get(message,"content_type","")
+    let transfer_encoding := get(message,"content_transfer_encoding","")
+    if sender == "" || address_domain(sender) == "" || bytes_is_ascii(decode_base64(encode_base64(sender))) == false || smtp_header_safe(sender) == false || to_value == "" || smtp_header_safe(subject) == false || smtp_header_safe(date) == false || smtp_header_safe(seed) == false || smtp_header_safe(content_type) == false || content_type == "" {
+        return {"ok":false,"code":"SMTP_MESSAGE_HEADERS_INVALID"}
+    }
+    if len(get(message,"cc_headers",[])) > 0 && cc_value == "" { return {"ok":false,"code":"SMTP_MESSAGE_CC_INVALID"} }
+    if reply_to != "" && (smtp_header_safe(reply_to) == false || bytes_is_ascii(decode_base64(encode_base64(reply_to))) == false) { return {"ok":false,"code":"SMTP_MESSAGE_REPLY_TO_INVALID"} }
+    if transfer_encoding != "" && transfer_encoding != "base64" && transfer_encoding != "7bit" && transfer_encoding != "8bit" { return {"ok":false,"code":"SMTP_MESSAGE_TRANSFER_ENCODING_INVALID"} }
+    let message_id := "<" + stable_id("wire",seed) + "@" + address_domain(sender) + ">"
+    mut headers := [
+        {"name":"Date","value":date},
+        {"name":"From","value":"<" + sender + ">"},
+        {"name":"To","value":to_value}
+    ]
+    if cc_value != "" { headers = push(headers,{"name":"Cc","value":cc_value}) }
+    if reply_to != "" { headers = push(headers,{"name":"Reply-To","value":"<" + reply_to + ">"}) }
+    headers = push(headers,{"name":"Subject","value":smtp_encoded_word(subject)})
+    headers = push(headers,{"name":"Message-ID","value":message_id})
+    headers = push(headers,{"name":"MIME-Version","value":"1.0"})
+    headers = push(headers,{"name":"Content-Type","value":content_type})
+    if transfer_encoding != "" { headers = push(headers,{"name":"Content-Transfer-Encoding","value":transfer_encoding}) }
+    let extras := get(message,"extra_headers",[])
+    if type(extras) != "array" || len(extras) > 40 { return {"ok":false,"code":"SMTP_EXTRA_HEADERS_INVALID"} }
+    mut seen := {}
+    for header in extras {
+        if type(header) != "dict" || type(get(header,"name",null)) != "string" || type(get(header,"value",null)) != "string" { return {"ok":false,"code":"SMTP_EXTRA_HEADERS_INVALID"} }
+        mut name := to_lower(trim(header["name"]))
+        mut value := header["value"]
+        let allowed := name == "list-unsubscribe" || name == "list-unsubscribe-post" || name == "in-reply-to" || name == "references" || starts_with(name,"x-")
+        if allowed == false || smtp_header_safe(value) == false || has_key(seen,name) { return {"ok":false,"code":"SMTP_EXTRA_HEADER_DENIED"} }
+        if bytes_is_ascii(decode_base64(encode_base64(value))) == false {
+            if starts_with(name,"x-") == false { return {"ok":false,"code":"SMTP_EXTRA_HEADER_NON_ASCII_DENIED"} }
+            value = smtp_encoded_word(value)
+        }
+        seen[name] := true
+        headers = push(headers,{"name":header["name"],"value":value})
+    }
+    return {"ok":true,"code":"SMTP_STREAM_HEADERS_READY","headers":headers,"message_id":message_id,"requires_8bitmime":transfer_encoding == "8bit"}
+}
+
+export func smtp_stream_wire(headers, dkim_header, body_path, body_size, wire_path) {
+    if type(headers) != "array" || len(headers) < 1 || len(headers) > 64 || type(dkim_header) != "string" || starts_with(dkim_header,"DKIM-Signature: ") == false || smtp_header_safe(dkim_header) == false || type(body_path) != "string" || type(body_size) != "int" || body_size < 1 || body_size > SMTP_MAX_MESSAGE_BYTES || type(wire_path) != "string" || wire_path == "" {
+        return {"ok":false,"code":"SMTP_STREAM_WIRE_INPUT_INVALID"}
+    }
+    mut header_lines := [dkim_header]
+    for header in headers {
+        if type(header) != "dict" || type(get(header,"name",null)) != "string" || type(get(header,"value",null)) != "string" || smtp_header_safe(header["name"]) == false || smtp_header_safe(header["value"]) == false { return {"ok":false,"code":"SMTP_STREAM_HEADER_INVALID"} }
+        header_lines = push(header_lines,header["name"] + ": " + header["value"])
+    }
+    if path_exists(wire_path) {
+        let existing := io_file_metadata(wire_path)
+        if type(existing) != "dict" || existing["is_file"] == false || path_is_symlink(wire_path) || get(existing,"mode",0) != 384 || existing["size"] < 1 || existing["size"] > SMTP_MAX_MESSAGE_BYTES { return {"ok":false,"code":"SMTP_STREAM_WIRE_ARTIFACT_INVALID"} }
+        return {"ok":true,"code":"SMTP_STREAM_WIRE_REUSED","wire_path":wire_path,"wire_offset":0,"wire_size":existing["size"],"wire_hash":sha256_file_range(wire_path,0,existing["size"])}
+    }
+    mut spool := null
+    try { spool = io_private_spool_open(wire_path,SMTP_MAX_MESSAGE_BYTES,384) }
+    except error { return {"ok":false,"code":"SMTP_STREAM_WIRE_SPOOL_OPEN_FAILED"} }
+    try {
+        io_private_spool_write(spool,join(header_lines,"\r\n") + "\r\n\r\n")
+        io_private_spool_write_file_range(spool,body_path,0,body_size,"smtp-dot-stuff-crlf")
+        io_private_spool_write(spool,".\r\n")
+    }
+    except error {
+        try { io_private_spool_abort(spool) } except cleanup_error {}
+        return {"ok":false,"code":"SMTP_STREAM_WIRE_WRITE_FAILED"}
+    }
+    mut receipt := null
+    try { receipt = io_private_spool_finish(spool) }
+    except error { return {"ok":false,"code":"SMTP_STREAM_WIRE_PUBLISH_FAILED"} }
+    if receipt["published"] == false || receipt["verified"] == false || receipt["mode"] != 384 || receipt["bytes_written"] < 1 || receipt["bytes_written"] > SMTP_MAX_MESSAGE_BYTES { return {"ok":false,"code":"SMTP_STREAM_WIRE_PUBLISH_UNVERIFIED"} }
+    return {"ok":true,"code":"SMTP_STREAM_WIRE_READY","wire_path":wire_path,"wire_offset":0,"wire_size":receipt["bytes_written"],"wire_hash":receipt["sha256"]}
+}
+
 export func smtp_serialize_message(message) {
     let components := smtp_message_headers(message)
     if components["ok"] == false { return components }
@@ -239,6 +337,19 @@ func smtp_transport_send(stream, tls_enabled, data) {
     else { sent = tcp_send(stream, data) }
     if type(sent) == "error" {
         return {"ok":false,"reason_code":"SMTP_TRANSPORT_WRITE_FAILED"}
+    }
+    return {"ok":true,"bytes":sent}
+}
+
+func smtp_transport_send_file_range(stream, tls_enabled, path, offset, count) {
+    if type(path) != "string" || path == "" || type(offset) != "int" || offset < 0 || type(count) != "int" || count < 1 {
+        return {"ok":false,"reason_code":"SMTP_TRANSPORT_FILE_RANGE_INVALID"}
+    }
+    mut sent := 0
+    if tls_enabled { sent = tls_send_file_range(stream,path,offset,count) }
+    else { sent = tcp_send_file_range(stream,path,offset,count) }
+    if type(sent) == "error" || sent != count {
+        return {"ok":false,"reason_code":"SMTP_TRANSPORT_FILE_WRITE_FAILED"}
     }
     return {"ok":true,"bytes":sent}
 }
@@ -332,7 +443,14 @@ func smtp_deliver_message(stream, tls_enabled, message, envelope_sender, envelop
     }
     let data := smtp_expect(smtp_send_command(stream, tls_enabled, "DATA"), 354, "DATA")
     if data["ok"] == false { return data }
-    let write := smtp_transport_send(stream, tls_enabled, message["wire"])
+    mut write := {"ok":false,"reason_code":"SMTP_MESSAGE_TRANSPORT_INVALID"}
+    if has_key(message,"wire_path") {
+        write = smtp_transport_send_file_range(
+            stream,tls_enabled,message["wire_path"],get(message,"wire_offset",0),get(message,"wire_size",0)
+        )
+    } else if has_key(message,"wire") {
+        write = smtp_transport_send(stream, tls_enabled, message["wire"])
+    }
     if write["ok"] == false { return {"ok":false,"stage":"MESSAGE_DATA","code":0,"enhanced_code":"","reason_code":write["reason_code"]} }
     let accepted := smtp_receive_reply(stream, tls_enabled)
     if accepted["valid"] == false || accepted["code"] < 200 || accepted["code"] >= 300 {

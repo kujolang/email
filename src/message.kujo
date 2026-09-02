@@ -1,0 +1,223 @@
+from src.core import canonical_address, address_domain, message_policy
+from src.smtp import smtp_header_safe, smtp_byte_length
+
+const MESSAGE_MAX_RECIPIENTS := 100
+const MESSAGE_MAX_BODY_BYTES := 7340032
+const MESSAGE_MAX_TOTAL_BODY_BYTES := 12582912
+const MESSAGE_MAX_ATTACHMENTS := 20
+const MESSAGE_MAX_ATTACHMENT_ENCODED_BYTES := 27962028
+const MESSAGE_MAX_HEADERS := 32
+const MESSAGE_MAX_TAGS := 32
+const MESSAGE_MAX_METADATA_FIELDS := 64
+const MESSAGE_MAX_WIRE_BYTES := 26214400
+
+func message_error(code) {
+    return {"ok":false,"code":code,"schema":"dev.kujolang.email.message.v1"}
+}
+
+func message_address(value) {
+    if type(value) != "string" || len(value) < 3 || len(value) > 320 || smtp_header_safe(value) == false || bytes_is_ascii(decode_base64(encode_base64(value))) == false {
+        return ""
+    }
+    let address := canonical_address(value)
+    let parts := split(address,"@")
+    if len(parts) != 2 || parts[0] == "" || address_domain(address) == "" { return "" }
+    return address
+}
+
+func message_recipient_list(input, recipient_type, seen) {
+    if type(input) != "array" || len(input) > MESSAGE_MAX_RECIPIENTS {
+        return {"ok":false,"code":"EMAIL_MESSAGE_RECIPIENTS_INVALID","recipients":[],"seen":seen}
+    }
+    mut recipients := []
+    mut next_seen := seen
+    for value in input {
+        let address := message_address(value)
+        if address == "" { return {"ok":false,"code":"EMAIL_MESSAGE_RECIPIENT_INVALID","recipients":[],"seen":seen} }
+        if has_key(next_seen,address) == 0 {
+            recipients = push(recipients,{"address":address,"type":recipient_type,"ordinal":len(keys(next_seen))})
+            next_seen[address] := true
+        }
+    }
+    return {"ok":true,"code":"EMAIL_MESSAGE_RECIPIENTS_VALID","recipients":recipients,"seen":next_seen}
+}
+
+func message_header_name_valid(name) {
+    if type(name) != "string" || len(name) < 3 || len(name) > 64 { return false }
+    let lower := to_lower(name)
+    if starts_with(lower,"x-") == false && lower != "in-reply-to" && lower != "references" { return false }
+    mut index := 0
+    while index < len(lower) {
+        if index_of("abcdefghijklmnopqrstuvwxyz0123456789-",substring(lower,index,index + 1)) < 0 { return false }
+        index += 1
+    }
+    return true
+}
+
+func message_headers(input) {
+    if type(input) != "array" || len(input) > MESSAGE_MAX_HEADERS { return message_error("EMAIL_MESSAGE_HEADERS_INVALID") }
+    mut normalized := []
+    mut seen := {}
+    for header in input {
+        if type(header) != "dict" || len(keys(header)) != 2 || type(get(header,"name",null)) != "string" || type(get(header,"value",null)) != "string" {
+            return message_error("EMAIL_MESSAGE_HEADER_INVALID")
+        }
+        let name := to_lower(trim(header["name"]))
+        if message_header_name_valid(name) == false || smtp_header_safe(header["value"]) == false || has_key(seen,name) {
+            return message_error("EMAIL_MESSAGE_HEADER_DENIED")
+        }
+        seen[name] := true
+        normalized = push(normalized,{"name":name,"value":header["value"]})
+    }
+    return {"ok":true,"code":"EMAIL_MESSAGE_HEADERS_VALID","headers":normalized}
+}
+
+func message_filename_valid(value) {
+    if type(value) != "string" || len(value) < 1 || len(value) > 255 || contains(value,"/") || contains(value,"\\") || contains(value,decode_base64_utf8("AA==")) || value == "." || value == ".." { return false }
+    return smtp_header_safe(value)
+}
+
+func message_content_type_valid(value) {
+    if type(value) != "string" || len(value) < 3 || len(value) > 127 || contains(value,"/") == 0 || smtp_header_safe(value) == false { return false }
+    return true
+}
+
+func message_attachments(input) {
+    if type(input) != "array" || len(input) > MESSAGE_MAX_ATTACHMENTS { return message_error("EMAIL_MESSAGE_ATTACHMENTS_INVALID") }
+    mut normalized := []
+    mut encoded_total := 0
+    mut ordinal := 0
+    for attachment in input {
+        if type(attachment) != "dict" || has_key(attachment,"filename") == 0 || has_key(attachment,"content_type") == 0 || has_key(attachment,"content_base64") == 0 {
+            return message_error("EMAIL_MESSAGE_ATTACHMENT_INVALID")
+        }
+        if message_filename_valid(attachment["filename"]) == false || message_content_type_valid(attachment["content_type"]) == false || type(attachment["content_base64"]) != "string" {
+            return message_error("EMAIL_MESSAGE_ATTACHMENT_INVALID")
+        }
+        let encoded := attachment["content_base64"]
+        if len(encoded) < 1 || len(encoded) > MESSAGE_MAX_ATTACHMENT_ENCODED_BYTES { return message_error("EMAIL_MESSAGE_ATTACHMENT_LIMIT") }
+        mut decoded := null
+        try { decoded = decode_base64(encoded) }
+        except error { return message_error("EMAIL_MESSAGE_ATTACHMENT_BASE64_INVALID") }
+        if len(decoded) < 1 || len(decoded) > 20971520 { return message_error("EMAIL_MESSAGE_ATTACHMENT_LIMIT") }
+        encoded_total += len(encoded)
+        if encoded_total > MESSAGE_MAX_ATTACHMENT_ENCODED_BYTES { return message_error("EMAIL_MESSAGE_ATTACHMENT_TOTAL_LIMIT") }
+        let disposition := get(attachment,"disposition","attachment")
+        if disposition != "attachment" && disposition != "inline" { return message_error("EMAIL_MESSAGE_ATTACHMENT_DISPOSITION_INVALID") }
+        let content_id := get(attachment,"content_id","")
+        if type(content_id) != "string" || len(content_id) > 255 || smtp_header_safe(content_id) == false || (disposition == "inline" && content_id == "") {
+            return message_error("EMAIL_MESSAGE_ATTACHMENT_CONTENT_ID_INVALID")
+        }
+        normalized = push(normalized,{"ordinal":ordinal,"filename":attachment["filename"],"content_type":to_lower(attachment["content_type"]),"content_base64":encoded,"decoded_bytes":decoded,"decoded_size":len(decoded),"sha256":sha256(decoded),"disposition":disposition,"content_id":content_id})
+        ordinal += 1
+    }
+    return {"ok":true,"code":"EMAIL_MESSAGE_ATTACHMENTS_VALID","attachments":normalized,"encoded_total":encoded_total}
+}
+
+export func message_idempotency_hash(message) {
+    mut attachments := []
+    for attachment in message["attachments"] {
+        attachments = push(attachments,{
+            "ordinal":attachment["ordinal"],"filename":attachment["filename"],"content_type":attachment["content_type"],
+            "decoded_size":attachment["decoded_size"],"sha256":attachment["sha256"],
+            "disposition":attachment["disposition"],"content_id":attachment["content_id"]
+        })
+    }
+    let canonical := {
+        "schema":"dev.kujolang.email.message-submit.v1","kind":message["kind"],"from":message["from"],
+        "recipients":message["recipients"],"reply_to":message["reply_to"],"subject":message["subject"],
+        "text":message["text"],"html":message["html"],"headers":message["headers"],"attachments":attachments,
+        "tags":message["tags"],"metadata":message["metadata"],"consent_ref":message["consent_ref"],
+        "scheduled_epoch":message["scheduled_epoch"],"route":message["route"],"ip_pool":message["ip_pool"]
+    }
+    return sha256(to_json(canonical))
+}
+
+func message_string_map(input, max_fields, max_key_bytes, max_value_bytes, code) {
+    if type(input) != "dict" || len(keys(input)) > max_fields { return message_error(code) }
+    mut normalized := {}
+    let names := sort(keys(input))
+    for name in names {
+        let value := input[name]
+        if type(name) != "string" || len(name) < 1 || len(name) > max_key_bytes || type(value) != "string" || len(value) > max_value_bytes || smtp_header_safe(name) == false || smtp_header_safe(value) == false {
+            return message_error(code)
+        }
+        normalized[name] := value
+    }
+    return {"ok":true,"code":"EMAIL_MESSAGE_MAP_VALID","value":normalized}
+}
+
+export func message_normalize(input) {
+    if type(input) != "dict" { return message_error("EMAIL_MESSAGE_INVALID") }
+    let allowed := ["kind","from","to","cc","bcc","reply_to","subject","text","html","headers","attachments","tags","metadata","consent_ref","scheduled_epoch","route","ip_pool"]
+    for name in keys(input) { if contains(allowed,name) == false { return message_error("EMAIL_MESSAGE_FIELD_UNKNOWN") } }
+    let kind := get(input,"kind","")
+    let sender := message_address(get(input,"from",""))
+    let subject := get(input,"subject","")
+    let text_body := get(input,"text","")
+    let html_body := get(input,"html","")
+    if sender == "" { return message_error("EMAIL_MESSAGE_FROM_INVALID") }
+    if type(subject) != "string" || subject == "" || smtp_header_safe(subject) == false { return message_error("EMAIL_MESSAGE_SUBJECT_INVALID") }
+    if type(text_body) != "string" || type(html_body) != "string" { return message_error("EMAIL_MESSAGE_BODY_INVALID") }
+    let text_bytes := smtp_byte_length(text_body)
+    let html_bytes := smtp_byte_length(html_body)
+    if (text_body == "" && html_body == "") || text_bytes > MESSAGE_MAX_BODY_BYTES || html_bytes > MESSAGE_MAX_BODY_BYTES || text_bytes + html_bytes > MESSAGE_MAX_TOTAL_BODY_BYTES {
+        return message_error("EMAIL_MESSAGE_BODY_INVALID")
+    }
+    let consent_ref := get(input,"consent_ref","")
+    if type(consent_ref) != "string" || len(consent_ref) > 512 || smtp_header_safe(consent_ref) == false { return message_error("EMAIL_MESSAGE_CONSENT_INVALID") }
+    let bulk := kind == "marketing" || kind == "subscription"
+    let policy := message_policy(kind,bulk,consent_ref != "")
+    if policy["allowed"] == false { return message_error(policy["code"]) }
+
+    mut recipients := []
+    mut seen := {}
+    let to_result := message_recipient_list(get(input,"to",[]),"to",seen)
+    if to_result["ok"] == false || len(to_result["recipients"]) == 0 { return message_error("EMAIL_MESSAGE_TO_REQUIRED") }
+    recipients = to_result["recipients"]
+    seen = to_result["seen"]
+    let cc_result := message_recipient_list(get(input,"cc",[]),"cc",seen)
+    if cc_result["ok"] == false { return message_error(cc_result["code"]) }
+    for recipient in cc_result["recipients"] { recipients = push(recipients,recipient) }
+    seen = cc_result["seen"]
+    let bcc_result := message_recipient_list(get(input,"bcc",[]),"bcc",seen)
+    if bcc_result["ok"] == false { return message_error(bcc_result["code"]) }
+    for recipient in bcc_result["recipients"] { recipients = push(recipients,recipient) }
+    if len(recipients) > MESSAGE_MAX_RECIPIENTS { return message_error("EMAIL_MESSAGE_RECIPIENT_LIMIT") }
+
+    let reply_to_input := get(input,"reply_to","")
+    mut reply_to := ""
+    if reply_to_input != "" {
+        reply_to = message_address(reply_to_input)
+        if reply_to == "" { return message_error("EMAIL_MESSAGE_REPLY_TO_INVALID") }
+    }
+    let headers := message_headers(get(input,"headers",[]))
+    if headers["ok"] == false { return headers }
+    let attachments := message_attachments(get(input,"attachments",[]))
+    if attachments["ok"] == false { return attachments }
+    mut estimated_wire_bytes := 8192
+    if text_bytes > 0 { estimated_wire_bytes += ((text_bytes + 2) / 3) * 4 + ((text_bytes + 56) / 57) * 2 + 1024 }
+    if html_bytes > 0 { estimated_wire_bytes += ((html_bytes + 2) / 3) * 4 + ((html_bytes + 56) / 57) * 2 + 1024 }
+    for attachment in attachments["attachments"] {
+        mut attachment_bytes := attachment["decoded_size"]
+        estimated_wire_bytes += ((attachment_bytes + 2) / 3) * 4 + ((attachment_bytes + 56) / 57) * 2 + 2048
+    }
+    if estimated_wire_bytes > MESSAGE_MAX_WIRE_BYTES { return message_error("EMAIL_MESSAGE_WIRE_LIMIT") }
+    let tags := message_string_map(get(input,"tags",{}),MESSAGE_MAX_TAGS,64,256,"EMAIL_MESSAGE_TAGS_INVALID")
+    if tags["ok"] == false { return tags }
+    let metadata := message_string_map(get(input,"metadata",{}),MESSAGE_MAX_METADATA_FIELDS,128,2048,"EMAIL_MESSAGE_METADATA_INVALID")
+    if metadata["ok"] == false { return metadata }
+    let scheduled_epoch := get(input,"scheduled_epoch",0)
+    if type(scheduled_epoch) != "int" || scheduled_epoch < 0 { return message_error("EMAIL_MESSAGE_SCHEDULE_INVALID") }
+    let route := get(input,"route","")
+    let ip_pool := get(input,"ip_pool","")
+    if type(route) != "string" || len(route) > 128 || smtp_header_safe(route) == false || type(ip_pool) != "string" || len(ip_pool) > 128 || smtp_header_safe(ip_pool) == false {
+        return message_error("EMAIL_MESSAGE_ROUTE_OVERRIDE_INVALID")
+    }
+    return {"ok":true,"code":"EMAIL_MESSAGE_VALID","schema":"dev.kujolang.email.message.v1","message":{
+        "kind":policy["kind"],"from":sender,"recipients":recipients,"reply_to":reply_to,"subject":subject,
+        "text":text_body,"html":html_body,"headers":headers["headers"],"attachments":attachments["attachments"],
+        "tags":tags["value"],"metadata":metadata["value"],"consent_ref":consent_ref,"scheduled_epoch":scheduled_epoch,
+        "route":route,"ip_pool":ip_pool,"bulk":bulk,"recipient_count":len(recipients),"attachment_count":len(attachments["attachments"]),"estimated_wire_bytes":estimated_wire_bytes
+    }}
+}

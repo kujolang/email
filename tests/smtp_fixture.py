@@ -9,6 +9,8 @@ import json
 import socket
 import ssl
 import time
+from email import policy
+from email.parser import BytesParser
 from pathlib import Path
 
 
@@ -99,17 +101,8 @@ def main():
     else:
         if args.omit_8bitmime:
             secure.sendall(b"250 localhost\r\n")
-            if reader.read(1) != b"":
-                raise RuntimeError("client continued after 8BITMIME was unavailable")
-            reader.close()
-            secure.close()
-            listener.close()
-            Path(args.transcript).write_text(
-                json.dumps({"commands": transcript, "starttls": True, "eight_bit_mime": False}, sort_keys=True) + "\n",
-                encoding="utf-8",
-            )
-            return
-        secure.sendall(b"250-localhost\r\n250 8BITMIME\r\n")
+        else:
+            secure.sendall(b"250-localhost\r\n250 8BITMIME\r\n")
 
     line = read_line(reader)
     if not line.upper().startswith(b"MAIL FROM:<"):
@@ -117,6 +110,7 @@ def main():
     if b"BODY=" not in line.upper():
         raise RuntimeError("expected explicit BODY parameter")
     transcript.append("MAIL_FROM")
+    envelope_from = line.split(b"<", 1)[1].split(b">", 1)[0].decode("ascii")
     if args.hang_before_mail_response:
         Path(args.hang_before_mail_response).write_text("MAIL_FROM\n", encoding="ascii")
         time.sleep(60)
@@ -127,6 +121,7 @@ def main():
     if not line.upper().startswith(b"RCPT TO:<"):
         raise RuntimeError("expected RCPT TO")
     transcript.append("RCPT_TO")
+    envelope_to = line.split(b"<", 1)[1].split(b">", 1)[0].decode("ascii")
     secure.sendall(b"250 2.1.5 Recipient accepted\r\n")
 
     if read_line(reader).upper() != b"DATA\r\n":
@@ -140,6 +135,7 @@ def main():
     list_unsubscribe_present = False
     one_click_present = False
     visible_unsubscribe_present = False
+    message_data = bytearray()
     in_headers = True
     while True:
         line = read_line(reader, 1000)
@@ -155,10 +151,26 @@ def main():
             one_click_present = True
         if line == b"\r\n":
             in_headers = False
-        elif not in_headers and line.lower().startswith(b"unsubscribe: http"):
-            visible_unsubscribe_present = True
         if line == b".\r\n":
             break
+        if line.startswith(b".."):
+            message_data.extend(line[1:])
+        else:
+            message_data.extend(line)
+    parsed = BytesParser(policy=policy.default).parsebytes(bytes(message_data))
+    attachment_hashes = []
+    for part in parsed.walk():
+        if part.get_content_disposition() in {"attachment", "inline"}:
+            attachment_hashes.append(hashlib.sha256(part.get_payload(decode=True) or b"").hexdigest())
+        if part.get_content_maintype() != "text" or part.is_multipart():
+            continue
+        try:
+            decoded = part.get_content()
+        except (LookupError, UnicodeError):
+            decoded = part.get_payload(decode=True).decode("utf-8", errors="replace")
+        normalized = decoded.lower()
+        if "unsubscribe: http" in normalized or ">unsubscribe</a>" in normalized:
+            visible_unsubscribe_present = True
     transcript.append("MESSAGE_DATA")
     secure.sendall(b"250 2.0.0 Message accepted\r\n")
 
@@ -170,7 +182,7 @@ def main():
     secure.close()
     listener.close()
     Path(args.transcript).write_text(
-        json.dumps({"commands": transcript, "authenticated": args.auth_username is not None, "dkim_signature_present": dkim_signature_present, "list_unsubscribe_present": list_unsubscribe_present, "one_click_present": one_click_present, "visible_unsubscribe_present": visible_unsubscribe_present, "wire_sha256": digest.hexdigest()}, sort_keys=True) + "\n",
+        json.dumps({"commands": transcript, "authenticated": args.auth_username is not None, "eight_bit_mime": not args.omit_8bitmime, "envelope_from": envelope_from, "envelope_to": envelope_to, "to_header": parsed.get("To", ""), "cc_header": parsed.get("Cc", ""), "bcc_header_present": parsed.get("Bcc") is not None, "attachment_hashes": attachment_hashes, "dkim_signature_present": dkim_signature_present, "list_unsubscribe_present": list_unsubscribe_present, "one_click_present": one_click_present, "visible_unsubscribe_present": visible_unsubscribe_present, "wire_sha256": digest.hexdigest()}, sort_keys=True) + "\n",
         encoding="utf-8",
     )
 

@@ -45,6 +45,12 @@ Migration 20, `bounded-compressed-dmarc-reports`, records the original artifact 
 
 Migration 27, `rfc9990-rfc9991-report-interoperability`, adds immutable tenant-bound RFC 9991 failure-report summaries and upgrades new aggregate normalization to the RFC 9990 v2 contract. Existing earlier-shape rows remain immutable historical facts.
 
+Migration 28, `submission-idempotency-payload-binding`, adds the canonical
+request digest to each parent submission. New exact replays must match it;
+legacy rows with no reconstructable digest fail closed instead of accepting an
+unproven replay. The same slice adds parent submissions, per-recipient message
+identities, private message blobs and immutable wire metadata additively.
+
 Migration 9, `normalized-feedback-ingestion`, adds immutable normalized Bounce and Complaint rows. Complaint rows retain the recipient hash rather than a plaintext address; suppression resolves the address only through the tenant-bound original message.
 
 Before schema v1 is declared stable, replace the remaining opportunistic `CREATE TABLE IF NOT EXISTS` bootstrap with a fully ordered migration runner. Interrupted-migration tests must preserve queued messages, suppressions and reputation. Rolling upgrades require mixed-version read compatibility and node drain semantics. These gates are incomplete.

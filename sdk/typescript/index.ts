@@ -3,11 +3,22 @@ export type Transport = (url: string, init: RequestInit) => Promise<{status: num
 
 export interface MessageInput {
   from: string;
-  to: string;
+  to: string | string[];
+  cc?: string[];
+  bcc?: string[];
+  replyTo?: string;
   kind: MessageKind;
   subject: string;
   text?: string;
+  html?: string;
+  headers?: Array<{name: string; value: string}>;
+  attachments?: Array<{filename: string; contentType: string; contentBase64: string; disposition?: "attachment" | "inline"; contentId?: string}>;
+  tags?: Record<string, string>;
+  metadata?: Record<string, string>;
   consentRef?: string;
+  scheduledEpoch?: number;
+  route?: string;
+  ipPool?: string;
 }
 
 export class KujoEmailError extends Error {
@@ -40,10 +51,24 @@ export class KujoEmailClient {
 
   async send(message: MessageInput, idempotencyKey: string): Promise<Record<string, unknown>> {
     if (!idempotencyKey || idempotencyKey.length > 200 || /[\r\n]/.test(idempotencyKey)) throw new KujoEmailError("EMAIL_SDK_IDEMPOTENCY_KEY_INVALID");
-    if (!message.from.includes("@") || !message.to.includes("@") || !message.subject || /[\r\n]/.test(message.subject)) throw new KujoEmailError("EMAIL_SDK_MESSAGE_INVALID");
+    const recipients = Array.isArray(message.to) ? message.to : [message.to];
+    if (!message.from.includes("@") || recipients.length === 0 || recipients.some(address => !address.includes("@")) || !message.subject || /[\r\n]/.test(message.subject)) throw new KujoEmailError("EMAIL_SDK_MESSAGE_INVALID");
     if ((message.kind === "marketing" || message.kind === "subscription") && !message.consentRef) throw new KujoEmailError("EMAIL_POLICY_CONSENT_REQUIRED");
-    const body: Record<string, unknown> = {kind: message.kind, from: message.from.trim().toLowerCase(), to: [message.to.trim().toLowerCase()], subject: message.subject, text: message.text ?? ""};
+    if (!message.text && !message.html) throw new KujoEmailError("EMAIL_SDK_MESSAGE_INVALID");
+    const body: Record<string, unknown> = {kind: message.kind, from: message.from.trim().toLowerCase(), to: recipients.map(address => address.trim().toLowerCase()), subject: message.subject};
+    if (message.text) body.text = message.text;
+    if (message.html) body.html = message.html;
+    if (message.cc?.length) body.cc = message.cc.map(address => address.trim().toLowerCase());
+    if (message.bcc?.length) body.bcc = message.bcc.map(address => address.trim().toLowerCase());
+    if (message.replyTo) body.reply_to = message.replyTo;
+    if (message.headers?.length) body.headers = message.headers;
+    if (message.attachments?.length) body.attachments = message.attachments.map(attachment => ({filename: attachment.filename, content_type: attachment.contentType, content_base64: attachment.contentBase64, ...(attachment.disposition ? {disposition: attachment.disposition} : {}), ...(attachment.contentId ? {content_id: attachment.contentId} : {})}));
+    if (message.tags) body.tags = message.tags;
+    if (message.metadata) body.metadata = message.metadata;
     if (message.consentRef) body.consent_ref = message.consentRef;
+    if (message.scheduledEpoch) body.scheduled_epoch = message.scheduledEpoch;
+    if (message.route) body.route = message.route;
+    if (message.ipPool) body.ip_pool = message.ipPool;
     return this.call("/v1/messages", {method: "POST", headers: {Authorization: `Bearer ${this.credential}`, "Content-Type": "application/json", "Idempotency-Key": idempotencyKey}, body: JSON.stringify(body)});
   }
 

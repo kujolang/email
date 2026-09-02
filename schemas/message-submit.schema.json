@@ -1,15 +1,61 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kujolang.dev/email/message-submit-v1.json",
+  "title": "Kujo Email v1 message submission",
   "type": "object",
   "required": ["kind", "from", "to", "subject"],
   "properties": {
     "kind": {"enum": ["transactional", "critical_transactional", "notification", "subscription", "marketing"]},
     "from": {"type": "string", "minLength": 3, "maxLength": 320},
-    "to": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"type": "string", "minLength": 3, "maxLength": 320}},
-    "subject": {"type": "string", "maxLength": 998},
+    "to": {"type": "array", "minItems": 1, "maxItems": 100, "items": {"$ref": "#/$defs/address"}},
+    "cc": {"type": "array", "maxItems": 100, "items": {"$ref": "#/$defs/address"}},
+    "bcc": {"type": "array", "maxItems": 100, "items": {"$ref": "#/$defs/address"}},
+    "reply_to": {"$ref": "#/$defs/address"},
+    "subject": {"type": "string", "minLength": 1, "maxLength": 998},
     "text": {"type": "string", "maxLength": 7340032},
-    "consent_ref": {"type": "string", "minLength": 1, "maxLength": 512}
+    "html": {"type": "string", "maxLength": 7340032},
+    "headers": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "required": ["name", "value"],
+        "properties": {
+          "name": {"type": "string", "minLength": 3, "maxLength": 64, "pattern": "^([Xx]-[A-Za-z0-9-]+|[Ii]n-[Rr]eply-[Tt]o|[Rr]eferences)$"},
+          "value": {"type": "string", "maxLength": 998}
+        },
+        "additionalProperties": false
+      }
+    },
+    "attachments": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "required": ["filename", "content_type", "content_base64"],
+        "properties": {
+          "filename": {"type": "string", "minLength": 1, "maxLength": 255},
+          "content_type": {"type": "string", "minLength": 3, "maxLength": 127},
+          "content_base64": {"type": "string", "minLength": 1, "maxLength": 27962028, "contentEncoding": "base64"},
+          "disposition": {"enum": ["attachment", "inline"]},
+          "content_id": {"type": "string", "maxLength": 255}
+        },
+        "additionalProperties": false
+      }
+    },
+    "tags": {"type": "object", "maxProperties": 32, "additionalProperties": {"type": "string", "maxLength": 256}, "propertyNames": {"minLength": 1, "maxLength": 64}},
+    "metadata": {"type": "object", "maxProperties": 64, "additionalProperties": {"type": "string", "maxLength": 2048}, "propertyNames": {"minLength": 1, "maxLength": 128}},
+    "consent_ref": {"type": "string", "minLength": 1, "maxLength": 512},
+    "scheduled_epoch": {"type": "integer", "minimum": 0, "description": "UTC Unix epoch seconds; zero means immediate."},
+    "route": {"type": "string", "maxLength": 128},
+    "ip_pool": {"type": "string", "maxLength": 128}
   },
-  "additionalProperties": false
+  "anyOf": [
+    {"required": ["text"]},
+    {"required": ["html"]}
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "address": {"type": "string", "minLength": 3, "maxLength": 320}
+  }
 }

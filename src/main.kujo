@@ -1,6 +1,6 @@
 from src.core import canonical_domain, canonical_address, stable_id, address_domain, provider_group, message_policy, suppression_decision, dns_desired, dns_auth_readiness, tls_readiness, doctor_state, queue_result_decision
-from src.smtp import smtp_header_safe, smtp_message_headers, smtp_serialize_message, smtp_client_deliver, smtp_client_deliver_bound, smtp_client_deliver_relay
-from src.dkim import dkim_identifier_safe, dkim_domain_safe, dkim_public_key_value, dkim_dns_key_matches, dkim_sign
+from src.smtp import smtp_header_safe, smtp_message_headers, smtp_serialize_message, smtp_stream_message_headers, smtp_stream_wire, smtp_client_deliver, smtp_client_deliver_bound, smtp_client_deliver_relay
+from src.dkim import dkim_identifier_safe, dkim_domain_safe, dkim_public_key_value, dkim_dns_key_matches, dkim_sign, dkim_sign_body_hash, dkim_sha256_hex_base64
 from src.unsubscribe import unsubscribe_artifact, unsubscribe_request_validate
 from src.smtp_server import smtp_server_run, smtp_server_run_service, smtp_server_spool_recovery
 from src.reputation import reputation_evaluate, warmup_evaluate, ip_pool_definition, ip_pool_select, delivery_guard
@@ -16,6 +16,8 @@ from src.compressed_report import compressed_xml_report_read, compressed_xml_rep
 from src.provider_feedback import google_postmaster_normalize, google_postmaster_credentials_load, google_postmaster_request, google_postmaster_guard
 from src.open_relay import open_relay_challenge, open_relay_receipt_verify
 from src.spf import spf_evaluate_fixture, spf_evaluate_live
+from src.message import message_normalize, message_idempotency_hash
+from src.mime_outbound import mime_outbound_build, mime_outbound_append_blob_suffix
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -51,7 +53,9 @@ func open_db() {
     db_execute(db, "PRAGMA foreign_keys=ON", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS domains (tenant_id TEXT NOT NULL, domain TEXT PRIMARY KEY, host TEXT NOT NULL, dns_verified INTEGER NOT NULL DEFAULT 0, dkim_verified INTEGER NOT NULL DEFAULT 0, tls_ready INTEGER NOT NULL DEFAULT 0, open_relay_safe INTEGER NOT NULL DEFAULT 0, open_relay_verified_at INTEGER NOT NULL DEFAULT 0, open_relay_expires_at INTEGER NOT NULL DEFAULT 0, open_relay_receipt_id TEXT, warming INTEGER NOT NULL DEFAULT 1, reputation_state TEXT NOT NULL DEFAULT 'NEW', created_at TEXT NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)", [])
-    db_execute(db, "CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, kind TEXT NOT NULL, sender TEXT NOT NULL, recipient TEXT NOT NULL, subject TEXT NOT NULL, text_body TEXT NOT NULL DEFAULT '', wire_hash TEXT, ip_pool_id TEXT, state TEXT NOT NULL, provider TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,idempotency_key))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS message_submissions (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, kind TEXT NOT NULL, sender TEXT NOT NULL, subject TEXT NOT NULL, reply_to TEXT NOT NULL DEFAULT '', headers_json TEXT NOT NULL DEFAULT '[]', tags_json TEXT NOT NULL DEFAULT '{}', metadata_json TEXT NOT NULL DEFAULT '{}', scheduled_epoch INTEGER NOT NULL DEFAULT 0, route_override TEXT NOT NULL DEFAULT '', ip_pool_override TEXT NOT NULL DEFAULT '', recipient_count INTEGER NOT NULL, attachment_count INTEGER NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,idempotency_key))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, submission_id TEXT, tenant_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, kind TEXT NOT NULL, sender TEXT NOT NULL, recipient TEXT NOT NULL, recipient_type TEXT NOT NULL DEFAULT 'to', recipient_ordinal INTEGER NOT NULL DEFAULT 0, subject TEXT NOT NULL, text_body TEXT NOT NULL DEFAULT '', wire_hash TEXT, wire_path TEXT, wire_size INTEGER, wire_dkim_selector TEXT, wire_dkim_fingerprint TEXT, wire_body_hash TEXT, wire_requires_8bitmime INTEGER NOT NULL DEFAULT 0, ip_pool_id TEXT, state TEXT NOT NULL, provider TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,idempotency_key), FOREIGN KEY(submission_id) REFERENCES message_submissions(id))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS message_blobs (id TEXT PRIMARY KEY, submission_id TEXT NOT NULL, kind TEXT NOT NULL, ordinal INTEGER NOT NULL, path TEXT NOT NULL UNIQUE, size INTEGER NOT NULL, sha256 TEXT NOT NULL, filename TEXT NOT NULL DEFAULT '', content_type TEXT NOT NULL, disposition TEXT NOT NULL DEFAULT '', content_id TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, UNIQUE(submission_id,kind,ordinal), FOREIGN KEY(submission_id) REFERENCES message_submissions(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS queue (message_id TEXT PRIMARY KEY, state TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, lease_owner TEXT, lease_until INTEGER, next_attempt_at INTEGER NOT NULL DEFAULT 0, last_reason_code TEXT, last_evidence_ref TEXT, FOREIGN KEY(message_id) REFERENCES messages(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS suppressions (tenant_id TEXT NOT NULL, recipient TEXT NOT NULL, scope TEXT NOT NULL, reason TEXT NOT NULL, evidence_ref TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(tenant_id,recipient,scope))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, message_id TEXT, tenant_id TEXT NOT NULL, sequence INTEGER NOT NULL, event_type TEXT NOT NULL, reason_code TEXT NOT NULL, evidence_ref TEXT NOT NULL, occurred_at TEXT NOT NULL, UNIQUE(message_id,sequence))", [])
@@ -116,14 +120,41 @@ func open_db() {
     let message_columns := db_query(db, "PRAGMA table_info(messages)", [])
     mut has_text_body := false
     mut has_wire_hash := false
+    mut has_wire_path := false
+    mut has_wire_size := false
+    mut has_wire_dkim_selector := false
+    mut has_wire_dkim_fingerprint := false
+    mut has_wire_body_hash := false
+    mut has_wire_requires_8bitmime := false
+    mut has_submission_id := false
+    mut has_recipient_type := false
+    mut has_recipient_ordinal := false
     mut has_ip_pool_id := false
     for column in message_columns {
         if column["name"] == "text_body" { has_text_body = true }
         if column["name"] == "wire_hash" { has_wire_hash = true }
+        if column["name"] == "wire_path" { has_wire_path = true }
+        if column["name"] == "wire_size" { has_wire_size = true }
+        if column["name"] == "wire_dkim_selector" { has_wire_dkim_selector = true }
+        if column["name"] == "wire_dkim_fingerprint" { has_wire_dkim_fingerprint = true }
+        if column["name"] == "wire_body_hash" { has_wire_body_hash = true }
+        if column["name"] == "wire_requires_8bitmime" { has_wire_requires_8bitmime = true }
+        if column["name"] == "submission_id" { has_submission_id = true }
+        if column["name"] == "recipient_type" { has_recipient_type = true }
+        if column["name"] == "recipient_ordinal" { has_recipient_ordinal = true }
         if column["name"] == "ip_pool_id" { has_ip_pool_id = true }
     }
     if has_text_body == false { db_execute(db, "ALTER TABLE messages ADD COLUMN text_body TEXT NOT NULL DEFAULT ''", []) }
     if has_wire_hash == false { db_execute(db, "ALTER TABLE messages ADD COLUMN wire_hash TEXT", []) }
+    if has_wire_path == false { db_execute(db, "ALTER TABLE messages ADD COLUMN wire_path TEXT", []) }
+    if has_wire_size == false { db_execute(db, "ALTER TABLE messages ADD COLUMN wire_size INTEGER", []) }
+    if has_wire_dkim_selector == false { db_execute(db, "ALTER TABLE messages ADD COLUMN wire_dkim_selector TEXT", []) }
+    if has_wire_dkim_fingerprint == false { db_execute(db, "ALTER TABLE messages ADD COLUMN wire_dkim_fingerprint TEXT", []) }
+    if has_wire_body_hash == false { db_execute(db, "ALTER TABLE messages ADD COLUMN wire_body_hash TEXT", []) }
+    if has_wire_requires_8bitmime == false { db_execute(db, "ALTER TABLE messages ADD COLUMN wire_requires_8bitmime INTEGER NOT NULL DEFAULT 0", []) }
+    if has_submission_id == false { db_execute(db, "ALTER TABLE messages ADD COLUMN submission_id TEXT", []) }
+    if has_recipient_type == false { db_execute(db, "ALTER TABLE messages ADD COLUMN recipient_type TEXT NOT NULL DEFAULT 'to'", []) }
+    if has_recipient_ordinal == false { db_execute(db, "ALTER TABLE messages ADD COLUMN recipient_ordinal INTEGER NOT NULL DEFAULT 0", []) }
     if has_ip_pool_id == false { db_execute(db, "ALTER TABLE messages ADD COLUMN ip_pool_id TEXT", []) }
     let ip_address_columns := db_query(db, "PRAGMA table_info(ip_pool_addresses)", [])
     mut has_bind_verified := false
@@ -169,6 +200,10 @@ func open_db() {
     mut has_inbound_authentication := false
     for column in inbound_columns { if column["name"] == "authentication_json" { has_inbound_authentication = true } }
     if has_inbound_authentication == false { db_execute(db, "ALTER TABLE inbound_messages ADD COLUMN authentication_json TEXT NOT NULL DEFAULT '{}'", []) }
+    let submission_columns := db_query(db, "PRAGMA table_info(message_submissions)", [])
+    mut has_submission_request_hash := false
+    for column in submission_columns { if column["name"] == "request_hash" { has_submission_request_hash = true } }
+    if has_submission_request_hash == false { db_execute(db, "ALTER TABLE message_submissions ADD COLUMN request_hash TEXT NOT NULL DEFAULT ''", []) }
     let legacy_inbound_authentication := to_json({"schema":"dev.kujolang.email.inbound-authentication.v1","spf_evaluated":false,"identity_domain":"","client_ip":"","spf":null,"dkim_evaluated":false,"dkim":null,"dkim_reason_code":"SMTP_DKIM_LEGACY_NOT_EVALUATED","dmarc_evaluated":false,"dmarc":null,"dmarc_reason_code":"SMTP_DMARC_LEGACY_NOT_EVALUATED","reason_code":"SMTP_SPF_LEGACY_NOT_EVALUATED","evidence_ref":"evidence:spf:legacy-not-evaluated"})
     db_execute(db,"UPDATE inbound_messages SET authentication_json=? WHERE authentication_json='{}'",[legacy_inbound_authentication])
     db_execute(db,"UPDATE inbound_messages SET authentication_json=json_set(authentication_json,'$.dkim_evaluated',json('false'),'$.dkim',json('null'),'$.dkim_reason_code','SMTP_DKIM_LEGACY_NOT_EVALUATED') WHERE json_extract(authentication_json,'$.dkim_evaluated') IS NULL",[])
@@ -208,6 +243,7 @@ func open_db() {
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (25,'inbound-dkim-observations','1970-01-01T00:00:00Z')",[])
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (26,'rfc9989-inbound-dmarc-enforcement','1970-01-01T00:00:00Z')",[])
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (27,'rfc9990-rfc9991-report-interoperability','1970-01-01T00:00:00Z')",[])
+    db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (28,'submission-idempotency-payload-binding','1970-01-01T00:00:00Z')",[])
     return db
 }
 
@@ -484,57 +520,140 @@ func select_persisted_ip_pool(db, tenant, domain, kind, criticality) {
     return ip_pool_select(pools,tenant,domain,kind,criticality)
 }
 
-func submit_message(db, tenant, sender_input, recipient_input, kind, subject, text_body, idem, consent, unsubscribe, at) {
-    let sender := canonical_address(sender_input)
-    let recipient := canonical_address(recipient_input)
-    let sender_parts := split(sender,"@")
-    let recipient_parts := split(recipient,"@")
-    if len(sender_parts) != 2 || sender_parts[0] == "" || dkim_domain_safe(sender_parts[1]) == false || len(recipient_parts) != 2 || recipient_parts[0] == "" || dkim_domain_safe(recipient_parts[1]) == false || len(sender) > 320 || len(recipient) > 320 {
-        return {"ok":false,"status":422,"data":{"code":"EMAIL_SUBMISSION_ADDRESS_INVALID"}}
+func submission_blob_store(submission_id, kind, ordinal, content, filename, content_type, disposition, content_id) {
+    let blob_dir := env_or("KUJO_EMAIL_STATE_DIR",".email") + "/message-blobs"
+    if path_exists(blob_dir) == false { create_dir(blob_dir) }
+    try { io_set_permissions(blob_dir,448) }
+    except error { return {"ok":false,"code":"EMAIL_BLOB_DIRECTORY_PERMISSION_FAILED"} }
+    let digest := sha256(content)
+    let path := blob_dir + "/" + submission_id + "-" + kind + "-" + to_string(ordinal) + "-" + digest + ".blob"
+    mut created := false
+    if path_exists(path) == false {
+        try { io_write_private_file(path,content,384) }
+        except error { return {"ok":false,"code":"EMAIL_BLOB_WRITE_FAILED"} }
+        created = true
     }
-    if idem == "" || len(idem) > 200 || smtp_header_safe(subject) == false || len(text_body) > 7340032 { return {"ok":false,"status":422,"data":{"code":"EMAIL_SUBMISSION_LIMIT_INVALID"}} }
-    let sending_domains := db_query(db,"SELECT domain FROM domains WHERE tenant_id=? AND domain=?",[tenant,sender_parts[1]])
+    let metadata := io_file_metadata(path)
+    if type(metadata) != "dict" || metadata["is_file"] == false || path_is_symlink(path) || get(metadata,"mode",0) != 384 || metadata["size"] < 1 || sha256_file(path) != digest {
+        return {"ok":false,"code":"EMAIL_BLOB_VERIFY_FAILED"}
+    }
+    return {"ok":true,"created":created,"id":stable_id("blob",submission_id + ":" + kind + ":" + to_string(ordinal) + ":" + digest),"submission_id":submission_id,"kind":kind,"ordinal":ordinal,"path":path,"size":metadata["size"],"sha256":digest,"filename":filename,"content_type":content_type,"disposition":disposition,"content_id":content_id}
+}
+
+func submission_blob_cleanup_created(blobs) {
+    for blob in blobs {
+        if get(blob,"created",false) && path_exists(blob["path"]) && path_is_symlink(blob["path"]) == false {
+            try { delete_file(blob["path"]) }
+            except error { }
+        }
+    }
+}
+
+func submit_normalized_message(db, tenant, normalized, idem, at) {
+    if normalized["ok"] == false { return {"ok":false,"status":422,"data":{"code":normalized["code"]}} }
+    if idem == "" || len(idem) > 200 || smtp_header_safe(idem) == false { return {"ok":false,"status":422,"data":{"code":"EMAIL_SUBMISSION_LIMIT_INVALID"}} }
+    let message := normalized["message"]
+    let request_hash := message_idempotency_hash(message)
+    let sender_domain := address_domain(message["from"])
+    let sending_domains := db_query(db,"SELECT domain FROM domains WHERE tenant_id=? AND domain=?",[tenant,sender_domain])
     if len(sending_domains) != 1 { return {"ok":false,"status":403,"data":{"code":"EMAIL_SENDER_IDENTITY_UNAUTHORIZED"}} }
-    let bulk := kind == "marketing" || kind == "subscription"
-    let policy := message_policy(kind,bulk,consent)
-    if policy["allowed"] == false { return {"ok":false,"status":422,"data":policy} }
-    let existing := db_query(db, "SELECT * FROM messages WHERE tenant_id = ? AND idempotency_key = ?", [tenant,idem])
-    if len(existing) > 0 { return {"ok":true,"status":200,"data":{"message_id":existing[0]["id"],"state":existing[0]["state"],"idempotent_replay":true}} }
-    let suppressed_rows := db_query(db, "SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id IN (?, 'global') AND recipient = ? ORDER BY scope LIMIT 1", [tenant,recipient])
-    let suppression := suppression_decision(suppressed_rows)
-    if suppression["suppressed"] { return {"ok":false,"status":409,"data":suppression} }
-    let message_id := stable_id("msg",tenant + ":" + idem)
-    let provider := provider_group(address_domain(recipient))
-    mut criticality := "normal"
-    if kind == "critical_transactional" || kind == "security" { criticality = "critical" }
-    let pool_selection := select_persisted_ip_pool(db,tenant,sender_parts[1],kind,criticality)
-    mut ip_pool_id := null
-    if pool_selection["ok"] { ip_pool_id = pool_selection["pool_id"] }
-    mut unsubscribe_data := {"ok":true,"headers":[],"token_hash":"","base_url":""}
-    if bulk {
-        unsubscribe_data = unsubscribe_artifact(
-            env_or("KUJO_EMAIL_UNSUBSCRIBE_BASE_URL",""),env_or("KUJO_EMAIL_UNSUBSCRIBE_SECRET",""),
-            tenant,recipient,message_id,env_or("KUJO_EMAIL_ALLOW_INSECURE_UNSUBSCRIBE_FIXTURE","0") == "1"
-        )
-        if unsubscribe_data["ok"] == false { return {"ok":false,"status":503,"data":{"code":unsubscribe_data["code"],"production_send_blocked":true}} }
+    let existing := db_query(db,"SELECT id,request_hash FROM message_submissions WHERE tenant_id=? AND idempotency_key=?",[tenant,idem])
+    if len(existing) == 1 {
+        if existing[0]["request_hash"] == "" || existing[0]["request_hash"] != request_hash {
+            return {"ok":false,"status":409,"data":{"code":"EMAIL_IDEMPOTENCY_CONFLICT","idempotent_replay":false}}
+        }
+        let existing_messages := db_query(db,"SELECT id,recipient,state FROM messages WHERE tenant_id=? AND submission_id=? ORDER BY recipient_ordinal,id",[tenant,existing[0]["id"]])
+        return {"ok":true,"status":200,"data":{"message_id":existing[0]["id"],"recipient_messages":existing_messages,"state":"ACCEPTED","idempotent_replay":true}}
     }
-    mut stored_text_body := text_body
-    if bulk {
-        stored_text_body = text_body + "\n\nUnsubscribe: " + unsubscribe_data["url"]
-        if len(stored_text_body) > 7340032 { return {"ok":false,"status":422,"data":{"code":"EMAIL_SUBMISSION_LIMIT_INVALID"}} }
+    for recipient in message["recipients"] {
+        mut suppressed_rows := db_query(db,"SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id IN (?, 'global') AND recipient=? ORDER BY scope LIMIT 1",[tenant,recipient["address"]])
+        mut suppression := suppression_decision(suppressed_rows)
+        if suppression["suppressed"] {
+            suppression["recipient"] := recipient["address"]
+            return {"ok":false,"status":409,"data":suppression}
+        }
+    }
+    let submission_id := stable_id("msg",tenant + ":" + idem)
+    mut override_pool_id := null
+    if message["ip_pool"] != "" {
+        let override_pools := db_query(db,"SELECT id,domain,message_kind,state FROM ip_pools WHERE tenant_id=? AND name=?",[tenant,message["ip_pool"]])
+        if len(override_pools) != 1 || override_pools[0]["state"] != "ACTIVE" || (override_pools[0]["domain"] != "*" && override_pools[0]["domain"] != sender_domain) || (override_pools[0]["message_kind"] != "all" && override_pools[0]["message_kind"] != message["kind"]) {
+            return {"ok":false,"status":403,"data":{"code":"EMAIL_IP_POOL_OVERRIDE_UNAUTHORIZED"}}
+        }
+        override_pool_id = override_pools[0]["id"]
+    }
+    if message["route"] != "" {
+        let routes := db_query(db,"SELECT id,state FROM relays WHERE tenant_id=? AND name=?",[tenant,message["route"]])
+        if len(routes) != 1 || routes[0]["state"] != "ACTIVE" { return {"ok":false,"status":403,"data":{"code":"EMAIL_ROUTE_OVERRIDE_UNAUTHORIZED"}} }
     }
     db_begin(db)
-    db_execute(db, "INSERT INTO messages (id,tenant_id,idempotency_key,kind,sender,recipient,subject,text_body,ip_pool_id,state,provider,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", [message_id,tenant,idem,kind,sender,recipient,subject,stored_text_body,ip_pool_id,"QUEUED",provider,at])
-    db_execute(db, "INSERT INTO queue (message_id,state,next_attempt_at) VALUES (?,?,?)", [message_id,"QUEUED",0])
-    if bulk {
-        db_execute(db,"INSERT INTO unsubscribe_links (message_id,tenant_id,recipient,token_hash,base_url,created_at) VALUES (?,?,?,?,?,?)",[message_id,tenant,recipient,unsubscribe_data["token_hash"],unsubscribe_data["base_url"],at])
+    let concurrent_existing := db_query(db,"SELECT id,request_hash FROM message_submissions WHERE tenant_id=? AND idempotency_key=?",[tenant,idem])
+    if len(concurrent_existing) == 1 {
+        db_rollback(db)
+        if concurrent_existing[0]["request_hash"] == "" || concurrent_existing[0]["request_hash"] != request_hash {
+            return {"ok":false,"status":409,"data":{"code":"EMAIL_IDEMPOTENCY_CONFLICT","idempotent_replay":false}}
+        }
+        let concurrent_messages := db_query(db,"SELECT id,recipient,state FROM messages WHERE tenant_id=? AND submission_id=? ORDER BY recipient_ordinal,id",[tenant,concurrent_existing[0]["id"]])
+        return {"ok":true,"status":200,"data":{"message_id":concurrent_existing[0]["id"],"recipient_messages":concurrent_messages,"state":"ACCEPTED","idempotent_replay":true}}
     }
-    add_event(db,message_id,tenant,"email.accepted","EMAIL_ACCEPTED",at)
-    add_event(db,message_id,tenant,"email.policy_passed",policy["code"],at)
-    if ip_pool_id != null { add_event(db,message_id,tenant,"email.route_changed","IP_POOL_SELECTED",at) }
-    let evidence := add_event(db,message_id,tenant,"email.queued","EMAIL_QUEUED_LOCAL_ONLY",at)
+    db_execute(db,"INSERT INTO message_submissions (id,tenant_id,idempotency_key,request_hash,kind,sender,subject,reply_to,headers_json,tags_json,metadata_json,scheduled_epoch,route_override,ip_pool_override,recipient_count,attachment_count,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",[submission_id,tenant,idem,request_hash,message["kind"],message["from"],message["subject"],message["reply_to"],to_json(message["headers"]),to_json(message["tags"]),to_json(message["metadata"]),message["scheduled_epoch"],message["route"],message["ip_pool"],message["recipient_count"],message["attachment_count"],at])
+    mut blobs := []
+    if message["text"] != "" {
+        let text_blob := submission_blob_store(submission_id,"text",0,message["text"],"","text/plain; charset=UTF-8","","")
+        if text_blob["ok"] == false { db_rollback(db); submission_blob_cleanup_created(blobs); return {"ok":false,"status":503,"data":{"code":text_blob["code"]}} }
+        blobs = push(blobs,text_blob)
+    }
+    if message["html"] != "" {
+        let html_blob := submission_blob_store(submission_id,"html",0,message["html"],"","text/html; charset=UTF-8","","")
+        if html_blob["ok"] == false { db_rollback(db); submission_blob_cleanup_created(blobs); return {"ok":false,"status":503,"data":{"code":html_blob["code"]}} }
+        blobs = push(blobs,html_blob)
+    }
+    for attachment in message["attachments"] {
+        let blob := submission_blob_store(submission_id,"attachment",attachment["ordinal"],attachment["decoded_bytes"],attachment["filename"],attachment["content_type"],attachment["disposition"],attachment["content_id"])
+        if blob["ok"] == false { db_rollback(db); submission_blob_cleanup_created(blobs); return {"ok":false,"status":503,"data":{"code":blob["code"]}} }
+        blobs = push(blobs,blob)
+    }
+    for blob in blobs {
+        db_execute(db,"INSERT INTO message_blobs (id,submission_id,kind,ordinal,path,size,sha256,filename,content_type,disposition,content_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[blob["id"],submission_id,blob["kind"],blob["ordinal"],blob["path"],blob["size"],blob["sha256"],blob["filename"],blob["content_type"],blob["disposition"],blob["content_id"],at])
+    }
+    mut recipient_messages := []
+    mut first_evidence := ""
+    for recipient in message["recipients"] {
+        mut child_id := stable_id("recipient",submission_id + ":" + recipient["address"])
+        if recipient["ordinal"] == 0 { child_id = submission_id }
+        mut child_idem := idem + ":recipient:" + to_string(recipient["ordinal"])
+        mut provider := provider_group(address_domain(recipient["address"]))
+        mut criticality := "normal"
+        if message["kind"] == "critical_transactional" || message["kind"] == "security" { criticality = "critical" }
+        mut pool_selection := select_persisted_ip_pool(db,tenant,sender_domain,message["kind"],criticality)
+        mut ip_pool_id := override_pool_id
+        if ip_pool_id == null && pool_selection["ok"] { ip_pool_id = pool_selection["pool_id"] }
+        mut unsubscribe_data := {"ok":true,"headers":[],"token_hash":"","base_url":""}
+        if message["bulk"] {
+            unsubscribe_data = unsubscribe_artifact(env_or("KUJO_EMAIL_UNSUBSCRIBE_BASE_URL",""),env_or("KUJO_EMAIL_UNSUBSCRIBE_SECRET",""),tenant,recipient["address"],child_id,env_or("KUJO_EMAIL_ALLOW_INSECURE_UNSUBSCRIBE_FIXTURE","0") == "1")
+            if unsubscribe_data["ok"] == false { db_rollback(db); submission_blob_cleanup_created(blobs); return {"ok":false,"status":503,"data":{"code":unsubscribe_data["code"],"production_send_blocked":true}} }
+        }
+        mut stored_text := message["text"]
+        if message["bulk"] && stored_text != "" { stored_text = stored_text + "\n\nUnsubscribe: " + unsubscribe_data["url"] }
+        db_execute(db,"INSERT INTO messages (id,submission_id,tenant_id,idempotency_key,kind,sender,recipient,recipient_type,recipient_ordinal,subject,text_body,ip_pool_id,state,provider,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",[child_id,submission_id,tenant,child_idem,message["kind"],message["from"],recipient["address"],recipient["type"],recipient["ordinal"],message["subject"],stored_text,ip_pool_id,"QUEUED",provider,at])
+        mut next_attempt := message["scheduled_epoch"]
+        db_execute(db,"INSERT INTO queue (message_id,state,next_attempt_at) VALUES (?,?,?)",[child_id,"QUEUED",next_attempt])
+        if message["bulk"] { db_execute(db,"INSERT INTO unsubscribe_links (message_id,tenant_id,recipient,token_hash,base_url,created_at) VALUES (?,?,?,?,?,?)",[child_id,tenant,recipient["address"],unsubscribe_data["token_hash"],unsubscribe_data["base_url"],at]) }
+        add_event(db,child_id,tenant,"email.accepted","EMAIL_ACCEPTED",at)
+        add_event(db,child_id,tenant,"email.policy_passed","EMAIL_POLICY_ALLOWED",at)
+        if ip_pool_id != null { add_event(db,child_id,tenant,"email.route_changed","IP_POOL_SELECTED",at) }
+        mut evidence := add_event(db,child_id,tenant,"email.queued","EMAIL_QUEUED_LOCAL_ONLY",at)
+        if first_evidence == "" { first_evidence = evidence }
+        recipient_messages = push(recipient_messages,{"id":child_id,"recipient":recipient["address"],"recipient_type":recipient["type"],"provider_group":provider,"ip_pool_id":ip_pool_id,"state":"QUEUED"})
+    }
     db_commit(db)
-    return {"ok":true,"status":202,"data":{"message_id":message_id,"state":"QUEUED","provider_group":provider,"ip_pool_id":ip_pool_id,"delivery_mode":"local","internet_delivery":false,"one_click_unsubscribe":bulk,"visible_unsubscribe":bulk,"evidence_ref":evidence}}
+    return {"ok":true,"status":202,"data":{"message_id":submission_id,"recipient_messages":recipient_messages,"recipient_count":len(recipient_messages),"state":"QUEUED","delivery_mode":"local","internet_delivery":false,"one_click_unsubscribe":message["bulk"],"visible_unsubscribe":message["bulk"],"scheduled_epoch":message["scheduled_epoch"],"evidence_ref":first_evidence}}
+}
+
+func submit_message(db, tenant, sender_input, recipient_input, kind, subject, text_body, idem, consent, unsubscribe, at) {
+    mut input := {"kind":kind,"from":sender_input,"to":[recipient_input],"subject":subject,"text":text_body}
+    if consent { input["consent_ref"] := "cli-confirmed" }
+    return submit_normalized_message(db,tenant,message_normalize(input),idem,at)
 }
 
 func cmd_send(db, argv) {
@@ -692,7 +811,95 @@ func scheduler_guard(db, message, now_epoch) {
     return decision
 }
 
-func signed_delivery_message(db, row, message_id, now_epoch) {
+func persisted_wire_artifact(row) {
+    let path := get(row,"wire_path",null)
+    let size := get(row,"wire_size",null)
+    let digest := get(row,"wire_hash",null)
+    if type(path) != "string" || path == "" || type(size) != "int" || size < 1 || size > 26214400 || type(digest) != "string" || len(digest) != 64 { return {"ok":false,"code":"EMAIL_WIRE_ARTIFACT_NOT_PERSISTED"} }
+    let metadata := io_file_metadata(path)
+    if type(metadata) != "dict" || metadata["is_file"] == false || path_is_symlink(path) || get(metadata,"mode",0) != 384 || metadata["size"] != size || sha256_file_range(path,0,size) != digest { return {"ok":false,"code":"EMAIL_WIRE_ARTIFACT_INVALID"} }
+    return {"ok":true,"wire_path":path,"wire_offset":0,"wire_size":size,"wire_hash":digest,"envelope_from":row["sender"],"envelope_to":row["recipient"],"requires_8bitmime":get(row,"wire_requires_8bitmime",0) == 1,"persisted":true,"reused":true,"dkim":{"selector":get(row,"wire_dkim_selector",""),"fingerprint":get(row,"wire_dkim_fingerprint",""),"body_hash":get(row,"wire_body_hash","")}}
+}
+
+func signed_stream_delivery_message(db, row, message_id, now_epoch, persist_wire) {
+    let submission_rows := db_query(db,"SELECT sender,subject,reply_to,headers_json FROM message_submissions WHERE id=? AND tenant_id=?",[row["submission_id"],row["tenant_id"]])
+    if len(submission_rows) != 1 { return {"ok":false,"code":"EMAIL_MESSAGE_SUBMISSION_MISSING"} }
+    let submission := submission_rows[0]
+    let blob_rows := db_query(db,"SELECT kind,ordinal,path,size,sha256,filename,content_type,disposition,content_id FROM message_blobs WHERE submission_id=? ORDER BY CASE kind WHEN 'text' THEN 0 WHEN 'html' THEN 1 ELSE 2 END,ordinal,id",[row["submission_id"]])
+    if len(blob_rows) < 1 || len(blob_rows) > 22 { return {"ok":false,"code":"EMAIL_MESSAGE_BLOBS_MISSING"} }
+    let recipient_rows := db_query(db,"SELECT recipient,recipient_type,recipient_ordinal FROM messages WHERE submission_id=? AND tenant_id=? ORDER BY recipient_ordinal,id",[row["submission_id"],row["tenant_id"]])
+    mut to_headers := []
+    mut cc_headers := []
+    for recipient_row in recipient_rows {
+        if recipient_row["recipient_type"] == "to" { to_headers = push(to_headers,recipient_row["recipient"]) }
+        else if recipient_row["recipient_type"] == "cc" { cc_headers = push(cc_headers,recipient_row["recipient"]) }
+    }
+    if len(to_headers) < 1 { return {"ok":false,"code":"EMAIL_MESSAGE_VISIBLE_RECIPIENT_REQUIRED"} }
+    let sender_domain := address_domain(row["sender"])
+    let active_keys := db_query(db,"SELECT id,selector,private_key_path,fingerprint FROM dkim_keys WHERE tenant_id=? AND domain=? AND state='ACTIVE' ORDER BY selector",[row["tenant_id"],sender_domain])
+    if len(active_keys) != 1 { return {"ok":false,"code":"EMAIL_DKIM_ACTIVE_KEY_REQUIRED","domain":sender_domain} }
+    let active_key := active_keys[0]
+    if persist_wire == false { return {"ok":true,"persisted":false,"materialization_required":true,"envelope_from":row["sender"],"envelope_to":row["recipient"],"dkim":{"selector":active_key["selector"],"fingerprint":active_key["fingerprint"]}} }
+
+    mut extra_headers := parse_json(submission["headers_json"])
+    mut effective_blobs := blob_rows
+    let unsubscribe_rows := db_query(db,"SELECT token_hash,base_url FROM unsubscribe_links WHERE message_id=?",[message_id])
+    if row["kind"] == "marketing" || row["kind"] == "subscription" {
+        if len(unsubscribe_rows) != 1 { return {"ok":false,"code":"EMAIL_UNSUBSCRIBE_LINK_REQUIRED"} }
+        let unsubscribe_data := unsubscribe_artifact(unsubscribe_rows[0]["base_url"],env_or("KUJO_EMAIL_UNSUBSCRIBE_SECRET",""),row["tenant_id"],row["recipient"],message_id,env_or("KUJO_EMAIL_ALLOW_INSECURE_UNSUBSCRIBE_FIXTURE","0") == "1")
+        if unsubscribe_data["ok"] == false || unsubscribe_data["token_hash"] != unsubscribe_rows[0]["token_hash"] { return {"ok":false,"code":"EMAIL_UNSUBSCRIBE_LINK_UNAVAILABLE"} }
+        for unsubscribe_header in unsubscribe_data["headers"] { extra_headers = push(extra_headers,unsubscribe_header) }
+        mut with_suffixes := []
+        for blob in effective_blobs {
+            mut effective_blob := blob
+            if blob["kind"] == "text" {
+                mut suffixed := mime_outbound_append_blob_suffix(env_or("KUJO_EMAIL_STATE_DIR",".email"),message_id,blob,"\n\nUnsubscribe: " + unsubscribe_data["url"])
+                if suffixed["ok"] == false { return suffixed }
+                effective_blob = suffixed["blob"]
+            } else if blob["kind"] == "html" {
+                mut suffixed := mime_outbound_append_blob_suffix(env_or("KUJO_EMAIL_STATE_DIR",".email"),message_id,blob,"<p><a href=\"" + unsubscribe_data["url"] + "\">Unsubscribe</a></p>")
+                if suffixed["ok"] == false { return suffixed }
+                effective_blob = suffixed["blob"]
+            }
+            with_suffixes = push(with_suffixes,effective_blob)
+        }
+        effective_blobs = with_suffixes
+    }
+    let body := mime_outbound_build(env_or("KUJO_EMAIL_STATE_DIR",".email"),message_id,effective_blobs)
+    if body["ok"] == false { return body }
+    let header_components := smtp_stream_message_headers({
+        "from":row["sender"],"to_headers":to_headers,"cc_headers":cc_headers,"reply_to":submission["reply_to"],
+        "subject":submission["subject"],"date":env_or("KUJO_EMAIL_WIRE_DATE","Thu, 01 Jan 1970 00:00:00 +0000"),
+        "id_seed":row["tenant_id"] + ":" + message_id,"content_type":body["content_type"],
+        "content_transfer_encoding":body["content_transfer_encoding"],"extra_headers":extra_headers
+    })
+    if header_components["ok"] == false { return header_components }
+    let body_hash_hex := sha256_canonical_text_file_range(body["path"],0,body["size"],"relaxed-crlf")
+    let body_hash := dkim_sha256_hex_base64(body_hash_hex)
+    if body_hash == "" { return {"ok":false,"code":"EMAIL_DKIM_BODY_HASH_FAILED"} }
+    let private_key := read_file(active_key["private_key_path"])
+    if type(private_key) == "error" { return {"ok":false,"code":"EMAIL_DKIM_PRIVATE_KEY_UNREADABLE"} }
+    let signed := dkim_sign_body_hash(header_components["headers"],body_hash,sender_domain,active_key["selector"],now_epoch,private_key)
+    if signed["ok"] == false { return signed }
+    let wire_dir := env_or("KUJO_EMAIL_STATE_DIR",".email") + "/outbound-wires"
+    if path_exists(wire_dir) == false { create_dir(wire_dir) }
+    try { io_set_permissions(wire_dir,448) }
+    except error { return {"ok":false,"code":"EMAIL_WIRE_DIRECTORY_PERMISSION_FAILED"} }
+    let wire_contract_hash := sha256(to_json({"headers":header_components["headers"],"dkim":signed["header"],"body_sha256":body["sha256"]}))
+    let wire_path := wire_dir + "/" + message_id + "-" + wire_contract_hash + ".smtp"
+    let serialized := smtp_stream_wire(header_components["headers"],signed["header"],body["path"],body["size"],wire_path)
+    if serialized["ok"] == false { return serialized }
+    db_execute(db,"UPDATE messages SET wire_hash=?,wire_path=?,wire_size=?,wire_dkim_selector=?,wire_dkim_fingerprint=?,wire_body_hash=?,wire_requires_8bitmime=? WHERE id=? AND tenant_id=?",[serialized["wire_hash"],serialized["wire_path"],serialized["wire_size"],active_key["selector"],active_key["fingerprint"],signed["body_hash"],0,message_id,row["tenant_id"]])
+    return {"ok":true,"wire_path":serialized["wire_path"],"wire_offset":0,"wire_size":serialized["wire_size"],"wire_hash":serialized["wire_hash"],"envelope_from":row["sender"],"envelope_to":row["recipient"],"requires_8bitmime":false,"persisted":true,"reused":serialized["code"] == "SMTP_STREAM_WIRE_REUSED","dkim":{"selector":active_key["selector"],"fingerprint":active_key["fingerprint"],"body_hash":signed["body_hash"]},"mime":{"schema":body["schema"],"content_type":body["content_type"],"content_transfer_encoding":body["content_transfer_encoding"],"body_size":body["size"],"body_sha256":body["sha256"],"streamed":true}}
+}
+
+func signed_delivery_message(db, row, message_id, now_epoch, persist_wire) {
+    if persist_wire && type(get(row,"wire_path",null)) == "string" && row["wire_path"] != "" {
+        return persisted_wire_artifact(row)
+    }
+    if get(row,"submission_id",null) != null {
+        return signed_stream_delivery_message(db,row,message_id,now_epoch,persist_wire)
+    }
     mut message_input := {
         "from":row["sender"],"to":row["recipient"],"subject":row["subject"],"text":row["text_body"],
         "date":env_or("KUJO_EMAIL_WIRE_DATE","Thu, 01 Jan 1970 00:00:00 +0000"),
@@ -722,11 +929,41 @@ func signed_delivery_message(db, row, message_id, now_epoch) {
     if has_key(message_input,"extra_headers") { serialized_input["extra_headers"] := message_input["extra_headers"] }
     let serialized := smtp_serialize_message(serialized_input)
     if serialized["ok"] == false { return serialized }
+    if persist_wire == false {
+        return {
+            "ok":true,"wire_path":"","wire_offset":0,"wire_size":serialized["size"],"wire_hash":serialized["sha256"],
+            "envelope_from":row["sender"],"envelope_to":row["recipient"],
+            "requires_8bitmime":serialized["requires_8bitmime"],"persisted":false,
+            "dkim":{"selector":active_key["selector"],"fingerprint":active_key["fingerprint"],"body_hash":signed["body_hash"]}
+        }
+    }
+    let wire_dir := env_or("KUJO_EMAIL_STATE_DIR",".email") + "/outbound-wires"
+    if path_exists(wire_dir) == false { create_dir(wire_dir) }
+    try { io_set_permissions(wire_dir,448) }
+    except error { return {"ok":false,"code":"EMAIL_WIRE_DIRECTORY_PERMISSION_FAILED"} }
+    let wire_path := wire_dir + "/" + message_id + "-" + serialized["sha256"] + ".smtp"
+    if path_exists(wire_path) == false {
+        try { io_write_private_file(wire_path,serialized["wire"],384) }
+        except error { return {"ok":false,"code":"EMAIL_WIRE_ARTIFACT_WRITE_FAILED"} }
+    }
+    let wire_info := io_file_metadata(wire_path)
+    if type(wire_info) != "dict" || wire_info["is_file"] == false || path_is_symlink(wire_path) || wire_info["size"] != serialized["size"] || wire_info["size"] < 1 || wire_info["size"] > 26214400 {
+        return {"ok":false,"code":"EMAIL_WIRE_ARTIFACT_INVALID"}
+    }
+    db_execute(db,"UPDATE messages SET wire_hash=?,wire_path=?,wire_size=? WHERE id=? AND tenant_id=?",[serialized["sha256"],wire_path,wire_info["size"],message_id,row["tenant_id"]])
     return {
-        "ok":true,"wire":serialized["wire"],"wire_hash":serialized["sha256"],
+        "ok":true,"wire_path":wire_path,"wire_offset":0,"wire_size":wire_info["size"],"wire_hash":serialized["sha256"],
         "envelope_from":row["sender"],"envelope_to":row["recipient"],
-        "requires_8bitmime":serialized["requires_8bitmime"],
+        "requires_8bitmime":serialized["requires_8bitmime"],"persisted":true,
         "dkim":{"selector":active_key["selector"],"fingerprint":active_key["fingerprint"],"body_hash":signed["body_hash"]}
+    }
+}
+
+func delivery_message_artifact(prepared) {
+    return {
+        "wire_path":prepared["wire_path"],"wire_offset":prepared["wire_offset"],"wire_size":prepared["wire_size"],
+        "envelope_from":prepared["envelope_from"],"envelope_to":prepared["envelope_to"],
+        "requires_8bitmime":prepared["requires_8bitmime"]
     }
 }
 
@@ -783,6 +1020,24 @@ func cmd_queue(db, argv) {
         db_commit(db)
         emit(true,"queue.recover",{"recovered":len(expired),"code":"EMAIL_QUEUE_RECOVERY_COMPLETE"}); return
     }
+    if selected_action == "cancel" {
+        let message_id := arg_value(argv,"--message-id","")
+        let reason := trim(arg_value(argv,"--reason",""))
+        if message_id == "" || reason == "" || len(reason) > 500 || smtp_header_safe(reason) == false { emit(false,"queue.cancel",{"code":"EMAIL_QUEUE_CANCEL_INPUT_INVALID"}); return }
+        let rows := db_query(db,"SELECT q.state,m.tenant_id,m.state AS message_state FROM queue q JOIN messages m ON m.id=q.message_id WHERE q.message_id=?",[message_id])
+        if len(rows) != 1 { emit(false,"queue.cancel",{"code":"EMAIL_MESSAGE_UNKNOWN"}); return }
+        if rows[0]["state"] == "CANCELLED" { emit(true,"queue.cancel",{"message_id":message_id,"state":"CANCELLED","idempotent_replay":true,"mutation_applied":false}); return }
+        if rows[0]["state"] != "QUEUED" && rows[0]["state"] != "DEFERRED" { emit(false,"queue.cancel",{"code":"EMAIL_QUEUE_CANCEL_STATE_DENIED","state":rows[0]["state"]}); return }
+        let plan := {"schema":"dev.kujolang.email.queue-cancel-plan.v1","message_id":message_id,"from_state":rows[0]["state"],"to_state":"CANCELLED","reason":reason}
+        if has_arg(argv,"--apply") == false { emit(true,"queue.cancel.plan",{"plan":plan,"mutation_required":true}); return }
+        let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+        db_begin(db)
+        db_execute(db,"UPDATE queue SET state='CANCELLED',lease_owner=NULL,lease_until=NULL,next_attempt_at=0,last_reason_code='EMAIL_QUEUE_CANCELLED' WHERE message_id=? AND state IN ('QUEUED','DEFERRED')",[message_id])
+        db_execute(db,"UPDATE messages SET state='CANCELLED' WHERE id=?",[message_id])
+        let evidence := add_event(db,message_id,rows[0]["tenant_id"],"email.cancelled","EMAIL_QUEUE_CANCELLED",at)
+        db_commit(db)
+        emit(true,"queue.cancel",{"message_id":message_id,"state":"CANCELLED","reason":reason,"evidence_ref":evidence,"mutation_applied":true}); return
+    }
     if selected_action == "apply-result" {
         let message_id := arg_value(argv,"--message-id","")
         let worker := arg_value(argv,"--worker","")
@@ -823,7 +1078,7 @@ func cmd_queue(db, argv) {
         let live_mode := env_or("KUJO_EMAIL_ENABLE_LIVE_DELIVERY","0") == "1"
         if fixture_mode == false && live_mode == false { emit(false,"queue.deliver-direct",{"code":"EMAIL_LIVE_DELIVERY_DISABLED","network_attempted":false,"secret_material_included":false}); return }
         if fixture_mode && live_mode { emit(false,"queue.deliver-direct",{"code":"EMAIL_DELIVERY_MODE_CONFLICT","network_attempted":false,"secret_material_included":false}); return }
-        let rows := db_query(db,"SELECT q.*,m.tenant_id,m.kind,m.sender,m.recipient,m.subject,m.text_body,m.ip_pool_id,m.created_at FROM queue q JOIN messages m ON m.id=q.message_id WHERE q.message_id=?",[message_id])
+        let rows := db_query(db,"SELECT q.*,m.submission_id,m.tenant_id,m.kind,m.sender,m.recipient,m.subject,m.text_body,m.wire_hash,m.wire_path,m.wire_size,m.wire_dkim_selector,m.wire_dkim_fingerprint,m.wire_body_hash,m.wire_requires_8bitmime,m.ip_pool_id,m.created_at FROM queue q JOIN messages m ON m.id=q.message_id WHERE q.message_id=?",[message_id])
         if len(rows) == 0 { emit(false,"queue.deliver-direct",{"code":"EMAIL_MESSAGE_UNKNOWN","network_attempted":false,"secret_material_included":false}); return }
         let row := rows[0]
         if row["state"] != "SENDING" || row["lease_owner"] != worker || row["lease_until"] < now_epoch { emit(false,"queue.deliver-direct",{"code":"EMAIL_QUEUE_LEASE_NOT_OWNED","network_attempted":false,"secret_material_included":false}); return }
@@ -873,7 +1128,7 @@ func cmd_queue(db, argv) {
             mx_records = dns["records"]
             dns_observation = {"status":dns["status"],"dnssec_status":dns["dnssec_status"],"fixture":false}
         }
-        let prepared := signed_delivery_message(db,row,message_id,now_epoch)
+        let prepared := signed_delivery_message(db,row,message_id,now_epoch,has_arg(argv,"--apply"))
         if prepared["ok"] == false { emit(false,"queue.deliver-direct",prepared); return }
         mut ca_pem := ""
         if ca_pem_path != "" {
@@ -905,7 +1160,7 @@ func cmd_queue(db, argv) {
         db_execute(db,"INSERT INTO delivery_executions (id,message_id,queue_attempt,worker_id,route,plan_hash,state,started_at,evidence_ref) VALUES (?,?,?,?,?,?,?,?,?)",[execution_id,message_id,row["attempt"] + 1,worker,route_mode + ":" + destination,plan["plan_hash"],"STARTED",now_epoch,evidence])
         add_event(db,message_id,row["tenant_id"],"email.sending","EMAIL_DIRECT_EXECUTION_STARTED",env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
         db_commit(db)
-        let delivery_message := {"wire":prepared["wire"],"envelope_from":prepared["envelope_from"],"envelope_to":prepared["envelope_to"],"requires_8bitmime":prepared["requires_8bitmime"]}
+        let delivery_message := delivery_message_artifact(prepared)
         mut observations := []
         mut result := {"ok":false,"stage":"CONNECT","code":0,"enhanced_code":"","reason_code":"SMTP_CONNECT_FAILED"}
         mut fallback := {"action":"defer","code":"EMAIL_ROUTE_TEMPORARY_FAILURE","duplicate_risk":false}
@@ -967,7 +1222,7 @@ func cmd_queue(db, argv) {
         let live_mode := env_or("KUJO_EMAIL_ENABLE_LIVE_DELIVERY","0") == "1"
         if fixture_mode == false && live_mode == false { emit(false,"queue.deliver-relay",{"code":"EMAIL_LIVE_DELIVERY_DISABLED","network_attempted":false,"secret_material_included":false}); return }
         if fixture_mode && live_mode { emit(false,"queue.deliver-relay",{"code":"EMAIL_DELIVERY_MODE_CONFLICT","network_attempted":false,"secret_material_included":false}); return }
-        let rows := db_query(db,"SELECT q.*,m.tenant_id,m.kind,m.sender,m.recipient,m.subject,m.text_body,m.ip_pool_id,m.created_at FROM queue q JOIN messages m ON m.id=q.message_id WHERE q.message_id=?",[message_id])
+        let rows := db_query(db,"SELECT q.*,m.submission_id,m.tenant_id,m.kind,m.sender,m.recipient,m.subject,m.text_body,m.wire_hash,m.wire_path,m.wire_size,m.wire_dkim_selector,m.wire_dkim_fingerprint,m.wire_body_hash,m.wire_requires_8bitmime,m.ip_pool_id,m.created_at FROM queue q JOIN messages m ON m.id=q.message_id WHERE q.message_id=?",[message_id])
         if len(rows) == 0 { emit(false,"queue.deliver-relay",{"code":"EMAIL_MESSAGE_UNKNOWN","network_attempted":false,"secret_material_included":false}); return }
         let row := rows[0]
         if row["state"] != "SENDING" || row["lease_owner"] != worker || row["lease_until"] < now_epoch { emit(false,"queue.deliver-relay",{"code":"EMAIL_QUEUE_LEASE_NOT_OWNED","network_attempted":false,"secret_material_included":false}); return }
@@ -985,7 +1240,7 @@ func cmd_queue(db, argv) {
         }
         let credentials := relay_credentials_load(relay["credential_path"])
         if credentials["ok"] == false { emit(false,"queue.deliver-relay",{"code":credentials["code"],"network_attempted":false,"secret_material_included":false}); return }
-        let prepared := signed_delivery_message(db,row,message_id,now_epoch)
+        let prepared := signed_delivery_message(db,row,message_id,now_epoch,has_arg(argv,"--apply"))
         if prepared["ok"] == false { emit(false,"queue.deliver-relay",prepared); return }
         mut source_ip := ""
         if row["ip_pool_id"] != null {
@@ -1009,7 +1264,7 @@ func cmd_queue(db, argv) {
         db_execute(db,"INSERT INTO delivery_executions (id,message_id,queue_attempt,worker_id,route,plan_hash,state,started_at,evidence_ref) VALUES (?,?,?,?,?,?,?,?,?)",[execution_id,message_id,row["attempt"] + 1,worker,"relay:" + relay["id"],plan["plan_hash"],"STARTED",now_epoch,evidence])
         add_event(db,message_id,row["tenant_id"],"email.sending","EMAIL_RELAY_EXECUTION_STARTED",env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
         db_commit(db)
-        let result := smtp_client_deliver_relay(relay["host"],relay["port"],relay["server_name"],{"wire":prepared["wire"],"envelope_from":prepared["envelope_from"],"envelope_to":prepared["envelope_to"],"requires_8bitmime":prepared["requires_8bitmime"]},ca_pem,source_ip,credentials["username"],credentials["password"])
+        let result := smtp_client_deliver_relay(relay["host"],relay["port"],relay["server_name"],delivery_message_artifact(prepared),ca_pem,source_ip,credentials["username"],credentials["password"])
         mut decision := route_delivery_outcome(message_id,row["attempt"],result,now_epoch)
         if result["stage"] == "AUTH" || result["stage"] == "STARTTLS" || result["stage"] == "TLS_HANDSHAKE" {
             decision = {"ok":true,"state":"QUARANTINED","event_type":"email.quarantined","code":"EMAIL_RELAY_SECURITY_FAILED","attempt":row["attempt"] + 1,"next_attempt_at":0,"duplicate_risk":false,"observed_status":result["code"]}
@@ -1042,13 +1297,13 @@ func cmd_queue(db, argv) {
         if env_or("KUJO_EMAIL_ALLOW_FIXTURE_DELIVERY","0") != "1" || (host != "127.0.0.1" && host != "localhost" && host != "::1") || port < 1 || port > 65535 {
             emit(false,"queue.deliver-fixture",{"code":"EMAIL_FIXTURE_DELIVERY_DENIED"}); return
         }
-        let rows := db_query(db,"SELECT q.*,m.tenant_id,m.kind,m.sender,m.recipient,m.subject,m.text_body,m.ip_pool_id,m.created_at FROM queue q JOIN messages m ON m.id=q.message_id WHERE q.message_id=?",[message_id])
+        let rows := db_query(db,"SELECT q.*,m.submission_id,m.tenant_id,m.kind,m.sender,m.recipient,m.subject,m.text_body,m.wire_hash,m.wire_path,m.wire_size,m.wire_dkim_selector,m.wire_dkim_fingerprint,m.wire_body_hash,m.wire_requires_8bitmime,m.ip_pool_id,m.created_at FROM queue q JOIN messages m ON m.id=q.message_id WHERE q.message_id=?",[message_id])
         if len(rows) == 0 { emit(false,"queue.deliver-fixture",{"code":"EMAIL_MESSAGE_UNKNOWN"}); return }
         let row := rows[0]
         if row["state"] != "SENDING" || row["lease_owner"] != worker || row["lease_until"] < now_epoch {
             emit(false,"queue.deliver-fixture",{"code":"EMAIL_QUEUE_LEASE_NOT_OWNED"}); return
         }
-        let prepared := signed_delivery_message(db,row,message_id,now_epoch)
+        let prepared := signed_delivery_message(db,row,message_id,now_epoch,true)
         if prepared["ok"] == false { emit(false,"queue.deliver-fixture",prepared); return }
         mut ca_pem := ""
         if ca_pem_path != "" {
@@ -1056,12 +1311,7 @@ func cmd_queue(db, argv) {
             if type(ca_read) == "error" { emit(false,"queue.deliver-fixture",{"code":"EMAIL_FIXTURE_CA_UNREADABLE"}); return }
             ca_pem = ca_read
         }
-        let delivery_message := {
-            "wire":prepared["wire"],
-            "envelope_from":prepared["envelope_from"],
-            "envelope_to":prepared["envelope_to"],
-            "requires_8bitmime":prepared["requires_8bitmime"]
-        }
+        let delivery_message := delivery_message_artifact(prepared)
         mut source_ip := ""
         if row["ip_pool_id"] != null {
             let source_rows := db_query(db,"SELECT a.address FROM ip_pool_addresses a JOIN ip_pools p ON p.id=a.pool_id WHERE a.pool_id=? AND p.tenant_id=? AND a.state='ACTIVE' AND p.state='ACTIVE' ORDER BY a.address",[row["ip_pool_id"],row["tenant_id"]])
@@ -1648,7 +1898,7 @@ func cmd_key(db, argv) {
 func credential_scope_allowed(scope) {
     let allowed := [
         "email:send:transactional","email:send:marketing","email:message:read-own","email:domain:read",
-        "email:reputation:read","email:ip-pool:read","email:ip-pool:write","email:queue:read","email:suppression:check","email:suppression:remove",
+        "email:reputation:read","email:ip-pool:read","email:ip-pool:write","email:ip-pool:override","email:route:override","email:queue:read","email:suppression:check","email:suppression:remove",
         "email:dns:read","email:dns:write","email:key:rotate","email:doctor:read","email:feedback:ingest","email:tenant:admin"
     ]
     return contains(allowed,scope)
@@ -2293,24 +2543,23 @@ func cmd_server(db, argv) {
         if parsed["ok"] == false { return api_json_response(400,"api.messages.submit",false,{"code":parsed["code"]},request_id) }
         let payload := parsed["value"]
         if type(payload) != "dict" || has_key(payload,"kind") == false { return api_json_response(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_REQUIRED_FIELD"},request_id) }
-        if api_object_keys_allowed(payload,["kind","from","to","subject","text","consent_ref"]) == false { return api_json_response(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_FIELD_UNKNOWN"},request_id) }
-        if has_key(payload,"html") { return api_json_response(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_HTML_UNSUPPORTED"},request_id) }
+        if api_object_keys_allowed(payload,["kind","from","to","cc","bcc","reply_to","subject","text","html","headers","attachments","tags","metadata","consent_ref","scheduled_epoch","route","ip_pool"]) == false { return api_json_response(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_FIELD_UNKNOWN"},request_id) }
+        if type(payload["kind"]) != "string" { return api_json_response(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_REQUIRED_FIELD"},request_id) }
         mut required_scope := "email:send:transactional"
         if payload["kind"] == "marketing" || payload["kind"] == "subscription" { required_scope = "email:send:marketing" }
         let auth := api_authenticate(db,req,required_scope,to_int(now()))
         if auth["ok"] == false { return api_json_response(auth["status"],"api.messages.submit",false,auth,request_id) }
+        if has_key(payload,"route") && payload["route"] != "" {
+            let route_auth := api_authenticate(db,req,"email:route:override",to_int(now()))
+            if route_auth["ok"] == false { return api_json_response(route_auth["status"],"api.messages.submit",false,route_auth,request_id) }
+        }
+        if has_key(payload,"ip_pool") && payload["ip_pool"] != "" {
+            let pool_auth := api_authenticate(db,req,"email:ip-pool:override",to_int(now()))
+            if pool_auth["ok"] == false { return api_json_response(pool_auth["status"],"api.messages.submit",false,pool_auth,request_id) }
+        }
         let idem := api_request_header(req,"Idempotency-Key")
-        if has_key(payload,"tenant_id") || has_key(payload,"from") == false || has_key(payload,"to") == false || has_key(payload,"subject") == false || type(payload["from"]) != "string" || type(payload["kind"]) != "string" || type(payload["subject"]) != "string" || type(payload["to"]) != "array" || len(payload["to"]) != 1 || type(payload["to"][0]) != "string" {
-            return api_json_response(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_REQUIRED_FIELD","recipient_contract":"exactly_one_in_v1"},request_id)
-        }
-        mut text_body := ""
-        if has_key(payload,"text") {
-            if type(payload["text"]) != "string" { return api_json_response(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_TEXT_INVALID"},request_id) }
-            text_body = payload["text"]
-        }
-        mut consent := false
-        if has_key(payload,"consent_ref") && type(payload["consent_ref"]) == "string" && payload["consent_ref"] != "" { consent = true }
-        let result := submit_message(db,auth["tenant_id"],payload["from"],payload["to"][0],payload["kind"],payload["subject"],text_body,idem,consent,false,env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
+        let normalized := message_normalize(payload)
+        let result := submit_normalized_message(db,auth["tenant_id"],normalized,idem,env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
         return api_json_response(result["status"],"api.messages.submit",result["ok"],result["data"],request_id)
     })
     server = server.route("GET","/v1/messages/:message_id/trace",func(req) {

@@ -1,5 +1,19 @@
 # Requirement traceability
 
+The current R17–R26 evidence additionally includes complete bounded To/CC/BCC,
+Reply-To, text/HTML, custom-header, attachment, metadata, schedule and scoped
+route/pool submission. A canonical request digest rejects mismatched idempotency
+replays; one parent transaction creates per-recipient queue identities and
+private content blobs. `tests/message_test.kujo`, `tests/mime_outbound.sh`,
+`tests/api_integration.sh`, `tests/sdk_clients_test.sh` and
+`tests/smtp_interop.sh` prove VM/interpreter normalization, bounded deterministic
+multipart/Base64 output, BCC privacy, attachment fidelity, streamed DKIM
+verification through OpenSSL, exact immutable retry artifacts and all SDK shapes.
+Kujo commit `d62dd01` supplies the reusable fixed-memory private-spool range
+transform. Earlier table wording that calls outbound streaming or complete
+submission shapes deferred is superseded; streaming HTTP request intake remains
+incomplete.
+
 The full requirement text is in `MEGA_PROMPT.md`. This matrix records honest implementation disposition.
 
 | Requirements | Disposition | Implementation | Verification/evidence |

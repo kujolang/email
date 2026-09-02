@@ -4,7 +4,12 @@ set -euo pipefail
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 api_dir="$(mktemp -d)"
 server_pid=""
+smtp_fixture_pid=""
 cleanup() {
+  if [[ -n "${smtp_fixture_pid}" ]] && kill -0 "${smtp_fixture_pid}" 2>/dev/null; then
+    kill "${smtp_fixture_pid}" 2>/dev/null || true
+    wait "${smtp_fixture_pid}" 2>/dev/null || true
+  fi
   if [[ -n "${server_pid}" ]] && kill -0 "${server_pid}" 2>/dev/null; then
     kill "${server_pid}" 2>/dev/null || true
     wait "${server_pid}" 2>/dev/null || true
@@ -16,8 +21,19 @@ trap cleanup EXIT
 export KUJO_BIN="${KUJO_BIN:-/Users/robertdevore/.local/bin/kujo}"
 export KUJO_EMAIL_STATE_DIR="${api_dir}/state"
 export KUJO_EMAIL_NOW="2026-08-31T00:00:00Z"
+export KUJO_EMAIL_ALLOW_DNS_FIXTURE=1
+export KUJO_EMAIL_ALLOW_FIXTURE_DELIVERY=1
 
 "${repo_dir}/bin/kujo-email" init example.com >/dev/null
+"${repo_dir}/bin/kujo-email" ip-pool create --name api-transactional --ip 127.0.0.1 --domain example.com --kind transactional --criticality normal --priority 1 --apply >/dev/null
+"${repo_dir}/bin/kujo-email" ip-pool verify --pool api-transactional --apply >/dev/null
+dkim_out="$("${repo_dir}/bin/kujo-email" key rotate --domain example.com --selector api1)"
+dkim_record="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["dns"]["value"])' <<<"${dkim_out}")"
+"${repo_dir}/bin/kujo-email" key verify --domain example.com --selector api1 --fixture-record "${dkim_record}" >/dev/null
+"${repo_dir}/bin/kujo-email" key activate --domain example.com --selector api1 >/dev/null
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+  -addext subjectAltName=DNS:localhost -keyout "${api_dir}/smtp-key.pem" \
+  -out "${api_dir}/smtp-cert.pem" >/dev/null 2>&1
 
 port="$(python3 - <<'PY'
 import socket
@@ -33,7 +49,7 @@ export KUJO_EMAIL_ALLOW_INSECURE_UNSUBSCRIBE_FIXTURE=1
 
 primary_out="$("${repo_dir}/bin/kujo-email" credential create \
   --name api-primary \
-  --scopes email:send:transactional,email:send:marketing,email:message:read-own,email:suppression:check \
+  --scopes email:send:transactional,email:send:marketing,email:message:read-own,email:suppression:check,email:ip-pool:override \
   --secret-output-file "${api_dir}/primary.secret" --apply)"
 primary_id="$(sed -n 's/.*"credential_id": "\([^"]*\)".*/\1/p' <<<"${primary_out}")"
 primary_secret="$(<"${api_dir}/primary.secret")"
@@ -42,6 +58,11 @@ limited_out="$("${repo_dir}/bin/kujo-email" credential create \
   --name api-limited --scopes email:suppression:check \
   --secret-output-file "${api_dir}/limited.secret" --apply)"
 limited_secret="$(<"${api_dir}/limited.secret")"
+
+send_only_out="$("${repo_dir}/bin/kujo-email" credential create \
+  --name api-send-only --scopes email:send:transactional \
+  --secret-output-file "${api_dir}/send-only.secret" --apply)"
+send_only_secret="$(<"${api_dir}/send-only.secret")"
 
 admin_out="$("${repo_dir}/bin/kujo-email" credential create \
   --name api-suppression-admin --scopes email:suppression:remove \
@@ -86,11 +107,135 @@ replay_status="$(curl --silent --output "${api_dir}/replay.json" --write-out '%{
 test "${replay_status}" = "200"
 rg -q '"idempotent_replay":true|"idempotent_replay": true' "${api_dir}/replay.json"
 
+conflict_status="$(curl --silent --output "${api_dir}/idempotency-conflict.json" --write-out '%{http_code}' \
+  -H "Authorization: Bearer ${primary_secret}" -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: api-order-1' \
+  --data '{"kind":"transactional","from":"billing@example.com","to":["customer@example.net"],"subject":"Changed","text":"Different payload"}' \
+  "http://127.0.0.1:${port}/v1/messages")"
+test "${conflict_status}" = "409"
+rg -q 'EMAIL_IDEMPOTENCY_CONFLICT' "${api_dir}/idempotency-conflict.json"
+
 trace_status="$(curl --silent --output "${api_dir}/trace.json" --write-out '%{http_code}' \
   -H "Authorization: Bearer ${primary_secret}" \
   "http://127.0.0.1:${port}/v1/messages/${message_id}/trace")"
 test "${trace_status}" = "200"
 rg -q '"body_included":false|"body_included": false' "${api_dir}/trace.json"
+
+full_message_json='{"kind":"transactional","from":"billing@example.com","to":["to@example.net","duplicate@example.net"],"cc":["cc@example.org","duplicate@example.net"],"bcc":["bcc@example.edu"],"reply_to":"help@example.com","subject":"Complete shape","text":"Plain body","html":"<p>HTML body</p>","headers":[{"name":"X-Order-ID","value":"order-full"}],"attachments":[{"filename":"receipt.txt","content_type":"text/plain","content_base64":"cmVjZWlwdA=="}],"tags":{"purpose":"contract"},"metadata":{"order_id":"full-1"},"scheduled_epoch":1000,"ip_pool":"api-transactional"}'
+override_denied_status="$(curl --silent --output "${api_dir}/override-denied.json" --write-out '%{http_code}' \
+  -H "Authorization: Bearer ${send_only_secret}" -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: api-full-denied' --data "${full_message_json}" \
+  "http://127.0.0.1:${port}/v1/messages")"
+test "${override_denied_status}" = "403"
+rg -q 'EMAIL_AUTH_SCOPE_DENIED' "${api_dir}/override-denied.json"
+
+full_status="$(curl --silent --output "${api_dir}/full.json" --write-out '%{http_code}' \
+  -H "Authorization: Bearer ${primary_secret}" -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: api-full-1' --data "${full_message_json}" \
+  "http://127.0.0.1:${port}/v1/messages")"
+if [[ "${full_status}" != "202" ]]; then
+  sed -n '1,160p' "${api_dir}/full.json"
+  sed -n '1,240p' "${api_dir}/server.log"
+  exit 1
+fi
+full_id="$(python3 -c 'import json,sys; data=json.load(sys.stdin)["data"]["result"]; assert data["recipient_count"] == 4; print(data["message_id"])' <"${api_dir}/full.json")"
+test "$(sqlite3 "${api_dir}/state/email.db" "SELECT COUNT(*) FROM messages WHERE submission_id='${full_id}';")" = "4"
+test "$(sqlite3 "${api_dir}/state/email.db" "SELECT COUNT(*) FROM queue q JOIN messages m ON m.id=q.message_id WHERE m.submission_id='${full_id}' AND q.state='QUEUED' AND q.next_attempt_at=1000;")" = "4"
+
+"${repo_dir}/bin/kujo-email" queue cancel --message-id "${message_id}" --reason fixture-focus --apply >/dev/null
+while IFS= read -r visible_id; do
+  "${repo_dir}/bin/kujo-email" queue cancel --message-id "${visible_id}" --reason fixture-focus --apply >/dev/null
+done < <(sqlite3 "${api_dir}/state/email.db" "SELECT id FROM messages WHERE submission_id='${full_id}' AND recipient_type!='bcc' ORDER BY id;")
+bcc_id="$(sqlite3 "${api_dir}/state/email.db" "SELECT id FROM messages WHERE submission_id='${full_id}' AND recipient_type='bcc';")"
+python3 "${repo_dir}/tests/smtp_fixture.py" \
+  --port-file "${api_dir}/smtp-port" --cert "${api_dir}/smtp-cert.pem" \
+  --key "${api_dir}/smtp-key.pem" --transcript "${api_dir}/smtp-transcript.json" &
+smtp_fixture_pid="$!"
+for _ in $(seq 1 100); do
+  [[ -s "${api_dir}/smtp-port" ]] && break
+  sleep 0.05
+done
+test -s "${api_dir}/smtp-port"
+smtp_port="$(<"${api_dir}/smtp-port")"
+lease_out="$("${repo_dir}/bin/kujo-email" queue lease --worker api-full-delivery --now-epoch 1000 --lease-seconds 60)"
+rg -q "${bcc_id}" <<<"${lease_out}"
+delivery_out="$("${repo_dir}/bin/kujo-email" queue deliver-fixture \
+  --message-id "${bcc_id}" --worker api-full-delivery --now-epoch 1000 \
+  --host 127.0.0.1 --port "${smtp_port}" --server-name localhost \
+  --ca-pem-path "${api_dir}/smtp-cert.pem")"
+rg -q '"ok": true' <<<"${delivery_out}"
+wait "${smtp_fixture_pid}"
+smtp_fixture_pid=""
+python3 - "${api_dir}/smtp-transcript.json" <<'PY'
+import json, sys
+from email.utils import getaddresses
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+assert data["envelope_to"] == "bcc@example.edu"
+assert [address for _, address in getaddresses([data["to_header"]])] == ["to@example.net", "duplicate@example.net"], data
+assert [address for _, address in getaddresses([data["cc_header"]])] == ["cc@example.org"], data
+assert data["bcc_header_present"] is False
+assert data["attachment_hashes"] == ["6f32860910ca0fb2a20c7fda143666b09dbf8db5238195c90a586fb542ff0cad"]
+PY
+wire_path="$(sqlite3 "${api_dir}/state/email.db" "SELECT wire_path FROM messages WHERE id='${bcc_id}';")"
+private_key_path="$(sqlite3 "${api_dir}/state/email.db" "SELECT private_key_path FROM dkim_keys WHERE domain='example.com' AND selector='api1';")"
+openssl pkey -in "${private_key_path}" -pubout -out "${api_dir}/dkim-public.pem" >/dev/null 2>&1
+python3 - "${wire_path}" "${api_dir}/dkim-input.bin" "${api_dir}/dkim-signature.bin" <<'PY'
+import base64, hashlib, re, sys
+
+wire = open(sys.argv[1], "rb").read()
+headers_raw, transfer_body = wire.split(b"\r\n\r\n", 1)
+assert transfer_body.endswith(b".\r\n")
+body = transfer_body[:-3]
+body = b"\r\n".join(line[1:] if line.startswith(b"..") else line for line in body.split(b"\r\n"))
+lines = headers_raw.split(b"\r\n")
+headers = []
+for line in lines:
+    name, value = line.split(b":", 1)
+    headers.append((name.decode("ascii"), value.lstrip().decode("ascii")))
+dkim_value = next(value for name, value in headers if name.lower() == "dkim-signature")
+tags = dict(part.strip().split("=", 1) for part in dkim_value.split(";") if "=" in part)
+
+canonical_lines = [re.sub(br"[ \t]+$", b"", re.sub(br"[ \t]+", b" ", line)) for line in body.replace(b"\r\n", b"\n").split(b"\n")]
+while canonical_lines and canonical_lines[-1] == b"":
+    canonical_lines.pop()
+canonical_body = b"\r\n".join(canonical_lines) + (b"\r\n" if canonical_lines else b"")
+assert base64.b64encode(hashlib.sha256(canonical_body).digest()).decode() == tags["bh"]
+
+def relaxed(name, value, terminate=True):
+    value = re.sub(r"[ \t]+", " ", value.strip())
+    result = f"{name.lower()}:{value}".encode("ascii")
+    return result + (b"\r\n" if terminate else b"")
+
+selected = []
+used = set()
+for wanted in tags["h"].split(":"):
+    for index in range(len(headers) - 1, -1, -1):
+        if index not in used and headers[index][0].lower() == wanted.lower():
+            selected.append(relaxed(*headers[index]))
+            used.add(index)
+            break
+unsigned_dkim = re.sub(r"\bb=[^;]*", "b=", dkim_value)
+signing_input = b"".join(selected) + relaxed("DKIM-Signature", unsigned_dkim, terminate=False)
+open(sys.argv[2], "wb").write(signing_input)
+open(sys.argv[3], "wb").write(base64.b64decode(tags["b"], validate=True))
+PY
+openssl dgst -sha256 -verify "${api_dir}/dkim-public.pem" \
+  -signature "${api_dir}/dkim-signature.bin" "${api_dir}/dkim-input.bin" >/dev/null
+"${repo_dir}/bin/kujo-email" queue apply-result --message-id "${bcc_id}" \
+  --worker api-full-delivery --status-code 250 --enhanced-code 2.0.0 --now-epoch 1000 >/dev/null
+test "$(sqlite3 "${api_dir}/state/email.db" "SELECT state FROM messages WHERE id='${bcc_id}';")" = "DELIVERED"
+test "$(sqlite3 "${api_dir}/state/email.db" "SELECT COUNT(*) FROM message_blobs WHERE submission_id='${full_id}';")" = "3"
+test "$(sqlite3 "${api_dir}/state/email.db" "SELECT COUNT(*) FROM messages WHERE submission_id='${full_id}' AND recipient_type='bcc';")" = "1"
+while IFS= read -r blob_path; do
+  test "$(python3 -c 'import os,stat,sys; print(oct(stat.S_IMODE(os.stat(sys.argv[1]).st_mode))[2:])' "${blob_path}")" = "600"
+done < <(sqlite3 "${api_dir}/state/email.db" "SELECT path FROM message_blobs WHERE submission_id='${full_id}' ORDER BY kind,ordinal;")
+full_replay_status="$(curl --silent --output "${api_dir}/full-replay.json" --write-out '%{http_code}' \
+  -H "Authorization: Bearer ${primary_secret}" -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: api-full-1' --data "${full_message_json}" \
+  "http://127.0.0.1:${port}/v1/messages")"
+test "${full_replay_status}" = "200"
+rg -q '"idempotent_replay":true|"idempotent_replay": true' "${api_dir}/full-replay.json"
+test "$(sqlite3 "${api_dir}/state/email.db" "SELECT COUNT(*) FROM messages WHERE submission_id='${full_id}';")" = "4"
 
 denied_status="$(curl --silent --output "${api_dir}/scope-denied.json" --write-out '%{http_code}' \
   -H "Authorization: Bearer ${limited_secret}" -H 'Content-Type: application/json' \
@@ -198,4 +343,4 @@ revoked_status="$(curl --silent --output "${api_dir}/revoked.json" --write-out '
 test "${revoked_status}" = "401"
 rg -q 'EMAIL_AUTH_REVOKED' "${api_dir}/revoked.json"
 
-echo "api integration tests: 51 passed"
+echo "api integration tests: 69 passed"

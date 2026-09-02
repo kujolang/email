@@ -95,10 +95,10 @@ export func dkim_signing_input(headers, unsigned_value) {
     return data + substring(signature_header, 0, len(signature_header) - 2)
 }
 
-export func dkim_sign(headers, body, domain, selector, timestamp, private_key) {
+export func dkim_sign_body_hash(headers, body_hash, domain, selector, timestamp, private_key) {
     let signing_domain := canonical_domain(domain)
     let signing_selector := to_lower(trim(selector))
-    if dkim_domain_safe(signing_domain) == false || dkim_identifier_safe(signing_selector) == false || len(headers) == 0 || len(headers) > DKIM_MAX_HEADERS || type(private_key) != "string" {
+    if dkim_domain_safe(signing_domain) == false || dkim_identifier_safe(signing_selector) == false || len(headers) == 0 || len(headers) > DKIM_MAX_HEADERS || type(private_key) != "string" || type(body_hash) != "string" || len(body_hash) != 44 {
         return {"ok":false,"code":"DKIM_SIGN_INPUT_INVALID"}
     }
     mut from_count := 0
@@ -112,8 +112,6 @@ export func dkim_sign(headers, body, domain, selector, timestamp, private_key) {
         names = push(names, name)
     }
     if from_count != 1 { return {"ok":false,"code":"DKIM_FROM_HEADER_REQUIRED"} }
-    let canonical_body := dkim_relaxed_body(body)
-    let body_hash := dkim_sha256_base64(canonical_body)
     let unsigned_value := "v=1; a=rsa-sha256; c=relaxed/relaxed; d=" + signing_domain + "; s=" + signing_selector + "; t=" + to_string(timestamp) + "; h=" + join(names, ":") + "; bh=" + body_hash + "; b="
     let signing_data := dkim_signing_input(headers, unsigned_value)
     let signature := rsa_sign(signing_data, private_key)
@@ -132,6 +130,11 @@ export func dkim_sign(headers, body, domain, selector, timestamp, private_key) {
         "signature":signature,
         "header":"DKIM-Signature: " + unsigned_value + signature
     }
+}
+
+export func dkim_sign(headers, body, domain, selector, timestamp, private_key) {
+    let canonical_body := dkim_relaxed_body(body)
+    return dkim_sign_body_hash(headers,dkim_sha256_base64(canonical_body),domain,selector,timestamp,private_key)
 }
 
 export func dkim_public_key_value(public_key) {

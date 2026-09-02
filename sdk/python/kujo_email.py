@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 import json
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional
 from urllib import request, error
 
 
@@ -22,15 +22,44 @@ class Message:
     subject: str
     text: str = ""
     consent_ref: str = ""
+    html: str = ""
+    to: Optional[List[str]] = None
+    cc: Optional[List[str]] = None
+    bcc: Optional[List[str]] = None
+    reply_to: str = ""
+    headers: Optional[List[Dict[str, str]]] = None
+    attachments: Optional[List[Dict[str, str]]] = None
+    tags: Optional[Dict[str, str]] = None
+    metadata: Optional[Dict[str, str]] = None
+    scheduled_epoch: int = 0
+    route: str = ""
+    ip_pool: str = ""
 
     def payload(self) -> Dict[str, Any]:
         if self.kind not in {"transactional", "critical_transactional", "notification", "subscription", "marketing"}:
             raise KujoEmailError("EMAIL_SDK_KIND_INVALID")
-        if "@" not in self.sender or "@" not in self.recipient or not self.subject or "\r" in self.subject or "\n" in self.subject:
+        recipients = self.to if self.to is not None else [self.recipient]
+        if "@" not in self.sender or not recipients or any("@" not in address for address in recipients) or not self.subject or "\r" in self.subject or "\n" in self.subject:
             raise KujoEmailError("EMAIL_SDK_MESSAGE_INVALID")
         if self.kind in {"subscription", "marketing"} and not self.consent_ref:
             raise KujoEmailError("EMAIL_POLICY_CONSENT_REQUIRED")
-        value: Dict[str, Any] = {"kind": self.kind, "from": self.sender.lower().strip(), "to": [self.recipient.lower().strip()], "subject": self.subject, "text": self.text}
+        if not self.text and not self.html:
+            raise KujoEmailError("EMAIL_SDK_MESSAGE_INVALID")
+        value: Dict[str, Any] = {"kind": self.kind, "from": self.sender.lower().strip(), "to": [address.lower().strip() for address in recipients], "subject": self.subject}
+        if self.text:
+            value["text"] = self.text
+        if self.html:
+            value["html"] = self.html
+        for name in ("cc", "bcc"):
+            addresses = getattr(self, name)
+            if addresses:
+                value[name] = [address.lower().strip() for address in addresses]
+        for name in ("reply_to", "headers", "attachments", "tags", "metadata", "route", "ip_pool"):
+            field = getattr(self, name)
+            if field:
+                value[name] = field
+        if self.scheduled_epoch:
+            value["scheduled_epoch"] = self.scheduled_epoch
         if self.consent_ref:
             value["consent_ref"] = self.consent_ref
         return value

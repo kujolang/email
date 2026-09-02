@@ -1,0 +1,177 @@
+from src.core import stable_id
+from src.smtp import smtp_header_safe
+
+const MIME_OUTBOUND_MAX_BODY_BYTES := 26100000
+const MIME_OUTBOUND_MAX_BLOBS := 22
+
+func mime_outbound_error(code) {
+    return {"ok":false,"code":code,"schema":"dev.kujolang.email.mime-outbound.v1"}
+}
+
+func mime_outbound_blob_valid(blob) {
+    if type(blob) != "dict" || type(get(blob,"path",null)) != "string" || type(get(blob,"size",null)) != "int" || type(get(blob,"sha256",null)) != "string" || blob["size"] < 1 || blob["size"] > 20971520 {
+        return false
+    }
+    let metadata := io_file_metadata(blob["path"])
+    if type(metadata) != "dict" || metadata["is_file"] == false || path_is_symlink(blob["path"]) || metadata["size"] != blob["size"] || get(metadata,"mode",0) != 384 {
+        return false
+    }
+    return sha256_file_range(blob["path"],0,blob["size"]) == blob["sha256"]
+}
+
+func mime_outbound_parameter(value) {
+    if type(value) != "string" || value == "" || smtp_header_safe(value) == false { return "" }
+    return "UTF-8''" + encode_uri_component(value)
+}
+
+func mime_outbound_write(spool, value) {
+    return io_private_spool_write(spool,value)
+}
+
+func mime_outbound_copy_base64(spool, blob) {
+    return io_private_spool_write_file_range(spool,blob["path"],0,blob["size"],"base64-crlf")
+}
+
+export func mime_outbound_append_blob_suffix(state_dir, message_id, blob, suffix) {
+    if type(state_dir) != "string" || state_dir == "" || type(message_id) != "string" || message_id == "" || mime_outbound_blob_valid(blob) == false || type(suffix) != "string" || suffix == "" || contains(suffix,decode_base64_utf8("AA==")) {
+        return mime_outbound_error("EMAIL_MIME_SUFFIX_INPUT_INVALID")
+    }
+    let suffix_bytes := len(decode_base64(encode_base64(suffix)))
+    if blob["size"] + suffix_bytes > 8388608 { return mime_outbound_error("EMAIL_MIME_SUFFIX_LIMIT") }
+    let suffix_hash := sha256(suffix)
+    let suffix_dir := state_dir + "/outbound-body-sources"
+    if path_exists(suffix_dir) == false { create_dir(suffix_dir) }
+    try { io_set_permissions(suffix_dir,448) }
+    except error { return mime_outbound_error("EMAIL_MIME_SUFFIX_DIRECTORY_PERMISSION_FAILED") }
+    let suffix_path := suffix_dir + "/" + message_id + "-" + blob["sha256"] + "-" + suffix_hash + ".source"
+    if path_exists(suffix_path) == false {
+        mut spool := null
+        try { spool = io_private_spool_open(suffix_path,8388608,384) }
+        except error { return mime_outbound_error("EMAIL_MIME_SUFFIX_SPOOL_OPEN_FAILED") }
+        try {
+            io_private_spool_write_file_range(spool,blob["path"],0,blob["size"],"raw")
+            io_private_spool_write(spool,suffix)
+        }
+        except error {
+            try { io_private_spool_abort(spool) } except cleanup_error {}
+            return mime_outbound_error("EMAIL_MIME_SUFFIX_WRITE_FAILED")
+        }
+        mut receipt := null
+        try { receipt = io_private_spool_finish(spool) }
+        except error { return mime_outbound_error("EMAIL_MIME_SUFFIX_PUBLISH_FAILED") }
+        if receipt["published"] == false || receipt["verified"] == false { return mime_outbound_error("EMAIL_MIME_SUFFIX_PUBLISH_UNVERIFIED") }
+    }
+    let metadata := io_file_metadata(suffix_path)
+    if type(metadata) != "dict" || metadata["is_file"] == false || path_is_symlink(suffix_path) || get(metadata,"mode",0) != 384 || metadata["size"] != blob["size"] + suffix_bytes {
+        return mime_outbound_error("EMAIL_MIME_SUFFIX_ARTIFACT_INVALID")
+    }
+    mut derived := blob
+    derived["path"] := suffix_path
+    derived["size"] := metadata["size"]
+    derived["sha256"] := sha256_file_range(suffix_path,0,metadata["size"])
+    return {"ok":true,"code":"EMAIL_MIME_SUFFIX_READY","blob":derived}
+}
+
+func mime_outbound_text_part(spool, boundary, blob) {
+    mime_outbound_write(spool,"--" + boundary + "\r\n")
+    mime_outbound_write(spool,"Content-Type: " + blob["content_type"] + "\r\n")
+    mime_outbound_write(spool,"Content-Transfer-Encoding: base64\r\n\r\n")
+    mime_outbound_copy_base64(spool,blob)
+}
+
+func mime_outbound_attachment_part(spool, boundary, blob) {
+    let filename := mime_outbound_parameter(blob["filename"])
+    if filename == "" { return mime_outbound_error("EMAIL_MIME_ATTACHMENT_FILENAME_INVALID") }
+    mime_outbound_write(spool,"--" + boundary + "\r\n")
+    mime_outbound_write(spool,"Content-Type: " + blob["content_type"] + "; name*=" + filename + "\r\n")
+    mime_outbound_write(spool,"Content-Transfer-Encoding: base64\r\n")
+    mime_outbound_write(spool,"Content-Disposition: " + blob["disposition"] + "; filename*=" + filename + "\r\n")
+    if blob["content_id"] != "" { mime_outbound_write(spool,"Content-ID: <" + blob["content_id"] + ">\r\n") }
+    mime_outbound_write(spool,"\r\n")
+    mime_outbound_copy_base64(spool,blob)
+    return {"ok":true}
+}
+
+export func mime_outbound_build(state_dir, message_id, blobs) {
+    if type(state_dir) != "string" || state_dir == "" || type(message_id) != "string" || message_id == "" || type(blobs) != "array" || len(blobs) < 1 || len(blobs) > MIME_OUTBOUND_MAX_BLOBS {
+        return mime_outbound_error("EMAIL_MIME_OUTBOUND_INPUT_INVALID")
+    }
+    mut text_blobs := []
+    mut html_blobs := []
+    mut attachments := []
+    mut contract_blobs := []
+    for blob in blobs {
+        if mime_outbound_blob_valid(blob) == false { return mime_outbound_error("EMAIL_MIME_BLOB_INVALID") }
+        mut kind := get(blob,"kind","")
+        if kind == "text" { text_blobs = push(text_blobs,blob) }
+        else if kind == "html" { html_blobs = push(html_blobs,blob) }
+        else if kind == "attachment" { attachments = push(attachments,blob) }
+        else { return mime_outbound_error("EMAIL_MIME_BLOB_KIND_INVALID") }
+        contract_blobs = push(contract_blobs,{"kind":kind,"ordinal":get(blob,"ordinal",0),"sha256":blob["sha256"],"size":blob["size"],"filename":get(blob,"filename",""),"content_type":get(blob,"content_type",""),"disposition":get(blob,"disposition",""),"content_id":get(blob,"content_id","")})
+    }
+    if len(text_blobs) > 1 || len(html_blobs) > 1 || len(text_blobs) + len(html_blobs) < 1 { return mime_outbound_error("EMAIL_MIME_BODY_PARTS_INVALID") }
+    let contract_hash := sha256(to_json({"message_id":message_id,"blobs":contract_blobs}))
+    let alternative_boundary := "=_kujo_alt_" + stable_id("mime",contract_hash + ":alternative")
+    let mixed_boundary := "=_kujo_mix_" + stable_id("mime",contract_hash + ":mixed")
+    mut content_type := ""
+    mut transfer_encoding := ""
+    if len(attachments) > 0 { content_type = "multipart/mixed; boundary=\"" + mixed_boundary + "\"" }
+    else if len(text_blobs) == 1 && len(html_blobs) == 1 { content_type = "multipart/alternative; boundary=\"" + alternative_boundary + "\"" }
+    else {
+        transfer_encoding = "base64"
+        if len(text_blobs) == 1 { content_type = text_blobs[0]["content_type"] }
+        else { content_type = html_blobs[0]["content_type"] }
+    }
+
+    let body_dir := state_dir + "/outbound-bodies"
+    if path_exists(body_dir) == false { create_dir(body_dir) }
+    try { io_set_permissions(body_dir,448) }
+    except error { return mime_outbound_error("EMAIL_MIME_BODY_DIRECTORY_PERMISSION_FAILED") }
+    let body_path := body_dir + "/" + message_id + "-" + contract_hash + ".mime"
+    if path_exists(body_path) {
+        let existing := io_file_metadata(body_path)
+        if type(existing) != "dict" || existing["is_file"] == false || path_is_symlink(body_path) || get(existing,"mode",0) != 384 || existing["size"] < 1 || existing["size"] > MIME_OUTBOUND_MAX_BODY_BYTES {
+            return mime_outbound_error("EMAIL_MIME_BODY_ARTIFACT_INVALID")
+        }
+        return {"ok":true,"code":"EMAIL_MIME_BODY_REUSED","schema":"dev.kujolang.email.mime-outbound.v1","path":body_path,"size":existing["size"],"sha256":sha256_file_range(body_path,0,existing["size"]),"content_type":content_type,"content_transfer_encoding":transfer_encoding,"contract_hash":contract_hash,"requires_8bitmime":false}
+    }
+
+    mut spool := null
+    try { spool = io_private_spool_open(body_path,MIME_OUTBOUND_MAX_BODY_BYTES,384) }
+    except error { return mime_outbound_error("EMAIL_MIME_BODY_SPOOL_OPEN_FAILED") }
+    try {
+        if len(attachments) == 0 && len(text_blobs) + len(html_blobs) == 1 {
+            if len(text_blobs) == 1 { mime_outbound_copy_base64(spool,text_blobs[0]) }
+            else { mime_outbound_copy_base64(spool,html_blobs[0]) }
+        } else if len(attachments) == 0 {
+            mime_outbound_text_part(spool,alternative_boundary,text_blobs[0])
+            mime_outbound_text_part(spool,alternative_boundary,html_blobs[0])
+            mime_outbound_write(spool,"--" + alternative_boundary + "--\r\n")
+        } else {
+            if len(text_blobs) == 1 && len(html_blobs) == 1 {
+                mime_outbound_write(spool,"--" + mixed_boundary + "\r\n")
+                mime_outbound_write(spool,"Content-Type: multipart/alternative; boundary=\"" + alternative_boundary + "\"\r\n\r\n")
+                mime_outbound_text_part(spool,alternative_boundary,text_blobs[0])
+                mime_outbound_text_part(spool,alternative_boundary,html_blobs[0])
+                mime_outbound_write(spool,"--" + alternative_boundary + "--\r\n")
+            } else if len(text_blobs) == 1 { mime_outbound_text_part(spool,mixed_boundary,text_blobs[0]) }
+            else { mime_outbound_text_part(spool,mixed_boundary,html_blobs[0]) }
+            for attachment in attachments {
+                mut attached := mime_outbound_attachment_part(spool,mixed_boundary,attachment)
+                if attached["ok"] == false { io_private_spool_abort(spool); return attached }
+            }
+            mime_outbound_write(spool,"--" + mixed_boundary + "--\r\n")
+        }
+    }
+    except error {
+        try { io_private_spool_abort(spool) } except cleanup_error {}
+        return mime_outbound_error("EMAIL_MIME_BODY_STREAM_FAILED")
+    }
+    mut receipt := null
+    try { receipt = io_private_spool_finish(spool) }
+    except error { return mime_outbound_error("EMAIL_MIME_BODY_PUBLISH_FAILED") }
+    if receipt["published"] == false || receipt["verified"] == false || receipt["mode"] != 384 || receipt["bytes_written"] < 1 || receipt["bytes_written"] > MIME_OUTBOUND_MAX_BODY_BYTES {
+        return mime_outbound_error("EMAIL_MIME_BODY_PUBLISH_UNVERIFIED")
+    }
+    return {"ok":true,"code":"EMAIL_MIME_BODY_STREAMED","schema":"dev.kujolang.email.mime-outbound.v1","path":body_path,"size":receipt["bytes_written"],"sha256":receipt["sha256"],"content_type":content_type,"content_transfer_encoding":transfer_encoding,"contract_hash":contract_hash,"requires_8bitmime":false}
+}

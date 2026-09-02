@@ -26,6 +26,8 @@ check:
 	$(KUJO) check src/dkim.kujo
 	$(KUJO) check src/dkim_verify.kujo
 	$(KUJO) check src/dmarc.kujo
+	$(KUJO) check src/message.kujo
+	$(KUJO) check src/mime_outbound.kujo
 	$(KUJO) check src/main.kujo
 	$(KUJO) check sdk/kujo/email.kujo
 	$(KUJO) check tests/core_test.kujo
@@ -60,6 +62,8 @@ check:
 	$(KUJO) check tests/open_relay_sign_fixture.kujo
 	$(KUJO) check tests/open_relay_challenge_fixture.kujo
 	$(KUJO) check tests/open_relay_probe_result_test.kujo
+	$(KUJO) check tests/message_test.kujo
+	$(KUJO) check tests/mime_outbound_test.kujo
 	$(KUJO) check tools/open_relay_probe.kujo
 
 unit:
@@ -82,6 +86,7 @@ unit:
 	$(KUJO) run tests/routing_test.kujo
 	$(KUJO) run tests/relay_test.kujo
 	$(KUJO) run tests/dmarc_report_test.kujo
+	$(KUJO) run tests/message_test.kujo
 
 test: unit
 	KUJO_BIN=$(KUJO) bash tests/dkim_test.sh
@@ -115,6 +120,7 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/mime_transfer_decode.sh
 	KUJO_BIN=$(KUJO) bash tests/inbound_mime_policy.sh
 	KUJO_BIN=$(KUJO) bash tests/smtp_spool_recovery.sh
+	KUJO_BIN=$(KUJO) bash tests/mime_outbound.sh
 
 smoke:
 	KUJO_EMAIL_STATE_DIR=.email-test KUJO_EMAIL_NOW=2026-08-31T00:00:00Z $(KUJO) run src/main.kujo -- init example.com

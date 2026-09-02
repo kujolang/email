@@ -50,6 +50,8 @@
     {"name":"Core integration","check":"command_succeeds","params":{"command":"bash tests/integration.sh"},"timeout_seconds":600},
     {"name":"DKIM signing and independent verification","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/dkim_test.sh"},"timeout_seconds":120},
     {"name":"Authenticated API integration","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/api_integration.sh"},"timeout_seconds":180},
+    {"name":"Canonical complete message and idempotency contract","check":"command_succeeds","params":{"command":"$KUJO_BIN run --interpreter tests/message_test.kujo && $KUJO_BIN run tests/message_test.kujo"},"timeout_seconds":120},
+    {"name":"Bounded outbound MIME and SMTP artifact streaming","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/mime_outbound.sh"},"timeout_seconds":180},
     {"name":"Authenticated feedback API integration","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/feedback_api_integration.sh"},"timeout_seconds":180},
     {"name":"Open relay negative matrix","check":"command_succeeds","params":{"command":"$KUJO_BIN run tests/open_relay_test.kujo"},"timeout_seconds":120},
     {"name":"Signed external open-relay readiness","check":"command_succeeds","params":{"command":"$KUJO_BIN run tests/open_relay_receipt_test.kujo && KUJO_BIN=$KUJO_BIN bash tests/open_relay_integration.sh"},"timeout_seconds":180},

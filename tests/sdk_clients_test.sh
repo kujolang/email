@@ -49,4 +49,4 @@ wait "${server_pid}" 2>/dev/null || true
 server_pid=""
 if rg -q "${credential}" "${fixture_dir}/server.log"; then exit 1; fi
 
-echo "SDK client contract tests: 41 passed"
+echo "SDK client contract tests: 49 passed"

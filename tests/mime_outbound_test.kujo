@@ -1,0 +1,50 @@
+from src.mime_outbound import mime_outbound_build
+from src.smtp import smtp_stream_message_headers, smtp_stream_wire
+
+let root := env("KUJO_EMAIL_MIME_TEST_DIR")
+if path_exists(root) == false { create_dir(root) }
+io_set_permissions(root,448)
+let state := root + "/state"
+create_dir(state)
+io_set_permissions(state,448)
+
+let text_path := root + "/text.blob"
+let html_path := root + "/html.blob"
+let attachment_path := root + "/attachment.blob"
+io_write_private_file(text_path,"plain body",384)
+io_write_private_file(html_path,"<p>html body</p>",384)
+io_write_private_file(attachment_path,decode_base64("AAECA/8="),384)
+let blobs := [
+    {"kind":"text","ordinal":0,"path":text_path,"size":10,"sha256":sha256_file_range(text_path,0,10),"filename":"","content_type":"text/plain; charset=UTF-8","disposition":"","content_id":""},
+    {"kind":"html","ordinal":0,"path":html_path,"size":16,"sha256":sha256_file_range(html_path,0,16),"filename":"","content_type":"text/html; charset=UTF-8","disposition":"","content_id":""},
+    {"kind":"attachment","ordinal":0,"path":attachment_path,"size":5,"sha256":sha256_file_range(attachment_path,0,5),"filename":"résumé 2026.bin","content_type":"application/octet-stream","disposition":"attachment","content_id":""}
+]
+let body := mime_outbound_build(state,"em_msg_mime_fixture",blobs)
+assert(body["ok"] && starts_with(body["content_type"],"multipart/mixed; boundary="),"multipart body streamed")
+assert(body["content_transfer_encoding"] == "" && body["requires_8bitmime"] == false,"multipart transfer contract")
+let body_wire := read_file(body["path"])
+assert(contains(body_wire,"multipart/alternative") && contains(body_wire,"Content-Transfer-Encoding: base64"),"alternative and base64 parts emitted")
+assert(contains(body_wire,"filename*=UTF-8''r%C3%A9sum%C3%A9%202026.bin"),"UTF-8 filename encoded safely")
+assert(contains(body_wire,"AAECA/8="),"binary attachment encoded")
+assert(index_of(body_wire,"plain body") < 0 && index_of(body_wire,"<p>html body</p>") < 0,"raw bodies absent from MIME artifact")
+let replay := mime_outbound_build(state,"em_msg_mime_fixture",blobs)
+assert(replay["code"] == "EMAIL_MIME_BODY_REUSED" && replay["sha256"] == body["sha256"],"MIME body replay deterministic")
+
+let header_result := smtp_stream_message_headers({
+    "from":"sender@example.com","to_headers":["to@example.net"],"cc_headers":["cc@example.org"],
+    "reply_to":"help@example.com","subject":"Résumé","date":"Thu, 01 Jan 1970 00:00:00 +0000",
+    "id_seed":"mime-fixture","content_type":body["content_type"],"content_transfer_encoding":"",
+    "extra_headers":[{"name":"X-Order-ID","value":"fixture-1"}]
+})
+assert(header_result["ok"],"stream headers valid")
+assert(starts_with(header_result["headers"][5]["value"],"=?UTF-8?B?"),"non-ASCII subject encoded")
+let wire_path := state + "/wire.smtp"
+let wire := smtp_stream_wire(header_result["headers"],"DKIM-Signature: v=1; b=fixture",body["path"],body["size"],wire_path)
+assert(wire["ok"] && wire["wire_size"] == io_file_metadata(wire_path)["size"],"wire streamed to exact private artifact")
+let complete_wire := read_file(wire_path)
+assert(contains(complete_wire,"To: <to@example.net>\r\nCc: <cc@example.org>\r\nReply-To: <help@example.com>"),"visible recipients emitted")
+assert(index_of(complete_wire,"Bcc:") < 0,"BCC never emitted")
+assert(ends_with(complete_wire,"\r\n.\r\n"),"SMTP DATA terminator emitted")
+assert(io_file_metadata(wire_path)["mode"] == 384,"wire remains private")
+
+print("outbound MIME streaming tests: 15 passed")

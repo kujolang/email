@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_check, dmarc_report_vm_interpreter, rfc_reporting_integration, spec_validate, preserved_evidence, packwrite_validate, diff_check
+- passed: kujo_check, complete_message_vm_interpreter, outbound_mime_vm_interpreter, api_sdk_queue_integration, smtp_interoperability, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement exact bounded RFC 9990 aggregate reporting and RFC 9991 failure-report normalization, persistence and machine contracts on Kujo's reusable bounded namespace-aware XML primitive.
+- Loop engineering: Complete and evidence canonical multi-recipient HTTP/SDK submission, payload-bound idempotency, private content blobs, deterministic streaming MIME/DKIM/SMTP artifacts, BCC privacy and queue cancellation.
 
 ## Remaining
 

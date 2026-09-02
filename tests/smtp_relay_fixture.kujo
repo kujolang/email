@@ -9,13 +9,18 @@ let serialized := smtp_serialize_message({
     "id_seed":"relay-fixture"
 })
 assert(serialized["ok"],"relay fixture serialized")
+let wire_path := env_or("KUJO_EMAIL_RELAY_FIXTURE_WIRE_PATH","")
+assert(wire_path != "","relay fixture wire path configured")
+io_write_private_file(wire_path,serialized["wire"],384)
+let wire_info := io_file_metadata(wire_path)
+assert(wire_info["is_file"] && wire_info["size"] == serialized["size"],"relay fixture wire artifact ready")
 let ca_pem := read_file(env_or("KUJO_EMAIL_RELAY_FIXTURE_CA",""))
 assert(type(ca_pem) == "string","relay fixture CA readable")
 let result := smtp_client_deliver_relay(
     "127.0.0.1",
     parse_int(env_or("KUJO_EMAIL_RELAY_FIXTURE_PORT","0")),
     "localhost",
-    {"wire":serialized["wire"],"envelope_from":"billing@example.com","envelope_to":"customer@example.net"},
+    {"wire_path":wire_path,"wire_offset":0,"wire_size":wire_info["size"],"envelope_from":"billing@example.com","envelope_to":"customer@example.net"},
     ca_pem,
     "127.0.0.1",
     env_or("KUJO_EMAIL_RELAY_FIXTURE_USERNAME",""),
@@ -24,4 +29,4 @@ let result := smtp_client_deliver_relay(
 assert(result["ok"] && result["authenticated"],"relay fixture authenticated")
 assert(result["tls"] && result["source_ip"] == "127.0.0.1","relay fixture TLS and source binding")
 assert(result["code"] == 250 && result["stage"] == "REMOTE_ACCEPTED","relay fixture remote accepted")
-print("smtp relay fixture: 6 passed")
+print("smtp relay fixture: 9 passed")

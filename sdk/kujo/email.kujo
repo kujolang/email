@@ -1,4 +1,43 @@
 from src.core import canonical_address, message_policy
+from src.message import message_normalize
+
+export func email_message_full(input) {
+    let normalized := message_normalize(input)
+    if normalized["ok"] == false { return {"ok":false,"code":normalized["code"]} }
+    let message := normalized["message"]
+    mut to_recipients := []
+    mut cc_recipients := []
+    mut bcc_recipients := []
+    for recipient in message["recipients"] {
+        if recipient["type"] == "to" { to_recipients = push(to_recipients,recipient["address"]) }
+        else if recipient["type"] == "cc" { cc_recipients = push(cc_recipients,recipient["address"]) }
+        else { bcc_recipients = push(bcc_recipients,recipient["address"]) }
+    }
+    mut value := {"kind":message["kind"],"from":message["from"],"to":to_recipients,"subject":message["subject"]}
+    if len(cc_recipients) > 0 { value["cc"] := cc_recipients }
+    if len(bcc_recipients) > 0 { value["bcc"] := bcc_recipients }
+    if message["reply_to"] != "" { value["reply_to"] := message["reply_to"] }
+    if message["text"] != "" { value["text"] := message["text"] }
+    if message["html"] != "" { value["html"] := message["html"] }
+    if len(message["headers"]) > 0 { value["headers"] := message["headers"] }
+    if len(message["attachments"]) > 0 {
+        mut api_attachments := []
+        for attachment in message["attachments"] {
+            mut api_attachment := {"filename":attachment["filename"],"content_type":attachment["content_type"],"content_base64":attachment["content_base64"]}
+            if attachment["disposition"] != "attachment" { api_attachment["disposition"] := attachment["disposition"] }
+            if attachment["content_id"] != "" { api_attachment["content_id"] := attachment["content_id"] }
+            api_attachments = push(api_attachments,api_attachment)
+        }
+        value["attachments"] := api_attachments
+    }
+    if len(keys(message["tags"])) > 0 { value["tags"] := message["tags"] }
+    if len(keys(message["metadata"])) > 0 { value["metadata"] := message["metadata"] }
+    if message["consent_ref"] != "" { value["consent_ref"] := message["consent_ref"] }
+    if message["scheduled_epoch"] > 0 { value["scheduled_epoch"] := message["scheduled_epoch"] }
+    if message["route"] != "" { value["route"] := message["route"] }
+    if message["ip_pool"] != "" { value["ip_pool"] := message["ip_pool"] }
+    return {"ok":true,"code":"EMAIL_SDK_MESSAGE_VALID","schema":"dev.kujolang.email.message.v1","value":value}
+}
 
 export func email_message(sender, recipient, kind, subject, text, consent_ref) {
     let from_address := canonical_address(sender)
@@ -15,7 +54,7 @@ export func email_message(sender, recipient, kind, subject, text, consent_ref) {
     if policy["allowed"] == false { return {"ok":false,"code":policy["code"]} }
     mut value := {"kind":policy["kind"],"from":from_address,"to":[to_address],"subject":subject,"text":text}
     if consent_ref != "" { value["consent_ref"] := consent_ref }
-    return {"ok":true,"code":"EMAIL_SDK_MESSAGE_VALID","value":value}
+    return email_message_full(value)
 }
 
 export func email_client(base_url, credential) {

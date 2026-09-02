@@ -12,6 +12,19 @@ export KUJO_EMAIL_ALLOW_DNS_FIXTURE=1
 init_out="$("${repo_dir}/bin/kujo-email" init example.com)"
 rg -q '"readiness": "DNS_PENDING"' <<<"${init_out}"
 
+orphan_before=0
+if [[ -d "${state_dir}/message-blobs" ]]; then
+  orphan_before="$(find "${state_dir}/message-blobs" -type f | wc -l | tr -d ' ')"
+fi
+failed_bulk="$("${repo_dir}/bin/kujo-email" send --from news@example.com --to consented@example.net --kind marketing --subject News --text 'News body' --consent --idempotency-key failed-bulk-1)"
+rg -q 'EMAIL_UNSUBSCRIBE_SECRET_REQUIRED' <<<"${failed_bulk}"
+orphan_after=0
+if [[ -d "${state_dir}/message-blobs" ]]; then
+  orphan_after="$(find "${state_dir}/message-blobs" -type f | wc -l | tr -d ' ')"
+fi
+test "${orphan_after}" = "${orphan_before}"
+test "$(sqlite3 "${state_dir}/email.db" "SELECT COUNT(*) FROM message_submissions WHERE idempotency_key='failed-bulk-1';")" = "0"
+
 reputation_plan="$("${repo_dir}/bin/kujo-email" reputation evaluate --domain example.com --attempted 1000 --accepted 990 --deferred 5 --hard-bounces 5 --complaints 0 --auth-failures 0 --prior-baseline-attempted 900 --healthy-windows 3 --signal-freshness 2026-08-31T00:00:00Z)"
 rg -q 'reputation.evaluate.plan' <<<"${reputation_plan}"
 rg -q 'REPUTATION_WARMUP_REQUIRED' <<<"${reputation_plan}"
@@ -120,13 +133,32 @@ doctor_out="$("${repo_dir}/bin/kujo-email" doctor --domain example.com --deep)"
 rg -q '"state": "SECURITY_FAILED"' <<<"${doctor_out}"
 rg -q '"production_send_enabled": false' <<<"${doctor_out}"
 
-send_out="$("${repo_dir}/bin/kujo-email" send --from billing@example.com --to customer@gmail.com --kind transactional --subject Receipt --idempotency-key order-123)"
+send_out="$("${repo_dir}/bin/kujo-email" send --from billing@example.com --to customer@gmail.com --kind transactional --subject Receipt --text 'Receipt body' --idempotency-key order-123)"
 message_id="$(sed -n 's/.*"message_id": "\([^"]*\)".*/\1/p' <<<"${send_out}")"
 test -n "${message_id}"
 rg -q "${pool_id}" <<<"${send_out}"
+test "$(sqlite3 "${state_dir}/email.db" "SELECT length(request_hash) FROM message_submissions WHERE id='${message_id}';")" = "64"
+test "$(sqlite3 "${state_dir}/email.db" "SELECT name FROM schema_migrations WHERE version=28;")" = "submission-idempotency-payload-binding"
 
-replay_out="$("${repo_dir}/bin/kujo-email" send --from billing@example.com --to customer@gmail.com --kind transactional --subject Receipt --idempotency-key order-123)"
+replay_out="$("${repo_dir}/bin/kujo-email" send --from billing@example.com --to customer@gmail.com --kind transactional --subject Receipt --text 'Receipt body' --idempotency-key order-123)"
 rg -q '"idempotent_replay": true' <<<"${replay_out}"
+conflict_out="$("${repo_dir}/bin/kujo-email" send --from billing@example.com --to customer@gmail.com --kind transactional --subject Changed --text 'Different payload' --idempotency-key order-123)"
+rg -q 'EMAIL_IDEMPOTENCY_CONFLICT' <<<"${conflict_out}"
+rg -q '"idempotent_replay": false' <<<"${conflict_out}"
+
+cancel_send="$("${repo_dir}/bin/kujo-email" send --from billing@example.com --to cancel@example.net --kind transactional --subject Cancel --text 'Cancel body' --idempotency-key cancel-1)"
+cancel_message_id="$(sed -n 's/.*"message_id": "\([^"]*\)".*/\1/p' <<<"${cancel_send}")"
+test -n "${cancel_message_id}"
+cancel_plan="$("${repo_dir}/bin/kujo-email" queue cancel --message-id "${cancel_message_id}" --reason requested)"
+rg -q 'dev.kujolang.email.queue-cancel-plan.v1' <<<"${cancel_plan}"
+rg -q '"mutation_required": true' <<<"${cancel_plan}"
+test "$(sqlite3 "${state_dir}/email.db" "SELECT state FROM queue WHERE message_id='${cancel_message_id}';")" = "QUEUED"
+cancel_apply="$("${repo_dir}/bin/kujo-email" queue cancel --message-id "${cancel_message_id}" --reason requested --apply)"
+rg -q '"state": "CANCELLED"' <<<"${cancel_apply}"
+rg -q '"mutation_applied": true' <<<"${cancel_apply}"
+test "$(sqlite3 "${state_dir}/email.db" "SELECT q.state || ':' || m.state FROM queue q JOIN messages m ON m.id=q.message_id WHERE q.message_id='${cancel_message_id}';")" = "CANCELLED:CANCELLED"
+cancel_replay="$("${repo_dir}/bin/kujo-email" queue cancel --message-id "${cancel_message_id}" --reason requested --apply)"
+rg -q '"idempotent_replay": true' <<<"${cancel_replay}"
 
 lease_out="$("${repo_dir}/bin/kujo-email" queue lease --worker worker-a --now-epoch 100 --lease-seconds 60)"
 rg -q '"leased": true' <<<"${lease_out}"
@@ -144,8 +176,10 @@ retry_lease="$("${repo_dir}/bin/kujo-email" queue lease --worker worker-a --now-
 rg -q '"leased": true' <<<"${retry_lease}"
 delivered_out="$("${repo_dir}/bin/kujo-email" queue apply-result --message-id "${message_id}" --worker worker-a --status-code 250 --enhanced-code 2.0.0 --now-epoch "${next_attempt_at}")"
 rg -q '"state": "DELIVERED"' <<<"${delivered_out}"
+cancel_delivered="$("${repo_dir}/bin/kujo-email" queue cancel --message-id "${message_id}" --reason too-late --apply)"
+rg -q 'EMAIL_QUEUE_CANCEL_STATE_DENIED' <<<"${cancel_delivered}"
 
-crash_send="$("${repo_dir}/bin/kujo-email" send --from billing@example.com --to recovery@example.net --kind transactional --subject Recovery --idempotency-key crash-1)"
+crash_send="$("${repo_dir}/bin/kujo-email" send --from billing@example.com --to recovery@example.net --kind transactional --subject Recovery --text 'Recovery body' --idempotency-key crash-1)"
 crash_message_id="$(sed -n 's/.*"message_id": "\([^"]*\)".*/\1/p' <<<"${crash_send}")"
 test -n "${crash_message_id}"
 "${repo_dir}/bin/kujo-email" queue lease --worker worker-crash --now-epoch 200 --lease-seconds 60 >/dev/null
@@ -165,7 +199,7 @@ rg -q '"inserted": 1' <<<"${dsn_ingest}"
 rg -q 'EMAIL_BOUNCE_HARD_ADDRESS' <<<"${dsn_ingest}"
 dsn_replay="$("${repo_dir}/bin/kujo-email" feedback ingest-dsn --file "${state_dir}/hard.dsn")"
 rg -q '"idempotent_replay": true' <<<"${dsn_replay}"
-suppressed_out="$("${repo_dir}/bin/kujo-email" send --from billing@example.com --to customer@gmail.com --kind transactional --subject Again --idempotency-key order-124)"
+suppressed_out="$("${repo_dir}/bin/kujo-email" send --from billing@example.com --to customer@gmail.com --kind transactional --subject Again --text 'Suppressed body' --idempotency-key order-124)"
 rg -q 'EMAIL_SUPPRESSED_HARD_BOUNCE' <<<"${suppressed_out}"
 
 trace_out="$("${repo_dir}/bin/kujo-email" trace "${message_id}")"
@@ -173,7 +207,7 @@ rg -q 'email.bounced' <<<"${trace_out}"
 rg -q 'email.route_changed' <<<"${trace_out}"
 rg -q '"body_included": false' <<<"${trace_out}"
 
-marketing_out="$("${repo_dir}/bin/kujo-email" send --from news@example.com --to other@example.net --kind marketing --subject News --idempotency-key campaign-1)"
+marketing_out="$("${repo_dir}/bin/kujo-email" send --from news@example.com --to other@example.net --kind marketing --subject News --text 'News body' --idempotency-key campaign-1)"
 rg -q 'EMAIL_POLICY_CONSENT_REQUIRED' <<<"${marketing_out}"
 
 python3 "${repo_dir}/tests/feedback_fixture.py" "${repo_dir}/tests/arf_complaint.fixture" "${state_dir}/complaint.arf" "${crash_message_id}" recovery@example.net
@@ -185,14 +219,14 @@ rg -q '"inserted": 1' <<<"${arf_ingest}"
 rg -q '"recipient_address_included": false' <<<"${arf_ingest}"
 arf_replay="$("${repo_dir}/bin/kujo-email" feedback ingest-arf --file "${state_dir}/complaint.arf")"
 rg -q '"idempotent_replay": true' <<<"${arf_replay}"
-complaint_suppressed="$("${repo_dir}/bin/kujo-email" send --from billing@example.com --to recovery@example.net --kind transactional --subject Again --idempotency-key complaint-2)"
+complaint_suppressed="$("${repo_dir}/bin/kujo-email" send --from billing@example.com --to recovery@example.net --kind transactional --subject Again --text 'Suppressed body' --idempotency-key complaint-2)"
 rg -q 'EMAIL_SUPPRESSED_COMPLAINT' <<<"${complaint_suppressed}"
 feedback_list="$("${repo_dir}/bin/kujo-email" feedback list)"
 rg -q '"raw_included": false' <<<"${feedback_list}"
 rg -q '"feedback_type": "abuse"' <<<"${feedback_list}"
 if rg -q 'recovery@example.net' <<<"${feedback_list}"; then exit 1; fi
 
-guard_send="$("${repo_dir}/bin/kujo-email" send --from billing@example.com --to guard@example.net --kind transactional --subject Guard --idempotency-key guard-1)"
+guard_send="$("${repo_dir}/bin/kujo-email" send --from billing@example.com --to guard@example.net --kind transactional --subject Guard --text 'Guard body' --idempotency-key guard-1)"
 guard_message_id="$(sed -n 's/.*"message_id": "\([^"]*\)".*/\1/p' <<<"${guard_send}")"
 test -n "${guard_message_id}"
 
@@ -200,4 +234,4 @@ test -n "${guard_message_id}"
 guard_denied="$("${repo_dir}/bin/kujo-email" queue lease --worker worker-guard --now-epoch 10000 --lease-seconds 60)"
 rg -q 'DELIVERY_REPUTATION_QUARANTINED' <<<"${guard_denied}"
 
-echo "integration tests: 91 passed"
+echo "integration tests: 108 passed"

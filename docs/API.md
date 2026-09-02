@@ -20,13 +20,36 @@ valid credential without the required scope returns `403`.
 | Method and path | Scope | Contract |
 |---|---|---|
 | `GET /health` | none | Local process health only; not production readiness. |
-| `POST /v1/messages` | `email:send:transactional` or `email:send:marketing` | Idempotent, suppression-first bounded submission. Requires `Idempotency-Key`. |
+| `POST /v1/messages` | `email:send:transactional` or `email:send:marketing`; optional overrides require their own scopes | Idempotent, suppression-first bounded multi-recipient submission. Requires `Idempotency-Key`. |
 | `GET /v1/messages/{message_id}/trace` | `email:message:read-own` | Tenant-bound body-free lifecycle trace. |
 | `POST /v1/suppressions/check` | `email:suppression:check` | Deterministic suppression decision. |
 | `POST /v1/suppressions/remove` | `email:suppression:remove` | Privileged removal with mandatory audit reason. |
 | `POST /v1/feedback/{report_type}` | `email:feedback:ingest` | Bounded DSN, complaint ARF, RFC 9991 failure, TLS-RPT or RFC 9990 aggregate normalization and persistence. |
 | `POST /v1/unsubscribe/{token}` | capability token | Exact RFC 8058 one-click POST; idempotent suppression. |
 | `GET /.well-known/mta-sts.txt` | none | Host-bound deterministic MTA-STS policy when configured. |
+
+## Message submission
+
+`POST /v1/messages` accepts the complete `schemas/message-submit.schema.json`
+contract: To/CC/BCC, Reply-To, text and/or HTML, bounded permitted headers,
+attachments, tags, metadata, scheduling, and explicitly authorized route/IP-pool
+overrides. Recipients are normalized and deduplicated with To, then CC, then BCC
+precedence. One immutable parent submission and one independently traceable queue
+message per recipient are created atomically. BCC recipients are envelope-only and
+never appear in generated headers.
+
+The idempotency key is bound to a canonical SHA-256 digest of the normalized
+request, including attachment content digests. An exact replay returns the
+original submission. Reusing the key with a different request returns `409`
+and `EMAIL_IDEMPOTENCY_CONFLICT` without changing blobs, messages, or queues.
+
+Bodies and decoded attachments are stored once as private content-addressed blobs.
+Delivery builds deterministic multipart MIME through bounded file-range streaming,
+signs the exact streamed body, writes a mode-0600 SMTP artifact, and streams that
+artifact over TCP/TLS. SMTP acceptance means remote acceptance, not inbox placement.
+The current loopback HTTP listener still imposes an 8 MiB complete-request limit;
+larger submissions require a future streaming upload surface and are rejected before
+application parsing.
 
 ## Feedback request
 

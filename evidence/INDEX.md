@@ -1,5 +1,13 @@
 # Evidence index
 
+- Complete outbound submission and streaming MIME: `tests/message_test.kujo`
+  (16 assertions per engine), `tests/mime_outbound.sh` (15 assertions per
+  engine), `tests/api_integration.sh` (69 checks), `tests/sdk_clients_test.sh`
+  (49 checks), and `tests/smtp_interop.sh` (78 checks). Independent Python MIME
+  parsing validates visible-recipient/BCC and attachment behavior; OpenSSL
+  verifies the exact streamed DKIM signing input. Kujo core commit `d62dd01`
+  is the capability/bounds evidence for private-spool file-range transforms.
+
 | Evidence | Result | Path/reference |
 |---|---|---|
 | PackWrite package | valid, 0 warnings | `agent/` |

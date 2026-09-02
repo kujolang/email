@@ -1,0 +1,33 @@
+from src.message import message_normalize, message_idempotency_hash
+
+let complete := message_normalize({
+    "kind":"marketing","from":"Sender@Example.com","to":["a@example.net","a@example.net"],
+    "cc":["b@example.net"],"bcc":["c@example.net","b@example.net"],"reply_to":"help@example.com",
+    "subject":"Full contract","text":"plain","html":"<p>html</p>","consent_ref":"list:2026",
+    "headers":[{"name":"X-Order-ID","value":"order-1"}],
+    "attachments":[{"filename":"receipt.txt","content_type":"text/plain","content_base64":"cmVjZWlwdA==","disposition":"attachment"}],
+    "tags":{"z":"last","a":"first"},"metadata":{"order_id":"1"},"scheduled_epoch":1788138000,
+    "route":"primary","ip_pool":"marketing"
+})
+assert(complete["ok"] && complete["message"]["recipient_count"] == 3,"recipient categories normalize and deduplicate")
+assert(complete["message"]["recipients"][0]["type"] == "to" && complete["message"]["recipients"][1]["type"] == "cc" && complete["message"]["recipients"][2]["type"] == "bcc","recipient precedence preserved")
+assert(complete["message"]["attachment_count"] == 1 && complete["message"]["attachments"][0]["decoded_size"] == 7,"attachment validated")
+assert(complete["message"]["attachments"][0]["sha256"] == "6f32860910ca0fb2a20c7fda143666b09dbf8db5238195c90a586fb542ff0cad","attachment digest stable")
+assert(message_idempotency_hash(complete["message"]) == message_idempotency_hash(complete["message"]),"idempotency hash deterministic")
+let original_attachment := message_normalize({"kind":"transactional","from":"Sender@Example.com","to":["a@example.net"],"subject":"Attachment contract","text":"plain","attachments":[{"filename":"receipt.txt","content_type":"text/plain","content_base64":"cmVjZWlwdA==","disposition":"attachment"}]})
+let changed_attachment := message_normalize({"kind":"transactional","from":"Sender@Example.com","to":["a@example.net"],"subject":"Attachment contract","text":"plain","attachments":[{"filename":"receipt.txt","content_type":"text/plain","content_base64":"ZGlmZmVyZW50","disposition":"attachment"}]})
+assert(message_idempotency_hash(original_attachment["message"]) != message_idempotency_hash(changed_attachment["message"]),"idempotency hash binds attachment content")
+assert(keys(complete["message"]["tags"])[0] == "a","tag order canonical")
+let submit_schema := parse_json(read_file("schemas/message-submit.schema.json"))
+assert(json_schema_validate({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"x","text":"plain","html":"<p>html</p>"},submit_schema)["valid"],"text plus HTML schema accepted")
+assert(json_schema_validate({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"x"},submit_schema)["valid"] == false,"bodyless schema denied")
+
+assert(message_normalize({"kind":"transactional","from":"a@example.com","to":[],"subject":"x","text":"x"})["code"] == "EMAIL_MESSAGE_TO_REQUIRED","To required")
+assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"x"})["code"] == "EMAIL_MESSAGE_BODY_INVALID","body field required")
+assert(message_normalize({"kind":"marketing","from":"a@example.com","to":["b@example.net"],"subject":"x","text":"x"})["code"] == "EMAIL_POLICY_CONSENT_REQUIRED","marketing consent required")
+assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"x","text":"x","headers":[{"name":"Bcc","value":"victim@example.net"}]})["code"] == "EMAIL_MESSAGE_HEADER_DENIED","security headers denied")
+assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"x","text":"x","attachments":[{"filename":"../x","content_type":"text/plain","content_base64":"eA=="}]})["code"] == "EMAIL_MESSAGE_ATTACHMENT_INVALID","unsafe filename denied")
+assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"x","text":"x","attachments":[{"filename":"x.txt","content_type":"text/plain","content_base64":"%%%"}]})["code"] == "EMAIL_MESSAGE_ATTACHMENT_BASE64_INVALID","invalid base64 denied")
+assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"x","text":"x","unknown":true})["code"] == "EMAIL_MESSAGE_FIELD_UNKNOWN","unknown fields denied")
+
+print("message contract tests: 16 passed")

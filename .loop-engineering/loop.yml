@@ -1,4 +1,4 @@
-objective: "Implement exact bounded RFC 9990 aggregate reporting and RFC 9991 failure-report normalization, persistence and machine contracts on Kujo's reusable bounded namespace-aware XML primitive."
+objective: "Complete and evidence canonical multi-recipient HTTP/SDK submission, payload-bound idempotency, private content blobs, deterministic streaming MIME/DKIM/SMTP artifacts, BCC privacy and queue cancellation."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -18,27 +18,31 @@ blocked_actions:
 
 eval_gates:
   - id: kujo_check
-    command: "make check KUJO=../kujo/target/debug/kujo"
+    command: "../kujo/target/debug/kujo check src/message.kujo && ../kujo/target/debug/kujo check src/mime_outbound.kujo && ../kujo/target/debug/kujo check src/smtp.kujo && ../kujo/target/debug/kujo check src/main.kujo"
     required: true
 
-  - id: dmarc_report_vm_interpreter
-    command: "../kujo/target/debug/kujo run tests/dmarc_report_test.kujo --interpreter && ../kujo/target/debug/kujo run tests/dmarc_report_test.kujo"
+  - id: complete_message_vm_interpreter
+    command: "../kujo/target/debug/kujo run tests/message_test.kujo --interpreter && ../kujo/target/debug/kujo run tests/message_test.kujo"
     required: true
 
-  - id: rfc_reporting_integration
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/dmarc_report_integration.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/dmarc_failure_integration.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/compressed_dmarc_integration.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/feedback_api_integration.sh"
+  - id: outbound_mime_vm_interpreter
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/mime_outbound.sh"
+    required: true
+
+  - id: api_sdk_queue_integration
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/api_integration.sh"
+    required: true
+
+  - id: smtp_interoperability
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_interop.sh"
     required: true
 
   - id: spec_validate
     command: "KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json"
     required: true
 
-  - id: preserved_evidence
-    command: "python3 .loop-engineering/verify-evidence.py"
-    required: true
-
   - id: packwrite_validate
-    command: "KUJO=/Users/robertdevore/.local/bin/kujo /Users/robertdevore/.local/bin/packwrite validate"
+    command: "KUJO=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/packwrite/bin/packwrite validate"
     required: true
 
   - id: diff_check

@@ -141,14 +141,15 @@ eight_bit_out="$("${repo_dir}/bin/kujo-email" queue deliver-fixture \
   --message-id "${eight_bit_id}" --worker smtp-eight-bit --now-epoch 250 \
   --host 127.0.0.1 --port "${eight_bit_port}" --server-name localhost \
   --ca-pem-path "${fixture_dir}/cert.pem")"
-rg -q '"ok": false' <<<"${eight_bit_out}"
-rg -q 'SMTP_8BITMIME_REQUIRED' <<<"${eight_bit_out}"
+rg -q '"ok": true' <<<"${eight_bit_out}"
+test "$(sqlite3 "${fixture_dir}/state/email.db" "SELECT wire_requires_8bitmime FROM messages WHERE id='${eight_bit_id}';")" = "0"
 wait "${fixture_pid}"
 fixture_pid=""
-rg -q '"commands": \["EHLO", "STARTTLS", "EHLO_TLS"\]' "${fixture_dir}/eight-bit-transcript.json"
+rg -q '"commands": \["EHLO", "STARTTLS", "EHLO_TLS", "MAIL_FROM", "RCPT_TO", "DATA", "MESSAGE_DATA", "QUIT"\]' "${fixture_dir}/eight-bit-transcript.json"
+rg -q '"eight_bit_mime": false' "${fixture_dir}/eight-bit-transcript.json"
 "${repo_dir}/bin/kujo-email" queue apply-result \
   --message-id "${eight_bit_id}" --worker smtp-eight-bit \
-  --status-code 451 --enhanced-code 4.6.0 --now-epoch 250 >/dev/null
+  --status-code 250 --enhanced-code 2.0.0 --now-epoch 250 >/dev/null
 
 python3 "${repo_dir}/tests/smtp_fixture.py" \
   --port-file "${fixture_dir}/direct-port" \
@@ -209,6 +210,7 @@ relay_port="$(<"${fixture_dir}/relay-port")"
 set +e
 relay_out="$(KUJO_EMAIL_RELAY_FIXTURE_CA="${fixture_dir}/cert.pem" \
   KUJO_EMAIL_RELAY_FIXTURE_PORT="${relay_port}" \
+  KUJO_EMAIL_RELAY_FIXTURE_WIRE_PATH="${fixture_dir}/relay-wire.eml" \
   KUJO_EMAIL_RELAY_FIXTURE_USERNAME=fixture-user \
   KUJO_EMAIL_RELAY_FIXTURE_PASSWORD=fixture-password \
   "${KUJO_BIN}" run "${repo_dir}/tests/smtp_relay_fixture.kujo")"
@@ -218,7 +220,8 @@ if [[ "${relay_exit}" -ne 0 ]]; then
   echo "${relay_out}" >&2
   exit "${relay_exit}"
 fi
-rg -q 'smtp relay fixture: 6 passed' <<<"${relay_out}"
+rg -q 'smtp relay fixture: 9 passed' <<<"${relay_out}"
+test "$(python3 -c 'import os,stat,sys; print(oct(stat.S_IMODE(os.stat(sys.argv[1]).st_mode))[2:])' "${fixture_dir}/relay-wire.eml")" = "600"
 wait "${fixture_pid}"
 fixture_pid=""
 rg -q '"commands": \["EHLO", "STARTTLS", "EHLO_TLS", "AUTH_LOGIN", "MAIL_FROM", "RCPT_TO", "DATA", "MESSAGE_DATA", "QUIT"\]' "${fixture_dir}/relay-transcript.json"

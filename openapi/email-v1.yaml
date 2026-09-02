@@ -10,7 +10,15 @@ paths:
     post:
       operationId: submitMessage
       security: [{bearerAuth: []}]
-      x-kujo-required-scopes: [email:send:transactional, email:send:marketing]
+      x-kujo-kind-scopes:
+        transactional: email:send:transactional
+        critical_transactional: email:send:transactional
+        notification: email:send:transactional
+        subscription: email:send:marketing
+        marketing: email:send:marketing
+      x-kujo-conditional-scopes:
+        route: email:route:override
+        ip_pool: email:ip-pool:override
       parameters:
         - in: header
           name: Idempotency-Key
@@ -23,11 +31,15 @@ paths:
             schema: {$ref: ../schemas/message-submit.schema.json}
       responses:
         "200": {description: Idempotent replay of an existing acceptance}
-        "202": {description: Accepted into the durable queue}
+        "202":
+          description: Accepted as one immutable submission with one durable child delivery per deduplicated recipient
+          content:
+            application/json:
+              schema: {$ref: ../schemas/api-envelope.schema.json}
         "400": {description: Malformed JSON}
         "401": {description: Missing, invalid, expired, or revoked credential}
         "403": {description: Scope or sending-identity denial}
-        "409": {description: Suppressed recipient}
+        "409": {description: Suppressed recipient or idempotency key reused with different normalized content}
         "413": {description: Request exceeds the runtime body limit}
         "415": {description: Content-Type is not application/json}
         "422": {description: Deterministic validation or policy rejection}

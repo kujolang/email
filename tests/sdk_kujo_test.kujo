@@ -1,4 +1,4 @@
-from sdk.kujo.email import email_message, email_client, email_send_request, email_send_with_transport, email_trace_with_transport
+from sdk.kujo.email import email_message, email_message_full, email_client, email_send_request, email_send_with_transport, email_trace_with_transport
 
 let transactional := email_message("Billing@Example.com","Customer@Example.net","transactional","Receipt","Thanks","")
 assert(transactional["ok"] && transactional["value"]["from"] == "billing@example.com", "message canonicalized")
@@ -6,6 +6,9 @@ assert(email_message("bad","customer@example.net","transactional","Receipt","","
 assert(email_message("a@example.com","b@example.net","marketing","Offer","Body","")["code"] == "EMAIL_POLICY_CONSENT_REQUIRED", "marketing consent enforced")
 let marketing := email_message("a@example.com","b@example.net","marketing","Offer","Body","list-1")
 assert(marketing["ok"] && marketing["value"]["consent_ref"] == "list-1", "marketing contract valid")
+let complete := email_message_full({"kind":"transactional","from":"a@example.com","to":["to@example.net"],"cc":["cc@example.org"],"bcc":["bcc@example.edu"],"reply_to":"help@example.com","subject":"Complete","text":"plain","html":"<p>html</p>","attachments":[{"filename":"receipt.txt","content_type":"text/plain","content_base64":"cmVjZWlwdA=="}],"tags":{"purpose":"test"},"metadata":{"order":"1"},"scheduled_epoch":100,"ip_pool":"transactional"})
+assert(complete["ok"] && complete["value"]["cc"][0] == "cc@example.org" && complete["value"]["bcc"][0] == "bcc@example.edu", "complete recipient contract preserved")
+assert(complete["value"]["attachments"][0]["content_base64"] == "cmVjZWlwdA==" && complete["value"]["scheduled_epoch"] == 100, "complete attachment and schedule contract preserved")
 
 let send_transport := func(url, options) { return {"_status":202,"_body":"{\"schema\":\"dev.kujolang.email.api.v1\",\"ok\":true,\"command\":\"api.messages.submit\",\"data\":{\"result\":{\"message_id\":\"em_msg_fixture\"}}}"} }
 let trace_transport := func(url, options) { return {"_status":200,"_body":"{\"schema\":\"dev.kujolang.email.api.v1\",\"ok\":true,\"command\":\"api.messages.trace\",\"data\":{\"result\":{\"body_included\":false}}}"} }
@@ -25,4 +28,4 @@ assert(email_trace_with_transport(client,"bad",trace_transport)["code"] == "EMAI
 let invalid_response_client := email_client("https://email.example.test","secret")
 assert(email_send_with_transport(invalid_response_client,transactional,"key",func(url,options){ return {"_status":200,"_body":"{}"} })["code"] == "EMAIL_SDK_RESPONSE_SCHEMA_INVALID", "response schema checked")
 
-print("Kujo SDK tests: 15 passed")
+print("Kujo SDK tests: 17 passed")

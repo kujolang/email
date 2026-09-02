@@ -1,31 +1,47 @@
 # Context
 
-- objective: Implement exact bounded RFC 9990 aggregate reporting and RFC 9991 failure-report normalization, persistence and machine contracts on Kujo's reusable bounded namespace-aware XML primitive.
-- git_head: 1bb753c
+- objective: Complete and evidence canonical multi-recipient HTTP/SDK submission, payload-bound idempotency, private content blobs, deterministic streaming MIME/DKIM/SMTP artifacts, BCC privacy and queue cancellation.
+- git_head: 052c291
 - changed_files:
+  - .gitignore
+  - .loop-engineering/iterations/001/action.md
+  - .loop-engineering/iterations/001/context.md
+  - .loop-engineering/iterations/001/diff.patch
+  - .loop-engineering/iterations/001/eval.log
+  - .loop-engineering/iterations/001/gate-kujo_check.log
   - .loop-engineering/loop.yml
-  - .loop-engineering/verify-evidence.py
   - Makefile
+  - README.md
   - docs/API.md
-  - docs/DEPENDENCIES_LICENSES.md
-  - docs/IMPLEMENTATION_REPORT.md
+  - docs/ARCHITECTURE.md
+  - docs/DATA_MODEL.md
   - docs/KUJO_CAPABILITY_GAPS.md
   - docs/MIGRATIONS.md
   - docs/PRODUCTION_READINESS.md
-  - docs/RFC_MATRIX.md
+  - docs/SDK.md
+  - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - eval.json
   - evidence/INDEX.md
+  - mcp/mcp.manifest.json
   - openapi/email-v1.yaml
-  - schemas/dmarc-aggregate.schema.json
-  - src/dmarc_report.kujo
-  - src/feedback.kujo
+  - schemas/message-submit.schema.json
+  - sdk/kujo/email.kujo
+  - sdk/python/__pycache__/kujo_email.cpython-310.pyc
+  - sdk/python/kujo_email.py
+  - sdk/typescript/index.ts
+  - src/dkim.kujo
   - src/main.kujo
-  - tests/compressed_dmarc_integration.sh
-  - tests/compressed_report_test.kujo
-  - tests/dmarc_aggregate.fixture.xml
-  - tests/dmarc_report_integration.sh
-  - tests/dmarc_report_test.kujo
+  - src/smtp.kujo
+  - tests/api_integration.sh
   - tests/feedback_api_integration.sh
-  - tests/feedback_test.kujo
+  - tests/integration.sh
+  - tests/reputation_observed_integration.sh
+  - tests/sdk_clients_test.sh
+  - tests/sdk_kujo_test.kujo
+  - tests/sdk_python_test.py
+  - tests/sdk_typescript_test.ts
+  - tests/smtp_fixture.py
+  - tests/smtp_interop.sh
+  - tests/smtp_relay_fixture.kujo
 - checklist_classification: checklist.tsv

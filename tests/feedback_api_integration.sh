@@ -21,9 +21,9 @@ export KUJO_EMAIL_NOW_EPOCH="1788134400"
 "${repo_dir}/bin/kujo-email" init example.com >/dev/null
 "${repo_dir}/bin/kujo-email" init other.example --tenant tenant-b >/dev/null
 
-dsn_message="$(${repo_dir}/bin/kujo-email send --from billing@example.com --to dsn-recipient@example.net --kind transactional --subject Receipt --idempotency-key feedback-api-dsn)"
+dsn_message="$(${repo_dir}/bin/kujo-email send --from billing@example.com --to dsn-recipient@example.net --kind transactional --subject Receipt --text 'Receipt body' --idempotency-key feedback-api-dsn)"
 dsn_message_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["message_id"])' <<<"${dsn_message}")"
-arf_message="$(${repo_dir}/bin/kujo-email send --from billing@example.com --to arf-recipient@example.net --kind transactional --subject Alert --idempotency-key feedback-api-arf)"
+arf_message="$(${repo_dir}/bin/kujo-email send --from billing@example.com --to arf-recipient@example.net --kind transactional --subject Alert --text 'Alert body' --idempotency-key feedback-api-arf)"
 arf_message_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["message_id"])' <<<"${arf_message}")"
 
 python3 "${repo_dir}/tests/feedback_fixture.py" "${repo_dir}/tests/dsn_hard.fixture" "${fixture_dir}/hard.dsn" "${dsn_message_id}" dsn-recipient@example.net

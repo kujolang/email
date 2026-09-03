@@ -1,27 +1,23 @@
 # Context
 
-- objective: Complete and evidence the disabled-by-default bounded concurrent public HTTPS API with strict HTTP framing, TLS 1.2+, certificate reload, admission limits, durable drain/resume and process-kill lease recovery.
-- git_head: bc366ef
+- objective: Complete and evidence the sole canonical read-only kujo doctor email profile with versioned machine output, forwarded deep intent, out-of-repository pack discovery and fail-closed readiness.
+- git_head: bc474d5
 - changed_files:
   - .loop-engineering/loop.yml
+  - Makefile
   - README.md
   - docs/AGENT_CONTRACTS.md
-  - docs/API.md
-  - docs/ARCHITECTURE.md
-  - docs/DATA_MODEL.md
   - docs/IMPLEMENTATION_REPORT.md
   - docs/KUJO_CAPABILITY_GAPS.md
-  - docs/MIGRATIONS.md
   - docs/OPERATIONS.md
-  - docs/PERFORMANCE_PLAN.md
   - docs/PRODUCTION_READINESS.md
-  - docs/RFC_MATRIX.md
-  - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - docs/TRIPLE_WIN.md
   - eval.json
   - evidence/INDEX.md
   - llms.txt
-  - openapi/email-v1.yaml
   - specs/email-v1.spec.json
+  - src/main.kujo
+  - tests/integration.sh
+  - tests/open_relay_integration.sh
 - checklist_classification: checklist.tsv

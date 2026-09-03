@@ -11,6 +11,10 @@ cleanup() {
 trap cleanup EXIT
 
 export KUJO_BIN="${KUJO_BIN:-/Users/robertdevore/.local/bin/kujo}"
+if [[ "${KUJO_BIN}" == */* ]]; then
+    KUJO_BIN="$(cd "$(dirname "${KUJO_BIN}")" && pwd)/$(basename "${KUJO_BIN}")"
+    export KUJO_BIN
+fi
 export KUJO_EMAIL_STATE_DIR="${fixture_dir}/state"
 export KUJO_EMAIL_NOW="2026-09-01T00:00:00Z"
 
@@ -65,16 +69,15 @@ if rg -q 'PRIVATE KEY|nonce' <<<"${verified}"; then exit 1; fi
 status="$("${repo_dir}/bin/kujo-email" host relay-status --domain example.com --now-epoch 1200)"
 rg -q '"safe": true' <<<"${status}"
 rg -q '"receipt_count": 1' <<<"${status}"
-doctor="$("${repo_dir}/bin/kujo-email" doctor --domain example.com --now-epoch 1200)"
+doctor="$(cd "${repo_dir}" && KUJO_EMAIL_DOCTOR_NOW_EPOCH=1200 "${KUJO_BIN}" doctor email --json || true)"
 rg -q 'DOCTOR_OPEN_RELAY_NEGATIVE_TEST_PASSED' <<<"${doctor}"
-rg -q '"external_evidence": true' <<<"${doctor}"
 
 replay="$("${repo_dir}/bin/kujo-email" host relay-verify --domain example.com --receipt-file "${receipt_file}" --now-epoch 1200 --apply)"
 rg -q '"idempotent_replay": true' <<<"${replay}"
 expired="$("${repo_dir}/bin/kujo-email" host relay-status --domain example.com --now-epoch 85001)"
 rg -q 'EMAIL_OPEN_RELAY_EVIDENCE_EXPIRED' <<<"${expired}"
 rg -q '"safe": false' <<<"${expired}"
-expired_doctor="$("${repo_dir}/bin/kujo-email" doctor --domain example.com --now-epoch 85001)"
+expired_doctor="$(cd "${repo_dir}" && KUJO_EMAIL_DOCTOR_NOW_EPOCH=85001 "${KUJO_BIN}" doctor email --json || true)"
 rg -q 'DOCTOR_OPEN_RELAY_EVIDENCE_EXPIRED' <<<"${expired_doctor}"
 rg -q '"production_send_enabled": false' <<<"${expired_doctor}"
 

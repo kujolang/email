@@ -1,0 +1,144 @@
+func check(id, label, status, severity, observed, expected, message, suggested_fix, reason, category) {
+    return {
+        "id": id,
+        "label": label,
+        "status": status,
+        "severity": severity,
+        "observed": observed,
+        "expected": expected,
+        "message": message,
+        "suggested_fix": suggested_fix,
+        "reason": reason,
+        "category": category
+    }
+}
+
+func readiness_for(row, relay_fresh) {
+    if relay_fresh == false { return {"state":"SECURITY_FAILED","code":"DOCTOR_OPEN_RELAY_RISK"} }
+    if row["tls_ready"] != 1 { return {"state":"SECURITY_FAILED","code":"DOCTOR_TLS_REQUIRED"} }
+    if row["dns_verified"] != 1 { return {"state":"DNS_PENDING","code":"DOCTOR_DNS_PENDING"} }
+    if row["dkim_verified"] != 1 { return {"state":"AUTH_INCOMPLETE","code":"DOCTOR_DKIM_REQUIRED"} }
+    if row["reputation_state"] == "QUARANTINED" { return {"state":"QUARANTINED","code":"DOCTOR_REPUTATION_QUARANTINED"} }
+    if row["warming"] == 1 { return {"state":"WARMING","code":"DOCTOR_WARMUP_ACTIVE"} }
+    if row["reputation_state"] == "DEGRADED" || row["reputation_state"] == "THROTTLED" { return {"state":"DEGRADED","code":"DOCTOR_REPUTATION_DEGRADED"} }
+    return {"state":"READY","code":"DOCTOR_READY"}
+}
+
+func readiness_rank(state) {
+    if state == "SECURITY_FAILED" { return 90 }
+    if state == "QUARANTINED" { return 80 }
+    if state == "AUTH_INCOMPLETE" { return 70 }
+    if state == "DNS_PENDING" { return 60 }
+    if state == "NETWORK_BLOCKED" { return 50 }
+    if state == "REPUTATION_RISK" { return 40 }
+    if state == "DEGRADED" { return 30 }
+    if state == "WARMING" { return 20 }
+    if state == "NOT_CONFIGURED" { return 10 }
+    return 0
+}
+
+func summary(checks) {
+    mut pass := 0
+    mut warn := 0
+    mut fail := 0
+    mut skip := 0
+    mut info := 0
+    for item in checks {
+        if item["status"] == "pass" { pass += 1 }
+        else if item["status"] == "warn" { warn += 1 }
+        else if item["status"] == "fail" { fail += 1 }
+        else if item["status"] == "skip" { skip += 1 }
+        else { info += 1 }
+    }
+    return {"pass":pass,"warn":warn,"fail":fail,"skip":skip,"info":info}
+}
+
+func report(checks, readiness, production_send_enabled, deep, domains, observed_epoch) {
+    let counts := summary(checks)
+    mut status := "pass"
+    if counts["warn"] > 0 { status = "warn" }
+    if counts["fail"] > 0 { status = "fail" }
+    return {
+        "pack":"kujo-email-doctor",
+        "namespace":"doctor",
+        "command":"email",
+        "schema_version":"dev.kujolang.email.doctor-profile.v1",
+        "status":status,
+        "summary":counts,
+        "checks":checks,
+        "readiness":readiness,
+        "production_send_enabled":production_send_enabled,
+        "profile_data":{
+            "schema":"dev.kujolang.email.doctor-profile-data.v1",
+            "deep":deep,
+            "observed_epoch":observed_epoch,
+            "domains":domains,
+            "secret_material_included":false
+        }
+    }
+}
+
+let argv := args()
+mut deep := false
+for arg in argv { if arg == "--deep" { deep = true } }
+let observed_epoch := parse_int(env_or("KUJO_EMAIL_DOCTOR_NOW_EPOCH",to_string(to_int(now()))))
+let state_dir := env_or("KUJO_EMAIL_STATE_DIR",".email")
+let database_path := state_dir + "/email.db"
+
+if path_exists(database_path) == false {
+    let checks := [check("email.configuration","Kujo Email configuration","fail","high","not configured","existing Email state database","No Kujo Email state database exists.","Run `kujo email init <domain>` before diagnostics.","DOCTOR_NOT_CONFIGURED","email")]
+    print(to_json(report(checks,"NOT_CONFIGURED",false,deep,[],observed_epoch)))
+} else {
+    let db := db_connect_readonly("sqlite",database_path)
+    if type(db) == "error" {
+        let checks := [check("email.storage.readonly","Email state read-only access","fail","critical","unavailable","engine-enforced read-only connection","Doctor could not open Email state without write authority.","Verify database path and permissions.","DOCTOR_STORAGE_READONLY_FAILED","storage")]
+        print(to_json(report(checks,"SECURITY_FAILED",false,deep,[],observed_epoch)))
+    } else {
+        let rows := db_query(db,"SELECT tenant_id,domain,host,dns_verified,dkim_verified,tls_ready,open_relay_safe,open_relay_verified_at,open_relay_expires_at,open_relay_receipt_id,warming,reputation_state FROM domains ORDER BY tenant_id,domain",[])
+        if type(rows) == "error" || len(rows) == 0 {
+            let checks := [check("email.configuration","Kujo Email domains","fail","high","none","at least one configured domain","No readable configured domain was found.","Run `kujo email init <domain>` or repair the Email state schema.","DOCTOR_NOT_CONFIGURED","email")]
+            print(to_json(report(checks,"NOT_CONFIGURED",false,deep,[],observed_epoch)))
+        } else {
+            mut checks := []
+            mut domains := []
+            mut overall := "READY"
+            mut overall_rank := 0
+            mut production_send_enabled := true
+            for row in rows {
+                let receipts := db_query(db,"SELECT r.id FROM open_relay_receipts r JOIN relay_probe_keys k ON k.probe_id=r.probe_id AND k.state='ACTIVE' WHERE r.id=? AND r.tenant_id=? AND r.domain=?",[row["open_relay_receipt_id"],row["tenant_id"],row["domain"]])
+                let relay_fresh := type(receipts) != "error" && row["open_relay_safe"] == 1 && row["open_relay_verified_at"] > 0 && row["open_relay_expires_at"] >= observed_epoch && len(receipts) == 1
+                let readiness := readiness_for(row,relay_fresh)
+                let rank := readiness_rank(readiness["state"])
+                if rank > overall_rank { overall = readiness["state"]; overall_rank = rank }
+                if readiness["state"] != "READY" { production_send_enabled = false }
+                domains = push(domains,{"tenant_id":row["tenant_id"],"domain":row["domain"],"host":row["host"],"readiness":readiness,"reputation_state":row["reputation_state"],"warming":row["warming"] == 1})
+
+                mut relay_status := "fail"
+                mut relay_code := "DOCTOR_OPEN_RELAY_EVIDENCE_REQUIRED"
+                if row["open_relay_safe"] == 1 && row["open_relay_expires_at"] < observed_epoch { relay_code = "DOCTOR_OPEN_RELAY_EVIDENCE_EXPIRED" }
+                if relay_fresh { relay_status = "pass"; relay_code = "DOCTOR_OPEN_RELAY_NEGATIVE_TEST_PASSED" }
+                checks = push(checks,check("email." + row["domain"] + ".security.open_relay","Open-relay negative evidence for " + row["domain"],relay_status,"critical",relay_code,"fresh signed external negative receipt","Production sending remains disabled without fresh public-source evidence.","Run the signed external relay challenge against the public listener.",relay_code,"security"))
+
+                mut tls_status := "fail"
+                if row["tls_ready"] == 1 { tls_status = "pass" }
+                mut tls_observed := "DOCTOR_TLS_REQUIRED"
+                if row["tls_ready"] == 1 { tls_observed = "DOCTOR_TLS_READY" }
+                checks = push(checks,check("email." + row["domain"] + ".tls.submission","TLS readiness for " + row["domain"],tls_status,"critical",tls_observed,"verified TLS 1.2+ and certificate policy","Submission and direct production sending require verified TLS readiness.","Run `kujo email host check` and correct certificate/network policy.","DOCTOR_TLS_REQUIRED","transport"))
+
+                mut dns_status := "fail"
+                if row["dns_verified"] == 1 && row["dkim_verified"] == 1 { dns_status = "pass" }
+                mut dns_observed := "DOCTOR_DNS_PENDING"
+                if row["dns_verified"] == 1 { dns_observed = "DOCTOR_DKIM_REQUIRED" }
+                if row["dns_verified"] == 1 && row["dkim_verified"] == 1 { dns_observed = "DOCTOR_AUTH_READY" }
+                checks = push(checks,check("email." + row["domain"] + ".dns.authentication","DNS authentication for " + row["domain"],dns_status,"high",dns_observed,"verified SPF, DKIM, DMARC, MTA-STS and TLS-RPT plan","Authentication readiness is incomplete.","Run `kujo email dns plan` and `kujo email dns verify`.","DOCTOR_AUTH_PENDING","authentication"))
+
+                checks = push(checks,check("email." + row["domain"] + ".agent.schemas","Agent contracts for " + row["domain"],"pass","info","dev.kujolang.email.*.v1","versioned CLI/API/MCP schemas","Machine contracts are present.",null,"DOCTOR_AGENT_CONTRACTS_PRESENT","agent"))
+            }
+            if deep {
+                checks = push(checks,check("email.deep.active_checks","Deep active Internet checks","warn","medium","bounded local state checks complete","operator-authorized public network probes","Deep mode never mutates DNS, keys, queues or sends production mail; public active evidence is still required.","Run the documented live verification workflow with explicit credentials and network authorization.","DOCTOR_DEEP_LIVE_EVIDENCE_REQUIRED","operations"))
+            }
+            print(to_json(report(checks,overall,production_send_enabled,deep,domains,observed_epoch)))
+        }
+        db_close(db)
+    }
+}

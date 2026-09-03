@@ -521,32 +521,6 @@ func cmd_host_check(db, argv) {
     })
 }
 
-func cmd_doctor(db, argv) {
-    let domain := arg_value(argv, "--domain", "")
-    let now_epoch := parse_int(arg_value(argv,"--now-epoch",to_string(to_int(now()))))
-    let rows := db_query(db, "SELECT * FROM domains WHERE domain = ?", [domain])
-    if len(rows) == 0 { emit(true, "doctor", {"readiness": doctor_state(false,false,false,false,true,false,"NEW"), "checks": []}); return }
-    let row := rows[0]
-    let relay_receipts := db_query(db,"SELECT r.id,r.evidence_ref,r.probe_id,r.source_ip,r.observed_at,r.valid_until FROM open_relay_receipts r JOIN relay_probe_keys k ON k.probe_id=r.probe_id AND k.state='ACTIVE' WHERE r.id=? AND r.tenant_id=? AND r.domain=?",[row["open_relay_receipt_id"],row["tenant_id"],row["domain"]])
-    let relay_fresh := row["open_relay_safe"] == 1 && row["open_relay_verified_at"] > 0 && row["open_relay_expires_at"] >= now_epoch && len(relay_receipts) == 1
-    let readiness := doctor_state(true,row["dns_verified"] == 1,row["dkim_verified"] == 1,row["tls_ready"] == 1,relay_fresh,row["warming"] == 1,row["reputation_state"])
-    mut relay_status := "FAIL"
-    mut relay_code := "DOCTOR_OPEN_RELAY_EVIDENCE_REQUIRED"
-    if row["open_relay_safe"] == 1 && row["open_relay_expires_at"] < now_epoch { relay_code = "DOCTOR_OPEN_RELAY_EVIDENCE_EXPIRED" }
-    if relay_fresh { relay_status = "PASS"; relay_code = "DOCTOR_OPEN_RELAY_NEGATIVE_TEST_PASSED" }
-    mut tls_status := "BLOCKED"
-    if row["tls_ready"] == 1 { tls_status = "PASS" }
-    mut auth_status := "PENDING"
-    if row["dns_verified"] == 1 && row["dkim_verified"] == 1 { auth_status = "PASS" }
-    let checks := [
-        {"id":"security.open_relay","status":relay_status,"code":relay_code,"receipt_id":row["open_relay_receipt_id"],"verified_at":row["open_relay_verified_at"],"valid_until":row["open_relay_expires_at"],"external_evidence":len(relay_receipts) == 1},
-        {"id":"tls.submission","status":tls_status,"code":"DOCTOR_TLS_REQUIRED"},
-        {"id":"dns.authentication","status":auth_status,"code":"DOCTOR_AUTH_PENDING"},
-        {"id":"agent.schemas","status":"PASS","code":"DOCTOR_AGENT_CONTRACTS_PRESENT"}
-    ]
-    emit(true, "doctor", {"domain": domain, "readiness": readiness, "deep": has_arg(argv,"--deep"), "checks": checks, "production_send_enabled": readiness["state"] == "READY"})
-}
-
 func select_persisted_ip_pool(db, tenant, domain, kind, criticality) {
     let rows := db_query(db,"SELECT id,tenant_id,domain,message_kind,criticality,priority,state FROM ip_pools WHERE tenant_id=? ORDER BY priority,id",[tenant])
     mut pools := []
@@ -3177,7 +3151,7 @@ func cmd_artifact(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","artifact collect --now-epoch <epoch> [--terminal-retention-seconds seconds] [--orphan-grace-seconds seconds] [--max-delete count] [--plan-hash hash --apply]","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start (loopback development API)","server https-service (explicitly enabled, bounded concurrent TLS API)","server control drain|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission (fixture only)","server smtp-inbound-service|smtp-submission-service (explicitly enabled, bounded concurrent)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","artifact collect --now-epoch <epoch> [--terminal-retention-seconds seconds] [--orphan-grace-seconds seconds] [--max-delete count] [--plan-hash hash --apply]","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start (loopback development API)","server https-service (explicitly enabled, bounded concurrent TLS API)","server control drain|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission (fixture only)","server smtp-inbound-service|smtp-submission-service (explicitly enabled, bounded concurrent)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
 }
 
 let argv := args()
@@ -3189,7 +3163,6 @@ if len(argv) == 0 { print_help() } else {
     else if command == "dns" && len(argv) > 1 && argv[1] == "verify" { cmd_dns_verify(db,argv) }
     else if command == "host" && len(argv) > 1 && argv[1] == "check" { cmd_host_check(db,argv) }
     else if command == "host" && len(argv) > 1 { cmd_host_relay(db,argv) }
-    else if command == "doctor" { cmd_doctor(db,argv) }
     else if command == "send" { cmd_send(db,argv) }
     else if command == "trace" { cmd_trace(db,argv) }
     else if command == "suppression" { cmd_suppression(db,argv) }

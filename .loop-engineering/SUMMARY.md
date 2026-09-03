@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_check, https_service, https_security, schema_contracts, spec_validate, packwrite_validate, diff_check
+- passed: kujo_check, doctor_profile, schema_contracts, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Complete and evidence the disabled-by-default bounded concurrent public HTTPS API with strict HTTP framing, TLS 1.2+, certificate reload, admission limits, durable drain/resume and process-kill lease recovery.
+- Loop engineering: Complete and evidence the sole canonical read-only kujo doctor email profile with versioned machine output, forwarded deep intent, out-of-repository pack discovery and fail-closed readiness.
 
 ## Remaining
 

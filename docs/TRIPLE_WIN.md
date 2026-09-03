@@ -3,6 +3,7 @@
 | Feature | Operator/developer | Agent/automation | Ecosystem/recipient |
 |---|---|---|---|
 | Explicit readiness | Exact blocking reason | Stable state/code | Unsafe send stays off |
+| Canonical read-only Doctor profile | One familiar diagnostic namespace without accidental state migration | Versioned JSON, forwarded deep intent and bounded structured output | Unsafe production states remain fail-closed without diagnostic side effects |
 | Pre-queue suppression | Lower cost and clear audit | Deterministic decision/evidence | Stops unwanted repeat mail |
 | Message kinds | Policy is centralized | Validated enum/schema | Marketing receives stricter consent/unsubscribe policy |
 | Deterministic retry | Reproducible incidents | Stable deadlines/reasons | Avoids retry storms |

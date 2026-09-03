@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/doctor-profile.schema.json",
+  "title": "Canonical kujo doctor email report",
+  "type": "object",
+  "required": [
+    "tool",
+    "profile",
+    "schema_version",
+    "status",
+    "summary",
+    "checks",
+    "readiness",
+    "production_send_enabled",
+    "profile_data"
+  ],
+  "properties": {
+    "tool": {"const": "kujo-doctor"},
+    "profile": {"const": "email"},
+    "schema_version": {"const": "0.1.0"},
+    "status": {"enum": ["pass", "warn", "fail"]},
+    "summary": {
+      "type": "object",
+      "required": ["pass", "warn", "fail", "skip", "info"],
+      "properties": {
+        "pass": {"type": "integer", "minimum": 0},
+        "warn": {"type": "integer", "minimum": 0},
+        "fail": {"type": "integer", "minimum": 0},
+        "skip": {"type": "integer", "minimum": 0},
+        "info": {"type": "integer", "minimum": 0}
+      }
+    },
+    "checks": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10000,
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "status", "severity"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1, "maxLength": 512},
+          "label": {"type": "string", "minLength": 1, "maxLength": 1024},
+          "status": {"enum": ["pass", "warn", "fail", "skip", "info"]},
+          "severity": {"enum": ["info", "low", "medium", "high", "critical"]},
+          "observed": {},
+          "expected": {},
+          "message": {"type": "string", "maxLength": 8192},
+          "suggested_fix": {"type": "string", "maxLength": 8192},
+          "reason": {"type": "string", "maxLength": 512},
+          "category": {"type": "string", "maxLength": 256}
+        }
+      }
+    },
+    "readiness": {
+      "enum": [
+        "NOT_CONFIGURED",
+        "DNS_PENDING",
+        "NETWORK_BLOCKED",
+        "AUTH_INCOMPLETE",
+        "SECURITY_FAILED",
+        "REPUTATION_RISK",
+        "WARMING",
+        "READY",
+        "DEGRADED",
+        "QUARANTINED"
+      ]
+    },
+    "production_send_enabled": {"type": "boolean"},
+    "profile_data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "deep", "observed_epoch", "domains", "secret_material_included"],
+      "properties": {
+        "schema": {"const": "dev.kujolang.email.doctor-profile-data.v1"},
+        "deep": {"type": "boolean"},
+        "observed_epoch": {"type": "integer", "minimum": 0},
+        "secret_material_included": {"const": false},
+        "domains": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["tenant_id", "domain", "host", "readiness", "reputation_state", "warming"],
+            "properties": {
+              "tenant_id": {"type": "string", "minLength": 1, "maxLength": 256},
+              "domain": {"type": "string", "minLength": 1, "maxLength": 253},
+              "host": {"type": "string", "minLength": 1, "maxLength": 253},
+              "reputation_state": {"type": "string", "minLength": 1, "maxLength": 64},
+              "warming": {"type": "boolean"},
+              "readiness": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["state", "code"],
+                "properties": {
+                  "state": {"type": "string", "minLength": 1, "maxLength": 64},
+                  "code": {"type": "string", "pattern": "^DOCTOR_[A-Z0-9_]+$", "maxLength": 128}
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

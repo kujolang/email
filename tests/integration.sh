@@ -5,6 +5,10 @@ repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 state_dir="$(mktemp -d)"
 trap 'rm -rf "${state_dir}"' EXIT
 export KUJO_BIN="${KUJO_BIN:-/Users/robertdevore/.local/bin/kujo}"
+if [[ "${KUJO_BIN}" == */* ]]; then
+  KUJO_BIN="$(cd "$(dirname "${KUJO_BIN}")" && pwd)/$(basename "${KUJO_BIN}")"
+  export KUJO_BIN
+fi
 export KUJO_EMAIL_STATE_DIR="${state_dir}"
 export KUJO_EMAIL_NOW="2026-08-31T00:00:00Z"
 export KUJO_EMAIL_ALLOW_DNS_FIXTURE=1
@@ -129,8 +133,8 @@ retire_out="$("${repo_dir}/bin/kujo-email" key retire --domain example.com --sel
 rg -q '"state": "RETIRED"' <<<"${retire_out}"
 rg -q '"audit_reason_recorded": true' <<<"${retire_out}"
 
-doctor_out="$("${repo_dir}/bin/kujo-email" doctor --domain example.com --deep)"
-rg -q '"state": "SECURITY_FAILED"' <<<"${doctor_out}"
+doctor_out="$(cd "${repo_dir}" && KUJO_EMAIL_DOCTOR_NOW_EPOCH=100 "${KUJO_BIN}" doctor email --deep --json || true)"
+rg -q '"readiness": "SECURITY_FAILED"' <<<"${doctor_out}"
 rg -q '"production_send_enabled": false' <<<"${doctor_out}"
 
 send_out="$("${repo_dir}/bin/kujo-email" send --from billing@example.com --to customer@gmail.com --kind transactional --subject Receipt --text 'Receipt body' --idempotency-key order-123)"

@@ -1,34 +1,18 @@
 
 ## gate: kujo_check
-$ ../kujo/target/debug/kujo check src/https_service.kujo && ../kujo/target/debug/kujo check src/main.kujo
-Compiler optimization: 3 constants folded, 205 dead instructions removed, 0 peephole optimizations
-check passed: src/https_service.kujo
+$ ../kujo/target/debug/kujo check .kujo/packs/email/commands/doctor-email.kujo && ../kujo/target/debug/kujo check tests/doctor_profile_schema_fixture.kujo && ../kujo/target/debug/kujo check src/main.kujo
+check passed: .kujo/packs/email/commands/doctor-email.kujo
+check passed: tests/doctor_profile_schema_fixture.kujo
 check passed: src/main.kujo
 gate kujo_check: pass
 
-## gate: https_service
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/https_service_integration.sh
-concurrent HTTPS client checks: 20 passed
-bounded concurrent HTTPS service tests: 36 passed
-gate https_service: pass
-
-## gate: https_security
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/https_service_security_integration.sh
-HTTPS security client mode passed: parser
-HTTPS security client mode passed: preflight
-HTTPS security client mode passed: concurrency
-HTTPS security client mode passed: rate
-HTTPS security client mode passed: slow
-HTTPS security client mode passed: session-deadline
-HTTPS security client mode passed: certificate-reload
-HTTPS security client mode passed: legacy-tls
-HTTPS security client mode passed: health
-HTTPS security client mode passed: health
-bounded HTTPS security integration tests: passed
-gate https_security: pass
+## gate: doctor_profile
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/doctor_profile_integration.sh
+canonical Kujo Doctor Email profile tests: 29 passed
+gate doctor_profile: pass
 
 ## gate: schema_contracts
-$ python3 -m json.tool schemas/https-service.schema.json >/dev/null && python3 -m json.tool schemas/https-service-control.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null
+$ python3 -m json.tool schemas/doctor-profile.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null
 gate schema_contracts: pass
 
 ## gate: spec_validate

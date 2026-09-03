@@ -1,0 +1,13 @@
+id: kujo-email-doctor
+namespace: email
+name: Kujo Email Doctor
+version: 1.0.0
+description: Read-only, fail-closed Kujo Email readiness diagnostics.
+
+commands: []
+
+contributes:
+  doctor_profiles:
+    - name: email
+      summary: Kujo Email domain, authentication, transport and relay readiness.
+      entry: commands/doctor-email.kujo

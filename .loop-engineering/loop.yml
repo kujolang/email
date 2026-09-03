@@ -1,4 +1,4 @@
-objective: "Complete and evidence the disabled-by-default bounded concurrent public HTTPS API with strict HTTP framing, TLS 1.2+, certificate reload, admission limits, durable drain/resume and process-kill lease recovery."
+objective: "Complete and evidence the sole canonical read-only kujo doctor email profile with versioned machine output, forwarded deep intent, out-of-repository pack discovery and fail-closed readiness."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -18,19 +18,15 @@ blocked_actions:
 
 eval_gates:
   - id: kujo_check
-    command: "../kujo/target/debug/kujo check src/https_service.kujo && ../kujo/target/debug/kujo check src/main.kujo"
+    command: "../kujo/target/debug/kujo check .kujo/packs/email/commands/doctor-email.kujo && ../kujo/target/debug/kujo check tests/doctor_profile_schema_fixture.kujo && ../kujo/target/debug/kujo check src/main.kujo"
     required: true
 
-  - id: https_service
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/https_service_integration.sh"
-    required: true
-
-  - id: https_security
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/https_service_security_integration.sh"
+  - id: doctor_profile
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/doctor_profile_integration.sh"
     required: true
 
   - id: schema_contracts
-    command: "python3 -m json.tool schemas/https-service.schema.json >/dev/null && python3 -m json.tool schemas/https-service-control.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
+    command: "python3 -m json.tool schemas/doctor-profile.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
     required: true
 
   - id: spec_validate

@@ -1,0 +1,8 @@
+let argv := args()
+assert(len(argv) == 1,"usage: doctor_profile_schema_fixture.kujo <report.json>")
+let schema := parse_json(read_file("schemas/doctor-profile.schema.json"))
+let report := parse_json(read_file(argv[0]))
+let validation := json_schema_validate(report,schema)
+assert(validation["valid"],"canonical Doctor report matches versioned schema: " + to_json(validation["errors"]))
+assert(report["profile_data"]["secret_material_included"] == false,"Doctor report excludes secret material")
+print("Doctor profile schema tests: 2 passed")

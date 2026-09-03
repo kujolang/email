@@ -9,7 +9,7 @@ export KUJO_EMAIL_NOW=2026-08-31T00:00:00Z
 ./bin/kujo-email dns plan --domain example.com
 ./bin/kujo-email dns verify --domain example.com --selector k1
 ./bin/kujo-email host check --domain example.com --port 465
-./bin/kujo-email doctor --domain example.com --deep
+kujo doctor email --deep --json
 ./bin/kujo-email credential create --name local-api --scopes email:send:transactional,email:message:read-own --secret-output-file .email/local-api.secret --apply
 ./bin/kujo-email server start --host 127.0.0.1 --port 8080
 ```

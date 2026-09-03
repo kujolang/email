@@ -45,6 +45,7 @@
     {"name":"Warmup schema exists","check":"file_exists","params":{"path":"schemas/warmup.schema.json"}},
     {"name":"IP pool schema exists","check":"file_exists","params":{"path":"schemas/ip-pool.schema.json"}},
     {"name":"IP pool verification schema exists","check":"file_exists","params":{"path":"schemas/ip-pool-verification.schema.json"}},
+    {"name":"Canonical Doctor profile schema exists","check":"file_exists","params":{"path":"schemas/doctor-profile.schema.json"}},
     {"name":"Threat model exists","check":"file_contains","params":{"path":"docs/SECURITY.md","expected":"## Threat model"}},
     {"name":"Gap report exists","check":"file_exists","params":{"path":"docs/KUJO_CAPABILITY_GAPS.md"}},
     {"name":"Traceability exists","check":"file_exists","params":{"path":"docs/TRACEABILITY.md"}},
@@ -93,6 +94,7 @@
     {"name":"HTTPS service schema exists","check":"file_exists","params":{"path":"schemas/https-service.schema.json"}},
     {"name":"HTTPS service control schema exists","check":"file_exists","params":{"path":"schemas/https-service-control.schema.json"}},
     {"name":"Bounded concurrent public HTTPS API","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/https_service_integration.sh"},"timeout_seconds":180},
-    {"name":"HTTPS parser, TLS, admission, drain and crash security","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/https_service_security_integration.sh"},"timeout_seconds":300}
+    {"name":"HTTPS parser, TLS, admission, drain and crash security","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/https_service_security_integration.sh"},"timeout_seconds":300},
+    {"name":"Canonical read-only Kujo Doctor Email profile","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/doctor_profile_integration.sh"},"timeout_seconds":120}
   ]
 }

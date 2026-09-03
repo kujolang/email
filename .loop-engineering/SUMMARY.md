@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_check, artifact_lifecycle, http_blob_upload, sdk_contracts, core_integration, schema_contracts, spec_validate, packwrite_validate, diff_check
+- passed: kujo_check, https_service, https_security, schema_contracts, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Complete and evidence preflight-authorized bounded streaming HTTP attachment uploads with tenant isolation, private atomic adoption, SDK parity and process-interruption recovery.
+- Loop engineering: Complete and evidence the disabled-by-default bounded concurrent public HTTPS API with strict HTTP framing, TLS 1.2+, certificate reload, admission limits, durable drain/resume and process-kill lease recovery.
 
 ## Remaining
 

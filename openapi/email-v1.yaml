@@ -5,6 +5,11 @@ info:
 servers:
   - url: http://127.0.0.1:8787/v1
     description: local mode only
+  - url: https://{emailHost}/v1
+    description: explicitly enabled native TLS profile; system production readiness is evaluated separately
+    variables:
+      emailHost:
+        default: mail.example.com
 paths:
   /blobs:
     put:

@@ -67,6 +67,14 @@ filesystem artifacts rather than database rows until atomic no-replace
 publication succeeds; aged interruption residue is handled by the existing
 exact-plan lifecycle collector.
 
+Migration 31, `bounded-concurrent-public-https-service`, adds unique-slot
+per-IP active leases and minute tokens, bounded body-free connection admission
+events and durable RUNNING/DRAINING controls. It does not enable or bind a
+listener; `KUJO_EMAIL_ENABLE_HTTPS_SERVICE=1` remains mandatory. A clean close
+removes its active lease, while a killed process leaves a lease that becomes
+eligible for deterministic deletion only after the configured session expiry.
+The migration is additive and does not change canonical API resources.
+
 Migration 9, `normalized-feedback-ingestion`, adds immutable normalized Bounce and Complaint rows. Complaint rows retain the recipient hash rather than a plaintext address; suppression resolves the address only through the tenant-bound original message.
 
 Before schema v1 is declared stable, replace the remaining opportunistic `CREATE TABLE IF NOT EXISTS` bootstrap with a fully ordered migration runner. Interrupted-migration tests must preserve queued messages, suppressions and reputation. Rolling upgrades require mixed-version read compatibility and node drain semantics. These gates are incomplete.

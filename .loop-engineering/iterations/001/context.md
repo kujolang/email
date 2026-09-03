@@ -1,24 +1,21 @@
 # Context
 
-- objective: Complete and evidence preflight-authorized bounded streaming HTTP attachment uploads with tenant isolation, private atomic adoption, SDK parity and process-interruption recovery.
-- git_head: b96231a
+- objective: Complete and evidence the disabled-by-default bounded concurrent public HTTPS API with strict HTTP framing, TLS 1.2+, certificate reload, admission limits, durable drain/resume and process-kill lease recovery.
+- git_head: bc366ef
 - changed_files:
   - .loop-engineering/loop.yml
-  - .muzzle/workflows/verify.sh
-  - Makefile
   - README.md
   - docs/AGENT_CONTRACTS.md
   - docs/API.md
   - docs/ARCHITECTURE.md
   - docs/DATA_MODEL.md
-  - docs/DEPENDENCIES_LICENSES.md
   - docs/IMPLEMENTATION_REPORT.md
   - docs/KUJO_CAPABILITY_GAPS.md
   - docs/MIGRATIONS.md
   - docs/OPERATIONS.md
   - docs/PERFORMANCE_PLAN.md
   - docs/PRODUCTION_READINESS.md
-  - docs/SDK.md
+  - docs/RFC_MATRIX.md
   - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - docs/TRIPLE_WIN.md
@@ -26,21 +23,5 @@
   - evidence/INDEX.md
   - llms.txt
   - openapi/email-v1.yaml
-  - schemas/artifact-collection.schema.json
-  - schemas/message-submit.schema.json
-  - sdk/kujo/email.kujo
-  - sdk/python/kujo_email.py
-  - sdk/typescript/index.ts
   - specs/email-v1.spec.json
-  - src/artifact_lifecycle.kujo
-  - src/main.kujo
-  - src/message.kujo
-  - tests/api_integration.sh
-  - tests/artifact_lifecycle.sh
-  - tests/message_test.kujo
-  - tests/sdk_clients_test.sh
-  - tests/sdk_kujo_live.kujo
-  - tests/sdk_kujo_test.kujo
-  - tests/sdk_python_test.py
-  - tests/sdk_typescript_test.ts
 - checklist_classification: checklist.tsv

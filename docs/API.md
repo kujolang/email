@@ -4,8 +4,20 @@ The canonical contract is `openapi/email-v1.yaml`. Every JSON response uses
 `dev.kujolang.email.api.v1`, includes a bounded `request_id`, and sets
 `Cache-Control: no-store` plus `X-Content-Type-Options: nosniff`.
 
-The built-in server listens only on loopback. It is a local control-plane
-surface, not a production TLS endpoint.
+`server start` listens only on loopback and is the safe local development
+surface. `server https-service` is a separately enabled native-TLS profile that
+may bind a public interface. It preserves the same canonical handlers and
+models; it is not a separate API implementation.
+
+The HTTPS profile requires TLS 1.2 or newer, reloads and validates the
+certificate/key pair for each accepted connection, caps worker count and
+per-IP active/rate admission, applies session/read/write timeouts, permits one
+HTTP/1.1 request per connection, rejects ambiguous framing and streams uploads
+through a private fixed-memory spool. Its stable finite-run receipt conforms to
+`schemas/https-service.schema.json`; drain/resume plans conform to
+`schemas/https-service-control.schema.json`. It is disabled unless
+`KUJO_EMAIL_ENABLE_HTTPS_SERVICE=1` and continues to report
+`production_ready: false` until system-wide release gates pass.
 
 ## Authentication
 

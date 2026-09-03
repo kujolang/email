@@ -1,0 +1,11 @@
+HTTPS security client mode passed: parser
+HTTPS security client mode passed: preflight
+HTTPS security client mode passed: concurrency
+HTTPS security client mode passed: rate
+HTTPS security client mode passed: slow
+HTTPS security client mode passed: session-deadline
+HTTPS security client mode passed: certificate-reload
+HTTPS security client mode passed: legacy-tls
+HTTPS security client mode passed: health
+HTTPS security client mode passed: health
+bounded HTTPS security integration tests: passed

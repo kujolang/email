@@ -30,8 +30,8 @@ queries, ten recursion levels, ten MX hosts and 128 trace facts. Fixture replay
 requires `KUJO_EMAIL_ALLOW_DNS_FIXTURE=1` and a regular JSON file no larger than
 1 MiB. Output uses `dev.kujolang.email.spf-evaluation.v1`; it reports pass, fail,
 softfail, neutral, none, temperror or permerror with exact reason and evidence
-codes. Macro expansion and SMTP pre-accept enforcement remain separate release
-gates.
+codes. SMTP inbound applies this policy before RCPT/DATA; macro expansion and
+live public authorization evidence remain release gates.
 
 The bounded concurrent SMTP services are separately gated and still report
 `production_ready: false`. A bounded fixture run can collect per-connection
@@ -64,6 +64,37 @@ atomic same-filesystem replacement and expect a fail-closed rejection during
 any transient mismatch. The service still has no live public-listener proof, so
 it must not
 be exposed as a production MTA.
+
+The native HTTPS API is also separately gated. It uses the same handlers as the
+loopback development server, but owns TLS termination and may bind a public
+interface:
+
+```bash
+KUJO_EMAIL_ENABLE_HTTPS_SERVICE=1 ./bin/kujo-email server https-service \
+  --host 0.0.0.0 --port 443 --max-concurrency 32 \
+  --max-connections-per-ip 8 --max-connections-per-minute 120 \
+  --max-session-seconds 60 --read-timeout-ms 30000 \
+  --write-timeout-ms 30000 \
+  --certificate-path .email/tls/certificate.pem \
+  --private-key-path .email/tls/private-key.pem \
+  --mta-sts-domain example.com
+```
+
+An unbounded service uses `--max-connections 0` and must omit
+`--collect-results`. Finite evidence runs may collect body-free connection
+summaries. The parser accepts only one bounded HTTP/1.1 request per connection,
+requires a single valid `Content-Length` for POST/PUT, rejects transfer coding,
+duplicate headers, obs-fold and pipelining, caps headers at 32 KiB, ordinary
+bodies at 8 MiB and raw uploads at 20 MiB. Upload authorization runs before
+body intake. TLS 1.0/1.1 are refused; certificate/key files are reloaded per
+connection. Per-IP leases and minute slots are durable, and expired leases from
+a killed process are reclaimed deterministically on the next admission.
+
+Use the same plan/apply control with an HTTPS service identifier such as
+`https:0.0.0.0:443`. Plans and receipts use
+`dev.kujolang.email.https-service-control.v1`. Capability-level HTTPS evidence
+is complete, but public deployment and live MTA-STS fetch evidence are still
+required before production readiness can pass.
 
 Drain an unbounded service before a rolling upgrade. The plan is read-only and
 deterministic; `--apply` persists `DRAINING`, stops new accepts, lets active

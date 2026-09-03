@@ -1,4 +1,4 @@
-objective: "Complete and evidence preflight-authorized bounded streaming HTTP attachment uploads with tenant isolation, private atomic adoption, SDK parity and process-interruption recovery."
+objective: "Complete and evidence the disabled-by-default bounded concurrent public HTTPS API with strict HTTP framing, TLS 1.2+, certificate reload, admission limits, durable drain/resume and process-kill lease recovery."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -18,27 +18,19 @@ blocked_actions:
 
 eval_gates:
   - id: kujo_check
-    command: "../kujo/target/debug/kujo check src/artifact_lifecycle.kujo && ../kujo/target/debug/kujo check src/main.kujo"
+    command: "../kujo/target/debug/kujo check src/https_service.kujo && ../kujo/target/debug/kujo check src/main.kujo"
     required: true
 
-  - id: artifact_lifecycle
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/artifact_lifecycle.sh"
+  - id: https_service
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/https_service_integration.sh"
     required: true
 
-  - id: http_blob_upload
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/api_integration.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/http_blob_upload_recovery.sh"
-    required: true
-
-  - id: sdk_contracts
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/sdk_clients_test.sh"
-    required: true
-
-  - id: core_integration
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/integration.sh"
+  - id: https_security
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/https_service_security_integration.sh"
     required: true
 
   - id: schema_contracts
-    command: "python3 -m json.tool schemas/artifact-collection.schema.json >/dev/null && python3 -m json.tool schemas/blob-upload.schema.json >/dev/null && python3 -m json.tool schemas/message-submit.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
+    command: "python3 -m json.tool schemas/https-service.schema.json >/dev/null && python3 -m json.tool schemas/https-service-control.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
     required: true
 
   - id: spec_validate

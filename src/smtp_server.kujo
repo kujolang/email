@@ -738,7 +738,7 @@ export func smtp_server_run(db, config) {
     return {"ok":true,"code":"SMTP_FIXTURE_SERVER_COMPLETE","mode":mode,"connections":connections,"production":false}
 }
 
-async func smtp_server_service_worker(listener, config, local_domains, quota, worker_id) {
+func smtp_server_service_worker(listener, config, local_domains, quota, worker_id) {
     let worker_db := db_connect("sqlite",config["database_path"])
     if type(worker_db) == "error" { return {"ok":false,"code":"SMTP_SERVICE_DATABASE_OPEN_FAILED","worker_id":worker_id,"handled":0,"connections":[]} }
     db_query(worker_db,"PRAGMA journal_mode=WAL",[])
@@ -811,6 +811,10 @@ async func smtp_server_service_worker(listener, config, local_domains, quota, wo
     return {"ok":true,"code":"SMTP_SERVICE_WORKER_COMPLETE","worker_id":worker_id,"handled":handled,"accepted_messages":accepted,"rejected_connections":rejected,"drained":drained,"connections":connections}
 }
 
+async func smtp_server_service_worker_mapper(spec) {
+    return smtp_server_service_worker(spec["listener"],spec["config"],spec["local_domains"],spec["quota"],spec["worker_id"])
+}
+
 export func smtp_server_run_service(db, config) {
     let host := config["host"]
     let port := config["port"]
@@ -838,7 +842,7 @@ export func smtp_server_run_service(db, config) {
     if tcp_set_nonblocking(listener,true) != true { tcp_close(listener); return {"ok":false,"code":"SMTP_LISTENER_NONBLOCKING_FAILED"} }
     mut worker_count := max_concurrency
     if max_connections > 0 && worker_count > max_connections { worker_count = max_connections }
-    mut workers := []
+    mut worker_specs := []
     mut worker_index := 0
     while worker_index < worker_count {
         mut quota := 0
@@ -846,10 +850,10 @@ export func smtp_server_run_service(db, config) {
             quota = to_int(max_connections / worker_count)
             if worker_index < max_connections % worker_count { quota += 1 }
         }
-        workers = push(workers,smtp_server_service_worker(listener,config,local_domains,quota,worker_index + 1))
+        worker_specs = push(worker_specs,{"listener":listener,"config":config,"local_domains":local_domains,"quota":quota,"worker_id":worker_index + 1})
         worker_index += 1
     }
-    let summaries := await promise_all(workers,worker_count)
+    let summaries := await parallel_map(worker_specs,smtp_server_service_worker_mapper,worker_count)
     tcp_close(listener)
     mut connections := []
     mut handled := 0

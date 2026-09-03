@@ -1,0 +1,260 @@
+from src.core import stable_id
+
+const HTTPS_HEADER_LIMIT := 32768
+const HTTPS_HEADER_COUNT_LIMIT := 100
+const HTTPS_REQUEST_LINE_LIMIT := 8192
+const HTTPS_BODY_LIMIT := 8388608
+const HTTPS_UPLOAD_LIMIT := 20971520
+const HTTPS_READ_CHUNK := 65536
+
+func https_empty_bytes() { return bytes([]) }
+
+func https_receive(secure, maximum) {
+    mut chunk := tls_receive(secure,maximum)
+    if type(chunk) == "string" { chunk = decode_base64(encode_base64(chunk)) }
+    return chunk
+}
+
+func https_read_error_code(error) {
+    let message := to_lower(to_string(error))
+    if contains(message,"would block") { return "HTTPS_REQUEST_READ_WOULD_BLOCK" }
+    if contains(message,"timed out") { return "HTTPS_REQUEST_READ_TIMED_OUT" }
+    if contains(message,"unexpected eof") { return "HTTPS_REQUEST_READ_EOF" }
+    return "HTTPS_REQUEST_READ_FAILED"
+}
+
+func https_ascii(value) {
+    if bytes_is_ascii(value) == false { return {"ok":false,"code":"HTTPS_REQUEST_OCTETS_INVALID","value":""} }
+    mut decoded := ""
+    try { decoded = decode_base64_utf8(encode_base64(value)) }
+    except error { return {"ok":false,"code":"HTTPS_REQUEST_OCTETS_INVALID","value":""} }
+    return {"ok":true,"code":"HTTPS_REQUEST_OCTETS_VALID","value":decoded}
+}
+
+func https_head_octets_valid(value) {
+    mut i := 0
+    while i < len(value) {
+        let octet := value[i]
+        if octet == 0 || octet == 127 || (octet < 32 && octet != 9 && octet != 10 && octet != 13) { return false }
+        i += 1
+    }
+    return true
+}
+
+func https_decimal(value) {
+    if value == "" || len(value) > 12 { return -1 }
+    mut parsed := 0
+    mut i := 0
+    while i < len(value) {
+        let digit := index_of("0123456789",substring(value,i,i + 1))
+        if digit < 0 { return -1 }
+        parsed = parsed * 10 + digit
+        if parsed > HTTPS_UPLOAD_LIMIT { return parsed }
+        i += 1
+    }
+    return parsed
+}
+
+func https_header_token(value) {
+    if value == "" || len(value) > 128 { return false }
+    let allowed := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&'*+-.^_`|~"
+    mut i := 0
+    while i < len(value) {
+        if index_of(allowed,substring(value,i,i + 1)) < 0 { return false }
+        i += 1
+    }
+    return true
+}
+
+func https_header_value(value) {
+    if len(value) > 8192 || contains(value,"\r") || contains(value,"\n") { return false }
+    let octets := decode_base64(encode_base64(value))
+    mut i := 0
+    while i < len(octets) {
+        if octets[i] == 0 || octets[i] == 127 || (octets[i] < 32 && octets[i] != 9) { return false }
+        i += 1
+    }
+    return true
+}
+
+func https_request_params(path) {
+    mut params := {}
+    if starts_with(path,"/v1/messages/") && ends_with(path,"/trace") {
+        let value := substring(path,13,len(path) - 6)
+        if value != "" && contains(value,"/") == false { params["message_id"] = value }
+    } else if starts_with(path,"/v1/feedback/") {
+        let value := substring(path,13,len(path))
+        if value != "" && contains(value,"/") == false { params["report_type"] = value }
+    } else if starts_with(path,"/v1/unsubscribe/") {
+        let value := substring(path,16,len(path))
+        if value != "" && contains(value,"/") == false { params["token"] = value }
+    }
+    return params
+}
+
+export func https_read_head(secure, peer, deadline_epoch) {
+    mut buffer := https_empty_bytes()
+    mut separator := -1
+    while separator < 0 && len(buffer) <= HTTPS_HEADER_LIMIT {
+        if to_int(now()) >= deadline_epoch { return {"ok":false,"status":408,"code":"HTTPS_SESSION_DEADLINE_EXCEEDED"} }
+        mut chunk := null
+        try { chunk = https_receive(secure,HTTPS_READ_CHUNK) }
+        except error { return {"ok":false,"status":408,"code":https_read_error_code(error)} }
+        if to_int(now()) >= deadline_epoch { return {"ok":false,"status":408,"code":"HTTPS_SESSION_DEADLINE_EXCEEDED"} }
+        if type(chunk) != "bytes" || len(chunk) == 0 { return {"ok":false,"status":400,"code":"HTTPS_REQUEST_CLOSED"} }
+        buffer = concat(buffer,chunk)
+        separator = index_of(buffer,bytes([13,10,13,10]))
+    }
+    if separator < 0 || separator > HTTPS_HEADER_LIMIT { return {"ok":false,"status":431,"code":"HTTPS_HEADERS_TOO_LARGE"} }
+    let raw_head := slice(buffer,0,separator)
+    if https_head_octets_valid(raw_head) == false { return {"ok":false,"status":400,"code":"HTTPS_REQUEST_OCTETS_INVALID"} }
+    let decoded := https_ascii(raw_head)
+    if decoded["ok"] == false { return {"ok":false,"status":400,"code":decoded["code"]} }
+    let lines := split(decoded["value"],"\r\n")
+    if len(lines) < 2 || len(lines) - 1 > HTTPS_HEADER_COUNT_LIMIT || len(lines[0]) > HTTPS_REQUEST_LINE_LIMIT { return {"ok":false,"status":431,"code":"HTTPS_HEADERS_INVALID"} }
+    let request_line := split(lines[0]," ")
+    if len(request_line) != 3 || request_line[2] != "HTTP/1.1" { return {"ok":false,"status":400,"code":"HTTPS_REQUEST_LINE_INVALID"} }
+    let method := request_line[0]
+    let target := request_line[1]
+    if (method != "GET" && method != "POST" && method != "PUT") || target == "" || starts_with(target,"/") == false || contains(target,"#") || contains(target,"\t") { return {"ok":false,"status":400,"code":"HTTPS_REQUEST_TARGET_INVALID"} }
+    mut headers := {}
+    mut index := 1
+    while index < len(lines) {
+        let line := lines[index]
+        if line == "" || starts_with(line," ") || starts_with(line,"\t") || len(line) > 8192 { return {"ok":false,"status":400,"code":"HTTPS_HEADER_INVALID"} }
+        let colon := index_of(line,":")
+        if colon < 1 { return {"ok":false,"status":400,"code":"HTTPS_HEADER_INVALID"} }
+        let original_name := substring(line,0,colon)
+        let name := to_lower(original_name)
+        let value := trim(substring(line,colon + 1,len(line)))
+        if https_header_token(original_name) == false || https_header_value(value) == false || has_key(headers,name) { return {"ok":false,"status":400,"code":"HTTPS_HEADER_INVALID"} }
+        headers[name] := value
+        index += 1
+    }
+    if has_key(headers,"host") == false || headers["host"] == "" || len(headers["host"]) > 255 { return {"ok":false,"status":400,"code":"HTTPS_HOST_REQUIRED"} }
+    if has_key(headers,"transfer-encoding") { return {"ok":false,"status":400,"code":"HTTPS_TRANSFER_ENCODING_DENIED"} }
+    mut content_length := 0
+    if has_key(headers,"content-length") {
+        content_length = https_decimal(headers["content-length"])
+        if content_length < 0 { return {"ok":false,"status":400,"code":"HTTPS_CONTENT_LENGTH_INVALID"} }
+    } else if method == "POST" || method == "PUT" { return {"ok":false,"status":411,"code":"HTTPS_CONTENT_LENGTH_REQUIRED"} }
+    mut path := target
+    mut query_string := ""
+    let query_at := index_of(target,"?")
+    if query_at >= 0 { path = substring(target,0,query_at); query_string = substring(target,query_at + 1,len(target)) }
+    if path == "" || len(path) > HTTPS_REQUEST_LINE_LIMIT { return {"ok":false,"status":414,"code":"HTTPS_REQUEST_TARGET_INVALID"} }
+    let pending := slice(buffer,separator + 4,len(buffer))
+    if len(pending) > content_length { return {"ok":false,"status":400,"code":"HTTPS_PIPELINING_DENIED"} }
+    return {"ok":true,"status":200,"code":"HTTPS_REQUEST_HEAD_READY","method":method,"path":path,"raw_path":target,"query_string":query_string,"headers":headers,"params":https_request_params(path),"content_length":content_length,"pending":pending,"peer_address":peer["peer_address"],"peer_ip":peer["peer_ip"],"peer_port":peer["peer_port"]}
+}
+
+export func https_read_body(secure, initial, expected, maximum, deadline_epoch) {
+    if expected > maximum { return {"ok":false,"status":413,"code":"HTTPS_BODY_TOO_LARGE"} }
+    if to_int(now()) >= deadline_epoch { return {"ok":false,"status":408,"code":"HTTPS_SESSION_DEADLINE_EXCEEDED"} }
+    mut body := initial
+    while len(body) < expected {
+        if to_int(now()) >= deadline_epoch { return {"ok":false,"status":408,"code":"HTTPS_SESSION_DEADLINE_EXCEEDED"} }
+        mut chunk := null
+        try { chunk = https_receive(secure,to_int(min(HTTPS_READ_CHUNK,expected - len(body)))) }
+        except error { return {"ok":false,"status":408,"code":https_read_error_code(error)} }
+        if to_int(now()) >= deadline_epoch { return {"ok":false,"status":408,"code":"HTTPS_SESSION_DEADLINE_EXCEEDED"} }
+        if type(chunk) != "bytes" || len(chunk) == 0 { return {"ok":false,"status":400,"code":"HTTPS_BODY_TRUNCATED"} }
+        body = concat(body,chunk)
+        if len(body) > expected { return {"ok":false,"status":400,"code":"HTTPS_PIPELINING_DENIED"} }
+    }
+    mut text := ""
+    try { text = decode_base64_utf8(encode_base64(body)) }
+    except error { return {"ok":false,"status":400,"code":"HTTPS_BODY_UTF8_INVALID"} }
+    return {"ok":true,"status":200,"code":"HTTPS_BODY_READY","bytes":body,"text":text}
+}
+
+export func https_spool_upload(secure, initial, expected, directory, deadline_epoch) {
+    if expected < 1 || expected > HTTPS_UPLOAD_LIMIT { return {"ok":false,"status":413,"code":"HTTPS_BODY_TOO_LARGE"} }
+    if to_int(now()) >= deadline_epoch { return {"ok":false,"status":408,"code":"HTTPS_SESSION_DEADLINE_EXCEEDED"} }
+    let path := directory + "/.kujo-http-upload-" + uuid_v4() + ".body"
+    mut spool := null
+    try { spool = io_private_spool_open(path,HTTPS_UPLOAD_LIMIT,384) }
+    except error { return {"ok":false,"status":507,"code":"HTTPS_UPLOAD_SPOOL_FAILED"} }
+    mut written := 0
+    if len(initial) > 0 {
+        if len(initial) > expected { io_private_spool_abort(spool); return {"ok":false,"status":400,"code":"HTTPS_PIPELINING_DENIED"} }
+        try { io_private_spool_write(spool,initial) }
+        except error { io_private_spool_abort(spool); return {"ok":false,"status":507,"code":"HTTPS_UPLOAD_SPOOL_FAILED"} }
+        written = len(initial)
+    }
+    while written < expected {
+        if to_int(now()) >= deadline_epoch { io_private_spool_abort(spool); return {"ok":false,"status":408,"code":"HTTPS_SESSION_DEADLINE_EXCEEDED"} }
+        mut chunk := null
+        try { chunk = https_receive(secure,to_int(min(HTTPS_READ_CHUNK,expected - written))) }
+        except error { io_private_spool_abort(spool); return {"ok":false,"status":408,"code":https_read_error_code(error)} }
+        if to_int(now()) >= deadline_epoch { io_private_spool_abort(spool); return {"ok":false,"status":408,"code":"HTTPS_SESSION_DEADLINE_EXCEEDED"} }
+        if type(chunk) != "bytes" || len(chunk) == 0 { io_private_spool_abort(spool); return {"ok":false,"status":400,"code":"HTTPS_BODY_TRUNCATED"} }
+        if written + len(chunk) > expected { io_private_spool_abort(spool); return {"ok":false,"status":400,"code":"HTTPS_PIPELINING_DENIED"} }
+        try { io_private_spool_write(spool,chunk) }
+        except error { io_private_spool_abort(spool); return {"ok":false,"status":507,"code":"HTTPS_UPLOAD_SPOOL_FAILED"} }
+        written += len(chunk)
+    }
+    mut receipt := null
+    try { receipt = io_private_spool_finish(spool) }
+    except error { try { io_private_spool_abort(spool) } except cleanup_error {}; return {"ok":false,"status":507,"code":"HTTPS_UPLOAD_SPOOL_FAILED"} }
+    if type(receipt) != "dict" || get(receipt,"published",false) == false || get(receipt,"verified",false) == false || receipt["bytes_written"] != expected { return {"ok":false,"status":507,"code":"HTTPS_UPLOAD_SPOOL_FAILED"} }
+    return {"ok":true,"status":200,"code":"HTTPS_UPLOAD_READY","artifact":{"schema_version":"kujo.http.upload-artifact.v1","path":path,"bytes":receipt["bytes_written"],"sha256":receipt["sha256"]}}
+}
+
+func https_status_reason(status) {
+    if status == 200 { return "OK" }
+    if status == 201 { return "Created" }
+    if status == 202 { return "Accepted" }
+    if status == 400 { return "Bad Request" }
+    if status == 401 { return "Unauthorized" }
+    if status == 403 { return "Forbidden" }
+    if status == 404 { return "Not Found" }
+    if status == 408 { return "Request Timeout" }
+    if status == 409 { return "Conflict" }
+    if status == 411 { return "Length Required" }
+    if status == 413 { return "Payload Too Large" }
+    if status == 414 { return "URI Too Long" }
+    if status == 415 { return "Unsupported Media Type" }
+    if status == 422 { return "Unprocessable Content" }
+    if status == 429 { return "Too Many Requests" }
+    if status == 431 { return "Request Header Fields Too Large" }
+    if status == 500 { return "Internal Server Error" }
+    if status == 503 { return "Service Unavailable" }
+    if status == 507 { return "Insufficient Storage" }
+    return "Response"
+}
+
+export func https_error_response(status, code) {
+    return {"status":status,"body":to_json({"schema":"dev.kujolang.email.api.v1","ok":false,"command":"api.transport","data":{"request_id":"","result":{"code":code}}}),"headers":{"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}}
+}
+
+export func https_send_response(secure, result) {
+    if type(result) != "dict" || type(get(result,"status",null)) != "int" || type(get(result,"body",null)) != "string" || type(get(result,"headers",null)) != "dict" { result = https_error_response(500,"HTTPS_HANDLER_RESPONSE_INVALID") }
+    let status := result["status"]
+    if status < 100 || status > 599 { result = https_error_response(500,"HTTPS_HANDLER_RESPONSE_INVALID") }
+    let body := result["body"]
+    let body_bytes := len(decode_base64(encode_base64(body)))
+    mut wire := "HTTP/1.1 " + to_string(result["status"]) + " " + https_status_reason(result["status"]) + "\r\n"
+    mut supplied_type := false
+    for name in keys(result["headers"]) {
+        let value := result["headers"][name]
+        if type(name) != "string" || type(value) != "string" || https_header_token(name) == false || https_header_value(value) == false { return false }
+        let lower := to_lower(name)
+        if lower == "content-length" || lower == "connection" || lower == "transfer-encoding" { continue }
+        if lower == "content-type" { supplied_type = true }
+        wire += name + ": " + value + "\r\n"
+    }
+    if supplied_type == false { wire += "Content-Type: application/json\r\n" }
+    wire += "Content-Length: " + to_string(body_bytes) + "\r\nConnection: close\r\nStrict-Transport-Security: max-age=31536000\r\n\r\n"
+    let sent_head := tls_send(secure,wire)
+    if type(sent_head) != "int" || sent_head != len(decode_base64(encode_base64(wire))) { return false }
+    if body_bytes > 0 {
+        let sent_body := tls_send(secure,body)
+        if type(sent_body) != "int" || sent_body != body_bytes { return false }
+    }
+    return true
+}
+
+export func https_request_object(head, body_text, body_bytes, body_mode, artifact, tls) {
+    return {"method":head["method"],"path":head["path"],"raw_path":head["raw_path"],"query_string":head["query_string"],"query":{},"query_decoded":{},"headers":head["headers"],"params":head["params"],"body":body_text,"body_bytes":body_bytes,"body_mode":body_mode,"body_artifact":artifact,"declared_body_bytes":head["content_length"],"peer_address":head["peer_address"],"peer_ip":head["peer_ip"],"peer_port":head["peer_port"],"peer_transport":"tls","tls":tls}
+}

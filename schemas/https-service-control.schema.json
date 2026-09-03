@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/https-service-control.schema.json",
+  "title": "Kujo Email HTTPS service control plan and receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "service_id", "action", "target_state", "reason"],
+  "properties": {
+    "schema": {"const": "dev.kujolang.email.https-service-control.v1"},
+    "service_id": {"type": "string", "pattern": "^https:.+:[0-9]{1,5}$", "maxLength": 512},
+    "action": {"enum": ["DRAIN", "RESUME"]},
+    "target_state": {"enum": ["DRAINING", "RUNNING"]},
+    "reason": {"type": "string", "minLength": 1, "maxLength": 500, "pattern": "^[^\\r\\n]+$"}
+  },
+  "allOf": [
+    {"if": {"properties": {"action": {"const": "DRAIN"}}}, "then": {"properties": {"target_state": {"const": "DRAINING"}}}},
+    {"if": {"properties": {"action": {"const": "RESUME"}}}, "then": {"properties": {"target_state": {"const": "RUNNING"}}}}
+  ]
+}

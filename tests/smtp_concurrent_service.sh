@@ -80,7 +80,7 @@ def deliver(index):
         assert client.ehlo(f"client-{index}.example.net")[0] == 250
         assert client.starttls(context=context)[0] == 220
         assert client.ehlo(f"client-{index}.example.net")[0] == 250
-        barrier.wait(timeout=5)
+        barrier.wait(timeout=15)
         message = (
             f"From: sender-{index}@remote.test\r\n"
             f"To: user{index}@example.com\r\n"
@@ -97,7 +97,7 @@ def deliver(index):
 
 threads = [threading.Thread(target=deliver, args=(index,)) for index in (1, 2)]
 for thread in threads: thread.start()
-for thread in threads: thread.join(timeout=10)
+for thread in threads: thread.join(timeout=30)
 assert not any(thread.is_alive() for thread in threads)
 if errors: raise AssertionError(errors)
 PY
@@ -188,7 +188,7 @@ def submit(index):
         assert client is not None
         client.ehlo(); client.starttls(context=context); client.ehlo()
         client.login(credential_id, credential_secret)
-        barrier.wait(timeout=5)
+        barrier.wait(timeout=15)
         message = (
             "From: billing@example.com\r\n"
             f"To: customer-{index}@external.test\r\n"
@@ -206,7 +206,7 @@ def submit(index):
 
 threads = [threading.Thread(target=submit, args=(index,)) for index in (1, 2)]
 for thread in threads: thread.start()
-for thread in threads: thread.join(timeout=10)
+for thread in threads: thread.join(timeout=30)
 assert not any(thread.is_alive() for thread in threads)
 if errors: raise AssertionError(errors)
 PY

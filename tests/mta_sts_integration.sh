@@ -5,11 +5,18 @@ repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fixture_dir="$(mktemp -d)"
 server_pid=""
 cleanup() {
+  status=$?
+  trap - EXIT
   if [[ -n "${server_pid}" ]] && kill -0 "${server_pid}" 2>/dev/null; then
     kill "${server_pid}" 2>/dev/null || true
     wait "${server_pid}" 2>/dev/null || true
   fi
-  rm -rf "${fixture_dir}"
+  if [[ "${KUJO_EMAIL_KEEP_TEST_FIXTURE:-0}" = "1" ]]; then
+    printf 'MTA-STS fixture retained at %s\n' "${fixture_dir}" >&2
+  else
+    rm -rf "${fixture_dir}"
+  fi
+  exit "${status}"
 }
 trap cleanup EXIT
 

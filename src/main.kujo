@@ -19,6 +19,7 @@ from src.spf import spf_evaluate_fixture, spf_evaluate_live
 from src.message import message_normalize, message_idempotency_hash, message_resolve_uploads
 from src.mime_outbound import mime_outbound_build, mime_outbound_append_blob_suffix
 from src.artifact_lifecycle import artifact_collection, artifact_path_expected
+from src.https_service import https_read_head, https_read_body, https_spool_upload, https_error_response, https_send_response, https_request_object
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
@@ -90,6 +91,11 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_connection_leases (id TEXT PRIMARY KEY, service_id TEXT NOT NULL, peer_ip TEXT NOT NULL, peer_address TEXT NOT NULL, worker_id TEXT NOT NULL, started_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_connection_events (id TEXT PRIMARY KEY, service_id TEXT NOT NULL, peer_ip TEXT NOT NULL, peer_address TEXT NOT NULL, admitted INTEGER NOT NULL, reason_code TEXT NOT NULL, observed_epoch INTEGER NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_service_controls (service_id TEXT PRIMARY KEY, state TEXT NOT NULL, reason TEXT NOT NULL, updated_at TEXT NOT NULL)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS https_connection_leases (id TEXT PRIMARY KEY, service_id TEXT NOT NULL, peer_ip TEXT NOT NULL, peer_address TEXT NOT NULL, worker_id TEXT NOT NULL, slot INTEGER NOT NULL, started_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, UNIQUE(service_id,peer_ip,slot))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS https_rate_tokens (id TEXT PRIMARY KEY, service_id TEXT NOT NULL, peer_ip TEXT NOT NULL, slot INTEGER NOT NULL, expires_at INTEGER NOT NULL, UNIQUE(service_id,peer_ip,slot))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS https_connection_events (id TEXT PRIMARY KEY, service_id TEXT NOT NULL, peer_ip TEXT NOT NULL, peer_address TEXT NOT NULL, admitted INTEGER NOT NULL, reason_code TEXT NOT NULL, observed_epoch INTEGER NOT NULL)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS https_service_controls (service_id TEXT PRIMARY KEY, state TEXT NOT NULL, reason TEXT NOT NULL, updated_at TEXT NOT NULL)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS https_mutation_leases (service_id TEXT PRIMARY KEY, connection_id TEXT NOT NULL, expires_at INTEGER NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS provider_integrations (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, provider TEXT NOT NULL, domain TEXT NOT NULL, credential_path TEXT NOT NULL, credential_fingerprint TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(tenant_id,provider,domain))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS provider_reputation_observations (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, provider TEXT NOT NULL, domain TEXT NOT NULL, observed_epoch INTEGER NOT NULL, fresh_until_epoch INTEGER NOT NULL, stat_count INTEGER NOT NULL, normalized_json TEXT NOT NULL, raw_evidence_ref TEXT NOT NULL, raw_path TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,provider,domain,observed_epoch))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_spool_recoveries (id TEXT PRIMARY KEY, original_path TEXT NOT NULL UNIQUE, quarantine_path TEXT NOT NULL UNIQUE, size INTEGER NOT NULL, modified_epoch INTEGER NOT NULL, sha256 TEXT, state TEXT NOT NULL, reason_code TEXT NOT NULL, planned_at TEXT NOT NULL, completed_at TEXT)", [])
@@ -98,6 +104,10 @@ func open_db() {
     db_execute(db, "CREATE INDEX IF NOT EXISTS reputation_signals_window_idx ON reputation_signals(tenant_id,domain,destination,message_kind,observed_epoch,signal_type)", [])
     db_execute(db, "CREATE INDEX IF NOT EXISTS smtp_connection_leases_limit_idx ON smtp_connection_leases(service_id,peer_ip,expires_at)", [])
     db_execute(db, "CREATE INDEX IF NOT EXISTS smtp_connection_events_rate_idx ON smtp_connection_events(service_id,peer_ip,admitted,observed_epoch)", [])
+    db_execute(db, "CREATE INDEX IF NOT EXISTS https_connection_leases_expiry_idx ON https_connection_leases(service_id,peer_ip,expires_at)", [])
+    db_execute(db, "CREATE INDEX IF NOT EXISTS https_rate_tokens_expiry_idx ON https_rate_tokens(service_id,peer_ip,expires_at)", [])
+    db_execute(db, "CREATE INDEX IF NOT EXISTS https_connection_events_rate_idx ON https_connection_events(service_id,peer_ip,admitted,observed_epoch)", [])
+    db_execute(db, "CREATE INDEX IF NOT EXISTS https_mutation_leases_expiry_idx ON https_mutation_leases(expires_at)", [])
     let reputation_snapshot_columns := db_query(db, "PRAGMA table_info(reputation_snapshots)", [])
     mut has_reputation_source_key := false
     mut has_reputation_result_json := false
@@ -273,6 +283,7 @@ func open_db() {
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (28,'submission-idempotency-payload-binding','1970-01-01T00:00:00Z')",[])
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (29,'retained-message-artifact-lifecycle','1970-01-01T00:00:00Z')",[])
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (30,'bounded-streaming-http-blob-uploads','1970-01-01T00:00:00Z')",[])
+    db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (31,'bounded-concurrent-public-https-service','1970-01-01T00:00:00Z')",[])
     return db
 }
 
@@ -2274,11 +2285,18 @@ func api_request_id(req) {
     return stable_id("req",req["method"] + ":" + req["raw_path"] + ":" + body_hash)
 }
 
+func api_json_result(status, command, ok, data, request_id) {
+    return {"status":status,"body":to_json({"schema":"dev.kujolang.email.api.v1","ok":ok,"command":command,"data":{"request_id":request_id,"result":data}}),"headers":{"Content-Type":"application/json","X-Request-Id":request_id,"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}}
+}
+
+func api_http_response(result) {
+    mut response := http_response(result["status"],result["body"])
+    for name in keys(result["headers"]) { response = set_header(response,name,result["headers"][name]) }
+    return response
+}
+
 func api_json_response(status, command, ok, data, request_id) {
-    mut response := json_response(status,{"schema":"dev.kujolang.email.api.v1","ok":ok,"command":command,"data":{"request_id":request_id,"result":data}})
-    response = set_header(response,"X-Request-Id",request_id)
-    response = set_header(response,"Cache-Control","no-store")
-    return set_header(response,"X-Content-Type-Options","nosniff")
+    return api_http_response(api_json_result(status,command,ok,data,request_id))
 }
 
 func api_authenticate(db, req, required_scope, now_epoch) {
@@ -2291,68 +2309,78 @@ func api_authenticate(db, req, required_scope, now_epoch) {
     return credential_authenticate(db,secret_parts[0],secret,[required_scope],now_epoch)
 }
 
-func api_blob_upload_preflight(db, req) {
+func api_blob_upload_preflight_result(db, req) {
     let request_id := api_request_id(req)
     let auth := api_authenticate(db,req,"email:blob:write",to_int(now()))
-    if auth["ok"] == false { return api_json_response(auth["status"],"api.blobs.upload",false,auth,request_id) }
+    if auth["ok"] == false { return {"allow":false,"response":api_json_result(auth["status"],"api.blobs.upload",false,auth,request_id)} }
     let idem := api_request_header(req,"Idempotency-Key")
     let filename := api_request_header(req,"X-Kujo-Filename")
     let content_type := to_lower(api_request_header(req,"Content-Type"))
     let declared := get(req,"declared_body_bytes",null)
-    if idem == "" || len(idem) > 200 || smtp_header_safe(idem) == false { return api_json_response(422,"api.blobs.upload",false,{"code":"EMAIL_BLOB_IDEMPOTENCY_KEY_INVALID"},request_id) }
-    if upload_filename_valid(filename) == false { return api_json_response(422,"api.blobs.upload",false,{"code":"EMAIL_BLOB_FILENAME_INVALID"},request_id) }
-    if upload_content_type_valid(content_type) == false { return api_json_response(415,"api.blobs.upload",false,{"code":"EMAIL_BLOB_CONTENT_TYPE_INVALID"},request_id) }
-    if declared != null && (declared < 1 || declared > 20971520) { return api_json_response(413,"api.blobs.upload",false,{"code":"EMAIL_BLOB_SIZE_LIMIT"},request_id) }
-    return true
+    if idem == "" || len(idem) > 200 || smtp_header_safe(idem) == false { return {"allow":false,"response":api_json_result(422,"api.blobs.upload",false,{"code":"EMAIL_BLOB_IDEMPOTENCY_KEY_INVALID"},request_id)} }
+    if upload_filename_valid(filename) == false { return {"allow":false,"response":api_json_result(422,"api.blobs.upload",false,{"code":"EMAIL_BLOB_FILENAME_INVALID"},request_id)} }
+    if upload_content_type_valid(content_type) == false { return {"allow":false,"response":api_json_result(415,"api.blobs.upload",false,{"code":"EMAIL_BLOB_CONTENT_TYPE_INVALID"},request_id)} }
+    if declared != null && (declared < 1 || declared > 20971520) { return {"allow":false,"response":api_json_result(413,"api.blobs.upload",false,{"code":"EMAIL_BLOB_SIZE_LIMIT"},request_id)} }
+    return {"allow":true}
 }
 
-func api_blob_upload(db, req) {
+func api_blob_upload_preflight(db, req) {
+    let result := api_blob_upload_preflight_result(db,req)
+    if result["allow"] { return true }
+    return api_http_response(result["response"])
+}
+
+func api_blob_upload_result(db, req) {
     let request_id := api_request_id(req)
     let auth := api_authenticate(db,req,"email:blob:write",to_int(now()))
-    if auth["ok"] == false { return api_json_response(auth["status"],"api.blobs.upload",false,auth,request_id) }
+    if auth["ok"] == false { return api_json_result(auth["status"],"api.blobs.upload",false,auth,request_id) }
     let artifact := req["body_artifact"]
     let idem := api_request_header(req,"Idempotency-Key")
     let filename := api_request_header(req,"X-Kujo-Filename")
     let content_type := to_lower(api_request_header(req,"Content-Type"))
     let state_dir := env_or("KUJO_EMAIL_STATE_DIR",".email")
     if type(artifact) != "dict" || get(artifact,"schema_version","") != "kujo.http.upload-artifact.v1" || type(get(artifact,"path",null)) != "string" || artifact_path_expected(state_dir,"HTTP_UPLOAD_SPOOL",get(artifact,"path","")) == false || type(get(artifact,"bytes",null)) != "int" || artifact["bytes"] < 1 || artifact["bytes"] > 20971520 || type(get(artifact,"sha256",null)) != "string" || len(artifact["sha256"]) != 64 || path_is_symlink(artifact["path"]) {
-        return api_json_response(422,"api.blobs.upload",false,{"code":"EMAIL_BLOB_ARTIFACT_INVALID"},request_id)
+        return api_json_result(422,"api.blobs.upload",false,{"code":"EMAIL_BLOB_ARTIFACT_INVALID"},request_id)
     }
     let metadata := io_file_metadata(artifact["path"])
     if type(metadata) != "dict" || metadata["is_file"] == false || get(metadata,"mode",0) != 384 || metadata["size"] != artifact["bytes"] || sha256_file_range(artifact["path"],0,artifact["bytes"]) != artifact["sha256"] {
-        return api_json_response(422,"api.blobs.upload",false,{"code":"EMAIL_BLOB_ARTIFACT_INVALID"},request_id)
+        return api_json_result(422,"api.blobs.upload",false,{"code":"EMAIL_BLOB_ARTIFACT_INVALID"},request_id)
     }
     let request_hash := sha256(to_json({"filename":filename,"content_type":content_type,"size":artifact["bytes"],"sha256":artifact["sha256"]}))
     let upload_id := stable_id("upload",auth["tenant_id"] + ":" + idem)
     let existing := db_query(db,"SELECT id,request_hash,state,expires_epoch FROM uploaded_blobs WHERE tenant_id=? AND idempotency_key=?",[auth["tenant_id"],idem])
     if len(existing) == 1 {
-        if existing[0]["request_hash"] != request_hash { return api_json_response(409,"api.blobs.upload",false,{"code":"EMAIL_BLOB_IDEMPOTENCY_CONFLICT","idempotent_replay":false},request_id) }
-        return api_json_response(200,"api.blobs.upload",true,{"code":"EMAIL_BLOB_UPLOADED","upload_id":existing[0]["id"],"state":existing[0]["state"],"expires_epoch":existing[0]["expires_epoch"],"size":artifact["bytes"],"sha256":artifact["sha256"],"idempotent_replay":true,"evidence_ref":"evidence:blob:" + existing[0]["id"],"content_included":false},request_id)
+        if existing[0]["request_hash"] != request_hash { return api_json_result(409,"api.blobs.upload",false,{"code":"EMAIL_BLOB_IDEMPOTENCY_CONFLICT","idempotent_replay":false},request_id) }
+        return api_json_result(200,"api.blobs.upload",true,{"code":"EMAIL_BLOB_UPLOADED","upload_id":existing[0]["id"],"state":existing[0]["state"],"expires_epoch":existing[0]["expires_epoch"],"size":artifact["bytes"],"sha256":artifact["sha256"],"idempotent_replay":true,"evidence_ref":"evidence:blob:" + existing[0]["id"],"content_included":false},request_id)
     }
     let blob_dir := state_dir + "/message-blobs"
     if path_exists(blob_dir) == false { create_dir(blob_dir) }
     let permission := io_set_permissions(blob_dir,448)
-    if get(permission,"verified",false) == false { return api_json_response(503,"api.blobs.upload",false,{"code":"EMAIL_BLOB_DIRECTORY_PERMISSION_FAILED"},request_id) }
+    if get(permission,"verified",false) == false { return api_json_result(503,"api.blobs.upload",false,{"code":"EMAIL_BLOB_DIRECTORY_PERMISSION_FAILED"},request_id) }
     let path := blob_dir + "/" + upload_id + "-" + artifact["sha256"] + ".blob"
     mut publication := null
     try { publication = publish_file_noreplace(artifact["path"],path) }
-    except error { return api_json_response(503,"api.blobs.upload",false,{"code":"EMAIL_BLOB_ADOPTION_FAILED"},request_id) }
+    except error { return api_json_result(503,"api.blobs.upload",false,{"code":"EMAIL_BLOB_ADOPTION_FAILED"},request_id) }
     if type(publication) != "dict" || get(publication,"published",false) == false || get(publication,"verified",false) == false {
         try { delete_file(path) }
         except error { }
-        return api_json_response(503,"api.blobs.upload",false,{"code":"EMAIL_BLOB_ADOPTION_VERIFY_FAILED"},request_id)
+        return api_json_result(503,"api.blobs.upload",false,{"code":"EMAIL_BLOB_ADOPTION_VERIFY_FAILED"},request_id)
     }
     let stored := io_file_metadata(path)
     if type(stored) != "dict" || stored["is_file"] == false || get(stored,"mode",0) != 384 || stored["size"] != artifact["bytes"] || sha256_file_range(path,0,artifact["bytes"]) != artifact["sha256"] {
         try { delete_file(path) }
         except error { }
-        return api_json_response(503,"api.blobs.upload",false,{"code":"EMAIL_BLOB_ADOPTION_VERIFY_FAILED"},request_id)
+        return api_json_result(503,"api.blobs.upload",false,{"code":"EMAIL_BLOB_ADOPTION_VERIFY_FAILED"},request_id)
     }
     let now_epoch := to_int(now())
     let expires_epoch := now_epoch + 3600
     let at := env_or("KUJO_EMAIL_NOW",format_date(now_epoch,"YYYY-MM-DDTHH:mm:ssZ"))
     db_execute(db,"INSERT INTO uploaded_blobs (id,tenant_id,idempotency_key,request_hash,path,size,sha256,filename,content_type,state,expires_epoch,created_at) VALUES (?,?,?,?,?,?,?,?,?,'AVAILABLE',?,?)",[upload_id,auth["tenant_id"],idem,request_hash,path,artifact["bytes"],artifact["sha256"],filename,content_type,expires_epoch,at])
-    return api_json_response(201,"api.blobs.upload",true,{"code":"EMAIL_BLOB_UPLOADED","upload_id":upload_id,"state":"AVAILABLE","expires_epoch":expires_epoch,"size":artifact["bytes"],"sha256":artifact["sha256"],"idempotent_replay":false,"evidence_ref":"evidence:blob:" + upload_id,"content_included":false},request_id)
+    return api_json_result(201,"api.blobs.upload",true,{"code":"EMAIL_BLOB_UPLOADED","upload_id":upload_id,"state":"AVAILABLE","expires_epoch":expires_epoch,"size":artifact["bytes"],"sha256":artifact["sha256"],"idempotent_replay":false,"evidence_ref":"evidence:blob:" + upload_id,"content_included":false},request_id)
+}
+
+func api_blob_upload(db, req) {
+    return api_http_response(api_blob_upload_result(db,req))
 }
 
 func api_parse_json(body) {
@@ -2539,36 +2567,378 @@ func api_trace_data(db, tenant, message_id) {
     return {"ok":true,"status":200,"data":{"message":messages[0],"events":events,"body_included":false}}
 }
 
+func api_dispatch_result(db, req, mta_sts) {
+    let method := req["method"]
+    let path := req["path"]
+    let request_id := api_request_id(req)
+    if method == "GET" && path == "/health" {
+        return api_json_result(200,"api.health",true,{"status":"ok","schema":"dev.kujolang.email.api.v1"},request_id)
+    }
+    if method == "GET" && path == "/.well-known/mta-sts.txt" {
+        if get(mta_sts,"ok",false) == false || to_lower(api_request_header(req,"Host")) != mta_sts["host"] { return {"status":404,"body":"Not Found\n","headers":{"Content-Type":"text/plain","X-Content-Type-Options":"nosniff"}} }
+        return {"status":200,"body":mta_sts["policy"],"headers":{"Content-Type":mta_sts["content_type"],"Cache-Control":"public, max-age=" + to_string(mta_sts["max_age"]),"X-Content-Type-Options":"nosniff"}}
+    }
+    if method == "PUT" && path == "/v1/blobs" { return api_blob_upload_result(db,req) }
+    if method == "POST" && path == "/v1/messages" {
+        let content_type := to_lower(api_request_header(req,"Content-Type"))
+        if starts_with(content_type,"application/json") == false { return api_json_result(415,"api.messages.submit",false,{"code":"EMAIL_REQUEST_CONTENT_TYPE_REQUIRED"},request_id) }
+        let parsed := api_parse_json(req["body"])
+        if parsed["ok"] == false { return api_json_result(400,"api.messages.submit",false,{"code":parsed["code"]},request_id) }
+        let payload := parsed["value"]
+        if type(payload) != "dict" || has_key(payload,"kind") == false { return api_json_result(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_REQUIRED_FIELD"},request_id) }
+        if api_object_keys_allowed(payload,["kind","from","to","cc","bcc","reply_to","subject","text","html","headers","attachments","tags","metadata","consent_ref","scheduled_epoch","route","ip_pool"]) == false { return api_json_result(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_FIELD_UNKNOWN"},request_id) }
+        if type(payload["kind"]) != "string" { return api_json_result(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_REQUIRED_FIELD"},request_id) }
+        mut required_scope := "email:send:transactional"
+        if payload["kind"] == "marketing" || payload["kind"] == "subscription" { required_scope = "email:send:marketing" }
+        let auth := api_authenticate(db,req,required_scope,to_int(now()))
+        if auth["ok"] == false { return api_json_result(auth["status"],"api.messages.submit",false,auth,request_id) }
+        if has_key(payload,"route") && payload["route"] != "" {
+            let route_auth := api_authenticate(db,req,"email:route:override",to_int(now()))
+            if route_auth["ok"] == false { return api_json_result(route_auth["status"],"api.messages.submit",false,route_auth,request_id) }
+        }
+        if has_key(payload,"ip_pool") && payload["ip_pool"] != "" {
+            let pool_auth := api_authenticate(db,req,"email:ip-pool:override",to_int(now()))
+            if pool_auth["ok"] == false { return api_json_result(pool_auth["status"],"api.messages.submit",false,pool_auth,request_id) }
+        }
+        let result := submit_normalized_message(db,auth["tenant_id"],message_normalize(payload),api_request_header(req,"Idempotency-Key"),env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
+        return api_json_result(result["status"],"api.messages.submit",result["ok"],result["data"],request_id)
+    }
+    if method == "GET" && starts_with(path,"/v1/messages/") && has_key(req["params"],"message_id") {
+        let auth := api_authenticate(db,req,"email:message:read-own",to_int(now()))
+        if auth["ok"] == false { return api_json_result(auth["status"],"api.messages.trace",false,auth,request_id) }
+        let result := api_trace_data(db,auth["tenant_id"],req["params"]["message_id"])
+        return api_json_result(result["status"],"api.messages.trace",result["ok"],result["data"],request_id)
+    }
+    if method == "POST" && starts_with(path,"/v1/feedback/") && has_key(req["params"],"report_type") {
+        let report_type := to_lower(req["params"]["report_type"])
+        let auth := api_authenticate(db,req,"email:feedback:ingest",to_int(now()))
+        if auth["ok"] == false { return api_json_result(auth["status"],"api.feedback.ingest",false,auth,request_id) }
+        if starts_with(to_lower(api_request_header(req,"Content-Type")),"application/json") == false { return api_json_result(415,"api.feedback.ingest",false,{"code":"EMAIL_REQUEST_CONTENT_TYPE_REQUIRED"},request_id) }
+        let parsed := api_parse_json(req["body"])
+        if parsed["ok"] == false { return api_json_result(400,"api.feedback.ingest",false,{"code":parsed["code"]},request_id) }
+        let artifact := api_feedback_artifact(parsed["value"],report_type)
+        if artifact["ok"] == false { return api_json_result(artifact["status"],"api.feedback.ingest",false,artifact,request_id) }
+        let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+        mut result := feedback_ingest_result(false,404,{"code":"EMAIL_FEEDBACK_TYPE_INVALID"})
+        if report_type == "dsn" { result = feedback_ingest_dsn_report(db,auth["tenant_id"],artifact["raw"],artifact["observed_epoch"],at) }
+        else if report_type == "arf" { result = feedback_ingest_arf_report(db,auth["tenant_id"],artifact["raw"],artifact["observed_epoch"],at) }
+        else if report_type == "dmarc-failure" { result = feedback_ingest_dmarc_failure_report(db,auth["tenant_id"],artifact["raw"],at) }
+        else if report_type == "tls-rpt" { result = feedback_ingest_tls_report(db,auth["tenant_id"],artifact["raw"],at) }
+        else if report_type == "dmarc" { result = feedback_ingest_dmarc_decoded(db,auth["tenant_id"],compressed_xml_report_decode(artifact["artifact"],artifact["format"]),at) }
+        return api_json_result(result["status"],"api.feedback.ingest",result["ok"],result["data"],request_id)
+    }
+    if method == "POST" && path == "/v1/suppressions/check" {
+        let auth := api_authenticate(db,req,"email:suppression:check",to_int(now()))
+        if auth["ok"] == false { return api_json_result(auth["status"],"api.suppression.check",false,auth,request_id) }
+        if starts_with(to_lower(api_request_header(req,"Content-Type")),"application/json") == false { return api_json_result(415,"api.suppression.check",false,{"code":"EMAIL_REQUEST_CONTENT_TYPE_REQUIRED"},request_id) }
+        let parsed := api_parse_json(req["body"])
+        if parsed["ok"] == false { return api_json_result(400,"api.suppression.check",false,{"code":parsed["code"]},request_id) }
+        let payload := parsed["value"]
+        if type(payload) != "dict" || api_object_keys_allowed(payload,["recipient"]) == false || has_key(payload,"recipient") == false || type(payload["recipient"]) != "string" { return api_json_result(422,"api.suppression.check",false,{"code":"EMAIL_RECIPIENT_REQUIRED"},request_id) }
+        let recipient := canonical_address(payload["recipient"])
+        let rows := db_query(db,"SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id IN (?, 'global') AND recipient=? ORDER BY scope",[auth["tenant_id"],recipient])
+        return api_json_result(200,"api.suppression.check",true,suppression_decision(rows),request_id)
+    }
+    if method == "POST" && path == "/v1/suppressions/remove" {
+        let auth := api_authenticate(db,req,"email:suppression:remove",to_int(now()))
+        if auth["ok"] == false { return api_json_result(auth["status"],"api.suppression.remove",false,auth,request_id) }
+        if starts_with(to_lower(api_request_header(req,"Content-Type")),"application/json") == false { return api_json_result(415,"api.suppression.remove",false,{"code":"EMAIL_REQUEST_CONTENT_TYPE_REQUIRED"},request_id) }
+        let parsed := api_parse_json(req["body"])
+        if parsed["ok"] == false { return api_json_result(400,"api.suppression.remove",false,{"code":parsed["code"]},request_id) }
+        let payload := parsed["value"]
+        if type(payload) != "dict" || api_object_keys_allowed(payload,["recipient","audit_reason"]) == false || has_key(payload,"recipient") == false || has_key(payload,"audit_reason") == false || type(payload["recipient"]) != "string" || type(payload["audit_reason"]) != "string" { return api_json_result(422,"api.suppression.remove",false,{"code":"EMAIL_SUPPRESSION_REMOVE_INPUT_INVALID"},request_id) }
+        let recipient := canonical_address(payload["recipient"])
+        let reason := trim(payload["audit_reason"])
+        if recipient == "" || contains(recipient,"@") == false || reason == "" || len(reason) > 500 || contains(reason,"\r") || contains(reason,"\n") { return api_json_result(422,"api.suppression.remove",false,{"code":"EMAIL_SUPPRESSION_REMOVE_INPUT_INVALID"},request_id) }
+        let rows := db_query(db,"SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id=? AND recipient=? ORDER BY scope",[auth["tenant_id"],recipient])
+        if len(rows) == 0 { return api_json_result(200,"api.suppression.remove",true,{"removed":false,"idempotent_replay":true,"recipient":recipient,"audit_recorded":false},request_id) }
+        let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+        let audit_id := stable_id("audit",auth["tenant_id"] + ":" + auth["credential_id"] + ":suppression-remove:" + recipient + ":" + reason + ":" + at)
+        let evidence := "evidence:audit:" + audit_id
+        db_begin(db)
+        db_execute(db,"DELETE FROM suppressions WHERE tenant_id=? AND recipient=?",[auth["tenant_id"],recipient])
+        db_execute(db,"INSERT INTO audit_records (id,tenant_id,actor_credential_id,action,target_type,target_id,reason,evidence_ref,occurred_at) VALUES (?,?,?,?,?,?,?,?,?)",[audit_id,auth["tenant_id"],auth["credential_id"],"suppression.remove","recipient",recipient,reason,evidence,at])
+        db_commit(db)
+        return api_json_result(200,"api.suppression.remove",true,{"removed":true,"idempotent_replay":false,"recipient":recipient,"audit_recorded":true,"audit_id":audit_id,"evidence_ref":evidence},request_id)
+    }
+    if method == "POST" && starts_with(path,"/v1/unsubscribe/") && has_key(req["params"],"token") {
+        let result := unsubscribe_apply(db,req["params"]["token"],api_request_header(req,"Content-Type"),req["body"],env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
+        return api_json_result(result["status"],"api.unsubscribe.one-click",result["ok"],result["data"],request_id)
+    }
+    return api_json_result(404,"api.route",false,{"code":"EMAIL_API_ROUTE_UNKNOWN"},request_id)
+}
+
+func api_https_claim_mutation(db, config, connection_id, deadline) {
+    mut observed_epoch := to_int(now())
+    mut inserted := 0
+    mut leases := []
+    while observed_epoch <= deadline {
+        leases = db_query(db,"SELECT connection_id,expires_at FROM https_mutation_leases WHERE service_id=?",[config["service_id"]])
+        if len(leases) == 0 {
+            inserted = db_execute(db,"INSERT OR IGNORE INTO https_mutation_leases (service_id,connection_id,expires_at) VALUES (?,?,?)",[config["service_id"],connection_id,deadline + 300])
+            if inserted == 1 { return true }
+        } else if leases[0]["expires_at"] <= observed_epoch {
+            db_execute(db,"DELETE FROM https_mutation_leases WHERE service_id=? AND connection_id=? AND expires_at=?",[config["service_id"],leases[0]["connection_id"],leases[0]["expires_at"]])
+        }
+        sleep(0.025)
+        observed_epoch = to_int(now())
+    }
+    return false
+}
+
+func api_https_connection_step(db, config, connection_id, peer, code) {
+    let observed_epoch := to_int(now())
+    db_execute(db,"INSERT OR IGNORE INTO https_connection_events (id,service_id,peer_ip,peer_address,admitted,reason_code,observed_epoch) VALUES (?,?,?,?,?,?,?)",[stable_id("https_connection_step",connection_id + ":" + code),config["service_id"],peer["peer_ip"],peer["peer_address"],true,code,observed_epoch])
+}
+
+func api_https_handle_connection(db, client, config, connection_id) {
+    let peer := tcp_info(client)
+    if type(peer) != "dict" || get(peer,"peer_ip","") == "" { tcp_close(client); return {"ok":false,"code":"HTTPS_PEER_INFO_FAILED","handled":false} }
+    let deadline_epoch := to_int(now()) + config["max_session_seconds"]
+    let session_timeout_ms := config["max_session_seconds"] * 1000
+    if tcp_set_timeouts(client,to_int(min(config["read_timeout_ms"],session_timeout_ms)),to_int(min(config["write_timeout_ms"],session_timeout_ms))) != true { tcp_close(client); return {"ok":false,"code":"HTTPS_TIMEOUT_POLICY_FAILED","handled":false} }
+    mut acceptor := null
+    try { acceptor = tls_acceptor(config["certificate_path"],config["private_key_path"],{"min_version":"1.2"}) }
+    except error { tcp_close(client); return {"ok":false,"code":"HTTPS_TLS_CERTIFICATE_RELOAD_FAILED","handled":false,"peer_address":peer["peer_address"]} }
+    if type(acceptor) == "error" { tcp_close(client); return {"ok":false,"code":"HTTPS_TLS_CERTIFICATE_RELOAD_FAILED","handled":false,"peer_address":peer["peer_address"]} }
+    mut secure := null
+    try { secure = tls_upgrade_server(client,acceptor) }
+    except error { tcp_close(client); return {"ok":false,"code":"HTTPS_TLS_HANDSHAKE_FAILED","handled":false,"peer_address":peer["peer_address"]} }
+    if type(secure) == "error" { tcp_close(client); return {"ok":false,"code":"HTTPS_TLS_HANDSHAKE_FAILED","handled":false,"peer_address":peer["peer_address"]} }
+    if to_int(now()) >= deadline_epoch { tls_close(secure); return {"ok":false,"code":"HTTPS_SESSION_DEADLINE_EXCEEDED","handled":true,"peer_address":peer["peer_address"]} }
+    let tls := tls_info(secure)
+    let head := https_read_head(secure,peer,deadline_epoch)
+    if head["ok"] == false { https_send_response(secure,https_error_response(head["status"],head["code"])); tls_close(secure); return {"ok":false,"code":head["code"],"handled":true,"peer_address":peer["peer_address"]} }
+    api_https_connection_step(db,config,connection_id,peer,"HTTPS_REQUEST_HEAD_READY")
+    mut result := null
+    mut mutation_claimed := false
+    if head["method"] != "GET" {
+        mutation_claimed = api_https_claim_mutation(db,config,connection_id,deadline_epoch)
+        if mutation_claimed == false {
+            https_send_response(secure,https_error_response(503,"HTTPS_MUTATION_ADMISSION_TIMED_OUT"))
+            tls_close(secure)
+            return {"ok":false,"code":"HTTPS_MUTATION_ADMISSION_TIMED_OUT","handled":true,"peer_address":peer["peer_address"]}
+        }
+        api_https_connection_step(db,config,connection_id,peer,"HTTPS_MUTATION_LEASE_ACQUIRED")
+    }
+    if head["method"] == "PUT" && head["path"] == "/v1/blobs" {
+        let preflight_request := https_request_object(head,"",bytes([]),"preflight",{},tls)
+        let authorized := api_blob_upload_preflight_result(db,preflight_request)
+        if authorized["allow"] == false { result = authorized["response"] }
+        else {
+            let spool := https_spool_upload(secure,head["pending"],head["content_length"],config["upload_spool_directory"],deadline_epoch)
+            if spool["ok"] == false { result = https_error_response(spool["status"],spool["code"]) }
+            else {
+                let request := https_request_object(head,"",bytes([]),"private_spool",spool["artifact"],tls)
+                result = api_dispatch_result(db,request,config["mta_sts"])
+                if path_exists(spool["artifact"]["path"]) { try { delete_file(spool["artifact"]["path"]) } except cleanup_error {} }
+            }
+        }
+    } else {
+        let body := https_read_body(secure,head["pending"],head["content_length"],8388608,deadline_epoch)
+        if body["ok"] == false { result = https_error_response(body["status"],body["code"]) }
+        else { result = api_dispatch_result(db,https_request_object(head,body["text"],body["bytes"],"buffered",{},tls),config["mta_sts"]) }
+    }
+    api_https_connection_step(db,config,connection_id,peer,"HTTPS_REQUEST_DISPATCHED")
+    if mutation_claimed { db_execute(db,"DELETE FROM https_mutation_leases WHERE service_id=? AND connection_id=?",[config["service_id"],connection_id]) }
+    if mutation_claimed { api_https_connection_step(db,config,connection_id,peer,"HTTPS_MUTATION_LEASE_RELEASED") }
+    let sent := https_send_response(secure,result)
+    api_https_connection_step(db,config,connection_id,peer,"HTTPS_RESPONSE_WRITE_COMPLETE")
+    tls_close(secure)
+    mut result_code := "HTTPS_RESPONSE_WRITE_FAILED"
+    if sent { result_code = "HTTPS_REQUEST_HANDLED" }
+    return {"ok":sent,"code":result_code,"handled":true,"peer_address":peer["peer_address"],"tls_protocol":get(tls,"protocol","")}
+}
+
+func api_https_claim_concurrency(worker_db, config, identity, peer, worker_id, now_epoch) {
+    mut slot := 1
+    mut inserted := 0
+    let close_grace_seconds := to_int((config["write_timeout_ms"] + 999) / 1000) + 1
+    while slot <= config["max_connections_per_ip"] {
+        inserted = db_execute(worker_db,"INSERT OR IGNORE INTO https_connection_leases (id,service_id,peer_ip,peer_address,worker_id,slot,started_at,expires_at) VALUES (?,?,?,?,?,?,?,?)",[identity,config["service_id"],peer["peer_ip"],peer["peer_address"],to_string(worker_id),slot,now_epoch,now_epoch + config["max_session_seconds"] + close_grace_seconds])
+        if inserted == 1 { return {"ok":true,"slot":slot} }
+        slot += 1
+    }
+    return {"ok":false,"slot":0}
+}
+
+func api_https_claim_rate(worker_db, config, identity, peer, now_epoch) {
+    mut slot := 1
+    mut inserted := 0
+    while slot <= config["max_connections_per_minute"] {
+        inserted = db_execute(worker_db,"INSERT OR IGNORE INTO https_rate_tokens (id,service_id,peer_ip,slot,expires_at) VALUES (?,?,?,?,?)",[stable_id("https_rate_token",identity),config["service_id"],peer["peer_ip"],slot,now_epoch + 60])
+        if inserted == 1 { return {"ok":true,"slot":slot} }
+        slot += 1
+    }
+    return {"ok":false,"slot":0}
+}
+
+func api_https_service_iteration(worker_db, listener, config, worker_id, ordinal) {
+    mut client := null
+    mut pending := false
+    try { client = tcp_accept(listener) }
+    except error { pending = true }
+    if pending || type(client) == "error" { return {"pending":true} }
+    if tcp_set_nonblocking(client,false) != true { tcp_close(client); return {"pending":false,"rejected":1,"result":{"ok":false,"code":"HTTPS_CONNECTION_MODE_FAILED","handled":false}} }
+    let peer := tcp_info(client)
+    if type(peer) != "dict" || get(peer,"peer_ip","") == "" { tcp_close(client); return {"pending":false,"rejected":1,"result":{"ok":false,"code":"HTTPS_PEER_INFO_FAILED","handled":false}} }
+    let now_epoch := to_int(now())
+    let identity := stable_id("https_connection",config["service_id"] + ":" + peer["peer_address"] + ":" + to_string(now_epoch) + ":" + to_string(worker_id) + ":" + to_string(ordinal))
+    db_execute(worker_db,"DELETE FROM https_connection_leases WHERE expires_at<=?",[now_epoch])
+    db_execute(worker_db,"DELETE FROM https_rate_tokens WHERE expires_at<=?",[now_epoch])
+    db_execute(worker_db,"DELETE FROM https_connection_events WHERE observed_epoch<?",[max(0,now_epoch - 3600)])
+    let concurrency := api_https_claim_concurrency(worker_db,config,identity,peer,worker_id,now_epoch)
+    mut admission := "HTTPS_CONNECTION_ADMITTED"
+    if concurrency["ok"] == false { admission = "HTTPS_CONNECTION_CONCURRENCY_LIMIT" }
+    mut rate := {"ok":false,"slot":0}
+    if concurrency["ok"] { rate = api_https_claim_rate(worker_db,config,identity,peer,now_epoch) }
+    if concurrency["ok"] && rate["ok"] == false {
+        admission = "HTTPS_CONNECTION_RATE_LIMIT"
+        db_execute(worker_db,"DELETE FROM https_connection_leases WHERE id=?",[identity])
+    }
+    let admitted := admission == "HTTPS_CONNECTION_ADMITTED"
+    db_execute(worker_db,"INSERT INTO https_connection_events (id,service_id,peer_ip,peer_address,admitted,reason_code,observed_epoch) VALUES (?,?,?,?,?,?,?)",[stable_id("https_connection_event",identity + ":" + admission),config["service_id"],peer["peer_ip"],peer["peer_address"],admitted,admission,now_epoch])
+    mut result := {"ok":false,"code":admission,"handled":false,"peer_address":peer["peer_address"]}
+    mut rejected := 0
+    if admitted {
+        result = api_https_handle_connection(worker_db,client,config,identity)
+        db_execute(worker_db,"DELETE FROM https_connection_leases WHERE id=?",[identity])
+    } else { tcp_close(client); rejected = 1 }
+    return {"pending":false,"rejected":rejected,"result":result}
+}
+
+func api_https_service_worker(listener, config, quota, worker_id) {
+    let worker_db := db_connect("sqlite",config["database_path"])
+    if type(worker_db) == "error" { return {"ok":false,"code":"HTTPS_SERVICE_DATABASE_OPEN_FAILED","worker_id":worker_id,"handled":0,"rejected":0,"connections":[]} }
+    db_query(worker_db,"PRAGMA journal_mode=WAL",[])
+    db_execute(worker_db,"PRAGMA foreign_keys=ON",[])
+    db_query(worker_db,"PRAGMA busy_timeout=5000",[])
+    mut handled := 0
+    mut rejected := 0
+    mut results := []
+    mut drained := false
+    mut controls := []
+    mut iteration := {"pending":true}
+    while quota == 0 || handled < quota {
+        controls = db_query(worker_db,"SELECT state FROM https_service_controls WHERE service_id=?",[config["service_id"]])
+        if len(controls) == 1 && controls[0]["state"] == "DRAINING" { drained = true; break }
+        iteration = api_https_service_iteration(worker_db,listener,config,worker_id,handled)
+        if iteration["pending"] { sleep(0.05); continue }
+        rejected += iteration["rejected"]
+        handled += 1
+        if config["collect_results"] { results = push(results,iteration["result"]) }
+    }
+    return {"ok":true,"code":"HTTPS_SERVICE_WORKER_COMPLETE","worker_id":worker_id,"handled":handled,"rejected":rejected,"drained":drained,"connections":results}
+}
+
+async func api_https_service_worker_mapper(spec) {
+    return api_https_service_worker(spec["listener"],spec["config"],spec["quota"],spec["worker_id"])
+}
+
+func api_https_service_run(db, config) {
+    if config["host"] == "" || config["port"] < 1 || config["port"] > 65535 || config["max_connections"] < 0 || config["max_connections"] > 1000000 || config["max_concurrency"] < 1 || config["max_concurrency"] > 128 || config["max_connections_per_ip"] < 1 || config["max_connections_per_ip"] > 128 || config["max_connections_per_minute"] < 1 || config["max_connections_per_minute"] > 10000 || config["max_session_seconds"] < 1 || config["max_session_seconds"] > 3600 || config["read_timeout_ms"] < 100 || config["read_timeout_ms"] > 300000 || config["write_timeout_ms"] < 100 || config["write_timeout_ms"] > 300000 { return {"ok":false,"code":"HTTPS_SERVICE_CONFIG_INVALID","production_ready":false} }
+    if config["max_connections"] == 0 && config["collect_results"] { return {"ok":false,"code":"HTTPS_SERVICE_UNBOUNDED_RESULTS_DENIED","production_ready":false} }
+    mut acceptor := null
+    try { acceptor = tls_acceptor(config["certificate_path"],config["private_key_path"],{"min_version":"1.2"}) }
+    except error { return {"ok":false,"code":"HTTPS_TLS_ACCEPTOR_INVALID","production_ready":false} }
+    if type(acceptor) == "error" { return {"ok":false,"code":"HTTPS_TLS_ACCEPTOR_INVALID","production_ready":false} }
+    let controls := db_query(db,"SELECT state FROM https_service_controls WHERE service_id=?",[config["service_id"]])
+    if len(controls) == 1 && controls[0]["state"] == "DRAINING" { return {"ok":false,"code":"HTTPS_SERVICE_DRAINED","service_id":config["service_id"],"production_ready":false} }
+    let listener := tcp_listen(config["host"],config["port"])
+    if type(listener) == "error" { return {"ok":false,"code":"HTTPS_LISTENER_BIND_FAILED","production_ready":false} }
+    if tcp_set_nonblocking(listener,true) != true { tcp_close(listener); return {"ok":false,"code":"HTTPS_LISTENER_NONBLOCKING_FAILED","production_ready":false} }
+    if len(controls) == 0 { db_execute(db,"INSERT INTO https_service_controls (service_id,state,reason,updated_at) VALUES (?,'RUNNING','initial service registration',?)",[config["service_id"],format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ")]) }
+    mut worker_count := config["max_concurrency"]
+    if config["max_connections"] > 0 && worker_count > config["max_connections"] { worker_count = config["max_connections"] }
+    mut worker_specs := []
+    mut i := 0
+    while i < worker_count {
+        mut quota := 0
+        if config["max_connections"] > 0 { quota = to_int(config["max_connections"] / worker_count); if i < config["max_connections"] % worker_count { quota += 1 } }
+        worker_specs = push(worker_specs,{"listener":listener,"config":config,"quota":quota,"worker_id":i + 1})
+        i += 1
+    }
+    let summaries := await parallel_map(worker_specs,api_https_service_worker_mapper,worker_count)
+    tcp_close(listener)
+    mut handled := 0
+    mut rejected := 0
+    mut drained_count := 0
+    mut connections := []
+    mut all_ok := true
+    for summary in summaries {
+        if summary["ok"] == false { all_ok = false }
+        handled += summary["handled"]
+        rejected += summary["rejected"]
+        if summary["drained"] { drained_count += 1 }
+        for item in summary["connections"] { connections = push(connections,item) }
+    }
+    if all_ok == false { return {"ok":false,"code":"HTTPS_SERVICE_WORKER_FAILED","handled_connections":handled,"rejected_connections":rejected,"workers":summaries,"connections":connections,"production_ready":false} }
+    return {"ok":true,"code":"HTTPS_SERVICE_COMPLETE","service_id":config["service_id"],"handled_connections":handled,"rejected_connections":rejected,"drained":drained_count == worker_count,"drained_workers":drained_count,"max_concurrency":worker_count,"limits":{"connections_per_ip":config["max_connections_per_ip"],"connections_per_minute":config["max_connections_per_minute"],"session_seconds":config["max_session_seconds"],"header_bytes":32768,"ordinary_body_bytes":8388608,"upload_body_bytes":20971520},"tls":{"minimum_version":"1.2","reload":"per_connection"},"workers":summaries,"connections":connections,"public_https_ready":true,"production_ready":false}
+}
+
 func cmd_server(db, argv) {
     if len(argv) >= 2 && argv[1] == "control" {
         mut action := "status"
         if len(argv) >= 3 { action = argv[2] }
         let service_id := arg_value(argv,"--service-id","")
+        let https_control := starts_with(service_id,"https:")
+        mut control_prefix := "SMTP"
+        if https_control { control_prefix = "HTTPS" }
         if service_id == "" || len(service_id) > 512 || smtp_header_safe(service_id) == false {
-            emit(false,"server.control",{"code":"SMTP_SERVICE_ID_INVALID"}); return
+            emit(false,"server.control",{"code":control_prefix + "_SERVICE_ID_INVALID"}); return
         }
         if action == "status" {
-            let rows := db_query(db,"SELECT service_id,state,reason,updated_at FROM smtp_service_controls WHERE service_id=?",[service_id])
+            mut rows := []
+            if https_control { rows = db_query(db,"SELECT service_id,state,reason,updated_at FROM https_service_controls WHERE service_id=?",[service_id]) }
+            else { rows = db_query(db,"SELECT service_id,state,reason,updated_at FROM smtp_service_controls WHERE service_id=?",[service_id]) }
             if len(rows) == 0 { emit(true,"server.control.status",{"service_id":service_id,"state":"NOT_CONFIGURED"}); return }
             emit(true,"server.control.status",rows[0]); return
         }
-        if action != "drain" && action != "resume" { emit(false,"server.control",{"code":"SMTP_SERVICE_CONTROL_ACTION_INVALID"}); return }
+        if action != "drain" && action != "resume" { emit(false,"server.control",{"code":control_prefix + "_SERVICE_CONTROL_ACTION_INVALID"}); return }
         let reason := trim(arg_value(argv,"--reason",""))
-        if reason == "" || len(reason) > 500 || smtp_header_safe(reason) == false { emit(false,"server.control." + action,{"code":"SMTP_SERVICE_CONTROL_REASON_REQUIRED"}); return }
+        if reason == "" || len(reason) > 500 || smtp_header_safe(reason) == false { emit(false,"server.control." + action,{"code":control_prefix + "_SERVICE_CONTROL_REASON_REQUIRED"}); return }
         mut target_state := "RUNNING"
         if action == "drain" { target_state = "DRAINING" }
-        let plan := {"schema":"dev.kujolang.email.smtp-service-control.v1","service_id":service_id,"action":to_upper(action),"target_state":target_state,"reason":reason}
-        let plan_hash := stable_id("smtp_service_control_plan",to_json(plan))
-        if has_arg(argv,"--apply") == false { emit(true,"server.control." + action,{"code":"SMTP_SERVICE_CONTROL_PLANNED","applied":false,"service_id":service_id,"state":target_state,"reason":reason,"plan":plan,"plan_hash":plan_hash}); return }
+        mut control_schema := "dev.kujolang.email.smtp-service-control.v1"
+        if https_control { control_schema = "dev.kujolang.email.https-service-control.v1" }
+        let plan := {"schema":control_schema,"service_id":service_id,"action":to_upper(action),"target_state":target_state,"reason":reason}
+        mut plan_namespace := "smtp_service_control_plan"
+        if https_control { plan_namespace = "https_service_control_plan" }
+        let plan_hash := stable_id(plan_namespace,to_json(plan))
+        if has_arg(argv,"--apply") == false { emit(true,"server.control." + action,{"code":control_prefix + "_SERVICE_CONTROL_PLANNED","applied":false,"service_id":service_id,"state":target_state,"reason":reason,"plan":plan,"plan_hash":plan_hash}); return }
         let at := env_or("KUJO_EMAIL_NOW",format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ"))
-        db_execute(db,"INSERT INTO smtp_service_controls (service_id,state,reason,updated_at) VALUES (?,?,?,?) ON CONFLICT(service_id) DO UPDATE SET state=excluded.state,reason=excluded.reason,updated_at=excluded.updated_at",[service_id,target_state,reason,at])
-        emit(true,"server.control." + action,{"code":"SMTP_SERVICE_CONTROL_APPLIED","applied":true,"service_id":service_id,"state":target_state,"reason":reason,"updated_at":at,"plan_hash":plan_hash}); return
+        if https_control { db_execute(db,"INSERT INTO https_service_controls (service_id,state,reason,updated_at) VALUES (?,?,?,?) ON CONFLICT(service_id) DO UPDATE SET state=excluded.state,reason=excluded.reason,updated_at=excluded.updated_at",[service_id,target_state,reason,at]) }
+        else { db_execute(db,"INSERT INTO smtp_service_controls (service_id,state,reason,updated_at) VALUES (?,?,?,?) ON CONFLICT(service_id) DO UPDATE SET state=excluded.state,reason=excluded.reason,updated_at=excluded.updated_at",[service_id,target_state,reason,at]) }
+        emit(true,"server.control." + action,{"code":control_prefix + "_SERVICE_CONTROL_APPLIED","applied":true,"service_id":service_id,"state":target_state,"reason":reason,"updated_at":at,"plan_hash":plan_hash}); return
     }
     if len(argv) >= 2 && argv[1] == "spool-recover" {
         let now_epoch := parse_int(arg_value(argv,"--now-epoch",to_string(to_int(now()))))
         let min_age_seconds := parse_int(arg_value(argv,"--min-age-seconds","86400"))
         let result := smtp_server_spool_recovery(db,env_or("KUJO_EMAIL_STATE_DIR",".email"),now_epoch,min_age_seconds,has_arg(argv,"--apply"))
         emit(result["ok"],"server.spool-recover",result); return
+    }
+    if len(argv) >= 2 && argv[1] == "https-service" {
+        if env_or("KUJO_EMAIL_ENABLE_HTTPS_SERVICE","0") != "1" { emit(false,"server.https-service",{"code":"HTTPS_SERVICE_DISABLED","production_ready":false}); return }
+        let host := arg_value(argv,"--host","0.0.0.0")
+        let port := parse_int(arg_value(argv,"--port","443"))
+        let state_dir := env_or("KUJO_EMAIL_STATE_DIR",".email")
+        let upload_spool_dir := state_dir + "/http-upload-spool"
+        if path_exists(upload_spool_dir) == false { create_dir(upload_spool_dir) }
+        let permission := io_set_permissions(upload_spool_dir,448)
+        if get(permission,"verified",false) == false { emit(false,"server.https-service",{"code":"EMAIL_UPLOAD_SPOOL_DIRECTORY_UNSAFE","production_ready":false}); return }
+        let mta_sts_domain := canonical_domain(arg_value(argv,"--mta-sts-domain",""))
+        mut mta_sts := {"ok":false,"code":"MTA_STS_NOT_CONFIGURED"}
+        if mta_sts_domain != "" {
+            let domains := db_query(db,"SELECT domain,host FROM domains WHERE domain=?",[mta_sts_domain])
+            if len(domains) != 1 { emit(false,"server.https-service",{"code":"EMAIL_MTA_STS_DOMAIN_UNKNOWN","production_ready":false}); return }
+            mta_sts = mta_sts_policy(mta_sts_domain,domains[0]["host"],arg_value(argv,"--mta-sts-mode","enforce"),parse_int(arg_value(argv,"--mta-sts-max-age","604800")))
+            if mta_sts["ok"] == false { emit(false,"server.https-service",mta_sts); return }
+        }
+        let config := {"host":host,"port":port,"service_id":"https:" + host + ":" + to_string(port),"max_connections":parse_int(arg_value(argv,"--max-connections","0")),"max_concurrency":parse_int(arg_value(argv,"--max-concurrency","32")),"collect_results":has_arg(argv,"--collect-results"),"max_connections_per_ip":parse_int(arg_value(argv,"--max-connections-per-ip","8")),"max_connections_per_minute":parse_int(arg_value(argv,"--max-connections-per-minute","120")),"max_session_seconds":parse_int(arg_value(argv,"--max-session-seconds","60")),"read_timeout_ms":parse_int(arg_value(argv,"--read-timeout-ms","30000")),"write_timeout_ms":parse_int(arg_value(argv,"--write-timeout-ms","30000")),"certificate_path":arg_value(argv,"--certificate-path",""),"private_key_path":arg_value(argv,"--private-key-path",""),"upload_spool_directory":upload_spool_dir,"database_path":state_dir + "/email.db","mta_sts":mta_sts}
+        let result := await api_https_service_run(db,config)
+        if type(result) != "dict" { emit(false,"server.https-service",{"code":"HTTPS_SERVICE_RUNTIME_FAILED","result_type":type(result),"production_ready":false}); return }
+        emit(result["ok"],"server.https-service",result)
+        return
     }
     if len(argv) >= 2 && (argv[1] == "smtp-inbound" || argv[1] == "smtp-submission" || argv[1] == "smtp-inbound-service" || argv[1] == "smtp-submission-service") {
         let server_command := argv[1]
@@ -2807,7 +3177,7 @@ func cmd_artifact(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","artifact collect --now-epoch <epoch> [--terminal-retention-seconds seconds] [--orphan-grace-seconds seconds] [--max-delete count] [--plan-hash hash --apply]","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start","server control drain|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission (fixture only)","server smtp-inbound-service|smtp-submission-service (explicitly enabled, bounded concurrent)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","doctor --domain <domain> [--deep]","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","artifact collect --now-epoch <epoch> [--terminal-retention-seconds seconds] [--orphan-grace-seconds seconds] [--max-delete count] [--plan-hash hash --apply]","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start (loopback development API)","server https-service (explicitly enabled, bounded concurrent TLS API)","server control drain|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission (fixture only)","server smtp-inbound-service|smtp-submission-service (explicitly enabled, bounded concurrent)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
 }
 
 let argv := args()

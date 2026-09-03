@@ -1,0 +1,37 @@
+from src.scheduler import scheduler_config_validate, scheduler_work_quotas, scheduler_child_parse
+
+mut passed := 0
+func check(value, label) {
+    if value == false { panic("scheduler test failed: " + label) }
+    passed += 1
+}
+
+let valid := {
+    "service_id":"scheduler:test","route_mode":"relay","relay_name":"fixture","max_concurrency":3,"max_messages":8,
+    "max_restarts":2,"max_idle_polls":1,"poll_interval_ms":10,"lease_seconds":30,"child_timeout_ms":5000,
+    "kujo_bin":"kujo","entry_path":"src/main.kujo","state_dir":".email-test","database_path":".email-test/email.db",
+    "now_text":"1970-01-01T00:00:00Z","fixture_epoch":100,"allow_private_fixture":false,"live_delivery_enabled":false,"ca_pem_path":"","mx_host":"","mx_port":0,"server_name":"localhost"
+}
+check(scheduler_config_validate(valid)["ok"],"valid config")
+mut invalid := valid; invalid["max_concurrency"] := 0
+check(scheduler_config_validate(invalid)["code"] == "EMAIL_SCHEDULER_CONCURRENCY_INVALID","concurrency bounded")
+invalid = valid; invalid["route_mode"] := "direct_then_relay"; invalid["relay_name"] := ""
+check(scheduler_config_validate(invalid)["code"] == "EMAIL_SCHEDULER_RELAY_REQUIRED","fallback requires relay")
+invalid = valid; invalid["entry_path"] := "tests/does-not-exist.kujo"
+check(scheduler_config_validate(invalid)["code"] == "EMAIL_SCHEDULER_ENTRY_UNSAFE","entry must exist")
+invalid = valid; invalid["allow_private_fixture"] := true; invalid["live_delivery_enabled"] := true
+check(scheduler_config_validate(invalid)["code"] == "EMAIL_SCHEDULER_PRIVATE_DESTINATION_DENIED","private fixture escape denied for live delivery")
+
+let quotas := scheduler_work_quotas(8,3)
+check(quotas == [3,3,2],"bounded work distributed deterministically")
+check(scheduler_work_quotas(0,2) == [0,0],"zero means unbounded")
+
+let envelope := {"schema":"dev.kujolang.email.cli.v1","ok":true,"command":"queue.lease","data":{"leased":false,"code":"EMAIL_QUEUE_EMPTY"}}
+let child := scheduler_child_parse({"exitcode":0,"stdout":to_json(envelope),"timed_out":false,"cancelled":false,"stdout_truncated":false,"stderr_truncated":false},"queue.lease")
+check(child["ok"] && child["envelope"] == envelope,"child envelope accepted")
+check(scheduler_child_parse({"exitcode":0,"stdout":to_json(envelope),"timed_out":true},"queue.lease")["code"] == "EMAIL_SCHEDULER_CHILD_TIMED_OUT","timeout classified")
+check(scheduler_child_parse({"exitcode":0,"stdout":"not-json"},"queue.lease")["code"] == "EMAIL_SCHEDULER_CHILD_OUTPUT_INVALID","malformed output rejected")
+check(scheduler_child_parse({"exitcode":0,"stdout":to_json(envelope)},"queue.recover")["code"] == "EMAIL_SCHEDULER_CHILD_CONTRACT_INVALID","command mismatch rejected")
+check(scheduler_child_parse({"exitcode":0,"stdout":to_json(envelope),"stdout_truncated":true},"queue.lease")["code"] == "EMAIL_SCHEDULER_CHILD_OUTPUT_TRUNCATED","truncation rejected")
+
+print("scheduler tests: " + to_string(passed) + " passed")

@@ -30,6 +30,7 @@ check:
 	$(KUJO) check src/mime_outbound.kujo
 	$(KUJO) check src/artifact_lifecycle.kujo
 	$(KUJO) check src/https_service.kujo
+	$(KUJO) check src/scheduler.kujo
 	$(KUJO) check src/main.kujo
 	$(KUJO) check .kujo/packs/email/commands/doctor-email.kujo
 	$(KUJO) check sdk/kujo/email.kujo
@@ -67,6 +68,7 @@ check:
 	$(KUJO) check tests/open_relay_challenge_fixture.kujo
 	$(KUJO) check tests/open_relay_probe_result_test.kujo
 	$(KUJO) check tests/message_test.kujo
+	$(KUJO) check tests/scheduler_test.kujo
 	$(KUJO) check tests/mime_outbound_test.kujo
 	$(KUJO) check tools/open_relay_probe.kujo
 
@@ -91,6 +93,7 @@ unit:
 	$(KUJO) run tests/relay_test.kujo
 	$(KUJO) run tests/dmarc_report_test.kujo
 	$(KUJO) run tests/message_test.kujo
+	$(KUJO) run tests/scheduler_test.kujo
 
 test: unit
 	KUJO_BIN=$(KUJO) bash tests/dkim_test.sh
@@ -130,6 +133,8 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/https_service_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/https_service_security_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/doctor_profile_integration.sh
+	KUJO_BIN=$(KUJO) bash tests/scheduler_destination.sh
+	KUJO_BIN=$(KUJO) bash tests/scheduler_service.sh
 
 smoke:
 	KUJO_EMAIL_STATE_DIR=.email-test KUJO_EMAIL_NOW=2026-08-31T00:00:00Z $(KUJO) run src/main.kujo -- init example.com

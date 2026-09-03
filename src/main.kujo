@@ -3,7 +3,7 @@ from src.smtp import smtp_header_safe, smtp_message_headers, smtp_serialize_mess
 from src.dkim import dkim_identifier_safe, dkim_domain_safe, dkim_public_key_value, dkim_dns_key_matches, dkim_sign, dkim_sign_body_hash, dkim_sha256_hex_base64
 from src.unsubscribe import unsubscribe_artifact, unsubscribe_request_validate
 from src.smtp_server import smtp_server_run, smtp_server_run_service, smtp_server_spool_recovery
-from src.reputation import reputation_evaluate, warmup_evaluate, ip_pool_definition, ip_pool_select, delivery_guard
+from src.reputation import reputation_evaluate, warmup_evaluate, ip_pool_definition, ip_pool_select
 from src.feedback import dsn_parse, arf_parse, dmarc_failure_parse
 from src.credential_auth import credential_authenticate
 from src.tls_report import tls_report_parse
@@ -13,20 +13,26 @@ from src.routing import delivery_route_plan, route_fallback_decision, route_deli
 from src.relay import relay_definition, relay_credentials_load
 from src.dmarc_report import dmarc_aggregate_parse
 from src.compressed_report import compressed_xml_report_read, compressed_xml_report_decode
-from src.provider_feedback import google_postmaster_normalize, google_postmaster_credentials_load, google_postmaster_request, google_postmaster_guard
+from src.provider_feedback import google_postmaster_normalize, google_postmaster_credentials_load, google_postmaster_request
 from src.open_relay import open_relay_challenge, open_relay_receipt_verify
 from src.spf import spf_evaluate_fixture, spf_evaluate_live
 from src.message import message_normalize, message_idempotency_hash, message_resolve_uploads
 from src.mime_outbound import mime_outbound_build, mime_outbound_append_blob_suffix
 from src.artifact_lifecycle import artifact_collection, artifact_path_expected
 from src.https_service import https_read_head, https_read_body, https_spool_upload, https_error_response, https_send_response, https_request_object
+from src.scheduler import scheduler_service_run, scheduler_delivery_guard
+
+mut emit_capture_enabled := false
+mut emit_capture_value := null
 
 func envelope(ok, command, data) {
     return {"schema": "dev.kujolang.email.cli.v1", "ok": ok, "command": command, "data": data}
 }
 
 func emit(ok, command, data) {
-    print(to_json_pretty(envelope(ok, command, data)))
+    let value := envelope(ok,command,data)
+    if emit_capture_enabled { emit_capture_value = value }
+    else { print(to_json_pretty(value)) }
 }
 
 func arg_value(argv, name, fallback) {
@@ -96,6 +102,9 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS https_connection_events (id TEXT PRIMARY KEY, service_id TEXT NOT NULL, peer_ip TEXT NOT NULL, peer_address TEXT NOT NULL, admitted INTEGER NOT NULL, reason_code TEXT NOT NULL, observed_epoch INTEGER NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS https_service_controls (service_id TEXT PRIMARY KEY, state TEXT NOT NULL, reason TEXT NOT NULL, updated_at TEXT NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS https_mutation_leases (service_id TEXT PRIMARY KEY, connection_id TEXT NOT NULL, expires_at INTEGER NOT NULL)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS scheduler_service_controls (service_id TEXT PRIMARY KEY, state TEXT NOT NULL, reason TEXT NOT NULL, updated_at TEXT NOT NULL)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS scheduler_worker_heartbeats (service_id TEXT NOT NULL, worker_id INTEGER NOT NULL, state TEXT NOT NULL, generation INTEGER NOT NULL, processed INTEGER NOT NULL, restarts INTEGER NOT NULL, consecutive_failures INTEGER NOT NULL, last_code TEXT NOT NULL, last_message_id TEXT NOT NULL, last_started_epoch INTEGER NOT NULL, last_completed_epoch INTEGER NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(service_id,worker_id))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS scheduler_worker_events (id TEXT PRIMARY KEY, service_id TEXT NOT NULL, worker_id INTEGER NOT NULL, generation INTEGER NOT NULL, event_code TEXT NOT NULL, message_id TEXT NOT NULL, observed_epoch INTEGER NOT NULL, created_at TEXT NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS provider_integrations (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, provider TEXT NOT NULL, domain TEXT NOT NULL, credential_path TEXT NOT NULL, credential_fingerprint TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(tenant_id,provider,domain))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS provider_reputation_observations (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, provider TEXT NOT NULL, domain TEXT NOT NULL, observed_epoch INTEGER NOT NULL, fresh_until_epoch INTEGER NOT NULL, stat_count INTEGER NOT NULL, normalized_json TEXT NOT NULL, raw_evidence_ref TEXT NOT NULL, raw_path TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,provider,domain,observed_epoch))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS smtp_spool_recoveries (id TEXT PRIMARY KEY, original_path TEXT NOT NULL UNIQUE, quarantine_path TEXT NOT NULL UNIQUE, size INTEGER NOT NULL, modified_epoch INTEGER NOT NULL, sha256 TEXT, state TEXT NOT NULL, reason_code TEXT NOT NULL, planned_at TEXT NOT NULL, completed_at TEXT)", [])
@@ -108,6 +117,7 @@ func open_db() {
     db_execute(db, "CREATE INDEX IF NOT EXISTS https_rate_tokens_expiry_idx ON https_rate_tokens(service_id,peer_ip,expires_at)", [])
     db_execute(db, "CREATE INDEX IF NOT EXISTS https_connection_events_rate_idx ON https_connection_events(service_id,peer_ip,admitted,observed_epoch)", [])
     db_execute(db, "CREATE INDEX IF NOT EXISTS https_mutation_leases_expiry_idx ON https_mutation_leases(expires_at)", [])
+    db_execute(db, "CREATE INDEX IF NOT EXISTS scheduler_worker_events_service_idx ON scheduler_worker_events(service_id,observed_epoch,id)", [])
     let reputation_snapshot_columns := db_query(db, "PRAGMA table_info(reputation_snapshots)", [])
     mut has_reputation_source_key := false
     mut has_reputation_result_json := false
@@ -836,43 +846,6 @@ func reputation_snapshot_apply(db, tenant, domain, destination, kind, result, at
     return {"snapshot_id":snapshot_id,"global_state_changed":global_state_changed,"idempotent_replay":false,"result":result}
 }
 
-func scheduler_guard(db, message, now_epoch) {
-    let domain := address_domain(message["sender"])
-    let snapshots := db_query(db,"SELECT state,limits_json,reason_codes_json,destination,message_kind FROM reputation_snapshots WHERE tenant_id=? AND domain=? AND (destination=? OR destination='all') AND (message_kind=? OR message_kind='all') ORDER BY rowid DESC LIMIT 1",[message["tenant_id"],domain,message["provider"],message["kind"]])
-    mut reputation := {"state":"NEW","limits":{"rate_per_hour":10,"concurrency":1},"reason_codes":["REPUTATION_DEFAULT_NEW"]}
-    if len(snapshots) == 1 { reputation = {"state":snapshots[0]["state"],"limits":parse_json(snapshots[0]["limits_json"]),"reason_codes":parse_json(snapshots[0]["reason_codes_json"]),"destination":snapshots[0]["destination"],"message_kind":snapshots[0]["message_kind"]} }
-    let provider_observations := db_query(db,"SELECT normalized_json,observed_epoch,fresh_until_epoch,raw_evidence_ref FROM provider_reputation_observations WHERE tenant_id=? AND domain=? AND provider='google-postmaster' AND fresh_until_epoch>=? ORDER BY observed_epoch DESC,id DESC LIMIT 1",[message["tenant_id"],domain,now_epoch])
-    mut external_reputation := "UNAVAILABLE"
-    mut external_evidence := ""
-    if message["provider"] == "google" && len(provider_observations) == 1 {
-        let normalized := parse_json(provider_observations[0]["normalized_json"])
-        let provider_guard := google_postmaster_guard(reputation,normalized)
-        external_reputation = provider_guard["external_reputation"]
-        external_evidence = provider_observations[0]["raw_evidence_ref"]
-        reputation = provider_guard["reputation"]
-    }
-    let warmups := db_query(db,"SELECT state,ceiling_per_hour FROM warmup_states WHERE tenant_id=? AND domain=?",[message["tenant_id"],domain])
-    mut warmup := {"state":"WARMING","ceiling_per_hour":10}
-    if len(warmups) == 1 { warmup = warmups[0] }
-    if message["ip_pool_id"] != null {
-        let pools := db_query(db,"SELECT state FROM ip_pools WHERE id=? AND tenant_id=?",[message["ip_pool_id"],message["tenant_id"]])
-        if len(pools) != 1 { return {"allowed":false,"code":"DELIVERY_IP_POOL_MISSING","schema":"dev.kujolang.email.reputation.v1"} }
-        if pools[0]["state"] == "QUARANTINED" { return {"allowed":false,"code":"DELIVERY_IP_POOL_QUARANTINED","schema":"dev.kujolang.email.reputation.v1"} }
-    }
-    let suffix := "%@" + domain
-    let sent := db_query(db,"SELECT COUNT(*) AS count FROM message_attempts a JOIN messages m ON m.id=a.message_id WHERE m.tenant_id=? AND m.sender LIKE ? AND a.completed_at>?",[message["tenant_id"],suffix,max(0,now_epoch - 3600)])[0]["count"]
-    let inflight := db_query(db,"SELECT COUNT(*) AS count FROM queue q JOIN messages m ON m.id=q.message_id WHERE q.state='SENDING' AND q.message_id!=? AND m.tenant_id=? AND m.sender LIKE ?",[message["id"],message["tenant_id"],suffix])[0]["count"]
-    mut decision := delivery_guard(reputation,warmup,sent,inflight,false,true)
-    decision["reputation_state"] := reputation["state"]
-    decision["warmup_state"] := warmup["state"]
-    decision["sent_this_hour"] := sent
-    decision["inflight"] := inflight
-    decision["ip_pool_id"] := message["ip_pool_id"]
-    decision["external_reputation"] := external_reputation
-    decision["external_reputation_evidence_ref"] := external_evidence
-    return decision
-}
-
 func persisted_wire_artifact(row) {
     let path := get(row,"wire_path",null)
     let size := get(row,"wire_size",null)
@@ -1049,7 +1022,7 @@ func cmd_queue(db, argv) {
         if len(leased) == 0 { emit(true,"queue.lease",{"leased":false,"code":"EMAIL_QUEUE_EMPTY"}); return }
         let message_id := leased[0]["message_id"]
         let messages := db_query(db,"SELECT id,tenant_id,kind,sender,recipient,subject,text_body,provider,ip_pool_id FROM messages WHERE id=?",[message_id])
-        let guard := scheduler_guard(db,messages[0],now_epoch)
+        let guard := scheduler_delivery_guard(db,messages[0],now_epoch)
         if guard["allowed"] == false {
             db_begin(db)
             db_execute(db,"UPDATE queue SET state='DEFERRED',lease_owner=NULL,lease_until=NULL,next_attempt_at=?,last_reason_code=? WHERE message_id=? AND lease_owner=?",[now_epoch + 3600,guard["code"],message_id,worker])
@@ -1396,6 +1369,111 @@ func cmd_queue(db, argv) {
         }); return
     }
     emit(false,"queue",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND"})
+}
+
+func scheduler_queue_invoke(db, queue_args) {
+    emit_capture_enabled = true
+    emit_capture_value = null
+    cmd_queue(db,queue_args)
+    let result := emit_capture_value
+    emit_capture_enabled = false
+    emit_capture_value = null
+    return result
+}
+
+func scheduler_worker_heartbeat(db, service_id, worker_id, state, generation, processed, restarts, failures, code, message_id, started_epoch, completed_epoch) {
+    let at := format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ")
+    db_execute(db,"INSERT INTO scheduler_worker_heartbeats (service_id,worker_id,state,generation,processed,restarts,consecutive_failures,last_code,last_message_id,last_started_epoch,last_completed_epoch,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(service_id,worker_id) DO UPDATE SET state=excluded.state,generation=excluded.generation,processed=excluded.processed,restarts=excluded.restarts,consecutive_failures=excluded.consecutive_failures,last_code=excluded.last_code,last_message_id=excluded.last_message_id,last_started_epoch=excluded.last_started_epoch,last_completed_epoch=excluded.last_completed_epoch,updated_at=excluded.updated_at",[service_id,worker_id,state,generation,processed,restarts,failures,code,message_id,started_epoch,completed_epoch,at])
+}
+
+func scheduler_worker_event(db, service_id, worker_id, generation, ordinal, code, message_id, observed_epoch) {
+    let id := stable_id("scheduler_event",service_id + ":" + to_string(worker_id) + ":" + to_string(generation) + ":" + to_string(ordinal) + ":" + code + ":" + message_id + ":" + to_string(observed_epoch))
+    db_execute(db,"INSERT OR IGNORE INTO scheduler_worker_events (id,service_id,worker_id,generation,event_code,message_id,observed_epoch,created_at) VALUES (?,?,?,?,?,?,?,?)",[id,service_id,worker_id,generation,code,message_id,observed_epoch,format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ")])
+}
+
+func cmd_scheduler_worker(db, argv) {
+    if env_or("KUJO_EMAIL_SCHEDULER_WORKER","0") != "1" { emit(false,"server.scheduler-worker",{"ok":false,"code":"EMAIL_SCHEDULER_WORKER_DIRECT_INVOCATION_DENIED","last_code":"EMAIL_SCHEDULER_WORKER_DIRECT_INVOCATION_DENIED","worker_id":0,"processed":0,"restarts":0,"consecutive_failures":1,"drained":false}); return }
+    let service_id := arg_value(argv,"--service-id","")
+    let worker_id := parse_int(arg_value(argv,"--worker-id","0"))
+    let generation := parse_int(arg_value(argv,"--generation","0"))
+    let quota := parse_int(arg_value(argv,"--quota","0"))
+    let mode := replace(arg_value(argv,"--route-mode",""),"-","_")
+    let relay_name := arg_value(argv,"--relay","")
+    let max_idle_polls := parse_int(arg_value(argv,"--max-idle-polls","0"))
+    let poll_interval_ms := parse_int(arg_value(argv,"--poll-interval-ms","250"))
+    let lease_seconds := parse_int(arg_value(argv,"--lease-seconds","300"))
+    let fixture_epoch := parse_int(arg_value(argv,"--fixture-epoch","-1"))
+    if starts_with(service_id,"scheduler:") == false || worker_id < 1 || worker_id > 32 || generation < 1 || quota < 0 || quota > 1000000 || max_idle_polls < 0 || max_idle_polls > 1000000 || poll_interval_ms < 10 || poll_interval_ms > 60000 || lease_seconds < 5 || lease_seconds > 3600 || (mode != "direct" && mode != "relay" && mode != "direct_then_relay") || ((mode == "relay" || mode == "direct_then_relay") && relay_name == "") {
+        emit(false,"server.scheduler-worker",{"ok":false,"code":"EMAIL_SCHEDULER_WORKER_CONFIG_INVALID","last_code":"EMAIL_SCHEDULER_WORKER_CONFIG_INVALID","worker_id":worker_id,"processed":0,"restarts":0,"consecutive_failures":1,"drained":false}); return
+    }
+    mut processed := 0
+    mut idle_polls := 0
+    mut last_code := "EMAIL_SCHEDULER_WORKER_STARTED"
+    mut last_message_id := ""
+    mut started_epoch := to_int(now())
+    if fixture_epoch >= 0 { started_epoch = fixture_epoch }
+    mut controls := []
+    mut now_epoch := 0
+    mut worker_name := ""
+    mut leased := null
+    mut delivery_args := []
+    mut mx_host := ""
+    mut ca_path := ""
+    mut delivered := null
+    scheduler_worker_heartbeat(db,service_id,worker_id,"RUNNING",generation,processed,0,0,last_code,last_message_id,started_epoch,0)
+    while quota == 0 || processed < quota {
+        controls = db_query(db,"SELECT state FROM scheduler_service_controls WHERE service_id=?",[service_id])
+        if len(controls) == 1 && controls[0]["state"] == "DRAINING" {
+            last_code = "EMAIL_SCHEDULER_WORKER_DRAINED"
+            scheduler_worker_heartbeat(db,service_id,worker_id,"DRAINED",generation,processed,0,0,last_code,last_message_id,started_epoch,to_int(now()))
+            emit(true,"server.scheduler-worker",{"ok":true,"code":last_code,"last_code":last_code,"worker_id":worker_id,"processed":processed,"restarts":0,"consecutive_failures":0,"drained":true}); return
+        }
+        if len(controls) == 1 && controls[0]["state"] == "PAUSED" { sleep(poll_interval_ms / 1000.0); continue }
+        now_epoch = to_int(now())
+        if fixture_epoch >= 0 { now_epoch = fixture_epoch + processed + idle_polls }
+        scheduler_queue_invoke(db,["queue","recover","--now-epoch",to_string(now_epoch)])
+        worker_name = service_id + ":worker:" + to_string(worker_id)
+        leased = scheduler_queue_invoke(db,["queue","lease","--worker",worker_name,"--now-epoch",to_string(now_epoch),"--lease-seconds",to_string(lease_seconds)])
+        if type(leased) != "dict" || get(leased,"command","") != "queue.lease" {
+            last_code = "EMAIL_SCHEDULER_LEASE_CONTRACT_INVALID"
+            scheduler_worker_heartbeat(db,service_id,worker_id,"FAILED",generation,processed,0,1,last_code,last_message_id,started_epoch,now_epoch)
+            emit(false,"server.scheduler-worker",{"ok":false,"code":"EMAIL_SCHEDULER_WORKER_FAILED","last_code":last_code,"worker_id":worker_id,"processed":processed,"restarts":0,"consecutive_failures":1,"drained":false}); return
+        }
+        if get(leased["data"],"leased",false) == false {
+            idle_polls += 1
+            last_code = get(leased["data"],"code","EMAIL_QUEUE_EMPTY")
+            scheduler_worker_heartbeat(db,service_id,worker_id,"IDLE",generation,processed,0,0,last_code,last_message_id,started_epoch,now_epoch)
+            if max_idle_polls > 0 && idle_polls >= max_idle_polls { break }
+            sleep(poll_interval_ms / 1000.0)
+            continue
+        }
+        idle_polls = 0
+        last_message_id = leased["data"]["lease"]["message_id"]
+        scheduler_worker_heartbeat(db,service_id,worker_id,"SENDING",generation,processed,0,0,"EMAIL_SCHEDULER_DELIVERY_STARTED",last_message_id,started_epoch,now_epoch)
+        delivery_args = ["queue","deliver-relay","--message-id",last_message_id,"--worker",worker_name,"--now-epoch",to_string(now_epoch),"--relay",relay_name,"--apply"]
+        if mode != "relay" {
+            delivery_args = ["queue","deliver-direct","--message-id",last_message_id,"--worker",worker_name,"--now-epoch",to_string(now_epoch),"--apply"]
+            if mode == "direct_then_relay" { delivery_args = push(delivery_args,"--relay"); delivery_args = push(delivery_args,relay_name) }
+            mx_host = arg_value(argv,"--mx-host","")
+            if mx_host != "" { delivery_args = push(delivery_args,"--mx-host"); delivery_args = push(delivery_args,mx_host); delivery_args = push(delivery_args,"--mx-port"); delivery_args = push(delivery_args,arg_value(argv,"--mx-port","0")); delivery_args = push(delivery_args,"--server-name"); delivery_args = push(delivery_args,arg_value(argv,"--server-name","localhost")) }
+        }
+        ca_path = arg_value(argv,"--ca-pem-path","")
+        if ca_path != "" { delivery_args = push(delivery_args,"--ca-pem-path"); delivery_args = push(delivery_args,ca_path) }
+        delivered = scheduler_queue_invoke(db,delivery_args)
+        if type(delivered) != "dict" || has_key(get(delivered,"data",{}),"decision") == false {
+            last_code = "EMAIL_SCHEDULER_DELIVERY_CONTRACT_FAILED"
+            if type(delivered) == "dict" { last_code = get(get(delivered,"data",{}),"code",last_code) }
+            scheduler_worker_event(db,service_id,worker_id,generation,processed + 1,last_code,last_message_id,now_epoch)
+            scheduler_worker_heartbeat(db,service_id,worker_id,"FAILED",generation,processed,0,1,last_code,last_message_id,started_epoch,now_epoch)
+            emit(false,"server.scheduler-worker",{"ok":false,"code":"EMAIL_SCHEDULER_WORKER_FAILED","last_code":last_code,"worker_id":worker_id,"processed":processed,"restarts":0,"consecutive_failures":1,"drained":false}); return
+        }
+        processed += 1
+        last_code = get(get(delivered["data"],"result",{}),"reason_code",get(delivered["data"]["decision"],"code","EMAIL_SCHEDULER_MESSAGE_COMPLETED"))
+        scheduler_worker_event(db,service_id,worker_id,generation,processed,"EMAIL_SCHEDULER_MESSAGE_COMPLETED",last_message_id,now_epoch)
+        scheduler_worker_heartbeat(db,service_id,worker_id,"RUNNING",generation,processed,0,0,last_code,last_message_id,started_epoch,now_epoch)
+    }
+    scheduler_worker_heartbeat(db,service_id,worker_id,"STOPPED",generation,processed,0,0,last_code,last_message_id,started_epoch,to_int(now()))
+    emit(true,"server.scheduler-worker",{"ok":true,"code":"EMAIL_SCHEDULER_WORKER_COMPLETE","last_code":last_code,"worker_id":worker_id,"processed":processed,"restarts":0,"consecutive_failures":0,"drained":false})
 }
 
 func cmd_reputation(db, argv) {
@@ -2851,39 +2929,67 @@ func api_https_service_run(db, config) {
 }
 
 func cmd_server(db, argv) {
+    if len(argv) >= 2 && argv[1] == "scheduler-worker" { cmd_scheduler_worker(db,argv); return }
     if len(argv) >= 2 && argv[1] == "control" {
         mut action := "status"
         if len(argv) >= 3 { action = argv[2] }
         let service_id := arg_value(argv,"--service-id","")
         let https_control := starts_with(service_id,"https:")
+        let scheduler_control := starts_with(service_id,"scheduler:")
         mut control_prefix := "SMTP"
         if https_control { control_prefix = "HTTPS" }
+        if scheduler_control { control_prefix = "EMAIL_SCHEDULER" }
         if service_id == "" || len(service_id) > 512 || smtp_header_safe(service_id) == false {
             emit(false,"server.control",{"code":control_prefix + "_SERVICE_ID_INVALID"}); return
         }
         if action == "status" {
             mut rows := []
-            if https_control { rows = db_query(db,"SELECT service_id,state,reason,updated_at FROM https_service_controls WHERE service_id=?",[service_id]) }
+            if scheduler_control { rows = db_query(db,"SELECT service_id,state,reason,updated_at FROM scheduler_service_controls WHERE service_id=?",[service_id]) }
+            else if https_control { rows = db_query(db,"SELECT service_id,state,reason,updated_at FROM https_service_controls WHERE service_id=?",[service_id]) }
             else { rows = db_query(db,"SELECT service_id,state,reason,updated_at FROM smtp_service_controls WHERE service_id=?",[service_id]) }
-            if len(rows) == 0 { emit(true,"server.control.status",{"service_id":service_id,"state":"NOT_CONFIGURED"}); return }
-            emit(true,"server.control.status",rows[0]); return
+            if len(rows) == 0 { emit(true,"server.control.status",{"service_id":service_id,"state":"NOT_CONFIGURED","workers":[]}); return }
+            mut status := rows[0]
+            if scheduler_control { status["workers"] := db_query(db,"SELECT worker_id,state,generation,processed,restarts,consecutive_failures,last_code,last_message_id,last_started_epoch,last_completed_epoch,updated_at FROM scheduler_worker_heartbeats WHERE service_id=? ORDER BY worker_id",[service_id]) }
+            emit(true,"server.control.status",status); return
         }
-        if action != "drain" && action != "resume" { emit(false,"server.control",{"code":control_prefix + "_SERVICE_CONTROL_ACTION_INVALID"}); return }
+        if action != "drain" && action != "resume" && (scheduler_control == false || action != "pause") { emit(false,"server.control",{"code":control_prefix + "_SERVICE_CONTROL_ACTION_INVALID"}); return }
         let reason := trim(arg_value(argv,"--reason",""))
         if reason == "" || len(reason) > 500 || smtp_header_safe(reason) == false { emit(false,"server.control." + action,{"code":control_prefix + "_SERVICE_CONTROL_REASON_REQUIRED"}); return }
         mut target_state := "RUNNING"
         if action == "drain" { target_state = "DRAINING" }
+        if action == "pause" { target_state = "PAUSED" }
         mut control_schema := "dev.kujolang.email.smtp-service-control.v1"
         if https_control { control_schema = "dev.kujolang.email.https-service-control.v1" }
+        if scheduler_control { control_schema = "dev.kujolang.email.scheduler-service-control.v1" }
         let plan := {"schema":control_schema,"service_id":service_id,"action":to_upper(action),"target_state":target_state,"reason":reason}
         mut plan_namespace := "smtp_service_control_plan"
         if https_control { plan_namespace = "https_service_control_plan" }
+        if scheduler_control { plan_namespace = "scheduler_service_control_plan" }
         let plan_hash := stable_id(plan_namespace,to_json(plan))
         if has_arg(argv,"--apply") == false { emit(true,"server.control." + action,{"code":control_prefix + "_SERVICE_CONTROL_PLANNED","applied":false,"service_id":service_id,"state":target_state,"reason":reason,"plan":plan,"plan_hash":plan_hash}); return }
         let at := env_or("KUJO_EMAIL_NOW",format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ"))
-        if https_control { db_execute(db,"INSERT INTO https_service_controls (service_id,state,reason,updated_at) VALUES (?,?,?,?) ON CONFLICT(service_id) DO UPDATE SET state=excluded.state,reason=excluded.reason,updated_at=excluded.updated_at",[service_id,target_state,reason,at]) }
+        if scheduler_control { db_execute(db,"INSERT INTO scheduler_service_controls (service_id,state,reason,updated_at) VALUES (?,?,?,?) ON CONFLICT(service_id) DO UPDATE SET state=excluded.state,reason=excluded.reason,updated_at=excluded.updated_at",[service_id,target_state,reason,at]) }
+        else if https_control { db_execute(db,"INSERT INTO https_service_controls (service_id,state,reason,updated_at) VALUES (?,?,?,?) ON CONFLICT(service_id) DO UPDATE SET state=excluded.state,reason=excluded.reason,updated_at=excluded.updated_at",[service_id,target_state,reason,at]) }
         else { db_execute(db,"INSERT INTO smtp_service_controls (service_id,state,reason,updated_at) VALUES (?,?,?,?) ON CONFLICT(service_id) DO UPDATE SET state=excluded.state,reason=excluded.reason,updated_at=excluded.updated_at",[service_id,target_state,reason,at]) }
         emit(true,"server.control." + action,{"code":control_prefix + "_SERVICE_CONTROL_APPLIED","applied":true,"service_id":service_id,"state":target_state,"reason":reason,"updated_at":at,"plan_hash":plan_hash}); return
+    }
+    if len(argv) >= 2 && argv[1] == "scheduler-service" {
+        if env_or("KUJO_EMAIL_ENABLE_SCHEDULER_SERVICE","0") != "1" { emit(false,"server.scheduler-service",{"code":"EMAIL_SCHEDULER_SERVICE_DISABLED","production_ready":false}); return }
+        let state_dir := env_or("KUJO_EMAIL_STATE_DIR",".email")
+        let route_mode := replace(arg_value(argv,"--route-mode",""),"-","_")
+        let fixture_epoch_text := arg_value(argv,"--fixture-epoch","-1")
+        let allow_private_fixture := env_or("KUJO_EMAIL_ALLOW_SCHEDULER_PRIVATE_FIXTURE","0") == "1" && parse_int(fixture_epoch_text) >= 0
+        let config := {
+            "service_id":"scheduler:" + arg_value(argv,"--name","outbound"),"route_mode":route_mode,"relay_name":arg_value(argv,"--relay",""),
+            "max_messages":parse_int(arg_value(argv,"--max-messages","0")),"max_concurrency":parse_int(arg_value(argv,"--max-concurrency","4")),"max_restarts":parse_int(arg_value(argv,"--max-restarts","3")),"max_idle_polls":parse_int(arg_value(argv,"--max-idle-polls","0")),
+            "poll_interval_ms":parse_int(arg_value(argv,"--poll-interval-ms","250")),"lease_seconds":parse_int(arg_value(argv,"--lease-seconds","300")),"child_timeout_ms":parse_int(arg_value(argv,"--child-timeout-ms","86400000")),
+            "kujo_bin":env_or("KUJO_EMAIL_KUJO_BIN",env_or("KUJO_BIN","kujo")),"entry_path":env_or("KUJO_EMAIL_ENTRY_PATH",path_absolute("src/main.kujo")),"state_dir":state_dir,"database_path":state_dir + "/email.db",
+            "now_text":env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"),"fixture_epoch":parse_int(fixture_epoch_text),"allow_private_fixture":allow_private_fixture,"live_delivery_enabled":env_or("KUJO_EMAIL_ENABLE_LIVE_DELIVERY","0") == "1","ca_pem_path":arg_value(argv,"--ca-pem-path",""),
+            "mx_host":arg_value(argv,"--mx-host",""),"mx_port":parse_int(arg_value(argv,"--mx-port","0")),"server_name":arg_value(argv,"--server-name","localhost")
+        }
+        let result := await scheduler_service_run(db,config)
+        if type(result) != "dict" { emit(false,"server.scheduler-service",{"code":"EMAIL_SCHEDULER_RUNTIME_FAILED","production_ready":false}); return }
+        emit(result["ok"],"server.scheduler-service",result); return
     }
     if len(argv) >= 2 && argv[1] == "spool-recover" {
         let now_epoch := parse_int(arg_value(argv,"--now-epoch",to_string(to_int(now()))))
@@ -3151,7 +3257,7 @@ func cmd_artifact(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","artifact collect --now-epoch <epoch> [--terminal-retention-seconds seconds] [--orphan-grace-seconds seconds] [--max-delete count] [--plan-hash hash --apply]","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start (loopback development API)","server https-service (explicitly enabled, bounded concurrent TLS API)","server control drain|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission (fixture only)","server smtp-inbound-service|smtp-submission-service (explicitly enabled, bounded concurrent)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","artifact collect --now-epoch <epoch> [--terminal-retention-seconds seconds] [--orphan-grace-seconds seconds] [--max-delete count] [--plan-hash hash --apply]","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start (loopback development API)","server https-service (explicitly enabled, bounded concurrent TLS API)","server scheduler-service --route-mode direct|relay|direct-then-relay (explicitly enabled, bounded supervised outbound workers)","server control drain|pause|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission (fixture only)","server smtp-inbound-service|smtp-submission-service (explicitly enabled, bounded concurrent)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
 }
 
 let argv := args()

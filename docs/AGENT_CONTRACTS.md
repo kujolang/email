@@ -8,6 +8,18 @@ Scopes are independent: `email:send:transactional`, `email:send:marketing`, `ema
 
 DNS mutation, key rotation, suppression removal, feedback ingestion and tenant administration are blocked by default. HTTP bearer credentials enforce the same canonical scopes and tenant boundary for submission, blob upload, trace, suppression and bounded feedback ingestion. Blob authorization completes before body intake; ordinary output exposes only upload identity, exact size/hash, state, expiry and evidence reference. Feedback callers submit canonical base64 artifact requests for DSN, ARF, TLS-RPT or DMARC; tenant identity comes only from the credential, never request data. Lifecycle commands use plan/apply and audited revocation. Current MCP is a versioned manifest, not a running server. The public-capable HTTPS profile is native, bounded and disabled by default; finite receipts use `schemas/https-service.schema.json`, while drain/resume plans use `schemas/https-service-control.schema.json`. Provider-specific authentication adapters, broader endpoint coverage, live deployment and full cross-tenant adversarial tests remain incomplete.
 
+Outbound scheduling is an explicit opt-in service, not an implicit side effect
+of submission. `server scheduler-service` emits
+`dev.kujolang.email.scheduler-service.v1`; finite results validate against
+`schemas/scheduler-service.schema.json`, worker summaries against
+`schemas/scheduler-worker.schema.json`, and plan/apply pause/resume/drain output
+against `schemas/scheduler-service-control.schema.json`. Agents inspect durable
+worker state with `server control status --service-id scheduler:<name>` and use
+`state`, `generation`, `processed`, `restarts`, `last_code`, and
+`last_message_id` rather than process output or prose. The internal
+`server scheduler-worker` command rejects direct invocation unless the
+supervisor supplies its capability-scoped worker environment.
+
 `server spool-recover --now-epoch <epoch> --min-age-seconds <seconds>` is read-only and returns `schemas/smtp-spool-recovery.schema.json`: a canonical ordered action list, cutoff and plan hash. `--apply` is required to quarantine old unreferenced files. Ordinary plans do not create recovery rows or move files. Apply receipts expose identifiers, size, SHA-256 and evidence references but never message content. `BLOCKED` actions fail the entire plan; agents must not parse filenames or delete spool files directly.
 
 `artifact collect --now-epoch <epoch>` is read-only and returns

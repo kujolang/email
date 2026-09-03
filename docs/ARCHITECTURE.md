@@ -38,6 +38,27 @@ The MIME data path additionally uses Kujo core commit `dc251ac` to stream strict
 
 Internet delivery is disabled by default. Production readiness requires a fresh signed result from the external relay-probe trust boundary: the control plane issues a one-hour deterministic challenge bound to tenant/domain/host/port and a pinned public key; an independently deployed Kujo client runs nine no-`DATA` SMTP scenarios, signs exact canonical observations, and the control plane stores an immutable mode-0600 receipt valid for no more than 24 hours. Doctor and direct/relay workers recompute freshness and receipt existence, so stale or deleted evidence fails closed. The mechanism and independent fixture interoperate; a live public-listener receipt is still absent. The Kujo SMTP client performs a bounded command/reply exchange, requires an exact STARTTLS capability, verifies the certificate and hostname through Kujo TLS, reissues EHLO after upgrade, signs with the one active verified DKIM selector and streams a private immutable DATA artifact. Independent Python fixtures prove direct and authenticated-relay interoperability, downgrade refusal, safe pre-DATA relay fallback, credential secrecy, complete multipart parsing, attachment fidelity and BCC privacy; OpenSSL independently verifies the streamed DKIM signature and body hash. The inbound and submission services execute concurrent STARTTLS sessions through a bounded worker pool, enforce socket-derived per-IP admission and isolate database connections. DATA is framed line-by-line with the RFC line ceiling, dot-unstuffed, and written through a retained Kujo private-spool handle capped at 26.22 MB. Old unreferenced temporary or published spools are never silently deleted: `server spool-recover` produces a deterministic age/reference plan and explicit quarantine receipts. Service startup remains explicitly gated and reports `production_ready: false`; an external malware scanner and live public evidence remain absent. DMARC policy discovery uses the RFC 9989 DNS Tree Walk rather than a Public Suffix List and consumes Kujo's stable NXDOMAIN/NODATA identity. The development HTTP server remains loopback-only; the new HTTPS profile exposes the same complete canonical request routes through bounded concurrent native TLS, strict framing, preflight upload authorization, per-IP admission, certificate reload and durable drain/resume. Capability evidence is local, so public deployment and policy-fetch evidence remain incomplete. Destination-aware supervised scheduling and Yahoo/Microsoft provider adapters also remain incomplete. Their adapter boundaries are stable, but enterprise/production readiness is not claimed.
 
+The earlier scheduling-deferred statement is superseded by the implemented
+single-node service below; Yahoo/Microsoft adapters and multi-node supervision
+remain incomplete.
+
+`src/scheduler.kujo` is the supervised outbound execution boundary. A bounded
+parent uses Kujo process isolation to start at most 32 long-lived Kujo worker
+processes; each worker handles a deterministic quota instead of paying a
+process start per message. Workers recover expired leases, atomically claim due
+messages, apply the most-specific destination and message-kind Reputation Guard
+snapshot, and execute the canonical direct, relay, or direct-then-relay path.
+The child runtime is always untrusted and receives only filesystem read/write,
+environment read, network client, database, and clock capabilities. Private
+destinations remain denied except behind a fixture-only escape that cannot be
+combined with live delivery. Durable heartbeat/event rows expose generation,
+processed count, restart count, state, last code and message identity without
+content or credentials. A crashed or timed-out worker is restarted within a
+bounded budget; already processed quota is preserved, and any `STARTED`
+ambiguous SMTP execution is recovered to quarantine. Plan/apply control supports
+pause, resume and drain. SQLite proves this single-node process model; true
+multi-node supervision remains gated on the PostgreSQL backend.
+
 Google Postmaster Tools v2 is now one implemented provider-adapter boundary.
 The control plane stores only an owner-only token-file reference and fingerprint,
 performs a bounded official-API query, privately preserves the raw response and

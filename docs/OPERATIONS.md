@@ -96,6 +96,31 @@ Use the same plan/apply control with an HTTPS service identifier such as
 is complete, but public deployment and live MTA-STS fetch evidence are still
 required before production readiness can pass.
 
+The outbound scheduler is separately gated and remains a single-node profile:
+
+```bash
+KUJO_EMAIL_ENABLE_SCHEDULER_SERVICE=1 ./bin/kujo-email server scheduler-service \
+  --name outbound --route-mode direct-then-relay --relay emergency-relay \
+  --max-concurrency 4 --max-messages 0 --max-restarts 3 \
+  --max-idle-polls 0 --poll-interval-ms 250 --lease-seconds 300
+
+./bin/kujo-email server control status --service-id scheduler:outbound
+./bin/kujo-email server control pause --service-id scheduler:outbound \
+  --reason "provider incident" --apply
+./bin/kujo-email server control resume --service-id scheduler:outbound \
+  --reason "provider recovered" --apply
+```
+
+`--max-messages 0` and `--max-idle-polls 0` are intentionally unbounded and
+require an external deployment supervisor. Each child is launched in Kujo
+untrusted mode with only filesystem read/write, environment read, network
+client, database, and clock capabilities. Direct worker invocation is denied.
+Private destinations are denied by default; `KUJO_EMAIL_ALLOW_SCHEDULER_PRIVATE_FIXTURE=1`
+is only valid with a fixed fixture epoch, cannot be combined with live delivery,
+and must never be set in production. Status and service receipts conform to
+`schemas/scheduler-service.schema.json`, `schemas/scheduler-worker.schema.json`,
+and `schemas/scheduler-service-control.schema.json`.
+
 Drain an unbounded service before a rolling upgrade. The plan is read-only and
 deterministic; `--apply` persists `DRAINING`, stops new accepts, lets active
 sessions finish and causes all workers to exit. Resume must be explicit.

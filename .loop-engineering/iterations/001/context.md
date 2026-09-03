@@ -1,16 +1,22 @@
 # Context
 
-- objective: Complete and evidence the sole canonical read-only kujo doctor email profile with versioned machine output, forwarded deep intent, out-of-repository pack discovery and fail-closed readiness.
-- git_head: bc474d5
+- objective: Implement and evidence a bounded, durable, supervised destination-aware outbound scheduler service with explicit control, worker health, crash recovery and direct/relay transport execution.
+- git_head: e5eecc4
 - changed_files:
+  - .loop-engineering/iterations/001/context.md
+  - .loop-engineering/iterations/001/diff.patch
+  - .loop-engineering/iterations/001/eval.log
+  - .loop-engineering/iterations/001/gate-kujo_check.log
   - .loop-engineering/loop.yml
   - Makefile
   - README.md
   - docs/AGENT_CONTRACTS.md
+  - docs/ARCHITECTURE.md
   - docs/IMPLEMENTATION_REPORT.md
   - docs/KUJO_CAPABILITY_GAPS.md
   - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
+  - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - docs/TRIPLE_WIN.md
   - eval.json
@@ -18,6 +24,4 @@
   - llms.txt
   - specs/email-v1.spec.json
   - src/main.kujo
-  - tests/integration.sh
-  - tests/open_relay_integration.sh
 - checklist_classification: checklist.tsv

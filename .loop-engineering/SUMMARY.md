@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_check, doctor_profile, schema_contracts, spec_validate, packwrite_validate, diff_check
+- passed: kujo_check, scheduler_unit, scheduler_service, scheduler_destination, schema_contracts, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Complete and evidence the sole canonical read-only kujo doctor email profile with versioned machine output, forwarded deep intent, out-of-repository pack discovery and fail-closed readiness.
+- Loop engineering: Implement and evidence a bounded, durable, supervised destination-aware outbound scheduler service with explicit control, worker health, crash recovery and direct/relay transport execution.
 
 ## Remaining
 

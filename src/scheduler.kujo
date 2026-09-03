@@ -1,0 +1,239 @@
+from src.core import stable_id, address_domain
+from src.reputation import delivery_guard
+from src.provider_feedback import google_postmaster_guard
+
+func scheduler_error(code) {
+    return {"ok":false,"code":code,"schema":"dev.kujolang.email.scheduler-service.v1","production_ready":false}
+}
+
+func scheduler_identifier_safe(value) {
+    if type(value) != "string" || value == "" || len(value) > 512 { return false }
+    mut index := 0
+    let allowed := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-"
+    while index < len(value) {
+        if index_of(allowed,substring(value,index,index + 1)) < 0 { return false }
+        index += 1
+    }
+    return true
+}
+
+export func scheduler_config_validate(config) {
+    if type(config) != "dict" { return scheduler_error("EMAIL_SCHEDULER_CONFIG_INVALID") }
+    let mode := get(config,"route_mode","")
+    if mode != "direct" && mode != "relay" && mode != "direct_then_relay" { return scheduler_error("EMAIL_SCHEDULER_ROUTE_MODE_INVALID") }
+    if (mode == "relay" || mode == "direct_then_relay") && trim(get(config,"relay_name","")) == "" { return scheduler_error("EMAIL_SCHEDULER_RELAY_REQUIRED") }
+    let concurrency := get(config,"max_concurrency",0)
+    let messages := get(config,"max_messages",-1)
+    let restarts := get(config,"max_restarts",-1)
+    let idle := get(config,"max_idle_polls",-1)
+    let poll_ms := get(config,"poll_interval_ms",0)
+    let lease_seconds := get(config,"lease_seconds",0)
+    let child_timeout_ms := get(config,"child_timeout_ms",0)
+    if type(concurrency) != "int" || concurrency < 1 || concurrency > 32 { return scheduler_error("EMAIL_SCHEDULER_CONCURRENCY_INVALID") }
+    if type(messages) != "int" || messages < 0 || messages > 1000000 { return scheduler_error("EMAIL_SCHEDULER_MESSAGE_LIMIT_INVALID") }
+    if type(restarts) != "int" || restarts < 0 || restarts > 1000 { return scheduler_error("EMAIL_SCHEDULER_RESTART_LIMIT_INVALID") }
+    if type(idle) != "int" || idle < 0 || idle > 1000000 { return scheduler_error("EMAIL_SCHEDULER_IDLE_LIMIT_INVALID") }
+    if type(poll_ms) != "int" || poll_ms < 10 || poll_ms > 60000 { return scheduler_error("EMAIL_SCHEDULER_POLL_INTERVAL_INVALID") }
+    if type(lease_seconds) != "int" || lease_seconds < 5 || lease_seconds > 3600 { return scheduler_error("EMAIL_SCHEDULER_LEASE_INVALID") }
+    if type(child_timeout_ms) != "int" || child_timeout_ms < 1000 || child_timeout_ms > 86400000 { return scheduler_error("EMAIL_SCHEDULER_CHILD_TIMEOUT_INVALID") }
+    if starts_with(get(config,"service_id",""),"scheduler:") == false || scheduler_identifier_safe(config["service_id"]) == false { return scheduler_error("EMAIL_SCHEDULER_SERVICE_ID_INVALID") }
+    if trim(get(config,"kujo_bin","")) == "" || trim(get(config,"entry_path","")) == "" || trim(get(config,"state_dir","")) == "" { return scheduler_error("EMAIL_SCHEDULER_RUNTIME_PATH_INVALID") }
+    if path_exists(config["entry_path"]) == false || path_is_symlink(config["entry_path"]) { return scheduler_error("EMAIL_SCHEDULER_ENTRY_UNSAFE") }
+    if get(config,"allow_private_fixture",false) && (get(config,"fixture_epoch",-1) < 0 || get(config,"live_delivery_enabled",false)) { return scheduler_error("EMAIL_SCHEDULER_PRIVATE_DESTINATION_DENIED") }
+    return {"ok":true,"code":"EMAIL_SCHEDULER_CONFIG_VALID","schema":"dev.kujolang.email.scheduler-service.v1"}
+}
+
+export func scheduler_work_quotas(max_messages, workers) {
+    mut quotas := []
+    mut index := 0
+    while index < workers {
+        mut quota := 0
+        if max_messages > 0 {
+            quota = to_int(max_messages / workers)
+            if index < max_messages % workers { quota += 1 }
+        }
+        quotas = push(quotas,quota)
+        index += 1
+    }
+    return quotas
+}
+
+export func scheduler_child_parse(result, expected_command) {
+    if type(result) != "dict" { return {"ok":false,"code":"EMAIL_SCHEDULER_CHILD_RESULT_INVALID"} }
+    if get(result,"timed_out",false) { return {"ok":false,"code":"EMAIL_SCHEDULER_CHILD_TIMED_OUT"} }
+    if get(result,"cancelled",false) { return {"ok":false,"code":"EMAIL_SCHEDULER_CHILD_CANCELLED"} }
+    if get(result,"stdout_truncated",false) || get(result,"stderr_truncated",false) { return {"ok":false,"code":"EMAIL_SCHEDULER_CHILD_OUTPUT_TRUNCATED"} }
+    if get(result,"exitcode",-1) != 0 { return {"ok":false,"code":"EMAIL_SCHEDULER_CHILD_EXIT_FAILED","exit_code":get(result,"exitcode",-1)} }
+    mut parsed := null
+    try { parsed = parse_json(trim(get(result,"stdout",""))) }
+    except error { return {"ok":false,"code":"EMAIL_SCHEDULER_CHILD_OUTPUT_INVALID"} }
+    if type(parsed) != "dict" || get(parsed,"schema","") != "dev.kujolang.email.cli.v1" || get(parsed,"command","") != expected_command || type(get(parsed,"ok",null)) != "bool" || type(get(parsed,"data",null)) != "dict" {
+        return {"ok":false,"code":"EMAIL_SCHEDULER_CHILD_CONTRACT_INVALID"}
+    }
+    return {"ok":true,"code":"EMAIL_SCHEDULER_CHILD_CONTRACT_VALID","envelope":parsed}
+}
+
+export func scheduler_delivery_guard(db, message, now_epoch) {
+    let domain := address_domain(message["sender"])
+    let snapshots := db_query(db,"SELECT state,limits_json,reason_codes_json,destination,message_kind FROM reputation_snapshots WHERE tenant_id=? AND domain=? AND (destination=? OR destination='all') AND (message_kind=? OR message_kind='all') ORDER BY (destination=?) DESC,(message_kind=?) DESC,rowid DESC LIMIT 1",[message["tenant_id"],domain,message["provider"],message["kind"],message["provider"],message["kind"]])
+    mut reputation := {"state":"NEW","limits":{"rate_per_hour":10,"concurrency":1},"reason_codes":["REPUTATION_DEFAULT_NEW"],"destination":"all","message_kind":"all"}
+    if len(snapshots) == 1 { reputation = {"state":snapshots[0]["state"],"limits":parse_json(snapshots[0]["limits_json"]),"reason_codes":parse_json(snapshots[0]["reason_codes_json"]),"destination":snapshots[0]["destination"],"message_kind":snapshots[0]["message_kind"]} }
+    let provider_observations := db_query(db,"SELECT normalized_json,observed_epoch,fresh_until_epoch,raw_evidence_ref FROM provider_reputation_observations WHERE tenant_id=? AND domain=? AND provider='google-postmaster' AND fresh_until_epoch>=? ORDER BY observed_epoch DESC,id DESC LIMIT 1",[message["tenant_id"],domain,now_epoch])
+    mut external_reputation := "UNAVAILABLE"
+    mut external_evidence := ""
+    if message["provider"] == "google" && len(provider_observations) == 1 {
+        let normalized := parse_json(provider_observations[0]["normalized_json"])
+        let provider_guard := google_postmaster_guard(reputation,normalized)
+        external_reputation = provider_guard["external_reputation"]
+        external_evidence = provider_observations[0]["raw_evidence_ref"]
+        reputation = provider_guard["reputation"]
+    }
+    let warmups := db_query(db,"SELECT state,ceiling_per_hour FROM warmup_states WHERE tenant_id=? AND domain=?",[message["tenant_id"],domain])
+    mut warmup := {"state":"WARMING","ceiling_per_hour":10}
+    if len(warmups) == 1 { warmup = warmups[0] }
+    if message["ip_pool_id"] != null {
+        let pools := db_query(db,"SELECT state FROM ip_pools WHERE id=? AND tenant_id=?",[message["ip_pool_id"],message["tenant_id"]])
+        if len(pools) != 1 { return {"allowed":false,"code":"DELIVERY_IP_POOL_MISSING","schema":"dev.kujolang.email.reputation.v1"} }
+        if pools[0]["state"] == "QUARANTINED" { return {"allowed":false,"code":"DELIVERY_IP_POOL_QUARANTINED","schema":"dev.kujolang.email.reputation.v1"} }
+    }
+    let suffix := "%@" + domain
+    let guard_destination := get(reputation,"destination","all")
+    let guard_kind := get(reputation,"message_kind","all")
+    let sent := db_query(db,"SELECT COUNT(*) AS count FROM message_attempts a JOIN messages m ON m.id=a.message_id WHERE m.tenant_id=? AND m.sender LIKE ? AND a.completed_at>? AND (?='all' OR m.provider=?) AND (?='all' OR m.kind=?)",[message["tenant_id"],suffix,max(0,now_epoch - 3600),guard_destination,guard_destination,guard_kind,guard_kind])[0]["count"]
+    let inflight := db_query(db,"SELECT COUNT(*) AS count FROM queue q JOIN messages m ON m.id=q.message_id WHERE q.state='SENDING' AND q.message_id!=? AND m.tenant_id=? AND m.sender LIKE ? AND (?='all' OR m.provider=?) AND (?='all' OR m.kind=?)",[message["id"],message["tenant_id"],suffix,guard_destination,guard_destination,guard_kind,guard_kind])[0]["count"]
+    mut decision := delivery_guard(reputation,warmup,sent,inflight,false,true)
+    decision["reputation_state"] := reputation["state"]
+    decision["warmup_state"] := warmup["state"]
+    decision["sent_this_hour"] := sent
+    decision["inflight"] := inflight
+    decision["ip_pool_id"] := message["ip_pool_id"]
+    decision["external_reputation"] := external_reputation
+    decision["external_reputation_evidence_ref"] := external_evidence
+    decision["destination_scope"] := guard_destination
+    decision["message_kind_scope"] := guard_kind
+    return decision
+}
+
+func scheduler_child_run(config, command, now_epoch) {
+    mut argv := [config["kujo_bin"],"run"]
+    for flag in ["--untrusted","--allow-fs-read","--allow-fs-write","--allow-env-read","--allow-net-client","--allow-database","--allow-clock"] { argv = push(argv,flag) }
+    argv = push(argv,config["entry_path"])
+    argv = push(argv,"--")
+    for value in command { argv = push(argv,value) }
+    mut child_env := {"KUJO_EMAIL_STATE_DIR":config["state_dir"],"KUJO_EMAIL_NOW":config["now_text"],"KUJO_EMAIL_NOW_EPOCH":to_string(now_epoch),"KUJO_EMAIL_SCHEDULER_WORKER":"1"}
+    if config["allow_private_fixture"] { child_env["KUJO_ALLOW_PRIVATE_NETWORK_DESTINATIONS"] := "1" }
+    let options := {
+        "timeout_ms":config["child_timeout_ms"],
+        "max_output_bytes":1048576,
+        "inherit_env":true,
+        "env":child_env
+    }
+    let result := spawn_process(argv,options)
+    let normalized := {"exitcode":result.exitcode,"stdout":result.stdout,"stderr":result.stderr,"timed_out":result.timed_out,"cancelled":result.cancelled,"stdout_truncated":result.stdout_truncated,"stderr_truncated":result.stderr_truncated}
+    return scheduler_child_parse(normalized,command[0] + "." + command[1])
+}
+
+func scheduler_heartbeat(db, config, worker_id, state, generation, processed, restarts, failures, code, message_id, started_epoch, completed_epoch) {
+    let at := format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ")
+    db_execute(db,"INSERT INTO scheduler_worker_heartbeats (service_id,worker_id,state,generation,processed,restarts,consecutive_failures,last_code,last_message_id,last_started_epoch,last_completed_epoch,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(service_id,worker_id) DO UPDATE SET state=excluded.state,generation=excluded.generation,processed=excluded.processed,restarts=excluded.restarts,consecutive_failures=excluded.consecutive_failures,last_code=excluded.last_code,last_message_id=excluded.last_message_id,last_started_epoch=excluded.last_started_epoch,last_completed_epoch=excluded.last_completed_epoch,updated_at=excluded.updated_at",[config["service_id"],worker_id,state,generation,processed,restarts,failures,code,message_id,started_epoch,completed_epoch,at])
+}
+
+func scheduler_event(db, config, worker_id, generation, ordinal, code, message_id, observed_epoch) {
+    let id := stable_id("scheduler_event",config["service_id"] + ":" + to_string(worker_id) + ":" + to_string(generation) + ":" + to_string(ordinal) + ":" + code + ":" + message_id + ":" + to_string(observed_epoch))
+    db_execute(db,"INSERT OR IGNORE INTO scheduler_worker_events (id,service_id,worker_id,generation,event_code,message_id,observed_epoch,created_at) VALUES (?,?,?,?,?,?,?,?)",[id,config["service_id"],worker_id,generation,code,message_id,observed_epoch,format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ")])
+    return "evidence:scheduler:" + id
+}
+
+func scheduler_worker(config, quota, worker_id) {
+    let db := db_connect("sqlite",config["database_path"])
+    if type(db) == "error" { return scheduler_error("EMAIL_SCHEDULER_DATABASE_OPEN_FAILED") }
+    db_query(db,"PRAGMA journal_mode=WAL",[])
+    db_execute(db,"PRAGMA foreign_keys=ON",[])
+    db_query(db,"PRAGMA busy_timeout=5000",[])
+    mut restarts := 0
+    mut processed_total := 0
+    mut generation := 1
+    mut last_code := "EMAIL_SCHEDULER_WORKER_STARTED"
+    mut started_epoch := to_int(now())
+    if config["fixture_epoch"] >= 0 { started_epoch = config["fixture_epoch"] }
+    scheduler_heartbeat(db,config,worker_id,"RUNNING",generation,processed_total,restarts,0,last_code,"",started_epoch,0)
+    scheduler_event(db,config,worker_id,generation,0,last_code,"",started_epoch)
+    while restarts <= config["max_restarts"] {
+        mut worker_epoch := to_int(now())
+        if config["fixture_epoch"] >= 0 { worker_epoch = config["fixture_epoch"] + restarts }
+        mut remaining := quota
+        if quota > 0 { remaining = max(0,quota - processed_total) }
+        if quota > 0 && remaining == 0 { return {"ok":true,"code":"EMAIL_SCHEDULER_WORKER_COMPLETE","last_code":last_code,"worker_id":worker_id,"processed":processed_total,"restarts":restarts,"consecutive_failures":0,"drained":false} }
+        mut command := ["server","scheduler-worker","--service-id",config["service_id"],"--worker-id",to_string(worker_id),"--generation",to_string(generation),"--quota",to_string(remaining),"--route-mode",config["route_mode"],"--relay",config["relay_name"],"--max-idle-polls",to_string(config["max_idle_polls"]),"--poll-interval-ms",to_string(config["poll_interval_ms"]),"--lease-seconds",to_string(config["lease_seconds"]),"--fixture-epoch",to_string(worker_epoch)]
+        if config["ca_pem_path"] != "" { command = push(command,"--ca-pem-path"); command = push(command,config["ca_pem_path"]) }
+        if config["mx_host"] != "" { command = push(command,"--mx-host"); command = push(command,config["mx_host"]); command = push(command,"--mx-port"); command = push(command,to_string(config["mx_port"])); command = push(command,"--server-name"); command = push(command,config["server_name"]) }
+        let child := scheduler_child_run(config,command,worker_epoch)
+        if child["ok"] && child["envelope"]["ok"] {
+            mut summary := child["envelope"]["data"]
+            summary["processed"] := processed_total + get(summary,"processed",0)
+            summary["restarts"] := restarts
+            let latest := db_query(db,"SELECT last_message_id FROM scheduler_worker_heartbeats WHERE service_id=? AND worker_id=?",[config["service_id"],worker_id])
+            mut last_message_id := ""
+            if len(latest) == 1 { last_message_id = latest[0]["last_message_id"] }
+            mut heartbeat_state := "STOPPED"
+            if get(summary,"drained",false) { heartbeat_state = "DRAINED" }
+            scheduler_heartbeat(db,config,worker_id,heartbeat_state,generation,summary["processed"],restarts,0,get(summary,"last_code",summary["code"]),last_message_id,started_epoch,worker_epoch)
+            return summary
+        }
+        mut last_message_id := ""
+        let heartbeat := db_query(db,"SELECT processed,last_code,last_message_id FROM scheduler_worker_heartbeats WHERE service_id=? AND worker_id=? AND generation=?",[config["service_id"],worker_id,generation])
+        if len(heartbeat) == 1 {
+            processed_total += heartbeat[0]["processed"]
+            last_code = heartbeat[0]["last_code"]
+            last_message_id = heartbeat[0]["last_message_id"]
+        }
+        if quota > 0 && processed_total >= quota {
+            scheduler_event(db,config,worker_id,generation,restarts + 1,"EMAIL_SCHEDULER_CHILD_COMPLETION_RECONCILED",last_message_id,worker_epoch)
+            scheduler_heartbeat(db,config,worker_id,"STOPPED",generation,processed_total,restarts,0,last_code,last_message_id,started_epoch,worker_epoch)
+            return {"ok":true,"code":"EMAIL_SCHEDULER_WORKER_COMPLETE","last_code":last_code,"worker_id":worker_id,"processed":processed_total,"restarts":restarts,"consecutive_failures":0,"drained":false}
+        }
+        if child["ok"] { last_code = get(child["envelope"]["data"],"last_code",get(child["envelope"]["data"],"code","EMAIL_SCHEDULER_CHILD_FAILED")) }
+        else { last_code = child["code"] }
+        restarts += 1
+        generation += 1
+        scheduler_event(db,config,worker_id,generation,restarts,last_code,last_message_id,worker_epoch)
+        scheduler_heartbeat(db,config,worker_id,"RESTARTING",generation,processed_total,restarts,restarts,last_code,last_message_id,started_epoch,worker_epoch)
+    }
+    return {"ok":false,"code":"EMAIL_SCHEDULER_RESTART_BUDGET_EXHAUSTED","last_code":last_code,"worker_id":worker_id,"processed":processed_total,"restarts":restarts,"consecutive_failures":restarts,"drained":false}
+}
+
+async func scheduler_worker_mapper(spec) {
+    return scheduler_worker(spec["config"],spec["quota"],spec["worker_id"])
+}
+
+export async func scheduler_service_run(db, config) {
+    let valid := scheduler_config_validate(config)
+    if valid["ok"] == false { return valid }
+    let controls := db_query(db,"SELECT state FROM scheduler_service_controls WHERE service_id=?",[config["service_id"]])
+    if len(controls) == 1 && controls[0]["state"] == "DRAINING" { return scheduler_error("EMAIL_SCHEDULER_SERVICE_DRAINED") }
+    let at := format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ")
+    if len(controls) == 0 { db_execute(db,"INSERT INTO scheduler_service_controls (service_id,state,reason,updated_at) VALUES (?,'RUNNING','scheduler service registration',?)",[config["service_id"],at]) }
+    else if controls[0]["state"] != "PAUSED" { db_execute(db,"UPDATE scheduler_service_controls SET state='RUNNING',reason='scheduler service registration',updated_at=? WHERE service_id=?",[at,config["service_id"]]) }
+    let quotas := scheduler_work_quotas(config["max_messages"],config["max_concurrency"])
+    mut specs := []
+    mut index := 0
+    while index < config["max_concurrency"] { specs = push(specs,{"config":config,"quota":quotas[index],"worker_id":index + 1}); index += 1 }
+    let workers := await parallel_map(specs,scheduler_worker_mapper,config["max_concurrency"])
+    mut all_ok := true
+    mut processed := 0
+    mut restarts := 0
+    mut drained := 0
+    for worker in workers {
+        if worker["ok"] == false { all_ok = false }
+        processed += get(worker,"processed",0)
+        restarts += get(worker,"restarts",0)
+        if get(worker,"drained",false) { drained += 1 }
+    }
+    let state := "STOPPED"
+    mut final_state := state
+    mut code := "EMAIL_SCHEDULER_SERVICE_COMPLETE"
+    if all_ok == false { final_state = "DEGRADED"; code = "EMAIL_SCHEDULER_WORKER_FAILED" }
+    else if drained == config["max_concurrency"] { final_state = "DRAINED"; code = "EMAIL_SCHEDULER_SERVICE_DRAINED" }
+    db_execute(db,"UPDATE scheduler_service_controls SET state=?,reason=?,updated_at=? WHERE service_id=?",[final_state,code,format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ"),config["service_id"]])
+    return {"ok":all_ok,"code":code,"schema":"dev.kujolang.email.scheduler-service.v1","service_id":config["service_id"],"state":final_state,"processed":processed,"restarts":restarts,"max_concurrency":config["max_concurrency"],"route_mode":config["route_mode"],"workers":workers,"production_ready":false}
+}

@@ -1,4 +1,4 @@
-objective: "Complete and evidence the sole canonical read-only kujo doctor email profile with versioned machine output, forwarded deep intent, out-of-repository pack discovery and fail-closed readiness."
+objective: "Implement and evidence a bounded, durable, supervised destination-aware outbound scheduler service with explicit control, worker health, crash recovery and direct/relay transport execution."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -18,15 +18,23 @@ blocked_actions:
 
 eval_gates:
   - id: kujo_check
-    command: "../kujo/target/debug/kujo check .kujo/packs/email/commands/doctor-email.kujo && ../kujo/target/debug/kujo check tests/doctor_profile_schema_fixture.kujo && ../kujo/target/debug/kujo check src/main.kujo"
+    command: "../kujo/target/debug/kujo check src/scheduler.kujo && ../kujo/target/debug/kujo check tests/scheduler_test.kujo && ../kujo/target/debug/kujo check src/main.kujo"
     required: true
 
-  - id: doctor_profile
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/doctor_profile_integration.sh"
+  - id: scheduler_unit
+    command: "KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run tests/scheduler_test.kujo"
+    required: true
+
+  - id: scheduler_service
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/scheduler_service.sh"
+    required: true
+
+  - id: scheduler_destination
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/scheduler_destination.sh"
     required: true
 
   - id: schema_contracts
-    command: "python3 -m json.tool schemas/doctor-profile.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
+    command: "python3 -m json.tool schemas/scheduler-service.schema.json >/dev/null && python3 -m json.tool schemas/scheduler-service-control.schema.json >/dev/null && python3 -m json.tool schemas/scheduler-worker.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
     required: true
 
   - id: spec_validate

@@ -12,6 +12,7 @@ SMTP streaming/recovery contract: src/smtp_server.kujo and schemas/smtp-spool-re
 Outbound retention contract: src/artifact_lifecycle.kujo and schemas/artifact-collection.schema.json
 Streaming HTTP blob contract: PUT /v1/blobs in openapi/email-v1.yaml, schemas/blob-upload.schema.json, and sdk/{kujo,python,typescript}
 Bounded HTTPS transport: src/https_service.kujo, schemas/https-service.schema.json, and schemas/https-service-control.schema.json
+Supervised outbound scheduler: src/scheduler.kujo, server scheduler-service, server control pause|resume|drain|status, and schemas/scheduler-*.json
 Canonical diagnostics: kujo doctor email via .kujo/packs/email and schemas/doctor-profile.schema.json
 Current readiness: docs/PRODUCTION_READINESS.md
 Traceability: docs/TRACEABILITY.md

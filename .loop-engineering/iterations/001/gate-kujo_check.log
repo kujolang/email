@@ -1,3 +1,4 @@
-check passed: .kujo/packs/email/commands/doctor-email.kujo
-check passed: tests/doctor_profile_schema_fixture.kujo
+Compiler optimization: 6 constants folded, 444 dead instructions removed, 0 peephole optimizations
+check passed: src/scheduler.kujo
+check passed: tests/scheduler_test.kujo
 check passed: src/main.kujo

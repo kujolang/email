@@ -1,18 +1,29 @@
 
 ## gate: kujo_check
-$ ../kujo/target/debug/kujo check .kujo/packs/email/commands/doctor-email.kujo && ../kujo/target/debug/kujo check tests/doctor_profile_schema_fixture.kujo && ../kujo/target/debug/kujo check src/main.kujo
-check passed: .kujo/packs/email/commands/doctor-email.kujo
-check passed: tests/doctor_profile_schema_fixture.kujo
+$ ../kujo/target/debug/kujo check src/scheduler.kujo && ../kujo/target/debug/kujo check tests/scheduler_test.kujo && ../kujo/target/debug/kujo check src/main.kujo
+Compiler optimization: 6 constants folded, 444 dead instructions removed, 0 peephole optimizations
+check passed: src/scheduler.kujo
+check passed: tests/scheduler_test.kujo
 check passed: src/main.kujo
 gate kujo_check: pass
 
-## gate: doctor_profile
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/doctor_profile_integration.sh
-canonical Kujo Doctor Email profile tests: 29 passed
-gate doctor_profile: pass
+## gate: scheduler_unit
+$ KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run tests/scheduler_test.kujo
+scheduler tests: 12 passed
+gate scheduler_unit: pass
+
+## gate: scheduler_service
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/scheduler_service.sh
+scheduler service tests: 26 passed
+gate scheduler_service: pass
+
+## gate: scheduler_destination
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/scheduler_destination.sh
+scheduler destination tests: 15 passed
+gate scheduler_destination: pass
 
 ## gate: schema_contracts
-$ python3 -m json.tool schemas/doctor-profile.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null
+$ python3 -m json.tool schemas/scheduler-service.schema.json >/dev/null && python3 -m json.tool schemas/scheduler-service-control.schema.json >/dev/null && python3 -m json.tool schemas/scheduler-worker.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null
 gate schema_contracts: pass
 
 ## gate: spec_validate

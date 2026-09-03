@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_check, scheduler_unit, scheduler_service, scheduler_destination, schema_contracts, spec_validate, packwrite_validate, diff_check
+- passed: kujo_check, outbound_artifact_regression, evidence_retention, schema_contracts, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence a bounded, durable, supervised destination-aware outbound scheduler service with explicit control, worker health, crash recovery and direct/relay transport execution.
+- Loop engineering: Implement and evidence bounded exact-hash retention for inbound SMTP and provider/report raw evidence while preserving normalized metadata and fresh observations.
 
 ## Remaining
 

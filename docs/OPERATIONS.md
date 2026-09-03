@@ -158,6 +158,23 @@ Collect retained outbound content only through an exact plan/apply boundary.
 Terminal message blobs, generated MIME bodies and immutable SMTP wire files
 default to 30 days; expired available uploads use the same terminal window and
 unreferenced crash artifacts, including HTTP upload spools, default to a one-day grace.
+
+The same command covers referenced inbound SMTP raw messages, normalized DSN/ARF,
+DMARC failure and aggregate reports, TLS-RPT, and provider observations. Fresh
+provider observations are retained even when their files are old. After the
+configured retention period, the exact-hash apply removes raw content, clears
+the corresponding private database path and preserves normalized rows, evidence
+references, hashes and deletion receipts. Review the machine plan before apply:
+
+```bash
+plan="$(./bin/kujo-email artifact collect --now-epoch 1788393600 \
+  --terminal-retention-seconds 2592000 --orphan-grace-seconds 86400 \
+  --max-delete 100)"
+plan_hash="$(printf '%s' "${plan}" | jq -r '.data.plan_hash')"
+./bin/kujo-email artifact collect --now-epoch 1788393600 \
+  --terminal-retention-seconds 2592000 --orphan-grace-seconds 86400 \
+  --max-delete 100 --plan-hash "${plan_hash}" --apply
+```
 Active queue content is never eligible. Apply requires the exact plan hash,
 revalidates mode, size and SHA-256 immediately before deletion, and preserves
 body-free hashes, events and trace facts.

@@ -130,6 +130,7 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/smtp_spool_recovery.sh
 	KUJO_BIN=$(KUJO) bash tests/mime_outbound.sh
 	KUJO_BIN=$(KUJO) bash tests/artifact_lifecycle.sh
+	KUJO_BIN=$(KUJO) bash tests/evidence_retention.sh
 	KUJO_BIN=$(KUJO) bash tests/https_service_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/https_service_security_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/doctor_profile_integration.sh

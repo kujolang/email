@@ -19,7 +19,38 @@ func artifact_directory_type(name) {
     if name == "outbound-body-sources" { return "MIME_SOURCE" }
     if name == "outbound-wires" { return "SMTP_WIRE" }
     if name == "http-upload-spool" { return "HTTP_UPLOAD_SPOOL" }
+    if name == "smtp-spool" { return "SMTP_RAW" }
+    if name == "evidence/feedback" { return "FEEDBACK_REPORT" }
+    if name == "evidence/dmarc-failure" { return "DMARC_FAILURE_REPORT" }
+    if name == "evidence/tls-rpt" { return "TLS_REPORT" }
+    if name == "evidence/dmarc" { return "DMARC_REPORT" }
+    if name == "provider-evidence" { return "PROVIDER_OBSERVATION" }
     return ""
+}
+
+func artifact_hex(value) {
+    if type(value) != "string" || value == "" { return false }
+    mut index := 0
+    while index < len(value) {
+        if index_of("0123456789abcdef",to_lower(substring(value,index,index + 1))) < 0 { return false }
+        index += 1
+    }
+    return true
+}
+
+func artifact_identifier(value) {
+    if type(value) != "string" || value == "" || len(value) > 128 { return false }
+    mut index := 0
+    while index < len(value) {
+        if index_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-",substring(value,index,index + 1)) < 0 { return false }
+        index += 1
+    }
+    return true
+}
+
+func artifact_digest_name(name, suffix) {
+    if ends_with(name,suffix) == false || len(name) != 64 + len(suffix) { return false }
+    return artifact_hex(substring(name,0,64))
 }
 
 func artifact_uuid_v4_name_allowed(value) {
@@ -46,6 +77,12 @@ func artifact_name_allowed(kind, name) {
     if kind == "HTTP_UPLOAD_SPOOL" {
         return starts_with(name,".kujo-http-upload-") && ends_with(name,".body") && len(name) == 59 && artifact_uuid_v4_name_allowed(substring(name,18,54))
     }
+    if kind == "SMTP_RAW" { return starts_with(name,"em_smtp_spool_") && ends_with(name,".eml") && artifact_identifier(substring(name,0,len(name) - 4)) }
+    if kind == "FEEDBACK_REPORT" { return artifact_digest_name(name,".dsn") || artifact_digest_name(name,".arf") }
+    if kind == "DMARC_FAILURE_REPORT" { return artifact_digest_name(name,".arf") }
+    if kind == "TLS_REPORT" { return artifact_digest_name(name,".json") }
+    if kind == "DMARC_REPORT" { return artifact_digest_name(name,".xml") || artifact_digest_name(name,".xml.gz") || artifact_digest_name(name,".zip") }
+    if kind == "PROVIDER_OBSERVATION" { return starts_with(name,"em_provider_observation_") && ends_with(name,".json") && artifact_identifier(substring(name,0,len(name) - 5)) }
     return false
 }
 
@@ -56,6 +93,12 @@ export func artifact_path_expected(state_dir, kind, path) {
     else if kind == "MIME_SOURCE" { directory_name = "outbound-body-sources" }
     else if kind == "SMTP_WIRE" { directory_name = "outbound-wires" }
     else if kind == "HTTP_UPLOAD_SPOOL" { directory_name = "http-upload-spool" }
+    else if kind == "SMTP_RAW" { directory_name = "smtp-spool" }
+    else if kind == "FEEDBACK_REPORT" { directory_name = "evidence/feedback" }
+    else if kind == "DMARC_FAILURE_REPORT" { directory_name = "evidence/dmarc-failure" }
+    else if kind == "TLS_REPORT" { directory_name = "evidence/tls-rpt" }
+    else if kind == "DMARC_REPORT" { directory_name = "evidence/dmarc" }
+    else if kind == "PROVIDER_OBSERVATION" { directory_name = "provider-evidence" }
     if directory_name == "" || type(path) != "string" { return false }
     let prefix := state_dir + "/" + directory_name + "/"
     if starts_with(path,prefix) == false { return false }
@@ -100,6 +143,51 @@ func artifact_reference(db, kind, path, now_epoch) {
         let terminal := artifact_terminal_state(row["state"]) && artifact_terminal_state(row["queue_state"])
         return {"referenced":true,"blocked":false,"owner_id":row["id"],"created_at":row["created_at"],"terminal":terminal}
     }
+    if kind == "SMTP_RAW" {
+        let inbound := db_query(db,"SELECT id,received_at AS created_at,state FROM inbound_messages WHERE raw_path=?",[path])
+        let submissions := db_query(db,"SELECT s.message_id,s.received_at,m.state,q.state AS queue_state FROM smtp_submissions s JOIN messages m ON m.id=s.message_id LEFT JOIN queue q ON q.message_id=m.id WHERE s.raw_path=?",[path])
+        if len(inbound) + len(submissions) == 0 { return {"referenced":false} }
+        if len(inbound) + len(submissions) != 1 { return {"referenced":true,"blocked":true,"code":"EMAIL_ARTIFACT_REFERENCE_CONFLICT"} }
+        if len(inbound) == 1 {
+            return {"referenced":true,"blocked":false,"owner_id":inbound[0]["id"],"owner_type":"inbound","created_at":inbound[0]["created_at"],"terminal":contains(["RECEIVED","QUARANTINED","REJECTED"],inbound[0]["state"])}
+        }
+        let submission := submissions[0]
+        let terminal := artifact_terminal_state(submission["state"]) && artifact_terminal_state(submission["queue_state"])
+        return {"referenced":true,"blocked":false,"owner_id":submission["message_id"],"owner_type":"smtp_submission","created_at":submission["received_at"],"terminal":terminal}
+    }
+    if kind == "FEEDBACK_REPORT" {
+        let parts := split(path,"/")
+        let name := parts[len(parts) - 1]
+        let digest := substring(name,0,64)
+        let evidence := "evidence:feedback:" + digest
+        let rows := db_query(db,"SELECT id,created_at FROM bounces WHERE raw_evidence_ref=? UNION ALL SELECT id,created_at FROM complaints WHERE raw_evidence_ref=? ORDER BY created_at,id",[evidence,evidence])
+        if len(rows) == 0 { return {"referenced":false} }
+        return {"referenced":true,"blocked":false,"owner_id":evidence,"owner_type":"feedback","created_at":rows[0]["created_at"],"terminal":true}
+    }
+    if kind == "DMARC_FAILURE_REPORT" {
+        let rows := db_query(db,"SELECT id,created_at FROM dmarc_failure_reports WHERE raw_path=?",[path])
+        if len(rows) == 0 { return {"referenced":false} }
+        if len(rows) != 1 { return {"referenced":true,"blocked":true,"code":"EMAIL_ARTIFACT_REFERENCE_CONFLICT"} }
+        return {"referenced":true,"blocked":false,"owner_id":rows[0]["id"],"owner_type":"dmarc_failure","created_at":rows[0]["created_at"],"terminal":true}
+    }
+    if kind == "TLS_REPORT" {
+        let rows := db_query(db,"SELECT id,created_at FROM tls_reports WHERE raw_path=?",[path])
+        if len(rows) == 0 { return {"referenced":false} }
+        if len(rows) != 1 { return {"referenced":true,"blocked":true,"code":"EMAIL_ARTIFACT_REFERENCE_CONFLICT"} }
+        return {"referenced":true,"blocked":false,"owner_id":rows[0]["id"],"owner_type":"tls_report","created_at":rows[0]["created_at"],"terminal":true}
+    }
+    if kind == "DMARC_REPORT" {
+        let rows := db_query(db,"SELECT id,created_at FROM dmarc_reports WHERE raw_path=?",[path])
+        if len(rows) == 0 { return {"referenced":false} }
+        if len(rows) != 1 { return {"referenced":true,"blocked":true,"code":"EMAIL_ARTIFACT_REFERENCE_CONFLICT"} }
+        return {"referenced":true,"blocked":false,"owner_id":rows[0]["id"],"owner_type":"dmarc_report","created_at":rows[0]["created_at"],"terminal":true}
+    }
+    if kind == "PROVIDER_OBSERVATION" {
+        let rows := db_query(db,"SELECT id,created_at,fresh_until_epoch FROM provider_reputation_observations WHERE raw_path=?",[path])
+        if len(rows) == 0 { return {"referenced":false} }
+        if len(rows) != 1 { return {"referenced":true,"blocked":true,"code":"EMAIL_ARTIFACT_REFERENCE_CONFLICT"} }
+        return {"referenced":true,"blocked":false,"owner_id":rows[0]["id"],"owner_type":"provider_observation","created_at":rows[0]["created_at"],"terminal":rows[0]["fresh_until_epoch"] < now_epoch}
+    }
     return {"referenced":false}
 }
 
@@ -120,6 +208,17 @@ func artifact_mark_deleted(db, action, deleted_at) {
         db_execute(db,"UPDATE messages SET mime_path=NULL,mime_deleted_at=? WHERE id=? AND mime_path=?",[deleted_at,action["owner_id"],action["path"]])
     } else if action["artifact_type"] == "SMTP_WIRE" && action["referenced"] {
         db_execute(db,"UPDATE messages SET wire_path=NULL,wire_deleted_at=? WHERE id=? AND wire_path=?",[deleted_at,action["owner_id"],action["path"]])
+    } else if action["artifact_type"] == "SMTP_RAW" && action["referenced"] {
+        if get(action,"owner_type","") == "inbound" { db_execute(db,"UPDATE inbound_messages SET raw_path='' WHERE id=? AND raw_path=?",[action["owner_id"],action["path"]]) }
+        else if get(action,"owner_type","") == "smtp_submission" { db_execute(db,"UPDATE smtp_submissions SET raw_path='' WHERE message_id=? AND raw_path=?",[action["owner_id"],action["path"]]) }
+    } else if action["artifact_type"] == "DMARC_FAILURE_REPORT" && action["referenced"] {
+        db_execute(db,"UPDATE dmarc_failure_reports SET raw_path='' WHERE id=? AND raw_path=?",[action["owner_id"],action["path"]])
+    } else if action["artifact_type"] == "TLS_REPORT" && action["referenced"] {
+        db_execute(db,"UPDATE tls_reports SET raw_path='' WHERE id=? AND raw_path=?",[action["owner_id"],action["path"]])
+    } else if action["artifact_type"] == "DMARC_REPORT" && action["referenced"] {
+        db_execute(db,"UPDATE dmarc_reports SET raw_path='' WHERE id=? AND raw_path=?",[action["owner_id"],action["path"]])
+    } else if action["artifact_type"] == "PROVIDER_OBSERVATION" && action["referenced"] {
+        db_execute(db,"UPDATE provider_reputation_observations SET raw_path='' WHERE id=? AND raw_path=?",[action["owner_id"],action["path"]])
     }
 }
 
@@ -134,7 +233,7 @@ export func artifact_collection(db, state_dir, now_epoch, terminal_retention_sec
     let terminal_cutoff_epoch := now_epoch - terminal_retention_seconds
     let orphan_cutoff_epoch := now_epoch - orphan_grace_seconds
     let terminal_cutoff := format_date(terminal_cutoff_epoch,"YYYY-MM-DDTHH:mm:ssZ")
-    let directories := ["message-blobs","outbound-bodies","outbound-body-sources","outbound-wires","http-upload-spool"]
+    let directories := ["message-blobs","outbound-bodies","outbound-body-sources","outbound-wires","http-upload-spool","smtp-spool","evidence/feedback","evidence/dmarc-failure","evidence/tls-rpt","evidence/dmarc","provider-evidence"]
     mut actions := []
     mut blocked_actions := []
     mut retained := 0
@@ -156,6 +255,12 @@ export func artifact_collection(db, state_dir, now_epoch, terminal_retention_sec
         let kind := artifact_directory_type(directory_name)
         let directory := state_dir + "/" + directory_name
         if path_exists(directory) {
+            if contains(directory_name,"/") {
+                let parent := state_dir + "/" + split(directory_name,"/")[0]
+                if path_exists(parent) == false || path_is_symlink(parent) { return artifact_error("EMAIL_ARTIFACT_DIRECTORY_UNSAFE") }
+                let parent_metadata := io_file_metadata(parent)
+                if type(parent_metadata) != "dict" || parent_metadata["is_dir"] == false || get(parent_metadata,"mode",0) != 448 { return artifact_error("EMAIL_ARTIFACT_DIRECTORY_UNSAFE") }
+            }
             if path_is_symlink(directory) { return artifact_error("EMAIL_ARTIFACT_DIRECTORY_SYMLINK_DENIED") }
             let directory_metadata := io_file_metadata(directory)
             if type(directory_metadata) != "dict" || directory_metadata["is_dir"] == false || get(directory_metadata,"mode",0) != 448 {

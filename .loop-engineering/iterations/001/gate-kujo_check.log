@@ -1,4 +1,3 @@
-Compiler optimization: 6 constants folded, 444 dead instructions removed, 0 peephole optimizations
-check passed: src/scheduler.kujo
-check passed: tests/scheduler_test.kujo
+Compiler optimization: 0 constants folded, 186 dead instructions removed, 0 peephole optimizations
+check passed: src/artifact_lifecycle.kujo
 check passed: src/main.kujo

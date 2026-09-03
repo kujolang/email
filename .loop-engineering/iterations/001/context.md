@@ -1,19 +1,14 @@
 # Context
 
-- objective: Implement and evidence a bounded, durable, supervised destination-aware outbound scheduler service with explicit control, worker health, crash recovery and direct/relay transport execution.
-- git_head: e5eecc4
+- objective: Implement and evidence bounded exact-hash retention for inbound SMTP and provider/report raw evidence while preserving normalized metadata and fresh observations.
+- git_head: 3ddbe99
 - changed_files:
-  - .loop-engineering/iterations/001/context.md
-  - .loop-engineering/iterations/001/diff.patch
-  - .loop-engineering/iterations/001/eval.log
-  - .loop-engineering/iterations/001/gate-kujo_check.log
   - .loop-engineering/loop.yml
   - Makefile
   - README.md
-  - docs/AGENT_CONTRACTS.md
   - docs/ARCHITECTURE.md
+  - docs/DATA_MODEL.md
   - docs/IMPLEMENTATION_REPORT.md
-  - docs/KUJO_CAPABILITY_GAPS.md
   - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
   - docs/SECURITY.md
@@ -21,7 +16,7 @@
   - docs/TRIPLE_WIN.md
   - eval.json
   - evidence/INDEX.md
-  - llms.txt
+  - schemas/artifact-collection.schema.json
   - specs/email-v1.spec.json
-  - src/main.kujo
+  - src/artifact_lifecycle.kujo
 - checklist_classification: checklist.tsv

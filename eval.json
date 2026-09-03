@@ -91,6 +91,7 @@
     {"name":"Bounded MIME transfer decoding and inspection","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/mime_transfer_decode.sh && KUJO_BIN=$KUJO_BIN bash tests/inbound_mime_policy.sh"},"timeout_seconds":240},
     {"name":"Plan/apply SMTP spool crash recovery","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/smtp_spool_recovery.sh"},"timeout_seconds":180},
     {"name":"Retained message artifact lifecycle and crash reconciliation","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/artifact_lifecycle.sh"},"timeout_seconds":240},
+    {"name":"Inbound and provider evidence retention","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/evidence_retention.sh"},"timeout_seconds":120},
     {"name":"HTTPS service schema exists","check":"file_exists","params":{"path":"schemas/https-service.schema.json"}},
     {"name":"HTTPS service control schema exists","check":"file_exists","params":{"path":"schemas/https-service-control.schema.json"}},
     {"name":"Bounded concurrent public HTTPS API","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/https_service_integration.sh"},"timeout_seconds":180},

@@ -1,4 +1,4 @@
-objective: "Implement and evidence a bounded, durable, supervised destination-aware outbound scheduler service with explicit control, worker health, crash recovery and direct/relay transport execution."
+objective: "Implement and evidence bounded exact-hash retention for inbound SMTP and provider/report raw evidence while preserving normalized metadata and fresh observations."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -18,23 +18,19 @@ blocked_actions:
 
 eval_gates:
   - id: kujo_check
-    command: "../kujo/target/debug/kujo check src/scheduler.kujo && ../kujo/target/debug/kujo check tests/scheduler_test.kujo && ../kujo/target/debug/kujo check src/main.kujo"
+    command: "../kujo/target/debug/kujo check src/artifact_lifecycle.kujo && ../kujo/target/debug/kujo check src/main.kujo"
     required: true
 
-  - id: scheduler_unit
-    command: "KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run tests/scheduler_test.kujo"
+  - id: outbound_artifact_regression
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/artifact_lifecycle.sh"
     required: true
 
-  - id: scheduler_service
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/scheduler_service.sh"
-    required: true
-
-  - id: scheduler_destination
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/scheduler_destination.sh"
+  - id: evidence_retention
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/evidence_retention.sh"
     required: true
 
   - id: schema_contracts
-    command: "python3 -m json.tool schemas/scheduler-service.schema.json >/dev/null && python3 -m json.tool schemas/scheduler-service-control.schema.json >/dev/null && python3 -m json.tool schemas/scheduler-worker.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
+    command: "python3 -m json.tool schemas/artifact-collection.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
     required: true
 
   - id: spec_validate

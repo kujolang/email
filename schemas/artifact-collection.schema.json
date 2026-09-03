@@ -37,7 +37,7 @@
       "required": ["artifact_id", "artifact_type", "owner_id", "action", "reason_code", "size", "sha256", "path_included"],
       "properties": {
         "artifact_id": {"type": "string", "minLength": 1, "maxLength": 128},
-        "artifact_type": {"enum": ["MESSAGE_BLOB", "MIME_BODY", "MIME_SOURCE", "SMTP_WIRE", "HTTP_UPLOAD_SPOOL"]},
+        "artifact_type": {"enum": ["MESSAGE_BLOB", "MIME_BODY", "MIME_SOURCE", "SMTP_WIRE", "HTTP_UPLOAD_SPOOL", "SMTP_RAW", "FEEDBACK_REPORT", "DMARC_FAILURE_REPORT", "TLS_REPORT", "DMARC_REPORT", "PROVIDER_OBSERVATION"]},
         "owner_id": {"type": "string", "maxLength": 128},
         "action": {"enum": ["DELETE", "RECONCILE", "BLOCKED"]},
         "reason_code": {"type": "string", "minLength": 1, "maxLength": 128},

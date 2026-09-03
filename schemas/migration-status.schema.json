@@ -1,0 +1,30 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://schemas.kujolang.dev/email/migration-status-v1.json",
+  "type":"object",
+  "required":["schema","state","current_version","target_version","migration_required","history_valid","reason_code","migrations"],
+  "properties":{
+    "schema":{"const":"dev.kujolang.email.migration-status.v1"},
+    "state":{"enum":["CURRENT","BLOCKED"]},
+    "current_version":{"type":"integer","minimum":0},
+    "target_version":{"const":33},
+    "migration_required":{"type":"boolean"},
+    "history_valid":{"type":"boolean"},
+    "reason_code":{"type":"string","minLength":1},
+    "migrations":{
+      "type":"array",
+      "maxItems":33,
+      "items":{
+        "type":"object",
+        "required":["version","name","applied_at"],
+        "properties":{
+          "version":{"type":"integer","minimum":1,"maximum":33},
+          "name":{"type":"string","minLength":1},
+          "applied_at":{"type":"string","minLength":1}
+        },
+        "additionalProperties":false
+      }
+    }
+  },
+  "additionalProperties":false
+}

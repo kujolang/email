@@ -77,4 +77,20 @@ The migration is additive and does not change canonical API resources.
 
 Migration 9, `normalized-feedback-ingestion`, adds immutable normalized Bounce and Complaint rows. Complaint rows retain the recipient hash rather than a plaintext address; suppression resolves the address only through the tenant-bound original message.
 
-Before schema v1 is declared stable, replace the remaining opportunistic `CREATE TABLE IF NOT EXISTS` bootstrap with a fully ordered migration runner. Interrupted-migration tests must preserve queued messages, suppressions and reputation. Rolling upgrades require mixed-version read compatibility and node drain semantics. These gates are incomplete.
+Migration 33, `ordered-restartable-migration-runner`, replaces per-startup
+application-table bootstrap with exact contiguous history validation and a
+single transactional upgrade boundary. The migration metadata table is the
+only bootstrap table created before history inspection. Gaps, renamed entries
+and newer schemas fail closed. A pending upgrade acquires `BEGIN IMMEDIATE`,
+rechecks history after the lock, applies compatibility work, stamps the version
+and commits atomically. A double-gated test interruption before the stamp rolls
+back; restart completes exactly once. Two concurrent starters serialize, and a
+minimal legacy Kujo reader produces identical VM/interpreter views after the
+upgrade. `migration status` is deterministic and validates against
+`schemas/migration-status.schema.json`.
+
+These tests preserve queued messages, suppressions and reputation snapshots
+for the SQLite profile. Existing service drain/resume contracts cover
+single-node binary replacement. PostgreSQL migration coordination, true
+multi-node rolling upgrades and rollback across a destructive future migration
+remain part of the separate multi-node storage/HA gate.

@@ -102,6 +102,8 @@
     {"name":"Canonical read-only Kujo Doctor Email profile","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/doctor_profile_integration.sh"},"timeout_seconds":120},
     {"name":"Destination-scoped scheduler guard","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/scheduler_destination.sh"},"timeout_seconds":180},
     {"name":"Supervised outbound scheduler service","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/scheduler_service.sh"},"timeout_seconds":240},
-    {"name":"Supervised concurrent webhook dispatcher","check":"command_succeeds","params":{"command":"$KUJO_BIN run tests/webhook_service_test.kujo && KUJO_BIN=$KUJO_BIN bash tests/webhook_service.sh"},"timeout_seconds":180}
+    {"name":"Supervised concurrent webhook dispatcher","check":"command_succeeds","params":{"command":"$KUJO_BIN run tests/webhook_service_test.kujo && KUJO_BIN=$KUJO_BIN bash tests/webhook_service.sh"},"timeout_seconds":180},
+    {"name":"Migration status schema exists","check":"file_exists","params":{"path":"schemas/migration-status.schema.json"}},
+    {"name":"Ordered restartable migration runner","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/migrations.sh"},"timeout_seconds":120}
   ]
 }

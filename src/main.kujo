@@ -54,14 +54,93 @@ func has_arg(argv, name) {
     return false
 }
 
+func migration_contracts() {
+    return [
+        {"version":1,"name":"durable-queue-attempts"},
+        {"version":2,"name":"dkim-key-lifecycle"},
+        {"version":3,"name":"scoped-api-credentials"},
+        {"version":4,"name":"one-click-unsubscribe"},
+        {"version":5,"name":"bounded-inbound-smtp-fixture"},
+        {"version":6,"name":"reputation-and-warmup-snapshots"},
+        {"version":7,"name":"ip-pools-and-policy-assignment"},
+        {"version":8,"name":"message-ip-pool-selection"},
+        {"version":9,"name":"normalized-feedback-ingestion"},
+        {"version":10,"name":"authenticated-smtp-submission"},
+        {"version":11,"name":"normalized-tls-reports"},
+        {"version":12,"name":"audited-suppression-removal"},
+        {"version":13,"name":"signed-webhook-delivery"},
+        {"version":14,"name":"authenticated-relay-config"},
+        {"version":15,"name":"durable-delivery-executions"},
+        {"version":16,"name":"ip-pool-source-verification"},
+        {"version":17,"name":"fail-closed-open-relay-readiness"},
+        {"version":18,"name":"dmarc-aggregate-reports"},
+        {"version":19,"name":"destination-reputation-signal-ledger"},
+        {"version":20,"name":"bounded-compressed-dmarc-reports"},
+        {"version":21,"name":"signed-external-open-relay-readiness"},
+        {"version":22,"name":"bounded-concurrent-smtp-services"},
+        {"version":23,"name":"streamed-smtp-spool-recovery"},
+        {"version":24,"name":"inbound-spf-observations"},
+        {"version":25,"name":"inbound-dkim-observations"},
+        {"version":26,"name":"rfc9989-inbound-dmarc-enforcement"},
+        {"version":27,"name":"rfc9990-rfc9991-report-interoperability"},
+        {"version":28,"name":"submission-idempotency-payload-binding"},
+        {"version":29,"name":"retained-message-artifact-lifecycle"},
+        {"version":30,"name":"bounded-streaming-http-blob-uploads"},
+        {"version":31,"name":"bounded-concurrent-public-https-service"},
+        {"version":32,"name":"supervised-webhook-dispatcher"},
+        {"version":33,"name":"ordered-restartable-migration-runner"}
+    ]
+}
+
+func migration_history(db) {
+    let contracts := migration_contracts()
+    let rows := db_query(db,"SELECT version,name FROM schema_migrations ORDER BY version",[])
+    if len(rows) > len(contracts) {
+        return {"ok":false,"code":"EMAIL_SCHEMA_VERSION_NEWER_THAN_RUNTIME","current":0,"target":len(contracts)}
+    }
+    mut index := 0
+    mut expected := null
+    for row in rows {
+        if row["version"] > len(contracts) {
+            return {"ok":false,"code":"EMAIL_SCHEMA_VERSION_NEWER_THAN_RUNTIME","current":index,"target":len(contracts)}
+        }
+        expected = contracts[index]
+        if row["version"] != expected["version"] {
+            return {"ok":false,"code":"EMAIL_SCHEMA_MIGRATION_HISTORY_GAP","current":index,"target":len(contracts)}
+        }
+        if row["name"] != expected["name"] {
+            return {"ok":false,"code":"EMAIL_SCHEMA_MIGRATION_NAME_MISMATCH","current":index,"target":len(contracts)}
+        }
+        index += 1
+    }
+    return {"ok":true,"code":"EMAIL_SCHEMA_MIGRATION_HISTORY_VALID","current":index,"target":len(contracts)}
+}
+
+func migration_test_fault(version) {
+    return env_or("KUJO_EMAIL_ALLOW_MIGRATION_FIXTURE","") == "1" && env_or("KUJO_EMAIL_MIGRATION_FAIL_BEFORE_VERSION","") == to_string(version)
+}
+
 func open_db() {
     let state_dir := env_or("KUJO_EMAIL_STATE_DIR", ".email")
     if path_exists(state_dir) == false { create_dir(state_dir) }
     let db := db_connect("sqlite", state_dir + "/email.db")
     db_query(db, "PRAGMA journal_mode=WAL", [])
     db_execute(db, "PRAGMA foreign_keys=ON", [])
-    db_execute(db, "CREATE TABLE IF NOT EXISTS domains (tenant_id TEXT NOT NULL, domain TEXT PRIMARY KEY, host TEXT NOT NULL, dns_verified INTEGER NOT NULL DEFAULT 0, dkim_verified INTEGER NOT NULL DEFAULT 0, tls_ready INTEGER NOT NULL DEFAULT 0, open_relay_safe INTEGER NOT NULL DEFAULT 0, open_relay_verified_at INTEGER NOT NULL DEFAULT 0, open_relay_expires_at INTEGER NOT NULL DEFAULT 0, open_relay_receipt_id TEXT, warming INTEGER NOT NULL DEFAULT 1, reputation_state TEXT NOT NULL DEFAULT 'NEW', created_at TEXT NOT NULL)", [])
+    db_query(db, "PRAGMA busy_timeout=5000", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)", [])
+    let initial_history := migration_history(db)
+    if initial_history["ok"] == false { throw(initial_history["code"]) }
+    if initial_history["current"] == initial_history["target"] { return db }
+    mut migration_error := null
+    try {
+    db_execute(db,"BEGIN IMMEDIATE",[])
+    let locked_history := migration_history(db)
+    if locked_history["ok"] == false { throw(locked_history["code"]) }
+    if locked_history["current"] == locked_history["target"] {
+        db_execute(db,"COMMIT",[])
+        return db
+    }
+    db_execute(db, "CREATE TABLE IF NOT EXISTS domains (tenant_id TEXT NOT NULL, domain TEXT PRIMARY KEY, host TEXT NOT NULL, dns_verified INTEGER NOT NULL DEFAULT 0, dkim_verified INTEGER NOT NULL DEFAULT 0, tls_ready INTEGER NOT NULL DEFAULT 0, open_relay_safe INTEGER NOT NULL DEFAULT 0, open_relay_verified_at INTEGER NOT NULL DEFAULT 0, open_relay_expires_at INTEGER NOT NULL DEFAULT 0, open_relay_receipt_id TEXT, warming INTEGER NOT NULL DEFAULT 1, reputation_state TEXT NOT NULL DEFAULT 'NEW', created_at TEXT NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS message_submissions (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, kind TEXT NOT NULL, sender TEXT NOT NULL, subject TEXT NOT NULL, reply_to TEXT NOT NULL DEFAULT '', headers_json TEXT NOT NULL DEFAULT '[]', tags_json TEXT NOT NULL DEFAULT '{}', metadata_json TEXT NOT NULL DEFAULT '{}', scheduled_epoch INTEGER NOT NULL DEFAULT 0, route_override TEXT NOT NULL DEFAULT '', ip_pool_override TEXT NOT NULL DEFAULT '', recipient_count INTEGER NOT NULL, attachment_count INTEGER NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,idempotency_key))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, submission_id TEXT, tenant_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, kind TEXT NOT NULL, sender TEXT NOT NULL, recipient TEXT NOT NULL, recipient_type TEXT NOT NULL DEFAULT 'to', recipient_ordinal INTEGER NOT NULL DEFAULT 0, subject TEXT NOT NULL, text_body TEXT NOT NULL DEFAULT '', mime_hash TEXT, mime_path TEXT, mime_size INTEGER, mime_deleted_at TEXT, wire_hash TEXT, wire_path TEXT, wire_size INTEGER, wire_deleted_at TEXT, wire_dkim_selector TEXT, wire_dkim_fingerprint TEXT, wire_body_hash TEXT, wire_requires_8bitmime INTEGER NOT NULL DEFAULT 0, ip_pool_id TEXT, state TEXT NOT NULL, provider TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,idempotency_key), FOREIGN KEY(submission_id) REFERENCES message_submissions(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS message_blobs (id TEXT PRIMARY KEY, submission_id TEXT NOT NULL, kind TEXT NOT NULL, ordinal INTEGER NOT NULL, path TEXT NOT NULL UNIQUE, size INTEGER NOT NULL, sha256 TEXT NOT NULL, filename TEXT NOT NULL DEFAULT '', content_type TEXT NOT NULL, disposition TEXT NOT NULL DEFAULT '', content_id TEXT NOT NULL DEFAULT '', retention_state TEXT NOT NULL DEFAULT 'RETAINED', deleted_at TEXT, created_at TEXT NOT NULL, UNIQUE(submission_id,kind,ordinal), FOREIGN KEY(submission_id) REFERENCES message_submissions(id))", [])
@@ -298,6 +377,16 @@ func open_db() {
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (30,'bounded-streaming-http-blob-uploads','1970-01-01T00:00:00Z')",[])
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (31,'bounded-concurrent-public-https-service','1970-01-01T00:00:00Z')",[])
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (32,'supervised-webhook-dispatcher','1970-01-01T00:00:00Z')",[])
+    if migration_test_fault(33) { throw("EMAIL_SCHEMA_MIGRATION_FIXTURE_INTERRUPTED") }
+    db_execute(db,"INSERT INTO schema_migrations (version,name,applied_at) VALUES (33,'ordered-restartable-migration-runner','1970-01-01T00:00:00Z')",[])
+    let completed_history := migration_history(db)
+    if completed_history["ok"] == false || completed_history["current"] != completed_history["target"] { throw("EMAIL_SCHEMA_MIGRATION_HISTORY_INVALID") }
+    db_execute(db,"COMMIT",[])
+    } except error {
+        migration_error = error
+        try { db_execute(db,"ROLLBACK",[]) } except rollback_error {}
+    }
+    if type(migration_error) != "null" { throw("EMAIL_SCHEMA_MIGRATION_FAILED:" + to_string(migration_error)) }
     return db
 }
 
@@ -3283,8 +3372,26 @@ func cmd_artifact(db, argv) {
     emit(result["ok"],"artifact.collect",result)
 }
 
+func cmd_migration(db, argv) {
+    if len(argv) < 2 || argv[1] != "status" { emit(false,"migration",{"code":"EMAIL_USAGE_MIGRATION_STATUS_REQUIRED"}); return }
+    let history := migration_history(db)
+    let rows := db_query(db,"SELECT version,name,applied_at FROM schema_migrations ORDER BY version",[])
+    mut state := "BLOCKED"
+    if history["ok"] && history["current"] == history["target"] { state = "CURRENT" }
+    emit(history["ok"],"migration.status",{
+        "schema":"dev.kujolang.email.migration-status.v1",
+        "state":state,
+        "current_version":history["current"],
+        "target_version":history["target"],
+        "migration_required":history["current"] < history["target"],
+        "history_valid":history["ok"],
+        "reason_code":history["code"],
+        "migrations":rows
+    })
+}
+
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","artifact collect --now-epoch <epoch> [--terminal-retention-seconds seconds] [--orphan-grace-seconds seconds] [--max-delete count] [--plan-hash hash --apply]","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start (loopback development API)","server https-service (explicitly enabled, bounded concurrent TLS API)","server scheduler-service --route-mode direct|relay|direct-then-relay (explicitly enabled, bounded supervised outbound workers)","server webhook-service (explicitly enabled, bounded supervised webhook dispatcher)","server control drain|pause|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission (fixture only)","server smtp-inbound-service|smtp-submission-service (explicitly enabled, bounded concurrent)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
+    emit(true,"help",{"commands":["init <domain>","migration status","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","artifact collect --now-epoch <epoch> [--terminal-retention-seconds seconds] [--orphan-grace-seconds seconds] [--max-delete count] [--plan-hash hash --apply]","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start (loopback development API)","server https-service (explicitly enabled, bounded concurrent TLS API)","server scheduler-service --route-mode direct|relay|direct-then-relay (explicitly enabled, bounded supervised outbound workers)","server webhook-service (explicitly enabled, bounded supervised webhook dispatcher)","server control drain|pause|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission (fixture only)","server smtp-inbound-service|smtp-submission-service (explicitly enabled, bounded concurrent)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
 }
 
 let argv := args()
@@ -3292,6 +3399,7 @@ if len(argv) == 0 { print_help() } else {
     let db := open_db()
     let command := argv[0]
     if command == "init" { cmd_init(db,argv) }
+    else if command == "migration" { cmd_migration(db,argv) }
     else if command == "dns" && len(argv) > 1 && argv[1] == "plan" { cmd_dns_plan(db,argv) }
     else if command == "dns" && len(argv) > 1 && argv[1] == "verify" { cmd_dns_verify(db,argv) }
     else if command == "host" && len(argv) > 1 && argv[1] == "check" { cmd_host_check(db,argv) }

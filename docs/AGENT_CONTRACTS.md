@@ -2,6 +2,13 @@
 
 All CLI output is a `dev.kujolang.email.cli.v1` envelope. HTTP output is a `dev.kujolang.email.api.v1` envelope with a request ID. Success is determined by `ok`, never prose. Readiness uses explicit state and reason code. Trace excludes message bodies.
 
+Agents inspect schema state with `kujo email migration status` (or the local
+`bin/kujo-email` equivalent) and validate `data` against
+`schemas/migration-status.schema.json`. `CURRENT` requires exact contiguous
+version/name history through version 33. Startup fails closed on a gap, renamed
+entry or schema newer than the runtime; agents must not repair the migration
+table directly.
+
 Diagnostics use only `kujo doctor email --json` and the versioned `schemas/doctor-profile.schema.json` contract. Top-level `readiness` is one of `NOT_CONFIGURED`, `DNS_PENDING`, `NETWORK_BLOCKED`, `AUTH_INCOMPLETE`, `SECURITY_FAILED`, `REPUTATION_RISK`, `WARMING`, `READY`, `DEGRADED`, or `QUARANTINED`; `production_send_enabled` remains independently explicit. The profile opens existing state through Kujo's immutable read-only SQLite primitive, never initializes or migrates state, and forwards `--deep` without authorizing mutation or delivery. Agents must use check IDs and reason codes rather than rendered prose.
 
 Scopes are independent: `email:send:transactional`, `email:send:marketing`, `email:blob:write`, `email:message:read-own`, `email:domain:read`, `email:reputation:read`, `email:ip-pool:read`, `email:ip-pool:write`, `email:queue:read`, `email:suppression:check`, `email:suppression:remove`, `email:dns:read`, `email:dns:write`, `email:key:rotate`, `email:doctor:read`, `email:feedback:ingest`, `email:tenant:admin`.

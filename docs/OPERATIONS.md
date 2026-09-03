@@ -489,7 +489,7 @@ reputation readiness. Custom CA material is fixture-only. A 5xx reply never
 falls back, and an unknown response after message DATA is quarantined to avoid
 duplicate delivery.
 
-Back up the SQLite database with a SQLite-consistent snapshot, not a raw copy during writes. Body/blob storage, restore drills, migrations, retention and node draining remain incomplete.
+Back up the SQLite database with a SQLite-consistent snapshot, not a raw copy during writes. Inspect `migration status` before and after a drained upgrade; do not edit `schema_migrations`. The ordered runner fails closed on history gaps/names/newer versions and atomically rolls back a failed v33 upgrade. Body/blob restore drills and multi-node migration coordination remain incomplete.
 
 ## Inbound SPF pre-accept policy
 

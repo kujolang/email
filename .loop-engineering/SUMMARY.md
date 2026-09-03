@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: compile_and_unit, webhook_service_integration, webhook_regression, deployment_supervision, schema_contracts, spec_validate, packwrite_validate, diff_check
+- passed: compile_and_unit, ordered_migration_integration, core_regression, scheduler_regression, schema_contracts, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence a bounded supervised concurrent webhook dispatcher with durable control, killed-child recovery, hardened systemd supervision and stable machine contracts.
+- Loop engineering: Implement and evidence ordered restartable SQLite migrations with exact history validation, atomic interruption rollback, concurrent-upgrader serialization, mixed-reader compatibility and stable machine contracts.
 
 ## Remaining
 

@@ -30,6 +30,7 @@
     "Post-receive MIME leaf content is decoded with fixed memory and explicit line/output bounds, body-free hashes and charset facts; malformed content is rejected and scanner-dependent content is quarantined before final SMTP acceptance",
     "Inbound SMTP advertises 8BITMIME only with bounded identity transfer processing and rejects binary CTE without BINARYMIME/CHUNKING",
     "Google Postmaster Tools v2 observations are bounded, privately evidenced, deterministically normalized and may tighten but never relax local Reputation Guard policy",
+    "SQLite schema history is contiguous and name-bound; migration 33 runs under an exclusive transaction, rolls back interruption without losing queue, suppression or reputation state, serializes concurrent migrators and exposes deterministic machine-readable status",
     "SPF evaluation uses live or deterministic fixture DNS with recursive include/redirect, A/AAAA/MX/exists, IPv4/IPv6 CIDR, ten-query, two-void, recursion and trace bounds",
     "Inbound SMTP evaluates SPF at MAIL FROM against the socket-derived peer IP, uses HELO for a null reverse path, rejects fail/permerror, defers temperror, and persists a bounded observation before DATA",
     "Inbound SMTP verifies at most eight RSA-SHA256 relaxed/relaxed DKIM signatures over the raw bounded spool using selector DNS, rejects unsafe partial-body signatures, enforces 1024-4096-bit RSA keys, and persists only normalized observations before final acceptance",
@@ -188,6 +189,13 @@
       "check_type": "command_succeeds",
       "params": {
         "command": "kujo run tests/webhook_service_test.kujo && bash tests/webhook_service.sh"
+      }
+    },
+    {
+      "description": "Ordered restartable migration, rollback, concurrent-upgrader and mixed-reader contracts pass",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "bash tests/migrations.sh"
       }
     },
     {

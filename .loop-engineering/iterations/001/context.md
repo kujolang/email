@@ -1,29 +1,21 @@
 # Context
 
-- objective: Implement and evidence a bounded supervised concurrent webhook dispatcher with durable control, killed-child recovery, hardened systemd supervision and stable machine contracts.
-- git_head: 3d9009e
+- objective: Implement and evidence ordered restartable SQLite migrations with exact history validation, atomic interruption rollback, concurrent-upgrader serialization, mixed-reader compatibility and stable machine contracts.
+- git_head: 7e3a364
 - changed_files:
   - .loop-engineering/loop.yml
   - Makefile
   - README.md
-  - deploy/systemd/kujo-email-drain
-  - deploy/systemd/kujo-email.env.example
-  - deploy/systemd/kujo-email.target
-  - deploy/systemd/manifest.json
   - docs/AGENT_CONTRACTS.md
   - docs/ARCHITECTURE.md
   - docs/IMPLEMENTATION_REPORT.md
-  - docs/KUJO_CAPABILITY_GAPS.md
+  - docs/MIGRATIONS.md
   - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
-  - docs/SECURITY.md
-  - docs/SERVICE_SUPERVISION.md
   - docs/TRACEABILITY.md
   - docs/TRIPLE_WIN.md
   - eval.json
   - evidence/INDEX.md
-  - schemas/deployment-systemd.schema.json
   - specs/email-v1.spec.json
   - src/main.kujo
-  - tests/systemd_supervision.sh
 - checklist_classification: checklist.tsv

@@ -1,0 +1,7 @@
+let db_path := env_or("KUJO_EMAIL_LEGACY_DB","")
+if db_path == "" { throw("EMAIL_MIGRATION_LEGACY_DB_REQUIRED") }
+let db := db_connect("sqlite",db_path)
+let queue := db_query(db,"SELECT message_id,state,last_reason_code,last_evidence_ref FROM queue ORDER BY message_id",[])
+let suppressions := db_query(db,"SELECT tenant_id,recipient,scope,reason,evidence_ref FROM suppressions ORDER BY tenant_id,recipient,scope",[])
+let reputation := db_query(db,"SELECT tenant_id,domain,destination,message_kind,state,source_key,result_json FROM reputation_snapshots ORDER BY id",[])
+print(to_json({"schema":"dev.kujolang.email.migration-legacy-probe.v1","queue":queue,"suppressions":suppressions,"reputation":reputation}))

@@ -1,0 +1,130 @@
+func webhook_service_error(code) {
+    return {"ok":false,"code":code,"schema":"dev.kujolang.email.webhook-service.v1","production_ready":false}
+}
+
+func webhook_service_id_safe(value) {
+    if type(value) != "string" || starts_with(value,"webhook:") == false || len(value) > 256 { return false }
+    let allowed := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-"
+    mut index := 0
+    while index < len(value) {
+        if index_of(allowed,substring(value,index,index + 1)) < 0 { return false }
+        index += 1
+    }
+    return true
+}
+
+export func webhook_service_config_validate(config) {
+    if type(config) != "dict" || webhook_service_id_safe(get(config,"service_id","")) == false { return webhook_service_error("EMAIL_WEBHOOK_SERVICE_CONFIG_INVALID") }
+    if type(get(config,"max_concurrency",null)) != "int" || config["max_concurrency"] < 1 || config["max_concurrency"] > 32 { return webhook_service_error("EMAIL_WEBHOOK_SERVICE_CONCURRENCY_INVALID") }
+    if type(get(config,"max_deliveries",null)) != "int" || config["max_deliveries"] < 0 || config["max_deliveries"] > 1000000 { return webhook_service_error("EMAIL_WEBHOOK_SERVICE_DELIVERY_LIMIT_INVALID") }
+    if type(get(config,"max_idle_polls",null)) != "int" || config["max_idle_polls"] < 0 || config["max_idle_polls"] > 1000000 { return webhook_service_error("EMAIL_WEBHOOK_SERVICE_IDLE_LIMIT_INVALID") }
+    if type(get(config,"poll_interval_ms",null)) != "int" || config["poll_interval_ms"] < 10 || config["poll_interval_ms"] > 60000 { return webhook_service_error("EMAIL_WEBHOOK_SERVICE_POLL_INVALID") }
+    if type(get(config,"lease_seconds",null)) != "int" || config["lease_seconds"] < 5 || config["lease_seconds"] > 300 { return webhook_service_error("EMAIL_WEBHOOK_SERVICE_LEASE_INVALID") }
+    if type(get(config,"child_timeout_ms",null)) != "int" || config["child_timeout_ms"] < 1000 || config["child_timeout_ms"] > 60000 { return webhook_service_error("EMAIL_WEBHOOK_SERVICE_TIMEOUT_INVALID") }
+    if type(get(config,"max_consecutive_failures",null)) != "int" || config["max_consecutive_failures"] < 1 || config["max_consecutive_failures"] > 1000 { return webhook_service_error("EMAIL_WEBHOOK_SERVICE_FAILURE_LIMIT_INVALID") }
+    if trim(get(config,"kujo_bin","")) == "" || trim(get(config,"entry_path","")) == "" || trim(get(config,"state_dir","")) == "" || trim(get(config,"database_path","")) == "" { return webhook_service_error("EMAIL_WEBHOOK_SERVICE_RUNTIME_PATH_INVALID") }
+    if path_exists(config["entry_path"]) == false || path_is_symlink(config["entry_path"]) { return webhook_service_error("EMAIL_WEBHOOK_SERVICE_ENTRY_UNSAFE") }
+    if get(config,"allow_private_fixture",false) && get(config,"fixture_epoch",-1) < 1 { return webhook_service_error("EMAIL_WEBHOOK_SERVICE_FIXTURE_INVALID") }
+    return {"ok":true,"code":"EMAIL_WEBHOOK_SERVICE_CONFIG_VALID","schema":"dev.kujolang.email.webhook-service.v1"}
+}
+
+export func webhook_service_child_parse(result) {
+    if type(result) != "dict" { return webhook_service_error("EMAIL_WEBHOOK_SERVICE_CHILD_RESULT_INVALID") }
+    if get(result,"timed_out",false) { return webhook_service_error("EMAIL_WEBHOOK_SERVICE_CHILD_TIMED_OUT") }
+    if get(result,"cancelled",false) { return webhook_service_error("EMAIL_WEBHOOK_SERVICE_CHILD_CANCELLED") }
+    if get(result,"stdout_truncated",false) || get(result,"stderr_truncated",false) { return webhook_service_error("EMAIL_WEBHOOK_SERVICE_CHILD_OUTPUT_TRUNCATED") }
+    if get(result,"exitcode",-1) != 0 { return webhook_service_error("EMAIL_WEBHOOK_SERVICE_CHILD_EXIT_FAILED") }
+    mut envelope := null
+    try { envelope = parse_json(trim(get(result,"stdout",""))) }
+    except error { return webhook_service_error("EMAIL_WEBHOOK_SERVICE_CHILD_OUTPUT_INVALID") }
+    if type(envelope) != "dict" || get(envelope,"schema","") != "dev.kujolang.email.cli.v1" || get(envelope,"command","") != "webhook.deliver" || type(get(envelope,"ok",null)) != "bool" || type(get(envelope,"data",null)) != "dict" { return webhook_service_error("EMAIL_WEBHOOK_SERVICE_CHILD_CONTRACT_INVALID") }
+    return {"ok":true,"code":"EMAIL_WEBHOOK_SERVICE_CHILD_CONTRACT_VALID","schema":"dev.kujolang.email.webhook-service.v1","envelope":envelope}
+}
+
+func webhook_service_child(spec) {
+    let config := spec["config"]
+    let row := spec["delivery"]
+    let now_epoch := spec["now_epoch"]
+    let worker := config["service_id"] + ":worker:" + to_string(spec["worker_id"])
+    let argv := [config["kujo_bin"],"run","--untrusted","--allow-fs-read","--allow-fs-write","--allow-env-read","--allow-net-client","--allow-database","--allow-clock",config["entry_path"],"--","webhook","deliver","--tenant",row["tenant_id"],"--id",row["id"],"--worker",worker,"--now-epoch",to_string(now_epoch),"--lease-seconds",to_string(config["lease_seconds"])]
+    mut child_env := {"KUJO_EMAIL_STATE_DIR":config["state_dir"],"KUJO_EMAIL_NOW":format_date(now_epoch,"YYYY-MM-DDTHH:mm:ssZ")}
+    if config["allow_private_fixture"] {
+        child_env["KUJO_EMAIL_ALLOW_INSECURE_WEBHOOK_FIXTURE"] := "1"
+        child_env["KUJO_ALLOW_PRIVATE_NETWORK_DESTINATIONS"] := "1"
+    }
+    let child := spawn_process(argv,{"timeout_ms":config["child_timeout_ms"],"max_output_bytes":1048576,"inherit_env":false,"env":child_env})
+    let parsed := webhook_service_child_parse({"exitcode":child.exitcode,"stdout":child.stdout,"stderr":child.stderr,"timed_out":child.timed_out,"cancelled":child.cancelled,"stdout_truncated":child.stdout_truncated,"stderr_truncated":child.stderr_truncated})
+    if parsed["ok"] == false { return {"ok":false,"code":parsed["code"],"delivery_id":row["id"],"worker_id":spec["worker_id"],"state":"LEASED_OR_PENDING","secret_material_included":false} }
+    let envelope := parsed["envelope"]
+    return {"ok":envelope["ok"],"code":get(envelope["data"],"reason_code",get(envelope["data"],"code","EMAIL_WEBHOOK_DELIVERY_ATTEMPTED")),"delivery_id":row["id"],"worker_id":spec["worker_id"],"state":get(envelope["data"],"state","UNKNOWN"),"secret_material_included":false}
+}
+
+async func webhook_service_child_mapper(spec) {
+    return webhook_service_child(spec)
+}
+
+func webhook_service_heartbeat(db, config, state, processed, failures, code, delivery_id, now_epoch) {
+    db_execute(db,"INSERT INTO webhook_service_heartbeats (service_id,state,processed,consecutive_failures,last_code,last_delivery_id,observed_epoch,updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(service_id) DO UPDATE SET state=excluded.state,processed=excluded.processed,consecutive_failures=excluded.consecutive_failures,last_code=excluded.last_code,last_delivery_id=excluded.last_delivery_id,observed_epoch=excluded.observed_epoch,updated_at=excluded.updated_at",[config["service_id"],state,processed,failures,code,delivery_id,now_epoch,format_date(now_epoch,"YYYY-MM-DDTHH:mm:ssZ")])
+}
+
+export async func webhook_service_run(db, config) {
+    let valid := webhook_service_config_validate(config)
+    if valid["ok"] == false { return valid }
+    let controls := db_query(db,"SELECT state FROM webhook_service_controls WHERE service_id=?",[config["service_id"]])
+    if len(controls) == 1 && controls[0]["state"] == "DRAINING" { return webhook_service_error("EMAIL_WEBHOOK_SERVICE_DRAINED") }
+    mut registered_epoch := to_int(now())
+    if config["fixture_epoch"] > 0 { registered_epoch = config["fixture_epoch"] }
+    let registered_at := format_date(registered_epoch,"YYYY-MM-DDTHH:mm:ssZ")
+    if len(controls) == 0 { db_execute(db,"INSERT INTO webhook_service_controls (service_id,state,reason,updated_at) VALUES (?,'RUNNING','webhook service registration',?)",[config["service_id"],registered_at]) }
+    else if controls[0]["state"] != "PAUSED" { db_execute(db,"UPDATE webhook_service_controls SET state='RUNNING',reason='webhook service registration',updated_at=? WHERE service_id=?",[registered_at,config["service_id"]]) }
+    mut processed := 0
+    mut idle_polls := 0
+    mut failures := 0
+    mut batches := 0
+    mut last_code := "EMAIL_WEBHOOK_SERVICE_STARTED"
+    mut last_delivery_id := ""
+    while config["max_deliveries"] == 0 || processed < config["max_deliveries"] {
+        let control := db_query(db,"SELECT state FROM webhook_service_controls WHERE service_id=?",[config["service_id"]])
+        if len(control) == 1 && control[0]["state"] == "DRAINING" {
+            let stopped := to_int(now())
+            webhook_service_heartbeat(db,config,"DRAINED",processed,failures,"EMAIL_WEBHOOK_SERVICE_DRAINED",last_delivery_id,stopped)
+            return {"ok":true,"code":"EMAIL_WEBHOOK_SERVICE_DRAINED","schema":"dev.kujolang.email.webhook-service.v1","service_id":config["service_id"],"state":"DRAINED","processed":processed,"batches":batches,"consecutive_failures":failures,"max_concurrency":config["max_concurrency"],"secret_material_included":false,"production_ready":false}
+        }
+        if len(control) == 1 && control[0]["state"] == "PAUSED" { sleep(config["poll_interval_ms"] / 1000.0); continue }
+        mut now_epoch := to_int(now())
+        if config["fixture_epoch"] > 0 { now_epoch = config["fixture_epoch"] + processed + idle_polls }
+        mut limit := config["max_concurrency"]
+        if config["max_deliveries"] > 0 { limit = min(limit,config["max_deliveries"] - processed) }
+        let due := db_query(db,"SELECT id,tenant_id FROM webhook_deliveries WHERE next_attempt_at<=? AND (state IN ('PENDING','DEFERRED') OR (state='SENDING' AND lease_until<=?)) ORDER BY next_attempt_at,id LIMIT ?",[now_epoch,now_epoch,to_int(limit)])
+        if len(due) == 0 {
+            idle_polls += 1
+            last_code = "EMAIL_WEBHOOK_SERVICE_IDLE"
+            webhook_service_heartbeat(db,config,"IDLE",processed,failures,last_code,last_delivery_id,now_epoch)
+            if config["max_idle_polls"] > 0 && idle_polls >= config["max_idle_polls"] { break }
+            sleep(config["poll_interval_ms"] / 1000.0)
+            continue
+        }
+        idle_polls = 0
+        batches += 1
+        mut specs := []
+        mut index := 0
+        for row in due { specs = push(specs,{"config":config,"delivery":row,"now_epoch":now_epoch,"worker_id":index + 1}); index += 1 }
+        let results := await parallel_map(specs,webhook_service_child_mapper,len(specs))
+        for result in results {
+            processed += 1
+            last_code = result["code"]
+            last_delivery_id = result["delivery_id"]
+            if result["ok"] { failures = 0 } else { failures += 1 }
+        }
+        webhook_service_heartbeat(db,config,"RUNNING",processed,failures,last_code,last_delivery_id,now_epoch)
+        if failures >= config["max_consecutive_failures"] {
+            db_execute(db,"UPDATE webhook_service_controls SET state='DEGRADED',reason='EMAIL_WEBHOOK_SERVICE_FAILURE_BUDGET_EXHAUSTED',updated_at=? WHERE service_id=?",[format_date(now_epoch,"YYYY-MM-DDTHH:mm:ssZ"),config["service_id"]])
+            return {"ok":false,"code":"EMAIL_WEBHOOK_SERVICE_FAILURE_BUDGET_EXHAUSTED","schema":"dev.kujolang.email.webhook-service.v1","service_id":config["service_id"],"state":"DEGRADED","processed":processed,"batches":batches,"consecutive_failures":failures,"max_concurrency":config["max_concurrency"],"secret_material_included":false,"production_ready":false}
+        }
+    }
+    mut completed_at := to_int(now())
+    if config["fixture_epoch"] > 0 { completed_at = config["fixture_epoch"] + processed + idle_polls }
+    webhook_service_heartbeat(db,config,"STOPPED",processed,failures,last_code,last_delivery_id,completed_at)
+    db_execute(db,"UPDATE webhook_service_controls SET state='STOPPED',reason='EMAIL_WEBHOOK_SERVICE_COMPLETE',updated_at=? WHERE service_id=?",[format_date(completed_at,"YYYY-MM-DDTHH:mm:ssZ"),config["service_id"]])
+    return {"ok":true,"code":"EMAIL_WEBHOOK_SERVICE_COMPLETE","schema":"dev.kujolang.email.webhook-service.v1","service_id":config["service_id"],"state":"STOPPED","processed":processed,"batches":batches,"consecutive_failures":failures,"max_concurrency":config["max_concurrency"],"secret_material_included":false,"production_ready":false}
+}

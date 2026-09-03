@@ -1,18 +1,29 @@
 # Context
 
-- objective: Implement and evidence hardened external systemd supervision for Kujo Email long-lived services with deterministic drain/resume behavior.
-- git_head: 89a471b
+- objective: Implement and evidence a bounded supervised concurrent webhook dispatcher with durable control, killed-child recovery, hardened systemd supervision and stable machine contracts.
+- git_head: 3d9009e
 - changed_files:
   - .loop-engineering/loop.yml
   - Makefile
   - README.md
-  - bin/kujo-email
+  - deploy/systemd/kujo-email-drain
+  - deploy/systemd/kujo-email.env.example
+  - deploy/systemd/kujo-email.target
+  - deploy/systemd/manifest.json
+  - docs/AGENT_CONTRACTS.md
   - docs/ARCHITECTURE.md
   - docs/IMPLEMENTATION_REPORT.md
+  - docs/KUJO_CAPABILITY_GAPS.md
+  - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
+  - docs/SECURITY.md
+  - docs/SERVICE_SUPERVISION.md
   - docs/TRACEABILITY.md
   - docs/TRIPLE_WIN.md
   - eval.json
   - evidence/INDEX.md
+  - schemas/deployment-systemd.schema.json
   - specs/email-v1.spec.json
+  - src/main.kujo
+  - tests/systemd_supervision.sh
 - checklist_classification: checklist.tsv

@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: launcher_regression, systemd_supervision, schema_contracts, spec_validate, packwrite_validate, diff_check
+- passed: compile_and_unit, webhook_service_integration, webhook_regression, deployment_supervision, schema_contracts, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence hardened external systemd supervision for Kujo Email long-lived services with deterministic drain/resume behavior.
+- Loop engineering: Implement and evidence a bounded supervised concurrent webhook dispatcher with durable control, killed-child recovery, hardened systemd supervision and stable machine contracts.
 
 ## Remaining
 

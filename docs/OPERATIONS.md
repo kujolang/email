@@ -287,6 +287,11 @@ Webhook creation is also plan/apply and writes its signing secret to a private f
 ./bin/kujo-email webhook deliveries --tenant default
 ./bin/kujo-email webhook deliver --tenant default --id em_whd_... \
   --worker webhook-worker-1 --now-epoch 1788134400
+KUJO_EMAIL_ENABLE_WEBHOOK_SERVICE=1 ./bin/kujo-email server webhook-service \
+  --name dispatcher --max-deliveries 0 --max-concurrency 8 \
+  --max-idle-polls 0 --poll-interval-ms 250 --lease-seconds 60 \
+  --child-timeout-ms 30000 --max-consecutive-failures 8
+./bin/kujo-email server control status --service-id webhook:dispatcher
 ```
 
 The receiver verifies `X-Kujo-Webhook-Signature` as HMAC-SHA256 over
@@ -296,6 +301,10 @@ deduplicates `Idempotency-Key`. A 2xx response completes delivery; 408, 425,
 statuses enter `DEAD_LETTER`. Redirects are never followed. Production
 destinations must be HTTPS and cannot resolve to private/link-local addresses.
 The `KUJO_EMAIL_ALLOW_INSECURE_WEBHOOK_FIXTURE=1` loopback mode is test-only.
+Production should use the hardened `kujo-email-webhook.service` unit. Pause and
+drain are explicit plan/apply control operations. Delivery is at least once:
+receivers must deduplicate the stable `Idempotency-Key`, including when a worker
+dies after the receiver observes a request but before the local outcome commits.
 
 Ingest a DMARC aggregate XML, gzip or exact single-file ZIP report through the
 bounded local evidence path:

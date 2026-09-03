@@ -25,6 +25,13 @@
       "privileged_bind": false
     },
     {
+      "id_template": "webhook:${KUJO_EMAIL_WEBHOOK_NAME}",
+      "unit": "kujo-email-webhook.service",
+      "gate": "KUJO_EMAIL_ENABLE_WEBHOOK_SERVICE=1",
+      "drain_timeout_seconds": 60,
+      "privileged_bind": false
+    },
+    {
       "id_template": "inbound:${KUJO_EMAIL_SMTP_INBOUND_HOST}:${KUJO_EMAIL_SMTP_INBOUND_PORT}",
       "unit": "kujo-email-smtp-inbound.service",
       "gate": "KUJO_EMAIL_ENABLE_SMTP_SERVICE=1",

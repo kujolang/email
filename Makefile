@@ -12,6 +12,7 @@ check:
 	$(KUJO) check src/tls_report.kujo
 	$(KUJO) check src/mta_sts.kujo
 	$(KUJO) check src/webhook.kujo
+	$(KUJO) check src/webhook_service.kujo
 	$(KUJO) check src/routing.kujo
 	$(KUJO) check src/relay.kujo
 	$(KUJO) check src/dmarc_report.kujo
@@ -59,6 +60,7 @@ check:
 	$(KUJO) check tests/sdk_kujo_live.kujo
 	$(KUJO) check tests/mta_sts_test.kujo
 	$(KUJO) check tests/webhook_test.kujo
+	$(KUJO) check tests/webhook_service_test.kujo
 	$(KUJO) check tests/routing_test.kujo
 	$(KUJO) check tests/smtp_relay_fixture.kujo
 	$(KUJO) check tests/relay_test.kujo
@@ -90,6 +92,7 @@ unit:
 	$(KUJO) run tests/tls_report_test.kujo
 	$(KUJO) run tests/mta_sts_test.kujo
 	$(KUJO) run tests/webhook_test.kujo
+	$(KUJO) run tests/webhook_service_test.kujo
 	$(KUJO) run tests/routing_test.kujo
 	$(KUJO) run tests/relay_test.kujo
 	$(KUJO) run tests/dmarc_report_test.kujo
@@ -116,6 +119,7 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/sdk_clients_test.sh
 	KUJO_BIN=$(KUJO) bash tests/mta_sts_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/webhook_integration.sh
+	KUJO_BIN=$(KUJO) bash tests/webhook_service.sh
 	KUJO_BIN=$(KUJO) bash tests/routing_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/relay_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/delivery_crash_recovery.sh

@@ -184,6 +184,13 @@
       }
     },
     {
+      "description": "Supervised concurrent webhook dispatch, control and killed-child recovery contract passes",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "kujo run tests/webhook_service_test.kujo && bash tests/webhook_service.sh"
+      }
+    },
+    {
       "description": "OpenAPI contract exists",
       "check_type": "file_exists",
       "params": {

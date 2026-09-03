@@ -34,6 +34,7 @@ assert [item.name for item in services] == [
     "kujo-email-scheduler.service",
     "kujo-email-smtp-inbound.service",
     "kujo-email-smtp-submission.service",
+    "kujo-email-webhook.service",
 ]
 env = {}
 for raw in (root / "kujo-email.env.example").read_text().splitlines():
@@ -75,6 +76,11 @@ scheduler = (root / "kujo-email-scheduler.service").read_text()
 assert "CapabilityBoundingSet=\n" in scheduler
 assert "KUJO_EMAIL_ENABLE_LIVE_DELIVERY=1" in scheduler
 assert "--max-messages 0" in re.sub(r"\\\n\s*", " ", scheduler)
+webhook = (root / "kujo-email-webhook.service").read_text()
+assert "CapabilityBoundingSet=\n" in webhook
+assert "KUJO_EMAIL_ENABLE_WEBHOOK_SERVICE=1" in webhook
+assert "--max-deliveries 0" in re.sub(r"\\\n\s*", " ", webhook)
+assert "KUJO_EMAIL_ENABLE_LIVE_DELIVERY" not in webhook
 inbound = (root / "kujo-email-smtp-inbound.service").read_text()
 assert "KUJO_EMAIL_ENABLE_SMTP_SERVICE=1" in inbound
 assert "--malware-scanner ${KUJO_EMAIL_MALWARE_SCANNER}" in re.sub(r"\\\n\s*", " ", inbound)
@@ -138,4 +144,4 @@ kill "${child_pid}"
 wait "${child_pid}" 2>/dev/null || true
 child_pid=""
 
-printf 'systemd supervision contract tests: 54 passed\n'
+printf 'systemd supervision contract tests: 60 passed\n'

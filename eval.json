@@ -21,6 +21,7 @@
     {"name":"MTA-STS schema exists","check":"file_exists","params":{"path":"schemas/mta-sts.schema.json"}},
     {"name":"Audit record schema exists","check":"file_exists","params":{"path":"schemas/audit-record.schema.json"}},
     {"name":"Webhook schemas exist","check":"command_succeeds","params":{"command":"test -f schemas/webhook.schema.json && test -f schemas/webhook-delivery.schema.json"}},
+    {"name":"Webhook service schemas exist","check":"command_succeeds","params":{"command":"test -f schemas/webhook-service.schema.json && test -f schemas/webhook-service-control.schema.json"}},
     {"name":"Delivery route schema exists","check":"file_exists","params":{"path":"schemas/delivery-route.schema.json"}},
     {"name":"Relay schema exists","check":"file_exists","params":{"path":"schemas/relay.schema.json"}},
     {"name":"Open-relay challenge and receipt schemas exist","check":"command_succeeds","params":{"command":"test -f schemas/open-relay-challenge.schema.json && test -f schemas/open-relay-receipt.schema.json"}},
@@ -100,6 +101,7 @@
     {"name":"HTTPS parser, TLS, admission, drain and crash security","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/https_service_security_integration.sh"},"timeout_seconds":300},
     {"name":"Canonical read-only Kujo Doctor Email profile","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/doctor_profile_integration.sh"},"timeout_seconds":120},
     {"name":"Destination-scoped scheduler guard","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/scheduler_destination.sh"},"timeout_seconds":180},
-    {"name":"Supervised outbound scheduler service","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/scheduler_service.sh"},"timeout_seconds":240}
+    {"name":"Supervised outbound scheduler service","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/scheduler_service.sh"},"timeout_seconds":240},
+    {"name":"Supervised concurrent webhook dispatcher","check":"command_succeeds","params":{"command":"$KUJO_BIN run tests/webhook_service_test.kujo && KUJO_BIN=$KUJO_BIN bash tests/webhook_service.sh"},"timeout_seconds":180}
   ]
 }

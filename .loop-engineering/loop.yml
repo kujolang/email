@@ -1,4 +1,4 @@
-objective: "Implement and evidence hardened external systemd supervision for Kujo Email long-lived services with deterministic drain/resume behavior."
+objective: "Implement and evidence a bounded supervised concurrent webhook dispatcher with durable control, killed-child recovery, hardened systemd supervision and stable machine contracts."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -17,16 +17,24 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: launcher_regression
-    command: "KUJO_BIN=../kujo/target/debug/kujo ./bin/kujo-email help >/dev/null"
+  - id: compile_and_unit
+    command: "KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo check src/webhook_service.kujo && ../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo run tests/webhook_service_test.kujo"
     required: true
 
-  - id: systemd_supervision
+  - id: webhook_service_integration
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/webhook_service.sh"
+    required: true
+
+  - id: webhook_regression
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/webhook_integration.sh"
+    required: true
+
+  - id: deployment_supervision
     command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/systemd_supervision.sh"
     required: true
 
   - id: schema_contracts
-    command: "python3 -m json.tool deploy/systemd/manifest.json >/dev/null && python3 -m json.tool schemas/deployment-systemd.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
+    command: "python3 -m json.tool schemas/webhook-service.schema.json >/dev/null && python3 -m json.tool schemas/webhook-service-control.schema.json >/dev/null && python3 -m json.tool deploy/systemd/manifest.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
     required: true
 
   - id: spec_validate

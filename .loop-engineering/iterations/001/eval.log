@@ -1,9 +1,23 @@
 
-## gate: launcher_regression
-$ KUJO_BIN=../kujo/target/debug/kujo ./bin/kujo-email help >/dev/null
-gate launcher_regression: pass
+## gate: compile_and_unit
+$ KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo check src/webhook_service.kujo && ../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo run tests/webhook_service_test.kujo
+Compiler optimization: 2 constants folded, 68 dead instructions removed, 0 peephole optimizations
+check passed: src/webhook_service.kujo
+check passed: src/main.kujo
+webhook service tests: 14 passed
+gate compile_and_unit: pass
 
-## gate: systemd_supervision
+## gate: webhook_service_integration
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/webhook_service.sh
+webhook service tests: 29 passed
+gate webhook_service_integration: pass
+
+## gate: webhook_regression
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/webhook_integration.sh
+webhook integration tests: 32 passed
+gate webhook_regression: pass
+
+## gate: deployment_supervision
 $ KUJO_BIN=../kujo/target/debug/kujo bash tests/systemd_supervision.sh
 Type checking warnings:
   [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
@@ -12,11 +26,11 @@ Type checking warnings:
 
 
 systemd deployment schema tests: 2 passed
-systemd supervision contract tests: 54 passed
-gate systemd_supervision: pass
+systemd supervision contract tests: 60 passed
+gate deployment_supervision: pass
 
 ## gate: schema_contracts
-$ python3 -m json.tool deploy/systemd/manifest.json >/dev/null && python3 -m json.tool schemas/deployment-systemd.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null
+$ python3 -m json.tool schemas/webhook-service.schema.json >/dev/null && python3 -m json.tool schemas/webhook-service-control.schema.json >/dev/null && python3 -m json.tool deploy/systemd/manifest.json >/dev/null && python3 -m json.tool eval.json >/dev/null
 gate schema_contracts: pass
 
 ## gate: spec_validate

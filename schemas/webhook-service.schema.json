@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/webhook-service.schema.json",
+  "title": "Kujo Email supervised webhook dispatcher result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ok", "code", "schema", "service_id", "state", "processed", "batches", "consecutive_failures", "max_concurrency", "secret_material_included", "production_ready"],
+  "properties": {
+    "ok": {"type": "boolean"},
+    "code": {"enum": ["EMAIL_WEBHOOK_SERVICE_COMPLETE", "EMAIL_WEBHOOK_SERVICE_DRAINED", "EMAIL_WEBHOOK_SERVICE_FAILURE_BUDGET_EXHAUSTED"]},
+    "schema": {"const": "dev.kujolang.email.webhook-service.v1"},
+    "service_id": {"type": "string", "pattern": "^webhook:[A-Za-z0-9._:-]{1,256}$", "maxLength": 512},
+    "state": {"enum": ["STOPPED", "DRAINED", "DEGRADED"]},
+    "processed": {"type": "integer", "minimum": 0, "maximum": 1000000},
+    "batches": {"type": "integer", "minimum": 0, "maximum": 1000000},
+    "consecutive_failures": {"type": "integer", "minimum": 0, "maximum": 1000},
+    "max_concurrency": {"type": "integer", "minimum": 1, "maximum": 32},
+    "secret_material_included": {"const": false},
+    "production_ready": {"const": false}
+  }
+}

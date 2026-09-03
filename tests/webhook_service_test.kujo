@@ -1,0 +1,41 @@
+from src.webhook_service import webhook_service_config_validate, webhook_service_child_parse
+
+mut passed := 0
+func check(value, label) {
+    if value == false { panic("webhook service test failed: " + label) }
+    passed += 1
+}
+
+let valid := {
+    "service_id":"webhook:dispatcher","max_concurrency":4,"max_deliveries":20,"max_idle_polls":2,
+    "poll_interval_ms":10,"lease_seconds":30,"child_timeout_ms":5000,"max_consecutive_failures":3,
+    "kujo_bin":"kujo","entry_path":"src/main.kujo","state_dir":".email-test","database_path":".email-test/email.db",
+    "fixture_epoch":100,"allow_private_fixture":false
+}
+check(webhook_service_config_validate(valid)["ok"],"valid config")
+mut invalid := valid; invalid["max_concurrency"] := 0
+check(webhook_service_config_validate(invalid)["code"] == "EMAIL_WEBHOOK_SERVICE_CONCURRENCY_INVALID","concurrency bounded")
+invalid = valid; invalid["max_concurrency"] := 33
+check(webhook_service_config_validate(invalid)["code"] == "EMAIL_WEBHOOK_SERVICE_CONCURRENCY_INVALID","concurrency ceiling")
+invalid = valid; invalid["lease_seconds"] := 4
+check(webhook_service_config_validate(invalid)["code"] == "EMAIL_WEBHOOK_SERVICE_LEASE_INVALID","lease bounded")
+invalid = valid; invalid["child_timeout_ms"] := 999
+check(webhook_service_config_validate(invalid)["code"] == "EMAIL_WEBHOOK_SERVICE_TIMEOUT_INVALID","child timeout bounded")
+invalid = valid; invalid["service_id"] := "webhook:bad name"
+check(webhook_service_config_validate(invalid)["code"] == "EMAIL_WEBHOOK_SERVICE_CONFIG_INVALID","service id constrained")
+invalid = valid; invalid["entry_path"] := "tests/does-not-exist.kujo"
+check(webhook_service_config_validate(invalid)["code"] == "EMAIL_WEBHOOK_SERVICE_ENTRY_UNSAFE","entry must exist")
+invalid = valid; invalid["allow_private_fixture"] := true; invalid["fixture_epoch"] := -1
+check(webhook_service_config_validate(invalid)["code"] == "EMAIL_WEBHOOK_SERVICE_FIXTURE_INVALID","fixture escape requires deterministic clock")
+
+let envelope := {"schema":"dev.kujolang.email.cli.v1","ok":true,"command":"webhook.deliver","data":{"delivery_id":"whd_test","state":"DELIVERED","reason_code":"EMAIL_WEBHOOK_DELIVERED"}}
+let child := webhook_service_child_parse({"exitcode":0,"stdout":to_json(envelope),"stderr":"","timed_out":false,"cancelled":false,"stdout_truncated":false,"stderr_truncated":false})
+check(child["ok"] && child["envelope"] == envelope,"child envelope accepted")
+check(webhook_service_child_parse({"exitcode":0,"stdout":to_json(envelope),"timed_out":true})["code"] == "EMAIL_WEBHOOK_SERVICE_CHILD_TIMED_OUT","timeout classified")
+check(webhook_service_child_parse({"exitcode":0,"stdout":"not-json"})["code"] == "EMAIL_WEBHOOK_SERVICE_CHILD_OUTPUT_INVALID","malformed output rejected")
+mut wrong := envelope; wrong["command"] := "webhook.list"
+check(webhook_service_child_parse({"exitcode":0,"stdout":to_json(wrong)})["code"] == "EMAIL_WEBHOOK_SERVICE_CHILD_CONTRACT_INVALID","command mismatch rejected")
+check(webhook_service_child_parse({"exitcode":0,"stdout":to_json(envelope),"stdout_truncated":true})["code"] == "EMAIL_WEBHOOK_SERVICE_CHILD_OUTPUT_TRUNCATED","truncation rejected")
+check(webhook_service_child_parse({"exitcode":9,"stdout":""})["code"] == "EMAIL_WEBHOOK_SERVICE_CHILD_EXIT_FAILED","nonzero exit classified")
+
+print("webhook service tests: " + to_string(passed) + " passed")

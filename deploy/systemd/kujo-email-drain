@@ -10,7 +10,7 @@ service_id="$1"
 main_pid="$2"
 timeout_seconds="$3"
 if (( ${#service_id} > 490 )) ||
-   [[ ! "${service_id}" =~ ^(inbound|submission|https|scheduler):[A-Za-z0-9._:-]+$ ]] ||
+   [[ ! "${service_id}" =~ ^(inbound|submission|https|scheduler|webhook):[A-Za-z0-9._:-]+$ ]] ||
    [[ ! "${main_pid}" =~ ^[1-9][0-9]*$ ]] ||
    [[ ! "${timeout_seconds}" =~ ^[1-9][0-9]*$ ]] ||
    (( timeout_seconds > 600 )); then

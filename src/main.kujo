@@ -21,6 +21,7 @@ from src.mime_outbound import mime_outbound_build, mime_outbound_append_blob_suf
 from src.artifact_lifecycle import artifact_collection, artifact_path_expected
 from src.https_service import https_read_head, https_read_body, https_spool_upload, https_error_response, https_send_response, https_request_object
 from src.scheduler import scheduler_service_run, scheduler_delivery_guard
+from src.webhook_service import webhook_service_run
 
 mut emit_capture_enabled := false
 mut emit_capture_value := null
@@ -103,6 +104,8 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS https_service_controls (service_id TEXT PRIMARY KEY, state TEXT NOT NULL, reason TEXT NOT NULL, updated_at TEXT NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS https_mutation_leases (service_id TEXT PRIMARY KEY, connection_id TEXT NOT NULL, expires_at INTEGER NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS scheduler_service_controls (service_id TEXT PRIMARY KEY, state TEXT NOT NULL, reason TEXT NOT NULL, updated_at TEXT NOT NULL)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS webhook_service_controls (service_id TEXT PRIMARY KEY, state TEXT NOT NULL, reason TEXT NOT NULL, updated_at TEXT NOT NULL)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS webhook_service_heartbeats (service_id TEXT PRIMARY KEY, state TEXT NOT NULL, processed INTEGER NOT NULL, consecutive_failures INTEGER NOT NULL, last_code TEXT NOT NULL, last_delivery_id TEXT NOT NULL, observed_epoch INTEGER NOT NULL, updated_at TEXT NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS scheduler_worker_heartbeats (service_id TEXT NOT NULL, worker_id INTEGER NOT NULL, state TEXT NOT NULL, generation INTEGER NOT NULL, processed INTEGER NOT NULL, restarts INTEGER NOT NULL, consecutive_failures INTEGER NOT NULL, last_code TEXT NOT NULL, last_message_id TEXT NOT NULL, last_started_epoch INTEGER NOT NULL, last_completed_epoch INTEGER NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(service_id,worker_id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS scheduler_worker_events (id TEXT PRIMARY KEY, service_id TEXT NOT NULL, worker_id INTEGER NOT NULL, generation INTEGER NOT NULL, event_code TEXT NOT NULL, message_id TEXT NOT NULL, observed_epoch INTEGER NOT NULL, created_at TEXT NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS provider_integrations (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, provider TEXT NOT NULL, domain TEXT NOT NULL, credential_path TEXT NOT NULL, credential_fingerprint TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(tenant_id,provider,domain))", [])
@@ -294,6 +297,7 @@ func open_db() {
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (29,'retained-message-artifact-lifecycle','1970-01-01T00:00:00Z')",[])
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (30,'bounded-streaming-http-blob-uploads','1970-01-01T00:00:00Z')",[])
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (31,'bounded-concurrent-public-https-service','1970-01-01T00:00:00Z')",[])
+    db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (32,'supervised-webhook-dispatcher','1970-01-01T00:00:00Z')",[])
     return db
 }
 
@@ -2936,23 +2940,27 @@ func cmd_server(db, argv) {
         let service_id := arg_value(argv,"--service-id","")
         let https_control := starts_with(service_id,"https:")
         let scheduler_control := starts_with(service_id,"scheduler:")
+        let webhook_control := starts_with(service_id,"webhook:")
         mut control_prefix := "SMTP"
         if https_control { control_prefix = "HTTPS" }
         if scheduler_control { control_prefix = "EMAIL_SCHEDULER" }
+        if webhook_control { control_prefix = "EMAIL_WEBHOOK" }
         if service_id == "" || len(service_id) > 512 || smtp_header_safe(service_id) == false {
             emit(false,"server.control",{"code":control_prefix + "_SERVICE_ID_INVALID"}); return
         }
         if action == "status" {
             mut rows := []
             if scheduler_control { rows = db_query(db,"SELECT service_id,state,reason,updated_at FROM scheduler_service_controls WHERE service_id=?",[service_id]) }
+            else if webhook_control { rows = db_query(db,"SELECT service_id,state,reason,updated_at FROM webhook_service_controls WHERE service_id=?",[service_id]) }
             else if https_control { rows = db_query(db,"SELECT service_id,state,reason,updated_at FROM https_service_controls WHERE service_id=?",[service_id]) }
             else { rows = db_query(db,"SELECT service_id,state,reason,updated_at FROM smtp_service_controls WHERE service_id=?",[service_id]) }
             if len(rows) == 0 { emit(true,"server.control.status",{"service_id":service_id,"state":"NOT_CONFIGURED","workers":[]}); return }
             mut status := rows[0]
             if scheduler_control { status["workers"] := db_query(db,"SELECT worker_id,state,generation,processed,restarts,consecutive_failures,last_code,last_message_id,last_started_epoch,last_completed_epoch,updated_at FROM scheduler_worker_heartbeats WHERE service_id=? ORDER BY worker_id",[service_id]) }
+            else if webhook_control { status["workers"] := db_query(db,"SELECT state,processed,consecutive_failures,last_code,last_delivery_id,observed_epoch,updated_at FROM webhook_service_heartbeats WHERE service_id=?",[service_id]) }
             emit(true,"server.control.status",status); return
         }
-        if action != "drain" && action != "resume" && (scheduler_control == false || action != "pause") { emit(false,"server.control",{"code":control_prefix + "_SERVICE_CONTROL_ACTION_INVALID"}); return }
+        if action != "drain" && action != "resume" && ((scheduler_control == false && webhook_control == false) || action != "pause") { emit(false,"server.control",{"code":control_prefix + "_SERVICE_CONTROL_ACTION_INVALID"}); return }
         let reason := trim(arg_value(argv,"--reason",""))
         if reason == "" || len(reason) > 500 || smtp_header_safe(reason) == false { emit(false,"server.control." + action,{"code":control_prefix + "_SERVICE_CONTROL_REASON_REQUIRED"}); return }
         mut target_state := "RUNNING"
@@ -2961,17 +2969,35 @@ func cmd_server(db, argv) {
         mut control_schema := "dev.kujolang.email.smtp-service-control.v1"
         if https_control { control_schema = "dev.kujolang.email.https-service-control.v1" }
         if scheduler_control { control_schema = "dev.kujolang.email.scheduler-service-control.v1" }
+        if webhook_control { control_schema = "dev.kujolang.email.webhook-service-control.v1" }
         let plan := {"schema":control_schema,"service_id":service_id,"action":to_upper(action),"target_state":target_state,"reason":reason}
         mut plan_namespace := "smtp_service_control_plan"
         if https_control { plan_namespace = "https_service_control_plan" }
         if scheduler_control { plan_namespace = "scheduler_service_control_plan" }
+        if webhook_control { plan_namespace = "webhook_service_control_plan" }
         let plan_hash := stable_id(plan_namespace,to_json(plan))
         if has_arg(argv,"--apply") == false { emit(true,"server.control." + action,{"code":control_prefix + "_SERVICE_CONTROL_PLANNED","applied":false,"service_id":service_id,"state":target_state,"reason":reason,"plan":plan,"plan_hash":plan_hash}); return }
         let at := env_or("KUJO_EMAIL_NOW",format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ"))
         if scheduler_control { db_execute(db,"INSERT INTO scheduler_service_controls (service_id,state,reason,updated_at) VALUES (?,?,?,?) ON CONFLICT(service_id) DO UPDATE SET state=excluded.state,reason=excluded.reason,updated_at=excluded.updated_at",[service_id,target_state,reason,at]) }
+        else if webhook_control { db_execute(db,"INSERT INTO webhook_service_controls (service_id,state,reason,updated_at) VALUES (?,?,?,?) ON CONFLICT(service_id) DO UPDATE SET state=excluded.state,reason=excluded.reason,updated_at=excluded.updated_at",[service_id,target_state,reason,at]) }
         else if https_control { db_execute(db,"INSERT INTO https_service_controls (service_id,state,reason,updated_at) VALUES (?,?,?,?) ON CONFLICT(service_id) DO UPDATE SET state=excluded.state,reason=excluded.reason,updated_at=excluded.updated_at",[service_id,target_state,reason,at]) }
         else { db_execute(db,"INSERT INTO smtp_service_controls (service_id,state,reason,updated_at) VALUES (?,?,?,?) ON CONFLICT(service_id) DO UPDATE SET state=excluded.state,reason=excluded.reason,updated_at=excluded.updated_at",[service_id,target_state,reason,at]) }
         emit(true,"server.control." + action,{"code":control_prefix + "_SERVICE_CONTROL_APPLIED","applied":true,"service_id":service_id,"state":target_state,"reason":reason,"updated_at":at,"plan_hash":plan_hash}); return
+    }
+    if len(argv) >= 2 && argv[1] == "webhook-service" {
+        if env_or("KUJO_EMAIL_ENABLE_WEBHOOK_SERVICE","0") != "1" { emit(false,"server.webhook-service",{"code":"EMAIL_WEBHOOK_SERVICE_DISABLED","production_ready":false}); return }
+        let fixture_epoch := parse_int(arg_value(argv,"--fixture-epoch","-1"))
+        let allow_private_fixture := env_or("KUJO_EMAIL_ALLOW_WEBHOOK_SERVICE_FIXTURE","0") == "1" && fixture_epoch > 0
+        let config := {
+            "service_id":"webhook:" + arg_value(argv,"--name","dispatcher"),
+            "max_deliveries":parse_int(arg_value(argv,"--max-deliveries","0")),"max_concurrency":parse_int(arg_value(argv,"--max-concurrency","8")),"max_idle_polls":parse_int(arg_value(argv,"--max-idle-polls","0")),
+            "poll_interval_ms":parse_int(arg_value(argv,"--poll-interval-ms","250")),"lease_seconds":parse_int(arg_value(argv,"--lease-seconds","60")),"child_timeout_ms":parse_int(arg_value(argv,"--child-timeout-ms","30000")),"max_consecutive_failures":parse_int(arg_value(argv,"--max-consecutive-failures","8")),
+            "kujo_bin":env_or("KUJO_EMAIL_KUJO_BIN",env_or("KUJO_BIN","kujo")),"entry_path":env_or("KUJO_EMAIL_ENTRY_PATH",path_absolute("src/main.kujo")),"state_dir":env_or("KUJO_EMAIL_STATE_DIR",".email"),"database_path":env_or("KUJO_EMAIL_STATE_DIR",".email") + "/email.db",
+            "fixture_epoch":fixture_epoch,"allow_private_fixture":allow_private_fixture
+        }
+        let result := await webhook_service_run(db,config)
+        if type(result) != "dict" { emit(false,"server.webhook-service",{"code":"EMAIL_WEBHOOK_SERVICE_RUNTIME_FAILED","production_ready":false}); return }
+        emit(result["ok"],"server.webhook-service",result); return
     }
     if len(argv) >= 2 && argv[1] == "scheduler-service" {
         if env_or("KUJO_EMAIL_ENABLE_SCHEDULER_SERVICE","0") != "1" { emit(false,"server.scheduler-service",{"code":"EMAIL_SCHEDULER_SERVICE_DISABLED","production_ready":false}); return }
@@ -3258,7 +3284,7 @@ func cmd_artifact(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","artifact collect --now-epoch <epoch> [--terminal-retention-seconds seconds] [--orphan-grace-seconds seconds] [--max-delete count] [--plan-hash hash --apply]","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start (loopback development API)","server https-service (explicitly enabled, bounded concurrent TLS API)","server scheduler-service --route-mode direct|relay|direct-then-relay (explicitly enabled, bounded supervised outbound workers)","server control drain|pause|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission (fixture only)","server smtp-inbound-service|smtp-submission-service (explicitly enabled, bounded concurrent)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
+    emit(true,"help",{"commands":["init <domain>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","artifact collect --now-epoch <epoch> [--terminal-retention-seconds seconds] [--orphan-grace-seconds seconds] [--max-delete count] [--plan-hash hash --apply]","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start (loopback development API)","server https-service (explicitly enabled, bounded concurrent TLS API)","server scheduler-service --route-mode direct|relay|direct-then-relay (explicitly enabled, bounded supervised outbound workers)","server webhook-service (explicitly enabled, bounded supervised webhook dispatcher)","server control drain|pause|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission (fixture only)","server smtp-inbound-service|smtp-submission-service (explicitly enabled, bounded concurrent)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
 }
 
 let argv := args()

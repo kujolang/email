@@ -1,8 +1,8 @@
 # External service supervision
 
 Kujo Email ships hardened systemd definitions for the HTTPS control plane,
-inbound SMTP, authenticated submission, and the single-node outbound
-scheduler. The versioned machine inventory is
+inbound SMTP, authenticated submission, the single-node outbound scheduler,
+and the single-node webhook dispatcher. The versioned machine inventory is
 `deploy/systemd/manifest.json`. These files establish a production-shaped
 supervision contract; they do not make the deployment production-ready until
 the live Linux, DNS, certificate, open-relay, delivery, scanner, and load gates
@@ -63,11 +63,12 @@ Each unit:
 
 The stop helper accepts only bounded service identifiers, numeric PIDs and a
 1..600 second deadline. It executes no shell expression from those values.
-Inbound/submission/scheduler get 330 seconds; HTTPS gets 90 seconds. A timeout
+Inbound/submission/scheduler get 330 seconds, HTTPS gets 90 seconds, and the
+webhook dispatcher gets 60 seconds. A timeout
 returns failure so the forced shutdown is visible in the journal and must be
 followed by lease/spool recovery inspection.
 
-Start and inspect the four-service target:
+Start and inspect the five-service target:
 
 ```bash
 sudo systemctl enable --now kujo-email.target
@@ -75,9 +76,12 @@ systemctl --no-pager --full status \
   kujo-email-https.service \
   kujo-email-smtp-inbound.service \
   kujo-email-smtp-submission.service \
-  kujo-email-scheduler.service
+  kujo-email-scheduler.service \
+  kujo-email-webhook.service
 sudo -u kujo-email /usr/bin/kujo-email server control status \
   --service-id scheduler:outbound
+sudo -u kujo-email /usr/bin/kujo-email server control status \
+  --service-id webhook:dispatcher
 ```
 
 ## ClamAV ordering
@@ -107,7 +111,9 @@ checks before starting workers.
 `tests/systemd_supervision.sh` validates all unit hardening settings,
 environment references, gates, capability separation, target membership,
 versioned manifest/schema, drain argument rejection, successful drain waiting,
-and bounded drain timeout behavior. The current macOS development host has no
+and bounded drain timeout behavior. The webhook-specific suite additionally
+proves bounded simultaneous signed dispatch, pause/resume/drain, strict result
+schemas and killed-child lease-expiry recovery. The current macOS development host has no
 systemd and its Docker daemon is unavailable, so `systemd-analyze verify`,
 actual unit activation, restart storms, host reboot recovery and sustained
 Linux soak evidence remain target-environment release gates.

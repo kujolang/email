@@ -1,0 +1,4 @@
+Compiler optimization: 2 constants folded, 68 dead instructions removed, 0 peephole optimizations
+check passed: src/webhook_service.kujo
+check passed: src/main.kujo
+webhook service tests: 14 passed

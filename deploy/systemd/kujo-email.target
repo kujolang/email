@@ -1,7 +1,7 @@
 [Unit]
 Description=Kujo Email v1 services
 Documentation=https://github.com/kujolang/email/blob/main/docs/SERVICE_SUPERVISION.md
-Wants=kujo-email-https.service kujo-email-smtp-inbound.service kujo-email-smtp-submission.service kujo-email-scheduler.service
+Wants=kujo-email-https.service kujo-email-smtp-inbound.service kujo-email-smtp-submission.service kujo-email-scheduler.service kujo-email-webhook.service
 After=network-online.target
 
 [Install]

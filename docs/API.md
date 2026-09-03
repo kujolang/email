@@ -19,6 +19,13 @@ through a private fixed-memory spool. Its stable finite-run receipt conforms to
 `KUJO_EMAIL_ENABLE_HTTPS_SERVICE=1` and continues to report
 `production_ready: false` until system-wide release gates pass.
 
+After a TLS peer exceeds a read or absolute session deadline, the canonical
+service receipt records `HTTPS_REQUEST_READ_TIMED_OUT` or
+`HTTPS_SESSION_DEADLINE_EXCEEDED`. An HTTP 408 response is best effort because
+some TLS stacks are no longer writable after a transport-level read timeout;
+an orderly close without an application response does not weaken the internal
+deadline decision.
+
 ## Authentication
 
 Except for health, one-click unsubscribe and MTA-STS policy retrieval, requests

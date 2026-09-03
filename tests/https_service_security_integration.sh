@@ -117,10 +117,12 @@ rg -q 'HTTPS_CONNECTION_RATE_LIMIT' <(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db"
 start_service slow 1 1 --read-timeout-ms 200 --write-timeout-ms 10000
 python3 "${repo_dir}/tests/https_service_security_client.py" "${port}" "${fixture_dir}/first.cert.pem" slow
 finish_service slow
+rg -q 'HTTPS_REQUEST_READ_TIMED_OUT' "${fixture_dir}/slow.json"
 
 start_service session-deadline 1 1 --max-session-seconds 1 --read-timeout-ms 2000 --write-timeout-ms 100
 python3 "${repo_dir}/tests/https_service_security_client.py" "${port}" "${fixture_dir}/first.cert.pem" session-deadline
 finish_service session-deadline
+rg -q 'HTTPS_SESSION_DEADLINE_EXCEEDED' "${fixture_dir}/session-deadline.json"
 
 cp "${fixture_dir}/first.cert.pem" "${active_certificate}"
 cp "${fixture_dir}/first.key.pem" "${active_key}"

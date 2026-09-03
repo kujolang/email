@@ -32,6 +32,7 @@ def main():
     parser.add_argument("--auth-username")
     parser.add_argument("--auth-password")
     parser.add_argument("--hang-before-mail-response")
+    parser.add_argument("--hang-seconds", type=int, default=60)
     args = parser.parse_args()
 
     transcript = []
@@ -112,8 +113,10 @@ def main():
     transcript.append("MAIL_FROM")
     envelope_from = line.split(b"<", 1)[1].split(b">", 1)[0].decode("ascii")
     if args.hang_before_mail_response:
+        if args.hang_seconds < 1 or args.hang_seconds > 300:
+            raise RuntimeError("hang seconds must be between 1 and 300")
         Path(args.hang_before_mail_response).write_text("MAIL_FROM\n", encoding="ascii")
-        time.sleep(60)
+        time.sleep(args.hang_seconds)
         raise RuntimeError("hang fixture unexpectedly resumed")
     secure.sendall(b"250 2.1.0 Sender accepted\r\n")
 

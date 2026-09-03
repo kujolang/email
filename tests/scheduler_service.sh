@@ -86,7 +86,7 @@ rg -q '"state": "RUNNING"' <<<"${resume}"
 python3 "${repo_dir}/tests/smtp_fixture.py" \
   --port-file "${fixture_dir}/hang-port" --cert "${fixture_dir}/cert.pem" --key "${fixture_dir}/key.pem" \
   --transcript "${fixture_dir}/hang-transcript.json" --auth-username scheduler-user --auth-password scheduler-password \
-  --hang-before-mail-response "${fixture_dir}/mail-started" &
+  --hang-before-mail-response "${fixture_dir}/mail-started" --hang-seconds 120 &
 fixture_pid="$!"
 for _ in $(seq 1 100); do [[ -s "${fixture_dir}/hang-port" ]] && break; sleep 0.05; done
 hang_port="$(<"${fixture_dir}/hang-port")"
@@ -96,7 +96,7 @@ crash_sent="$(${repo_dir}/bin/kujo-email send --from sender@example.com --to sec
 crash_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["message_id"])' <<<"${crash_sent}")"
 degraded="$(KUJO_EMAIL_ENABLE_SCHEDULER_SERVICE=1 KUJO_EMAIL_ALLOW_RELAY_DELIVERY_FIXTURE=1 "${repo_dir}/bin/kujo-email" server scheduler-service \
   --name crash --route-mode relay --relay scheduler-hang --max-messages 1 --max-concurrency 1 \
-  --max-restarts 0 --max-idle-polls 1 --poll-interval-ms 10 --lease-seconds 5 --child-timeout-ms 15000 \
+  --max-restarts 0 --max-idle-polls 1 --poll-interval-ms 10 --lease-seconds 5 --child-timeout-ms 60000 \
   --fixture-epoch 200 --ca-pem-path "${fixture_dir}/cert.pem")"
 rg -q 'EMAIL_SCHEDULER_WORKER_FAILED' <<<"${degraded}"
 rg -q 'EMAIL_SCHEDULER_CHILD_TIMED_OUT' <<<"${degraded}"

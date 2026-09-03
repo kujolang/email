@@ -1,0 +1,6 @@
+let manifest := parse_json(read_file("deploy/systemd/manifest.json"))
+let schema := parse_json(read_file("schemas/deployment-systemd.schema.json"))
+let validation := json_schema_validate(manifest,schema)
+assert(validation["valid"],"systemd deployment manifest matches versioned schema: " + to_json(validation["errors"]))
+assert(manifest["secret_values_included"] == false,"deployment manifest excludes secret values")
+print("systemd deployment schema tests: 2 passed")

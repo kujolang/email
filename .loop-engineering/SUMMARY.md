@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_check, malware_scanner, inbound_mime_regression, schema_contracts, spec_validate, packwrite_validate, diff_check
+- passed: launcher_regression, systemd_supervision, schema_contracts, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence a bounded fail-closed ClamAV malware-scanner adapter integrated into inbound SMTP/MIME policy.
+- Loop engineering: Implement and evidence hardened external systemd supervision for Kujo Email long-lived services with deterministic drain/resume behavior.
 
 ## Remaining
 

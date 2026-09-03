@@ -1,4 +1,4 @@
-objective: "Implement and evidence a bounded fail-closed ClamAV malware-scanner adapter integrated into inbound SMTP/MIME policy."
+objective: "Implement and evidence hardened external systemd supervision for Kujo Email long-lived services with deterministic drain/resume behavior."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -17,20 +17,16 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: kujo_check
-    command: "../kujo/target/debug/kujo check src/malware.kujo && ../kujo/target/debug/kujo check src/smtp_server.kujo && ../kujo/target/debug/kujo check src/main.kujo"
+  - id: launcher_regression
+    command: "KUJO_BIN=../kujo/target/debug/kujo ./bin/kujo-email help >/dev/null"
     required: true
 
-  - id: malware_scanner
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/malware_scanner.sh"
-    required: true
-
-  - id: inbound_mime_regression
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_mime_policy.sh"
+  - id: systemd_supervision
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/systemd_supervision.sh"
     required: true
 
   - id: schema_contracts
-    command: "python3 -m json.tool schemas/malware-scan.schema.json >/dev/null && python3 -m json.tool schemas/event.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
+    command: "python3 -m json.tool deploy/systemd/manifest.json >/dev/null && python3 -m json.tool schemas/deployment-systemd.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
     required: true
 
   - id: spec_validate

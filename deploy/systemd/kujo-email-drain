@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "$#" -ne 3 ]]; then
+  printf 'usage:: kujo-email-drain <service-id> <main-pid> <timeout-seconds>\n' >&2
+  exit 2
+fi
+
+service_id="$1"
+main_pid="$2"
+timeout_seconds="$3"
+if (( ${#service_id} > 490 )) ||
+   [[ ! "${service_id}" =~ ^(inbound|submission|https|scheduler):[A-Za-z0-9._:-]+$ ]] ||
+   [[ ! "${main_pid}" =~ ^[1-9][0-9]*$ ]] ||
+   [[ ! "${timeout_seconds}" =~ ^[1-9][0-9]*$ ]] ||
+   (( timeout_seconds > 600 )); then
+  printf 'kujo-email-drain: invalid bounded arguments\n' >&2
+  exit 2
+fi
+
+"${KUJO_EMAIL_EXECUTABLE:-/usr/bin/kujo-email}" server control drain \
+  --service-id "${service_id}" --reason systemd-stop --apply >/dev/null
+
+deadline=$((SECONDS + timeout_seconds))
+while kill -0 "${main_pid}" 2>/dev/null; do
+  if (( SECONDS >= deadline )); then
+    printf 'kujo-email-drain: service did not drain within %s seconds\n' "${timeout_seconds}" >&2
+    exit 1
+  fi
+  sleep 1
+done

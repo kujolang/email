@@ -67,7 +67,7 @@ Inbound DKIM requires Kujo core commit `aa73492`, which adds filesystem-read-gat
 
 Canonical Doctor integration requires Kujo core commit `12b07f2`, which forwards profile arguments and preserves bounded readiness data through Doctor composition. The same commit adds immutable, database-capability-gated read-only SQLite inspection so diagnostics cannot create, migrate, or write Email state.
 
-See [production readiness](docs/PRODUCTION_READINESS.md), [architecture](docs/ARCHITECTURE.md), [security](docs/SECURITY.md), [HTTP API reference](docs/API.md), [SDK reference](docs/SDK.md), and [traceability](docs/TRACEABILITY.md).
+See [production readiness](docs/PRODUCTION_READINESS.md), [architecture](docs/ARCHITECTURE.md), [security](docs/SECURITY.md), [service supervision](docs/SERVICE_SUPERVISION.md), [HTTP API reference](docs/API.md), [SDK reference](docs/SDK.md), and [traceability](docs/TRACEABILITY.md).
 
 Inbound SMTP service mode performs SPF before accepting recipients or DATA. It evaluates the envelope sender domain against the IP obtained from the accepted socket, uses the EHLO/HELO identity for a null reverse path, rejects `fail` and `permerror`, defers `temperror`, and retains pass/softfail/neutral/none observations for later DKIM/DMARC processing. Offline SMTP fixtures remain network-free unless an exact bounded DNS fixture is explicitly enabled with `KUJO_EMAIL_ALLOW_DNS_FIXTURE=1` and `--spf-fixture-file`; production service mode defaults to live bounded DNS and has no caller-supplied client-IP override.
 

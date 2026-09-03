@@ -1,24 +1,18 @@
 # Context
 
-- objective: Implement and evidence a bounded fail-closed ClamAV malware-scanner adapter integrated into inbound SMTP/MIME policy.
-- git_head: b07ff1e
+- objective: Implement and evidence hardened external systemd supervision for Kujo Email long-lived services with deterministic drain/resume behavior.
+- git_head: 89a471b
 - changed_files:
   - .loop-engineering/loop.yml
   - Makefile
   - README.md
+  - bin/kujo-email
   - docs/ARCHITECTURE.md
-  - docs/DATA_MODEL.md
-  - docs/DEPENDENCIES_LICENSES.md
   - docs/IMPLEMENTATION_REPORT.md
-  - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
-  - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - docs/TRIPLE_WIN.md
   - eval.json
   - evidence/INDEX.md
-  - schemas/event.schema.json
   - specs/email-v1.spec.json
-  - src/main.kujo
-  - src/smtp_server.kujo
 - checklist_classification: checklist.tsv

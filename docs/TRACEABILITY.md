@@ -57,3 +57,16 @@ or scanner error closed. Seventeen independent integration/security checks
 cover clean, detected, executable, invalid response, unsafe mode, symlink,
 remote endpoint and unavailable daemon behavior. Real current-signature ClamAV
 deployment and supervision evidence remains a release blocker.
+
+## 2026-09-03 external supervision evidence update
+
+R06, R21, R45, R56, R57, R68 and R75 now include four hardened systemd
+services, a target, service-account declaration, example non-secret environment
+contract, versioned deployment manifest/schema, and a bounded drain helper.
+HTTPS, inbound, submission and scheduler run unprivileged; only listeners gain
+`CAP_NET_BIND_SERVICE`; writable state, address families, tasks, file
+descriptors, restarts, startup rate, production gates and stop deadlines are
+explicit. Stop applies the existing durable control-plane drain and waits for
+the main PID. Fifty-four focused checks, including schema checks, pass.
+Linux `systemd-analyze`, actual unit activation, reboot/restart storms and soak
+remain release-environment evidence rather than inferred completion.

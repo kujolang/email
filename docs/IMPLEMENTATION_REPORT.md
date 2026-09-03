@@ -101,6 +101,17 @@ Threat/abuse models, relay-negative logic, fail-closed policy, hashed/tenant-bou
 
 ## Known limitations and deferred items
 
+Hardened systemd units now supervise HTTPS, inbound SMTP, authenticated
+submission and the outbound scheduler as an unprivileged service account.
+They grant listener processes only `CAP_NET_BIND_SERVICE`, isolate writable
+state, set explicit production gates, restart unexpected exits, and use a
+bounded helper that applies the canonical drain contract and waits for the main
+PID before systemd termination. A versioned, secret-free deployment manifest
+and 54 focused checks cover these contracts. The current host is
+macOS without systemd and its Docker daemon is unavailable; real Linux
+`systemd-analyze`, activation, restart/reboot and soak evidence remains
+incomplete and is not represented as passing.
+
 All production-critical limitations are listed in `docs/PRODUCTION_READINESS.md` and mapped in `docs/TRACEABILITY.md`. Reusable Kujo TLS/STARTTLS/certificate, DNS including stable negative-response identity, TCP peer/timeout/source-binding/endpoint metadata, IP classification/bind probing, bounded compression, bounded private spooling, preflight-authorized HTTP upload routing, atomic no-replace file adoption, bounded transfer decoding/inspection and bounded namespace-aware XML primitives plus the first durable queue, supervised single-node scheduling, direct/relay execution, signed external open-relay readiness, DKIM signing/lifecycle, scoped API/SDK clients, complete outbound submission shapes, recursive SPF, RFC 9989 DMARC enforcement, RFC 9990 aggregate normalization, RFC 9991 failure-report normalization, scoped feedback ingestion, one-click, retained outbound and inbound/provider artifact collection, bounded concurrent inbound/submission services, bounded native HTTPS and a fail-closed Kujo-native ClamAV INSTREAM adapter are resolved. The most important remaining blockers are real current-signature ClamAV deployment evidence, external deployment and webhook supervision, a live public-listener relay receipt, DKIM live lifecycle proof, SPF macro/live proof, public provider-origin adapters, broader process-kill/ambiguous-outbound recovery, provider integrations, fuzz/load/live evidence, multi-node storage and SDK packaging.
 
 ## Evidence index

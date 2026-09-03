@@ -1,0 +1,43 @@
+{
+  "schema": "dev.kujolang.email.deployment-systemd.v1",
+  "production_ready": false,
+  "reason_code": "EMAIL_DEPLOYMENT_LIVE_LINUX_EVIDENCE_REQUIRED",
+  "install_paths": {
+    "binary": "/usr/bin/kujo-email",
+    "source": "/usr/lib/kujo-email",
+    "drain_helper": "/usr/libexec/kujo-email/kujo-email-drain",
+    "environment": "/etc/kujo-email/email.env",
+    "state": "/var/lib/kujo-email"
+  },
+  "services": [
+    {
+      "id_template": "https:${KUJO_EMAIL_HTTPS_HOST}:${KUJO_EMAIL_HTTPS_PORT}",
+      "unit": "kujo-email-https.service",
+      "gate": "KUJO_EMAIL_ENABLE_HTTPS_SERVICE=1",
+      "drain_timeout_seconds": 90,
+      "privileged_bind": true
+    },
+    {
+      "id_template": "scheduler:${KUJO_EMAIL_SCHEDULER_NAME}",
+      "unit": "kujo-email-scheduler.service",
+      "gate": "KUJO_EMAIL_ENABLE_SCHEDULER_SERVICE=1",
+      "drain_timeout_seconds": 330,
+      "privileged_bind": false
+    },
+    {
+      "id_template": "inbound:${KUJO_EMAIL_SMTP_INBOUND_HOST}:${KUJO_EMAIL_SMTP_INBOUND_PORT}",
+      "unit": "kujo-email-smtp-inbound.service",
+      "gate": "KUJO_EMAIL_ENABLE_SMTP_SERVICE=1",
+      "drain_timeout_seconds": 330,
+      "privileged_bind": true
+    },
+    {
+      "id_template": "submission:${KUJO_EMAIL_SMTP_SUBMISSION_HOST}:${KUJO_EMAIL_SMTP_SUBMISSION_PORT}",
+      "unit": "kujo-email-smtp-submission.service",
+      "gate": "KUJO_EMAIL_ENABLE_SMTP_SERVICE=1",
+      "drain_timeout_seconds": 330,
+      "privileged_bind": true
+    }
+  ],
+  "secret_values_included": false
+}

@@ -1,49 +1,22 @@
 
-## gate: kujo_check
-$ ../kujo/target/debug/kujo check src/malware.kujo && ../kujo/target/debug/kujo check src/smtp_server.kujo && ../kujo/target/debug/kujo check src/main.kujo
-Compiler optimization: 0 constants folded, 63 dead instructions removed, 0 peephole optimizations
-check passed: src/malware.kujo
-Compiler optimization: 0 constants folded, 243 dead instructions removed, 0 peephole optimizations
-check passed: src/smtp_server.kujo
-check passed: src/main.kujo
-gate kujo_check: pass
+## gate: launcher_regression
+$ KUJO_BIN=../kujo/target/debug/kujo ./bin/kujo-email help >/dev/null
+gate launcher_regression: pass
 
-## gate: malware_scanner
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/malware_scanner.sh
+## gate: systemd_supervision
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/systemd_supervision.sh
 Type checking warnings:
   [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
   --> 0:0
    = note: Function must be defined before it is called
 
 
-Type checking warnings:
-  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
-  --> 0:0
-   = note: Function must be defined before it is called
-
-
-Type checking warnings:
-  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
-  --> 0:0
-   = note: Function must be defined before it is called
-
-
-Type checking warnings:
-  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
-  --> 0:0
-   = note: Function must be defined before it is called
-
-
-malware scanner integration tests: 17 passed
-gate malware_scanner: pass
-
-## gate: inbound_mime_regression
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_mime_policy.sh
-inbound MIME policy tests: 17 passed
-gate inbound_mime_regression: pass
+systemd deployment schema tests: 2 passed
+systemd supervision contract tests: 54 passed
+gate systemd_supervision: pass
 
 ## gate: schema_contracts
-$ python3 -m json.tool schemas/malware-scan.schema.json >/dev/null && python3 -m json.tool schemas/event.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null
+$ python3 -m json.tool deploy/systemd/manifest.json >/dev/null && python3 -m json.tool schemas/deployment-systemd.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null
 gate schema_contracts: pass
 
 ## gate: spec_validate

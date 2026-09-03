@@ -177,6 +177,13 @@
       }
     },
     {
+      "description": "Hardened external service supervision contract passes",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "bash tests/systemd_supervision.sh"
+      }
+    },
+    {
       "description": "OpenAPI contract exists",
       "check_type": "file_exists",
       "params": {

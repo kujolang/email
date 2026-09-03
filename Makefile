@@ -129,6 +129,7 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/mime_transfer_decode.sh
 	KUJO_BIN=$(KUJO) bash tests/inbound_mime_policy.sh
 	KUJO_BIN=$(KUJO) bash tests/malware_scanner.sh
+	KUJO_BIN=$(KUJO) bash tests/systemd_supervision.sh
 	KUJO_BIN=$(KUJO) bash tests/smtp_spool_recovery.sh
 	KUJO_BIN=$(KUJO) bash tests/mime_outbound.sh
 	KUJO_BIN=$(KUJO) bash tests/artifact_lifecycle.sh

@@ -1,0 +1,59 @@
+[Unit]
+Description=Kujo Email authenticated SMTP submission service
+Documentation=https://github.com/kujolang/email/blob/main/docs/SERVICE_SUPERVISION.md
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=kujo-email
+Group=kujo-email
+Environment=KUJO_EMAIL_ENABLE_SMTP_SERVICE=1
+EnvironmentFile=/etc/kujo-email/email.env
+StateDirectory=kujo-email
+StateDirectoryMode=0700
+ConfigurationDirectory=kujo-email
+ConfigurationDirectoryMode=0750
+UMask=0077
+ExecStartPre=/usr/bin/kujo-email server control resume --service-id submission:${KUJO_EMAIL_SMTP_SUBMISSION_HOST}:${KUJO_EMAIL_SMTP_SUBMISSION_PORT} --reason systemd-start --apply
+ExecStart=/usr/bin/kujo-email server smtp-submission-service \
+  --host ${KUJO_EMAIL_SMTP_SUBMISSION_HOST} --port ${KUJO_EMAIL_SMTP_SUBMISSION_PORT} \
+  --smtp-host ${KUJO_EMAIL_SMTP_HOST} --max-connections 0 \
+  --max-concurrency ${KUJO_EMAIL_SMTP_MAX_CONCURRENCY} \
+  --max-connections-per-ip ${KUJO_EMAIL_SMTP_MAX_CONNECTIONS_PER_IP} \
+  --max-connections-per-minute ${KUJO_EMAIL_SMTP_MAX_CONNECTIONS_PER_MINUTE} \
+  --max-session-seconds ${KUJO_EMAIL_SMTP_MAX_SESSION_SECONDS} \
+  --certificate-path ${KUJO_EMAIL_TLS_CERTIFICATE_PATH} \
+  --private-key-path ${KUJO_EMAIL_TLS_PRIVATE_KEY_PATH}
+ExecStop=/usr/libexec/kujo-email/kujo-email-drain submission:${KUJO_EMAIL_SMTP_SUBMISSION_HOST}:${KUJO_EMAIL_SMTP_SUBMISSION_PORT} ${MAINPID} 330
+Restart=always
+RestartSec=5
+TimeoutStartSec=30
+TimeoutStopSec=360
+KillMode=mixed
+LimitNOFILE=65536
+TasksMax=512
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectHostname=true
+LockPersonality=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+ReadWritePaths=/var/lib/kujo-email
+
+[Install]
+WantedBy=multi-user.target

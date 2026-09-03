@@ -1,0 +1,58 @@
+[Unit]
+Description=Kujo Email supervised outbound scheduler
+Documentation=https://github.com/kujolang/email/blob/main/docs/SERVICE_SUPERVISION.md
+After=network-online.target kujo-email-smtp-inbound.service
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=kujo-email
+Group=kujo-email
+Environment=KUJO_EMAIL_ENABLE_SCHEDULER_SERVICE=1
+Environment=KUJO_EMAIL_ENABLE_LIVE_DELIVERY=1
+EnvironmentFile=/etc/kujo-email/email.env
+StateDirectory=kujo-email
+StateDirectoryMode=0700
+ConfigurationDirectory=kujo-email
+ConfigurationDirectoryMode=0750
+UMask=0077
+ExecStartPre=/usr/bin/kujo-email server control resume --service-id scheduler:${KUJO_EMAIL_SCHEDULER_NAME} --reason systemd-start --apply
+ExecStart=/usr/bin/kujo-email server scheduler-service \
+  --name ${KUJO_EMAIL_SCHEDULER_NAME} \
+  --route-mode ${KUJO_EMAIL_SCHEDULER_ROUTE_MODE} \
+  --relay ${KUJO_EMAIL_SCHEDULER_RELAY} \
+  --max-messages 0 --max-concurrency ${KUJO_EMAIL_SCHEDULER_MAX_CONCURRENCY} \
+  --max-restarts ${KUJO_EMAIL_SCHEDULER_MAX_RESTARTS} --max-idle-polls 0 \
+  --poll-interval-ms ${KUJO_EMAIL_SCHEDULER_POLL_INTERVAL_MS} \
+  --lease-seconds ${KUJO_EMAIL_SCHEDULER_LEASE_SECONDS}
+ExecStop=/usr/libexec/kujo-email/kujo-email-drain scheduler:${KUJO_EMAIL_SCHEDULER_NAME} ${MAINPID} 330
+Restart=always
+RestartSec=5
+TimeoutStartSec=30
+TimeoutStopSec=360
+KillMode=mixed
+LimitNOFILE=65536
+TasksMax=512
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectHostname=true
+LockPersonality=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/kujo-email
+
+[Install]
+WantedBy=multi-user.target

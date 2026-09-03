@@ -101,3 +101,14 @@ closed to quarantine. A clean verdict removes only scanner-required policy;
 executable, content-mismatch, charset, embedded-message and other independent
 quarantine reasons remain authoritative. Events contain neither path nor body.
 ClamAV remains an externally supervised, replaceable process.
+
+### Deployment-supervisor boundary
+
+`deploy/systemd/` maps the four long-lived single-node processes onto separate
+least-privilege units. Systemd owns process restart and privileged port bind;
+Kujo Email remains authoritative for durable pause/resume/drain state, leases,
+queue recovery and readiness. `ExecStop` calls a bounded helper that applies a
+reason-coded drain and waits for the main process, avoiding an immediate signal
+that would bypass application leases. The secret-free deployment manifest is
+machine-readable. This preserves a later container/orchestrator adapter without
+changing service identifiers or control contracts.

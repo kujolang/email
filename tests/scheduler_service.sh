@@ -81,8 +81,10 @@ rg -q '"state": "PAUSED"' <<<"${pause_apply}"
 resume="$(${repo_dir}/bin/kujo-email server control resume --service-id scheduler:outbound --reason verified --apply)"
 rg -q '"state": "RUNNING"' <<<"${resume}"
 
-# A timed-out delivery child is contained by the supervisor. The durable execution
-# is later recovered to quarantine rather than being blindly retried.
+# A delivery child killed only after the fixture observes MAIL FROM is contained
+# by the supervisor. The durable execution is later recovered to quarantine
+# rather than being blindly retried. Synchronizing on the immutable-execution
+# boundary keeps this crash test independent of process startup speed.
 python3 "${repo_dir}/tests/smtp_fixture.py" \
   --port-file "${fixture_dir}/hang-port" --cert "${fixture_dir}/cert.pem" --key "${fixture_dir}/key.pem" \
   --transcript "${fixture_dir}/hang-transcript.json" --auth-username scheduler-user --auth-password scheduler-password \
@@ -94,12 +96,21 @@ hang_port="$(<"${fixture_dir}/hang-port")"
 "${repo_dir}/bin/kujo-email" relay add --name scheduler-hang --host 127.0.0.1 --port "${hang_port}" --server-name localhost --credential-file "${credential}" --apply >/dev/null
 crash_sent="$(${repo_dir}/bin/kujo-email send --from sender@example.com --to second@yahoo.com --kind transactional --subject Scheduler-Crash --text recovery --idempotency-key scheduler-2)"
 crash_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["message_id"])' <<<"${crash_sent}")"
-degraded="$(KUJO_EMAIL_ENABLE_SCHEDULER_SERVICE=1 KUJO_EMAIL_ALLOW_RELAY_DELIVERY_FIXTURE=1 "${repo_dir}/bin/kujo-email" server scheduler-service \
+degraded_path="${fixture_dir}/degraded.json"
+KUJO_EMAIL_ENABLE_SCHEDULER_SERVICE=1 KUJO_EMAIL_ALLOW_RELAY_DELIVERY_FIXTURE=1 "${repo_dir}/bin/kujo-email" server scheduler-service \
   --name crash --route-mode relay --relay scheduler-hang --max-messages 1 --max-concurrency 1 \
-  --max-restarts 0 --max-idle-polls 1 --poll-interval-ms 10 --lease-seconds 5 --child-timeout-ms 60000 \
-  --fixture-epoch 200 --ca-pem-path "${fixture_dir}/cert.pem")"
+  --max-restarts 0 --max-idle-polls 1 --poll-interval-ms 10 --lease-seconds 5 --child-timeout-ms 180000 \
+  --fixture-epoch 200 --ca-pem-path "${fixture_dir}/cert.pem" >"${degraded_path}" &
+scheduler_pid="$!"
+for _ in $(seq 1 1200); do [[ -s "${fixture_dir}/mail-started" ]] && break; sleep 0.05; done
+test -s "${fixture_dir}/mail-started"
+worker_pid="$(pgrep -P "${scheduler_pid}" | head -n 1 || true)"
+test -n "${worker_pid}"
+kill "${worker_pid}"
+wait "${scheduler_pid}"
+degraded="$(<"${degraded_path}")"
 rg -q 'EMAIL_SCHEDULER_WORKER_FAILED' <<<"${degraded}"
-rg -q 'EMAIL_SCHEDULER_CHILD_TIMED_OUT' <<<"${degraded}"
+rg -q 'EMAIL_SCHEDULER_CHILD_EXIT_FAILED' <<<"${degraded}"
 kill "${fixture_pid}" 2>/dev/null || true
 wait "${fixture_pid}" 2>/dev/null || true
 fixture_pid=""

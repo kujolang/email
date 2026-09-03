@@ -88,3 +88,16 @@ The SMTP transport has a separate relay-authentication entry point. It requires 
 Direct-MX and authenticated-relay execution share the durable queue contract behind explicit plan/apply and `KUJO_EMAIL_ENABLE_LIVE_DELIVERY=1`; separate loopback-only fixture gates cannot be combined with live mode. Both require a current lease, one active verified DKIM selector and an immutable `STARTED` execution before network I/O. Direct mode resolves and deterministically orders MX candidates, binds the verified pool address, requires verified STARTTLS and advances only on safe pre-DATA failures. An optional configured relay is attempted only after direct candidates are safely exhausted; permanent replies terminate and ambiguous DATA outcomes quarantine without fallback. Final execution outcome, all route observations, attempt, queue/message transition, trace event and hard-bounce suppression are persisted atomically. Interrupted `STARTED` executions are quarantined on lease recovery because remote acceptance may be unknowable. Independent direct and relay process-kill tests plus direct/fallback interoperability prove the conservative boundaries; live Internet evidence remains incomplete.
 
 SQLite/WAL is the single-node backend. The schema separates messages, queue state, delivery executions/attempts, events, suppressions, migrations and domains. One worker atomically claims a due message with a bounded lease; only its lease owner can start and persist delivery. An expired lease with no network execution returns to `DEFERRED`; an expired lease with a recorded `STARTED` execution moves to `QUARANTINED` to prevent unsafe duplicate delivery. Both paths emit immutable reason-coded evidence. Terminal outbound content crosses a separate retention boundary: active queue references are retained, while eligible private blob/MIME/wire files require a deterministic bounded plan and exact-hash apply. Content-free receipt state reconciles a crash after unlink but before metadata completion; hashes, events and trace facts survive deletion. This proves conservative single-node process-kill recovery, not exactly-once delivery or multi-node safety. PostgreSQL/object storage remain deferred behind the same conceptual storage boundary.
+
+### Malware-scanner boundary
+
+The older external-scanner wording is superseded by `src/malware.kujo`.
+Scanner-marked MIME is streamed as the complete private raw message to a
+loopback-only ClamAV `clamd` process using bounded `zINSTREAM` frames. Email
+validates the mode-0600 path, size, hash and symlink state before connecting,
+caps frames at 64 KiB and the reply at 4 KiB, normalizes only
+clean/detected/error outcomes, and fails every transport or protocol error
+closed to quarantine. A clean verdict removes only scanner-required policy;
+executable, content-mismatch, charset, embedded-message and other independent
+quarantine reasons remain authoritative. Events contain neither path nor body.
+ClamAV remains an externally supervised, replaceable process.

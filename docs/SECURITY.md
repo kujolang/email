@@ -84,6 +84,17 @@ Inbound DKIM runs only after the DATA spool is atomically published and bounded 
 
 ### Inbound DMARC boundary
 
-Inbound DMARC runs after bounded MIME header parsing and DKIM verification but before the final SMTP reply. It requires exactly one syntactically safe RFC5322.From domain, performs RFC 9989 policy discovery through at most eight DNS Tree Walk queries, distinguishes NXDOMAIN from NODATA for `np` versus `sp`, and caps the global cache, per-answer record count and trace facts. SPF alignment uses the authenticated RFC5321 identity; DKIM alignment considers each valid signature independently. `psd` and `t=y` semantics are explicit, obsolete `pct` is ignored, and malformed or temporary DNS policy states fail closed. Reject returns `550 5.7.1`; DNS temporary failure returns `451 4.7.1`; quarantine retains the private spool and emits `email.quarantined`. Reject/defer persist only body-free metadata/authentication evidence and remove the raw spool. Policy TXT values and key material never enter normal output. Live public interoperability and content scanning remain production blockers.
+Inbound DMARC runs after bounded MIME header parsing and DKIM verification but before the final SMTP reply. It requires exactly one syntactically safe RFC5322.From domain, performs RFC 9989 policy discovery through at most eight DNS Tree Walk queries, distinguishes NXDOMAIN from NODATA for `np` versus `sp`, and caps the global cache, per-answer record count and trace facts. SPF alignment uses the authenticated RFC5321 identity; DKIM alignment considers each valid signature independently. `psd` and `t=y` semantics are explicit, obsolete `pct` is ignored, and malformed or temporary DNS policy states fail closed. Reject returns `550 5.7.1`; DNS temporary failure returns `451 4.7.1`; quarantine retains the private spool and emits `email.quarantined`. Reject/defer persist only body-free metadata/authentication evidence and remove the raw spool. Policy TXT values and key material never enter normal output. Live public interoperability and real current-signature ClamAV deployment evidence remain production blockers.
 
 Authentication alone does not make an authorized sender safe. The design requires per-key/tenant/domain/destination quotas, new-credential ceilings, velocity anomaly checks, complaint/bounce-triggered throttling, From-domain enforcement, pool isolation and auditable revocation. Deterministic Guard transitions plus domain-hour rate, concurrency, warmup and quarantine enforcement are implemented in queue leasing; per-key/tenant/destination counters, production source-IP binding and operator workflow remain incomplete.
+
+### Malware-scanner trust boundary
+
+Scanner-required messages are sent only to a loopback ClamAV `clamd` socket
+after private-file mode, size, hash and symlink checks. Non-loopback
+destinations, invalid configuration, timeouts, truncated/oversized/malformed
+replies and daemon failure all retain the message in quarantine. A clean result
+cannot clear an independent MIME-policy reason. ClamAV TCP is unauthenticated,
+so the daemon must remain local and separately supervised. Signature freshness
+and daemon resource limits are explicit operational readiness checks rather
+than assumptions in the SMTP correctness path.

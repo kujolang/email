@@ -1,13 +1,14 @@
 # Context
 
-- objective: Implement and evidence bounded exact-hash retention for inbound SMTP and provider/report raw evidence while preserving normalized metadata and fresh observations.
-- git_head: 3ddbe99
+- objective: Implement and evidence a bounded fail-closed ClamAV malware-scanner adapter integrated into inbound SMTP/MIME policy.
+- git_head: b07ff1e
 - changed_files:
   - .loop-engineering/loop.yml
   - Makefile
   - README.md
   - docs/ARCHITECTURE.md
   - docs/DATA_MODEL.md
+  - docs/DEPENDENCIES_LICENSES.md
   - docs/IMPLEMENTATION_REPORT.md
   - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
@@ -16,7 +17,8 @@
   - docs/TRIPLE_WIN.md
   - eval.json
   - evidence/INDEX.md
-  - schemas/artifact-collection.schema.json
+  - schemas/event.schema.json
   - specs/email-v1.spec.json
-  - src/artifact_lifecycle.kujo
+  - src/main.kujo
+  - src/smtp_server.kujo
 - checklist_classification: checklist.tsv

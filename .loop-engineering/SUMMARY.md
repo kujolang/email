@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_check, outbound_artifact_regression, evidence_retention, schema_contracts, spec_validate, packwrite_validate, diff_check
+- passed: kujo_check, malware_scanner, inbound_mime_regression, schema_contracts, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence bounded exact-hash retention for inbound SMTP and provider/report raw evidence while preserving normalized metadata and fresh observations.
+- Loop engineering: Implement and evidence a bounded fail-closed ClamAV malware-scanner adapter integrated into inbound SMTP/MIME policy.
 
 ## Remaining
 

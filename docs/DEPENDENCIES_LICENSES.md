@@ -8,4 +8,20 @@ The reusable Kujo XML primitive uses `quick-xml` 0.42 under its MIT license. Ema
 
 PackWrite, Loop Engineering, Spec, Eval, Muzzle, RunLedger, Fence and Workcell are development/evidence tools and do not sit in mail delivery. Python 3's standard library supplies test-only SMTP and MIME interoperability oracles, and the OpenSSL CLI generates an ephemeral test certificate; neither is linked into or required by the Email runtime. The generated MCP contract targets the Kujo MCP ecosystem. Existing MTAs are not linked or embedded.
 
-The Google Postmaster Tools adapter uses Google's official HTTPS API as an optional external evidence source. It stores an operator-provided OAuth access token only through a mode-0600 credential reference, bounds requests/responses/pagination, and keeps the API outside core SMTP availability. It introduces service-terms and credential-management obligations but no linked source dependency. Future external adapters may include Cloudflare/Route53 DNS, Yahoo CFL, Microsoft SNDS/JMRP, object storage and an optional mature malware scanner. Each requires separate credentials, license/terms review, least-privilege isolation, failure policy and replacement path before inclusion.
+The Google Postmaster Tools adapter uses Google's official HTTPS API as an optional external evidence source. It stores an operator-provided OAuth access token only through a mode-0600 credential reference, bounds requests/responses/pagination, and keeps the API outside core SMTP availability. It introduces service-terms and credential-management obligations but no linked source dependency. Future external adapters may include Cloudflare/Route53 DNS, Yahoo CFL, Microsoft SNDS/JMRP and object storage. Each requires separate credentials, license/terms review, least-privilege isolation, failure policy and replacement path before inclusion.
+
+ClamAV `clamd` is an optional external malware engine under GPL-2.0. Kujo Email
+does not include, link, or copy ClamAV code; `src/malware.kujo` implements its
+documented socket protocol as a replaceable process adapter. Official ClamAV
+documentation states that `clamd` is a multithreaded scanner requiring a fresh
+signature database, that TCP traffic is unauthenticated and must not be exposed
+to the Internet, and that `INSTREAM` uses 4-byte network-order lengths plus a
+zero-length terminator. Email therefore permits loopback TCP only, streams the
+already-private raw spool instead of exposing a filesystem path, applies strict
+local size/time/reply ceilings and quarantines on every unavailable or invalid
+result. Operators remain responsible for installing, updating and supervising
+ClamAV and honoring its license. Replacement path: implement the same versioned
+malware result contract behind another bounded local adapter; SMTP, MIME and
+storage contracts do not depend on ClamAV-specific types. Sources reviewed
+2026-09-03: ClamAV `Scanning.md`, `ClamdProtocol.md`, and `COPYING.txt` in the
+official Cisco-Talos repositories.

@@ -57,13 +57,37 @@ file-range identity/Base64/quoted-printable decoding, caps encoded lines and
 decoded output, validates ASCII/UTF-8 text, and persists only hashes, classes,
 policy and reason codes. Malformed transfer data is rejected; executables,
 archives, opaque application content, embedded messages, unsupported charsets
-and attachments are quarantined until an external scanner clears them. The
+and attachments are quarantined until a configured scanner clears them. The
 inspection prefix and decoded body are never persisted. Certificate/key files
 are reloaded for every accepted connection; use
 atomic same-filesystem replacement and expect a fail-closed rejection during
 any transient mismatch. The service still has no live public-listener proof, so
 it must not
 be exposed as a production MTA.
+
+Run a locally supervised ClamAV daemon with current official signatures and
+explicit `StreamMaxLength`, `MaxScanSize`, `MaxFileSize`, archive-recursion,
+file-count, and scan-time ceilings that cover the 26,214,400-byte Email input
+limit without becoming unbounded. The TCP protocol has no authentication, so
+Kujo Email refuses every non-loopback scanner destination. Enable the adapter
+explicitly:
+
+```bash
+KUJO_EMAIL_ENABLE_SMTP_SERVICE=1 ./bin/kujo-email server smtp-inbound-service \
+  --host 0.0.0.0 --port 25 --smtp-host mail.example.com \
+  --certificate-path .email/tls/certificate.pem \
+  --private-key-path .email/tls/private-key.pem \
+  --malware-scanner clamd --clamd-host 127.0.0.1 --clamd-port 3310 \
+  --malware-timeout-ms 10000
+```
+
+The adapter streams the private raw message with ClamAV's `zINSTREAM` command
+in at most 64 KiB frames, caps replies at 4 KiB, accepts only exact `OK` or
+bounded `FOUND` results, and never returns a message body or local path.
+Unavailable, timed-out, oversized, or malformed scanner responses fail closed
+to quarantine. A clean result releases content only when the MIME policy has no
+independent quarantine reason. Keep `clamd` signature freshness, resource
+usage, and restart behavior under the external service supervisor.
 
 The native HTTPS API is also separately gated. It uses the same handlers as the
 loopback development server, but owns TLS termination and may bind a public

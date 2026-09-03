@@ -3093,7 +3093,8 @@ func cmd_server(db, argv) {
             "certificate_path":arg_value(argv,"--certificate-path",""),"private_key_path":arg_value(argv,"--private-key-path",""),
             "read_timeout_ms":parse_int(arg_value(argv,"--read-timeout-ms","30000")),"write_timeout_ms":parse_int(arg_value(argv,"--write-timeout-ms","30000")),
             "state_dir":state_dir,"database_path":state_dir + "/email.db","now":env_or("KUJO_EMAIL_NOW",now_default),"now_epoch":parse_int(arg_value(argv,"--now-epoch",to_string(to_int(now())))),
-            "spf_mode":spf_mode,"spf_fixture":spf_fixture,"dkim_mode":dkim_mode,"dkim_fixture":dkim_fixture,"dmarc_mode":dmarc_mode,"dmarc_fixture":dmarc_fixture
+            "spf_mode":spf_mode,"spf_fixture":spf_fixture,"dkim_mode":dkim_mode,"dkim_fixture":dkim_fixture,"dmarc_mode":dmarc_mode,"dmarc_fixture":dmarc_fixture,
+            "malware":{"mode":arg_value(argv,"--malware-scanner","disabled"),"host":arg_value(argv,"--clamd-host","127.0.0.1"),"port":parse_int(arg_value(argv,"--clamd-port","3310")),"timeout_ms":parse_int(arg_value(argv,"--malware-timeout-ms","10000"))}
         }
         mut result := {"ok":false,"code":"SMTP_SERVER_MODE_INVALID"}
         if service_mode { result = smtp_server_run_service(db,config) }

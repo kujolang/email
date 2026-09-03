@@ -1,23 +1,49 @@
 
 ## gate: kujo_check
-$ ../kujo/target/debug/kujo check src/artifact_lifecycle.kujo && ../kujo/target/debug/kujo check src/main.kujo
-Compiler optimization: 0 constants folded, 186 dead instructions removed, 0 peephole optimizations
-check passed: src/artifact_lifecycle.kujo
+$ ../kujo/target/debug/kujo check src/malware.kujo && ../kujo/target/debug/kujo check src/smtp_server.kujo && ../kujo/target/debug/kujo check src/main.kujo
+Compiler optimization: 0 constants folded, 63 dead instructions removed, 0 peephole optimizations
+check passed: src/malware.kujo
+Compiler optimization: 0 constants folded, 243 dead instructions removed, 0 peephole optimizations
+check passed: src/smtp_server.kujo
 check passed: src/main.kujo
 gate kujo_check: pass
 
-## gate: outbound_artifact_regression
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/artifact_lifecycle.sh
-artifact lifecycle checks: 52
-gate outbound_artifact_regression: pass
+## gate: malware_scanner
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/malware_scanner.sh
+Type checking warnings:
+  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
+  --> 0:0
+   = note: Function must be defined before it is called
 
-## gate: evidence_retention
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/evidence_retention.sh
-inbound and provider evidence retention tests: 31 passed
-gate evidence_retention: pass
+
+Type checking warnings:
+  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
+  --> 0:0
+   = note: Function must be defined before it is called
+
+
+Type checking warnings:
+  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
+  --> 0:0
+   = note: Function must be defined before it is called
+
+
+Type checking warnings:
+  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
+  --> 0:0
+   = note: Function must be defined before it is called
+
+
+malware scanner integration tests: 17 passed
+gate malware_scanner: pass
+
+## gate: inbound_mime_regression
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_mime_policy.sh
+inbound MIME policy tests: 17 passed
+gate inbound_mime_regression: pass
 
 ## gate: schema_contracts
-$ python3 -m json.tool schemas/artifact-collection.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null
+$ python3 -m json.tool schemas/malware-scan.schema.json >/dev/null && python3 -m json.tool schemas/event.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null
 gate schema_contracts: pass
 
 ## gate: spec_validate

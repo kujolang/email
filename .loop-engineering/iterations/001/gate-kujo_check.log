@@ -1,3 +1,5 @@
-Compiler optimization: 0 constants folded, 186 dead instructions removed, 0 peephole optimizations
-check passed: src/artifact_lifecycle.kujo
+Compiler optimization: 0 constants folded, 63 dead instructions removed, 0 peephole optimizations
+check passed: src/malware.kujo
+Compiler optimization: 0 constants folded, 243 dead instructions removed, 0 peephole optimizations
+check passed: src/smtp_server.kujo
 check passed: src/main.kujo

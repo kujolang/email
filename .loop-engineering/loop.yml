@@ -1,4 +1,4 @@
-objective: "Implement and evidence bounded exact-hash retention for inbound SMTP and provider/report raw evidence while preserving normalized metadata and fresh observations."
+objective: "Implement and evidence a bounded fail-closed ClamAV malware-scanner adapter integrated into inbound SMTP/MIME policy."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -18,19 +18,19 @@ blocked_actions:
 
 eval_gates:
   - id: kujo_check
-    command: "../kujo/target/debug/kujo check src/artifact_lifecycle.kujo && ../kujo/target/debug/kujo check src/main.kujo"
+    command: "../kujo/target/debug/kujo check src/malware.kujo && ../kujo/target/debug/kujo check src/smtp_server.kujo && ../kujo/target/debug/kujo check src/main.kujo"
     required: true
 
-  - id: outbound_artifact_regression
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/artifact_lifecycle.sh"
+  - id: malware_scanner
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/malware_scanner.sh"
     required: true
 
-  - id: evidence_retention
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/evidence_retention.sh"
+  - id: inbound_mime_regression
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_mime_policy.sh"
     required: true
 
   - id: schema_contracts
-    command: "python3 -m json.tool schemas/artifact-collection.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
+    command: "python3 -m json.tool schemas/malware-scan.schema.json >/dev/null && python3 -m json.tool schemas/event.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
     required: true
 
   - id: spec_validate

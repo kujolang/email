@@ -29,6 +29,7 @@ check:
 	$(KUJO) check src/message.kujo
 	$(KUJO) check src/mime_outbound.kujo
 	$(KUJO) check src/artifact_lifecycle.kujo
+	$(KUJO) check src/malware.kujo
 	$(KUJO) check src/https_service.kujo
 	$(KUJO) check src/scheduler.kujo
 	$(KUJO) check src/main.kujo
@@ -127,6 +128,7 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/mime_streaming_file.sh
 	KUJO_BIN=$(KUJO) bash tests/mime_transfer_decode.sh
 	KUJO_BIN=$(KUJO) bash tests/inbound_mime_policy.sh
+	KUJO_BIN=$(KUJO) bash tests/malware_scanner.sh
 	KUJO_BIN=$(KUJO) bash tests/smtp_spool_recovery.sh
 	KUJO_BIN=$(KUJO) bash tests/mime_outbound.sh
 	KUJO_BIN=$(KUJO) bash tests/artifact_lifecycle.sh

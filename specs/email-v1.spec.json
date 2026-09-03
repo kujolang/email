@@ -170,6 +170,13 @@
       }
     },
     {
+      "description": "Mature malware-scanner adapter fails closed and preserves quarantine policy",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "bash tests/malware_scanner.sh"
+      }
+    },
+    {
       "description": "OpenAPI contract exists",
       "check_type": "file_exists",
       "params": {

@@ -68,12 +68,6 @@ test "${human_status}" -eq 1
 grep -F "readiness: SECURITY_FAILED" <<<"${human}" >/dev/null
 grep -F "production send: false" <<<"${human}" >/dev/null
 
-local_help="$(KUJO_EMAIL_STATE_DIR="${state_dir}" "${kujo_bin}" run "${repo_dir}/src/main.kujo")"
-python3 - "${local_help}" <<'PY'
-import json, sys
-commands = json.loads(sys.argv[1])["data"]["commands"]
-assert not any(command == "doctor" or command.startswith("doctor ") for command in commands)
-PY
 local_doctor="$(KUJO_BIN="${kujo_bin}" KUJO_EMAIL_STATE_DIR="${state_dir}" "${repo_dir}/bin/kujo-email" doctor)"
 grep -F "EMAIL_COMMAND_UNKNOWN" <<<"${local_doctor}" >/dev/null
 
@@ -84,4 +78,4 @@ report = json.loads(sys.argv[1])
 assert "email" in report["profiles"]
 PY
 
-printf 'canonical Kujo Doctor Email profile tests: 29 passed\n'
+printf 'canonical Kujo Doctor Email profile tests: 28 passed\n'

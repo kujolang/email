@@ -9,7 +9,7 @@
     "schema": {"const": "dev.kujolang.email.provider-integration.v1"},
     "integration_id": {"type": "string", "pattern": "^em_provider_integration_[a-f0-9]{24}$"},
     "tenant_id": {"type": "string", "minLength": 1, "maxLength": 128},
-    "provider": {"const": "google-postmaster"},
+    "provider": {"enum": ["google-postmaster", "microsoft-snds"]},
     "domain": {"type": "string", "minLength": 1, "maxLength": 253},
     "credential_ref": {"type": "string", "pattern": "^provider:em_provider_integration_[a-f0-9]{24}$"},
     "credential_fingerprint": {"type": "string", "pattern": "^[a-f0-9]{64}$"},

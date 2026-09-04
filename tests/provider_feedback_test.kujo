@@ -1,4 +1,4 @@
-from src.provider_feedback import google_postmaster_normalize, google_postmaster_request, google_postmaster_guard
+from src.provider_feedback import google_postmaster_normalize, google_postmaster_request, google_postmaster_guard, microsoft_snds_normalize, microsoft_snds_request, microsoft_snds_guard, provider_reporter_policy, provider_report_origin_authenticate
 
 let payload := {"domainStats":[
     {"metric":"spam_rate","date":{"year":2026,"month":9,"day":1},"value":{"doubleValue":0.0004}},
@@ -44,4 +44,34 @@ assert(guard["reputation"]["limits"]["rate_per_hour"] == 0 && guard["reputation"
 let preserved := google_postmaster_guard({"state":"QUARANTINED","limits":{"rate_per_hour":0,"concurrency":0},"reason_codes":["LOCAL"]},first)
 assert(preserved["applied"] == false && preserved["reputation"]["state"] == "QUARANTINED","healthy external signal never overrides local quarantine")
 
-print("provider feedback tests: 16 passed")
+let yahoo_policy := provider_reporter_policy("yahoo-cfl","example.com","feedback@example.com","attacker@invalid.test","invalid.test","invalid.test")
+assert(yahoo_policy["ok"] && yahoo_policy["expected_envelope_sender"] == "feedback@arf.mail.yahoo.com" && yahoo_policy["expected_dkim_domain"] == "arf.mail.yahoo.com","Yahoo published origin is authoritative")
+assert(json_schema_validate(yahoo_policy,parse_json(read_file("schemas/provider-reporter.schema.json")))["valid"],"Yahoo reporter policy satisfies schema")
+let yahoo_auth := {"dkim_evaluated":true,"dkim":{"signatures":[{"result":"pass","domain":"arf.mail.yahoo.com"}]}}
+let yahoo_origin := provider_report_origin_authenticate(yahoo_policy,"feedback@arf.mail.yahoo.com","arf.mail.yahoo.com",["feedback@example.com"],yahoo_auth)
+assert(yahoo_origin["ok"] && yahoo_origin["methods"] == ["dkim"],"Yahoo exact reporter origin authenticated")
+assert(json_schema_validate(yahoo_origin,parse_json(read_file("schemas/provider-report-origin.schema.json")))["valid"],"provider origin satisfies schema")
+assert(provider_report_origin_authenticate(yahoo_policy,"feedback@evil.test","arf.mail.yahoo.com",["feedback@example.com"],yahoo_auth)["code"] == "PROVIDER_REPORT_ENVELOPE_SENDER_MISMATCH","Yahoo envelope spoof denied")
+assert(provider_report_origin_authenticate(yahoo_policy,"feedback@arf.mail.yahoo.com","arf.mail.yahoo.com",["other@example.com"],yahoo_auth)["code"] == "PROVIDER_REPORT_RECIPIENT_MISMATCH","misrouted report denied")
+assert(provider_report_origin_authenticate(yahoo_policy,"feedback@arf.mail.yahoo.com","arf.mail.yahoo.com",["feedback@example.com"],{"dkim_evaluated":true,"dkim":{"signatures":[{"result":"pass","domain":"evil.test"}]}})["code"] == "PROVIDER_REPORT_DKIM_REQUIRED","Yahoo DKIM spoof denied")
+
+assert(provider_reporter_policy("microsoft-jmrp","example.com","feedback@example.com","","","")["code"] == "MICROSOFT_JMRP_OPERATOR_PINS_REQUIRED","Microsoft unpublished origin cannot be guessed")
+let microsoft_policy := provider_reporter_policy("microsoft-jmrp","example.com","jmrp@example.com","reports@jmrp.enrolled.test","jmrp.enrolled.test","jmrp.enrolled.test")
+let microsoft_auth := {"dkim_evaluated":true,"dkim":{"signatures":[{"result":"pass","domain":"jmrp.enrolled.test"}]}}
+assert(provider_report_origin_authenticate(microsoft_policy,"reports@jmrp.enrolled.test","jmrp.enrolled.test",["jmrp@example.com"],microsoft_auth)["ok"],"operator-pinned Microsoft origin authenticated")
+
+let snds_payload := {"schema":"microsoft-snds-operator-export.v1","records":[
+    {"date":"2026-09-01","ip":"192.0.2.10","rcpt_commands":100,"data_commands":90,"message_recipients":100,"filtered_recipients":2,"complaints":0,"filter_result":"green","sample_helo":"mail.example.com","sample_mail_from":"bounce@example.com","comments":["normal"]},
+    {"date":"2026-09-02","ip":"192.0.2.10","rcpt_commands":100,"data_commands":90,"message_recipients":100,"filtered_recipients":25,"complaints":1,"filter_result":"red","sample_helo":"mail.example.com","sample_mail_from":"bounce@example.com","comments":["investigate"]}
+]}
+let snds := microsoft_snds_normalize(snds_payload,"example.com",1788307200)
+assert(snds["ok"] && snds["stat_count"] == 2 && snds["stats"][1]["domain_reputation"] == "BAD","Microsoft SNDS signals normalized and classified")
+assert(json_schema_validate(snds,parse_json(read_file("schemas/microsoft-snds.schema.json")))["valid"],"Microsoft SNDS output satisfies schema")
+let snds_guard := microsoft_snds_guard({"state":"HEALTHY","limits":{"rate_per_hour":1000,"concurrency":10},"reason_codes":["LOCAL"]},snds)
+assert(snds_guard["applied"] && snds_guard["reputation"]["state"] == "QUARANTINED","bad Microsoft signal quarantines Microsoft destination")
+assert(microsoft_snds_normalize({"schema":"microsoft-snds-operator-export.v1","records":[snds_payload["records"][0],snds_payload["records"][0]]},"example.com",1)["code"] == "MICROSOFT_SNDS_RECORD_DUPLICATE","duplicate SNDS identity denied")
+let snds_request := microsoft_snds_request("https://substrate.office.com/ip-domain-management-snds/SNDS/Auto?key=fixture-secret")
+assert(snds_request["ok"] && snds_request["options"]["pin_dns"] && snds_request["options"]["redirects"] == "none" && snds_request["options"]["destination_policy"] == "deny_private","Microsoft acquisition request bounded")
+assert(microsoft_snds_request("https://evil.test/ip-domain-management-snds/SNDS/Auto?key=x")["code"] == "MICROSOFT_SNDS_REQUEST_INVALID","Microsoft credential origin pinned")
+
+print("provider feedback tests: 31 passed")

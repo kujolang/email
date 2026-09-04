@@ -18,6 +18,15 @@ stores the exact signing-key ID used at acceptance, so queued serialization is
 recomputable after rotation. Legacy null key IDs are accepted only under the
 explicit offline fixture gate.
 
+`ProviderIntegration` stores the tenant/provider/domain association plus only
+an owner-only credential-file reference and fingerprint. `ProviderReporterPolicy`
+separately stores a tenant, provider, owned sending domain, exact inbound report
+recipient, expected SMTP envelope sender, From domain, DKIM domain, trust basis,
+dated primary-source reference and state. It contains no secret. Provider
+reputation observations retain a normalized body-free document, freshness and
+private raw-evidence reference; complaint rows identify the canonical provider
+but retain only the recipient hash.
+
 Inbound malware results are embedded as bounded body-free metadata in
 `InboundMessage.mime_json` under the versioned
 `dev.kujolang.email.malware-scan.v1` contract. The result contains only engine,

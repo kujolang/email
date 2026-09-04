@@ -1,4 +1,4 @@
-objective: "Implement and evidence a runnable least-privilege Kujo-native MCP server that delegates to canonical Email API contracts without exposing secrets or crossing tenant boundaries."
+objective: "Implement and evidence fail-closed Yahoo CFL and Microsoft JMRP reporter authentication plus bounded Microsoft SNDS reputation input without guessing undocumented provider contracts."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -17,12 +17,20 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: mcp_runtime
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/mcp_server_integration.sh"
+  - id: provider_feedback_runtime
+    command: "../kujo/target/debug/kujo run tests/provider_feedback_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/provider_feedback_test.kujo && KUJO_BIN=../kujo/target/debug/kujo bash tests/provider_feedback_integration.sh"
     required: true
 
-  - id: mcp_contracts
-    command: "../kujo/target/debug/kujo check mcp/server.kujo && python3 -m json.tool mcp/mcp.manifest.json >/dev/null && python3 -m json.tool schemas/mcp-tool-result.schema.json >/dev/null"
+  - id: provider_reporter_runtime
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/provider_reporter_integration.sh"
+    required: true
+
+  - id: provider_contracts
+    command: "../kujo/target/debug/kujo check src/provider_feedback.kujo && ../kujo/target/debug/kujo check src/scheduler.kujo && ../kujo/target/debug/kujo check src/main.kujo && python3 -m json.tool schemas/provider-integration.schema.json >/dev/null && python3 -m json.tool schemas/provider-reporter.schema.json >/dev/null && python3 -m json.tool schemas/provider-report-origin.schema.json >/dev/null && python3 -m json.tool schemas/microsoft-snds.schema.json >/dev/null"
+    required: true
+
+  - id: migration_contract
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/migrations.sh"
     required: true
 
   - id: spec_validate

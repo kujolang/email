@@ -74,7 +74,14 @@ performs a bounded official-API query, privately preserves the raw response and
 normalizes daily metrics into a versioned observation. The scheduler consults
 only fresh Google observations for Google destinations. External data can
 quarantine or lower a local ceiling but cannot override a stricter local state.
-Yahoo and Microsoft provider feedback adapters remain incomplete.
+Yahoo CFL now requires Yahoo's published exact envelope/DKIM identity plus the
+tenant report recipient and sending domain before canonical ARF ingestion.
+Microsoft JMRP uses the same path but requires operator-pinned enrolled
+identities because its public material does not publish stable reporter
+origins. Microsoft SNDS operator exports normalize into fresh Microsoft-only
+Guard input; the generated live access URL is mode-0600 and exact-origin
+restricted, and undocumented response formats fail closed. Live enrollment
+and interoperability evidence remain incomplete.
 
 `src/spf.kujo` is the bounded recursive SPF evaluator. It consumes the same
 canonical policy analyzer for syntax, then resolves live Kujo DNS or an explicit

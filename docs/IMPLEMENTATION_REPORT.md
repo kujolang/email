@@ -146,6 +146,32 @@ Threat/abuse models, relay-negative logic, fail-closed policy, hashed/tenant-bou
 - Workcell: no-network hostile SMTP/MIME run `wc-21f3915ee14545d28b06f94c5d57e127` passed 6 policy checks, 9 open-relay negatives and 19 MIME adversarial checks; its five-file manifest verified offline.
 - Loop Engineering: product gates passed, but the harness reached `blocked` after its generated evidence contained trailing whitespace and the diff gate failed three times; those evidence files were normalized afterward. The earlier recorded SSH blocker is resolved and the repository is pushed.
 
+## 2026-09-04 Yahoo and Microsoft provider feedback slice
+
+Yahoo CFL and Microsoft JMRP now use stored tenant/sending-domain reporter
+policies before canonical ARF processing. Yahoo requires its published exact
+`feedback@arf.mail.yahoo.com` envelope identity and passing
+`d=arf.mail.yahoo.com`; Microsoft requires explicit operator pins from the
+enrolled route because its public documentation does not publish stable report
+origins. Both bind the actual inbound SMTP recipient, From domain, passing DKIM,
+ARF Reported-Domain, original message and recipient before complaint,
+suppression or reputation mutation. Spoofed and cross-tenant fixtures fail
+closed.
+
+Microsoft SNDS operator-normalized per-IP observations are bounded, validated,
+privately retained and connected to Microsoft-only queue gating. BAD input
+quarantines Microsoft delivery and LOW input tightens it without relaxing local
+policy. The current portal-generated access URL is stored only in a mode-0600
+file and restricted to the exact HTTPS portal origin with DNS pinning, private
+destination denial, no redirects and a 2 MiB response cap. Microsoft's public
+portal does not expose the enrolled response schema, so unknown live formats
+return `MICROSOFT_SNDS_RESPONSE_FORMAT_UNSUPPORTED`. This is deliberate and
+means live enrollment/interoperability remains incomplete.
+
+Evidence: 31 provider unit/schema checks, 40 provider integration/Guard checks,
+29 reporter-origin/complaint/suppression checks, ordered migration 37, and
+`docs/PROVIDER_FEEDBACK_2026-09-04.md`.
+
 ## Known limitations and deferred items
 
 Hardened systemd units now supervise HTTPS, inbound SMTP, authenticated

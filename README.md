@@ -43,7 +43,7 @@ KUJO_EMAIL_ENABLE_LIVE_DELIVERY=1 ./bin/kujo-email queue deliver-relay --message
 
 CLI machine output uses `dev.kujolang.email.cli.v1`; HTTP responses use `dev.kujolang.email.api.v1`. Marketing and subscription mail require consent; Kujo Email automatically creates signed RFC 8058 one-click headers from a tenant-bound managed signing key. Secrets are generated into new mode-0600 files, referenced by fingerprint and never returned in JSON. Every accepted bulk recipient stores the exact key identifier so queued wire materialization remains stable across rotation; retirement is blocked while a live queue entry still references the grace key. Plaintext environment secrets are accepted only by the explicit offline fixture gate. Suppression is checked before queue insertion. Credentials are tenant-bound, bcrypt-hashed, scope-limited and written once to a mode-0600 file; secret values never appear in JSON. `server start` remains a loopback development surface. The separately gated `server https-service` profile provides native TLS and arbitrary binding for production deployment work, but still reports `production_ready: false` until the remaining release gates pass.
 
-SQLite startup validates an exact contiguous 36-version migration history. An
+SQLite startup validates an exact contiguous 37-version migration history. An
 upgrade takes a `BEGIN IMMEDIATE` lock, applies compatibility work and its
 version stamp atomically, and fails closed on gaps, renamed migrations or a
 newer schema. `migration status` emits the stable
@@ -92,10 +92,21 @@ dsn|arf|dmarc-failure`. The command requires exact RFC 3464/RFC 5965
 still match the inbound receipt, a null DSN return path, and aligned passing
 DMARC, DKIM or SPF from the persisted SMTP authentication observation. It then
 reuses the canonical idempotent feedback transaction; ordinary output contains
-only normalized facts and evidence references. Provider-specific public origin
-adapters remain incomplete.
+only normalized facts and evidence references. Provider-specific origin
+policies add exact Yahoo CFL and operator-pinned Microsoft JMRP identities
+before this transaction; live enrollment evidence remains incomplete.
 
-Google Postmaster Tools is an explicit Reputation Guard input. Configure its OAuth access token through an owner-only credential file, review the deterministic integration plan, and apply it before syncing. Live sync is separately gated; bounded fixture replay remains offline by default. Normalized observations are versioned and raw-free, raw provider responses are retained only as mode-0600 evidence, and BAD/LOW/MEDIUM domain reputation deterministically quarantines or constrains Google-bound delivery. Provider data never clears a stricter local quarantine. Yahoo and Microsoft feedback adapters remain incomplete.
+Google Postmaster Tools and Microsoft SNDS observations are explicit
+destination-scoped Reputation Guard inputs. Google uses its official v2 API;
+SNDS accepts a bounded operator-normalized export and isolates the enrolled
+portal access URL behind an exact-host mode-0600 boundary while refusing an
+undocumented live response format. Yahoo CFL requires Yahoo's published exact
+envelope sender and passing `arf.mail.yahoo.com` DKIM. Microsoft JMRP requires
+operator-pinned identities because Microsoft does not publish stable reporter
+origins. Both complaint adapters require the configured report recipient and
+sending domain before canonical suppression/reputation mutation. Provider data
+never clears a stricter local quarantine. Live enrollment evidence remains
+outstanding.
 
 Live DNS, TLS, bounded HTTP/compression handling, socket metadata/timeouts/source binding, strict base64-to-UTF-8 credential decoding and SSRF-safe callback delivery require Kujo core commits `5d9fdc2`, `32df023`, `7e3cd9d`, `bd1fdd0`, `d7c7db2`, `64b3342`, `768e09d`, `d8882b2`, `ea4f173` and `293c65f`, or a later release containing them. The last commit exposes bounded DNS negative-response identity so RFC 9989 can distinguish NXDOMAIN from NODATA without parsing prose. DKIM rotation creates a 2048-bit RSA key in a mode-0600 private file and returns only its public DNS plan/fingerprint; verification must pass before activation, prior active selectors enter a grace state, and retirement requires an audit reason. DNS verification is read-only. Host checking performs a verified implicit-TLS handshake and records only public negotiation metadata and certificate fingerprints.
 

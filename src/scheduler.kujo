@@ -1,6 +1,6 @@
 from src.core import stable_id, address_domain
 from src.reputation import delivery_guard
-from src.provider_feedback import google_postmaster_guard
+from src.provider_feedback import google_postmaster_guard, microsoft_snds_guard
 
 func scheduler_error(code) {
     return {"ok":false,"code":code,"schema":"dev.kujolang.email.scheduler-service.v1","production_ready":false}
@@ -78,12 +78,20 @@ export func scheduler_delivery_guard(db, message, now_epoch) {
     let snapshots := db_query(db,"SELECT state,limits_json,reason_codes_json,destination,message_kind FROM reputation_snapshots WHERE tenant_id=? AND domain=? AND (destination=? OR destination='all') AND (message_kind=? OR message_kind='all') ORDER BY (destination=?) DESC,(message_kind=?) DESC,rowid DESC LIMIT 1",[message["tenant_id"],domain,message["provider"],message["kind"],message["provider"],message["kind"]])
     mut reputation := {"state":"NEW","limits":{"rate_per_hour":10,"concurrency":1},"reason_codes":["REPUTATION_DEFAULT_NEW"],"destination":"all","message_kind":"all"}
     if len(snapshots) == 1 { reputation = {"state":snapshots[0]["state"],"limits":parse_json(snapshots[0]["limits_json"]),"reason_codes":parse_json(snapshots[0]["reason_codes_json"]),"destination":snapshots[0]["destination"],"message_kind":snapshots[0]["message_kind"]} }
-    let provider_observations := db_query(db,"SELECT normalized_json,observed_epoch,fresh_until_epoch,raw_evidence_ref FROM provider_reputation_observations WHERE tenant_id=? AND domain=? AND provider='google-postmaster' AND fresh_until_epoch>=? ORDER BY observed_epoch DESC,id DESC LIMIT 1",[message["tenant_id"],domain,now_epoch])
+    mut external_provider := "google-postmaster"
+    if message["provider"] == "microsoft" { external_provider = "microsoft-snds" }
+    let provider_observations := db_query(db,"SELECT normalized_json,observed_epoch,fresh_until_epoch,raw_evidence_ref FROM provider_reputation_observations WHERE tenant_id=? AND domain=? AND provider=? AND fresh_until_epoch>=? ORDER BY observed_epoch DESC,id DESC LIMIT 1",[message["tenant_id"],domain,external_provider,now_epoch])
     mut external_reputation := "UNAVAILABLE"
     mut external_evidence := ""
     if message["provider"] == "google" && len(provider_observations) == 1 {
         let normalized := parse_json(provider_observations[0]["normalized_json"])
         let provider_guard := google_postmaster_guard(reputation,normalized)
+        external_reputation = provider_guard["external_reputation"]
+        external_evidence = provider_observations[0]["raw_evidence_ref"]
+        reputation = provider_guard["reputation"]
+    } else if message["provider"] == "microsoft" && len(provider_observations) == 1 {
+        let normalized := parse_json(provider_observations[0]["normalized_json"])
+        let provider_guard := microsoft_snds_guard(reputation,normalized)
         external_reputation = provider_guard["external_reputation"]
         external_evidence = provider_observations[0]["raw_evidence_ref"]
         reputation = provider_guard["reputation"]

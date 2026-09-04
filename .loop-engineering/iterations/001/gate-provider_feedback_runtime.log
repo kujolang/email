@@ -1,0 +1,26 @@
+provider feedback tests: 31 passed
+Type checking warnings:
+  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
+  --> 0:0
+   = note: Function must be defined before it is called
+
+  [KUJORUN001] [runtime] Type Error: Comparison '==' between incompatible types: Bool and Int
+  --> 0:0
+   = help: Convert one value to match the type of the other
+   = note: Comparison operators require both operands to have compatible types
+
+  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
+  --> 0:0
+   = note: Function must be defined before it is called
+
+  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
+  --> 0:0
+   = note: Function must be defined before it is called
+
+  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
+  --> 0:0
+   = note: Function must be defined before it is called
+
+
+provider feedback tests: 31 passed
+provider feedback integration tests: 40 passed

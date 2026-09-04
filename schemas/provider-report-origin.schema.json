@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/provider-report-origin.schema.json",
+  "title": "Kujo Email authenticated provider complaint origin",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ok", "code", "schema", "provider", "policy_id", "sending_domain", "report_recipient", "from_domain", "dkim_domain", "methods", "trust_basis", "raw_authentication_included", "secret_material_included"],
+  "properties": {
+    "ok": {"const": true},
+    "code": {"const": "PROVIDER_REPORT_ORIGIN_AUTHENTICATED"},
+    "schema": {"const": "dev.kujolang.email.provider-report-origin.v1"},
+    "provider": {"enum": ["yahoo-cfl", "microsoft-jmrp"]},
+    "policy_id": {"type": "string", "pattern": "^em_provider_reporter_[a-f0-9]{24}$"},
+    "sending_domain": {"type": "string", "minLength": 1, "maxLength": 253},
+    "report_recipient": {"type": "string", "minLength": 3, "maxLength": 320},
+    "from_domain": {"type": "string", "minLength": 1, "maxLength": 253},
+    "dkim_domain": {"type": "string", "minLength": 1, "maxLength": 253},
+    "methods": {"const": ["dkim"]},
+    "trust_basis": {"enum": ["provider-published-exact-origin", "operator-pinned-enrolled-origin"]},
+    "raw_authentication_included": {"const": false},
+    "secret_material_included": {"const": false}
+  }
+}

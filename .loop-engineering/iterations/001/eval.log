@@ -1,13 +1,52 @@
 
-## gate: mcp_runtime
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/mcp_server_integration.sh
-mcp server integration tests: 34 passed
-gate mcp_runtime: pass
+## gate: provider_feedback_runtime
+$ ../kujo/target/debug/kujo run tests/provider_feedback_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/provider_feedback_test.kujo && KUJO_BIN=../kujo/target/debug/kujo bash tests/provider_feedback_integration.sh
+provider feedback tests: 31 passed
+Type checking warnings:
+  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
+  --> 0:0
+   = note: Function must be defined before it is called
 
-## gate: mcp_contracts
-$ ../kujo/target/debug/kujo check mcp/server.kujo && python3 -m json.tool mcp/mcp.manifest.json >/dev/null && python3 -m json.tool schemas/mcp-tool-result.schema.json >/dev/null
-check passed: mcp/server.kujo
-gate mcp_contracts: pass
+  [KUJORUN001] [runtime] Type Error: Comparison '==' between incompatible types: Bool and Int
+  --> 0:0
+   = help: Convert one value to match the type of the other
+   = note: Comparison operators require both operands to have compatible types
+
+  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
+  --> 0:0
+   = note: Function must be defined before it is called
+
+  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
+  --> 0:0
+   = note: Function must be defined before it is called
+
+  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
+  --> 0:0
+   = note: Function must be defined before it is called
+
+
+provider feedback tests: 31 passed
+provider feedback integration tests: 40 passed
+gate provider_feedback_runtime: pass
+
+## gate: provider_reporter_runtime
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/provider_reporter_integration.sh
+provider reporter integration tests: 29 passed
+gate provider_reporter_runtime: pass
+
+## gate: provider_contracts
+$ ../kujo/target/debug/kujo check src/provider_feedback.kujo && ../kujo/target/debug/kujo check src/scheduler.kujo && ../kujo/target/debug/kujo check src/main.kujo && python3 -m json.tool schemas/provider-integration.schema.json >/dev/null && python3 -m json.tool schemas/provider-reporter.schema.json >/dev/null && python3 -m json.tool schemas/provider-report-origin.schema.json >/dev/null && python3 -m json.tool schemas/microsoft-snds.schema.json >/dev/null
+Compiler optimization: 1 constants folded, 156 dead instructions removed, 0 peephole optimizations
+check passed: src/provider_feedback.kujo
+Compiler optimization: 6 constants folded, 444 dead instructions removed, 0 peephole optimizations
+check passed: src/scheduler.kujo
+check passed: src/main.kujo
+gate provider_contracts: pass
+
+## gate: migration_contract
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/migrations.sh
+ordered migration tests: 32 passed
+gate migration_contract: pass
 
 ## gate: spec_validate
 $ KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json

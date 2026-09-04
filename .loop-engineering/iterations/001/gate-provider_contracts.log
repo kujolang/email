@@ -1,0 +1,5 @@
+Compiler optimization: 1 constants folded, 156 dead instructions removed, 0 peephole optimizations
+check passed: src/provider_feedback.kujo
+Compiler optimization: 6 constants folded, 444 dead instructions removed, 0 peephole optimizations
+check passed: src/scheduler.kujo
+check passed: src/main.kujo

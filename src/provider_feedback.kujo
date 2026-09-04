@@ -1,4 +1,5 @@
-from src.core import canonical_domain, stable_id
+from src.core import canonical_domain, canonical_address, address_domain, stable_id
+from src.reputation import ip_address_valid
 
 const PROVIDER_MAX_STATS := 366
 const PROVIDER_MAX_DELIVERY_ERRORS := 64
@@ -6,6 +7,67 @@ const PROVIDER_MAX_SAMPLE_IPS := 100
 const PROVIDER_MAX_METRIC_VALUES := 2562
 
 func provider_error(code) { return {"ok":false,"code":code,"schema":"dev.kujolang.email.provider-feedback.v1"} }
+
+func provider_string_safe(value, maximum) {
+    if type(value) != "string" || value == "" || len(value) > maximum { return false }
+    return contains(value,"\r") == 0 && contains(value,"\n") == 0
+}
+
+func provider_mailbox(value) {
+    if provider_string_safe(value,320) == false { return "" }
+    let normalized := canonical_address(value)
+    if address_domain(normalized) == "" || normalized != value { return "" }
+    return normalized
+}
+
+export func provider_reporter_policy(provider, sending_domain_input, report_recipient_input, envelope_sender_input, from_domain_input, dkim_domain_input) {
+    let sending_domain := canonical_domain(sending_domain_input)
+    let report_recipient := provider_mailbox(report_recipient_input)
+    mut envelope_sender := provider_mailbox(envelope_sender_input)
+    mut from_domain := canonical_domain(from_domain_input)
+    mut dkim_domain := canonical_domain(dkim_domain_input)
+    if sending_domain == "" || report_recipient == "" { return provider_error("PROVIDER_REPORTER_POLICY_INVALID") }
+    mut trust_basis := ""
+    mut source_url := ""
+    if provider == "yahoo-cfl" {
+        envelope_sender = "feedback@arf.mail.yahoo.com"
+        from_domain = "arf.mail.yahoo.com"
+        dkim_domain = "arf.mail.yahoo.com"
+        trust_basis = "provider-published-exact-origin"
+        source_url = "https://senders.yahooinc.com/faqs/"
+    } else if provider == "microsoft-jmrp" {
+        if envelope_sender == "" || from_domain == "" || dkim_domain == "" || address_domain(envelope_sender) != from_domain {
+            return provider_error("MICROSOFT_JMRP_OPERATOR_PINS_REQUIRED")
+        }
+        trust_basis = "operator-pinned-enrolled-origin"
+        source_url = "https://substrate.office.com/ip-domain-management-snds/Postmaster/Services"
+    } else { return provider_error("PROVIDER_REPORTER_UNSUPPORTED") }
+    let policy_id := stable_id("provider_reporter",provider + ":" + sending_domain + ":" + report_recipient)
+    return {"ok":true,"code":"PROVIDER_REPORTER_POLICY_VALID","schema":"dev.kujolang.email.provider-reporter.v1","policy_id":policy_id,"provider":provider,"sending_domain":sending_domain,"report_recipient":report_recipient,"expected_envelope_sender":envelope_sender,"expected_from_domain":from_domain,"expected_dkim_domain":dkim_domain,"trust_basis":trust_basis,"source_url":source_url,"source_checked_at":"2026-09-04","state":"ACTIVE","secret_material_included":false}
+}
+
+export func provider_report_origin_authenticate(policy, envelope_sender_input, from_domain_input, recipients, authentication) {
+    if type(policy) != "dict" || get(policy,"ok",false) == false || get(policy,"schema","") != "dev.kujolang.email.provider-reporter.v1" || type(recipients) != "array" || type(authentication) != "dict" {
+        return provider_error("PROVIDER_REPORT_ORIGIN_INPUT_INVALID")
+    }
+    let envelope_sender := provider_mailbox(envelope_sender_input)
+    let from_domain := canonical_domain(from_domain_input)
+    if envelope_sender == "" || envelope_sender != policy["expected_envelope_sender"] { return provider_error("PROVIDER_REPORT_ENVELOPE_SENDER_MISMATCH") }
+    if from_domain == "" || from_domain != policy["expected_from_domain"] { return provider_error("PROVIDER_REPORT_FROM_DOMAIN_MISMATCH") }
+    mut recipient_matched := false
+    for recipient_input in recipients {
+        if type(recipient_input) == "string" && provider_mailbox(recipient_input) == policy["report_recipient"] { recipient_matched = true }
+    }
+    if recipient_matched == false { return provider_error("PROVIDER_REPORT_RECIPIENT_MISMATCH") }
+    mut verified_dkim := false
+    if get(authentication,"dkim_evaluated",false) && type(get(authentication,"dkim",null)) == "dict" {
+        for signature in get(authentication["dkim"],"signatures",[]) {
+            if type(signature) == "dict" && get(signature,"result","") == "pass" && canonical_domain(get(signature,"domain","")) == policy["expected_dkim_domain"] { verified_dkim = true }
+        }
+    }
+    if verified_dkim == false { return provider_error("PROVIDER_REPORT_DKIM_REQUIRED") }
+    return {"ok":true,"code":"PROVIDER_REPORT_ORIGIN_AUTHENTICATED","schema":"dev.kujolang.email.provider-report-origin.v1","provider":policy["provider"],"policy_id":policy["policy_id"],"sending_domain":policy["sending_domain"],"report_recipient":policy["report_recipient"],"from_domain":from_domain,"dkim_domain":policy["expected_dkim_domain"],"methods":["dkim"],"trust_basis":policy["trust_basis"],"raw_authentication_included":false,"secret_material_included":false}
+}
 
 func provider_ratio(value) {
     if type(value) != "int" && type(value) != "float" { return {"ok":false,"code":"PROVIDER_RATIO_INVALID"} }
@@ -207,5 +269,130 @@ export func google_postmaster_guard(local_reputation, normalized) {
     }
     mut code := "GOOGLE_POSTMASTER_GUARD_UNCHANGED"
     if applied { code = "GOOGLE_POSTMASTER_GUARD_APPLIED" }
+    return {"ok":true,"code":code,"reputation":result,"external_reputation":external,"latest_date":latest_date,"applied":applied}
+}
+
+func microsoft_snds_count(value) {
+    return type(value) == "int" && value >= 0 && value <= 1000000000
+}
+
+func microsoft_snds_classify(record) {
+    let recipients := record["message_recipients"]
+    mut complaint_rate := 0.0
+    mut filtered_rate := 0.0
+    if recipients > 0 {
+        complaint_rate = record["complaints"] / recipients
+        filtered_rate = record["filtered_recipients"] / recipients
+    }
+    let filter_result := to_lower(record["filter_result"])
+    if filter_result == "red" || complaint_rate >= 0.003 || filtered_rate >= 0.2 {
+        return {"reputation":"BAD","reason_codes":["MICROSOFT_SNDS_CRITICAL_THRESHOLD"],"complaint_rate":complaint_rate,"filtered_rate":filtered_rate}
+    }
+    if filter_result == "yellow" || complaint_rate >= 0.001 || filtered_rate >= 0.05 {
+        return {"reputation":"LOW","reason_codes":["MICROSOFT_SNDS_WATCH_THRESHOLD"],"complaint_rate":complaint_rate,"filtered_rate":filtered_rate}
+    }
+    if filter_result == "green" {
+        return {"reputation":"HIGH","reason_codes":["MICROSOFT_SNDS_HEALTHY_THRESHOLDS"],"complaint_rate":complaint_rate,"filtered_rate":filtered_rate}
+    }
+    return {"reputation":"UNKNOWN","reason_codes":["MICROSOFT_SNDS_SIGNAL_INCOMPLETE"],"complaint_rate":complaint_rate,"filtered_rate":filtered_rate}
+}
+
+export func microsoft_snds_normalize(payload, expected_domain, observed_epoch) {
+    let domain := canonical_domain(expected_domain)
+    if domain == "" || type(payload) != "dict" || type(observed_epoch) != "int" || observed_epoch < 0 || get(payload,"schema","") != "microsoft-snds-operator-export.v1" { return provider_error("MICROSOFT_SNDS_INPUT_INVALID") }
+    let records := get(payload,"records",null)
+    if type(records) != "array" || len(records) > PROVIDER_MAX_STATS { return provider_error("MICROSOFT_SNDS_RECORDS_INVALID") }
+    mut normalized := []
+    mut identities := []
+    for record in records {
+        if type(record) != "dict" || len(keys(record)) != 11 { return provider_error("MICROSOFT_SNDS_RECORD_INVALID") }
+        let date := get(record,"date","")
+        let ip := get(record,"ip","")
+        let counts := [get(record,"rcpt_commands",null),get(record,"data_commands",null),get(record,"message_recipients",null),get(record,"filtered_recipients",null),get(record,"complaints",null)]
+        for count in counts { if microsoft_snds_count(count) == false { return provider_error("MICROSOFT_SNDS_COUNT_INVALID") } }
+        if provider_date_valid(date) == false || ip_address_valid(ip) == false { return provider_error("MICROSOFT_SNDS_IDENTITY_INVALID") }
+        let identity := date + ":" + ip
+        if contains(identities,identity) { return provider_error("MICROSOFT_SNDS_RECORD_DUPLICATE") }
+        identities = push(identities,identity)
+        if record["data_commands"] > record["rcpt_commands"] || record["message_recipients"] < record["data_commands"] || record["filtered_recipients"] > record["message_recipients"] || record["complaints"] > record["message_recipients"] { return provider_error("MICROSOFT_SNDS_COUNT_INCONSISTENT") }
+        let filter_result := to_lower(get(record,"filter_result",""))
+        if filter_result != "green" && filter_result != "yellow" && filter_result != "red" && filter_result != "unknown" { return provider_error("MICROSOFT_SNDS_FILTER_RESULT_INVALID") }
+        let sample_helo := get(record,"sample_helo","")
+        let sample_mail_from := get(record,"sample_mail_from","")
+        let comments := get(record,"comments",null)
+        if type(sample_helo) != "string" || len(sample_helo) > 253 || type(sample_mail_from) != "string" || len(sample_mail_from) > 320 || type(comments) != "array" || len(comments) > 16 { return provider_error("MICROSOFT_SNDS_SAMPLE_INVALID") }
+        mut safe_comments := []
+        for comment in comments {
+            if provider_string_safe(comment,256) == false { return provider_error("MICROSOFT_SNDS_COMMENT_INVALID") }
+            safe_comments = push(safe_comments,comment)
+        }
+        let classification := microsoft_snds_classify(record)
+        normalized = push(normalized,{"date":date,"ip":ip,"domain_reputation":classification["reputation"],"classification_reason_codes":classification["reason_codes"],"complaint_rate":classification["complaint_rate"],"filtered_rate":classification["filtered_rate"],"rcpt_commands":record["rcpt_commands"],"data_commands":record["data_commands"],"message_recipients":record["message_recipients"],"filtered_recipients":record["filtered_recipients"],"complaints":record["complaints"],"filter_result":filter_result,"sample_helo":sample_helo,"sample_mail_from":sample_mail_from,"comments":safe_comments})
+    }
+    mut ordered := []
+    while len(normalized) > 0 {
+        mut selected := 0
+        mut index := 1
+        while index < len(normalized) {
+            let candidate_key := normalized[index]["date"] + ":" + normalized[index]["ip"]
+            let selected_key := normalized[selected]["date"] + ":" + normalized[selected]["ip"]
+            if candidate_key < selected_key { selected = index }
+            index += 1
+        }
+        ordered = push(ordered,normalized[selected])
+        mut remaining := []
+        index = 0
+        while index < len(normalized) {
+            if index != selected { remaining = push(remaining,normalized[index]) }
+            index += 1
+        }
+        normalized = remaining
+    }
+    normalized = ordered
+    return {"ok":true,"code":"MICROSOFT_SNDS_NORMALIZED","schema":"dev.kujolang.email.provider-feedback.v1","provider":"microsoft-snds","api_version":"operator-export-v1","domain":domain,"observed_epoch":observed_epoch,"fresh_until_epoch":observed_epoch + 86400,"stats":normalized,"stat_count":len(normalized),"next_page_token":"","raw_included":false,"normalization_id":stable_id("microsoft_snds",domain + ":operator-export-v1:" + to_string(observed_epoch) + ":" + to_json(normalized))}
+}
+
+export func microsoft_snds_credentials_load(path) {
+    if type(path) != "string" || path == "" || path_exists(path) == false || path_is_symlink(path) { return provider_error("MICROSOFT_SNDS_CREDENTIAL_FILE_UNSAFE") }
+    mut metadata := null
+    try { metadata = io_file_metadata(path) }
+    except error { return provider_error("MICROSOFT_SNDS_CREDENTIAL_FILE_UNSAFE") }
+    if type(metadata) != "dict" || metadata["is_file"] == false || metadata["size"] < 64 || metadata["size"] > 16384 || get(metadata,"mode",0) != 384 { return provider_error("MICROSOFT_SNDS_CREDENTIAL_FILE_UNSAFE") }
+    mut parsed := null
+    try { parsed = parse_json(read_file(path)) }
+    except error { return provider_error("MICROSOFT_SNDS_CREDENTIAL_FILE_INVALID") }
+    if type(parsed) != "dict" || len(keys(parsed)) != 1 || type(get(parsed,"access_url",null)) != "string" { return provider_error("MICROSOFT_SNDS_CREDENTIAL_FILE_INVALID") }
+    let access_url := parsed["access_url"]
+    let prefix := "https://substrate.office.com/ip-domain-management-snds/"
+    if starts_with(access_url,prefix) == false || len(access_url) > 8192 || contains(access_url,"#") || contains(access_url,"\r") || contains(access_url,"\n") { return provider_error("MICROSOFT_SNDS_ACCESS_URL_INVALID") }
+    return {"ok":true,"code":"MICROSOFT_SNDS_CREDENTIAL_READY","access_url":access_url,"fingerprint":sha256(access_url),"secret_material_included":true}
+}
+
+export func microsoft_snds_request(access_url) {
+    let prefix := "https://substrate.office.com/ip-domain-management-snds/"
+    if type(access_url) != "string" || starts_with(access_url,prefix) == false || len(access_url) > 8192 || contains(access_url,"#") || contains(access_url,"\r") || contains(access_url,"\n") { return provider_error("MICROSOFT_SNDS_REQUEST_INVALID") }
+    return {"ok":true,"code":"MICROSOFT_SNDS_REQUEST_READY","url":access_url,"options":{"method":"GET","timeout":30,"headers":{"Accept":"application/json","User-Agent":"Kujo-Email/1"},"pin_dns":true,"redirects":"none","max_response_bytes":2097152,"destination_policy":"deny_private"},"secret_material_included":true}
+}
+
+export func microsoft_snds_guard(local_reputation, normalized) {
+    if type(local_reputation) != "dict" || type(normalized) != "dict" || get(normalized,"ok",false) == false || get(normalized,"provider","") != "microsoft-snds" || type(get(normalized,"stats",null)) != "array" { return provider_error("MICROSOFT_SNDS_GUARD_INPUT_INVALID") }
+    mut latest_date := ""
+    mut external := "UNKNOWN"
+    for stat in normalized["stats"] {
+        if stat["date"] > latest_date { latest_date = stat["date"]; external = stat["domain_reputation"] }
+        else if stat["date"] == latest_date && stat["domain_reputation"] == "BAD" { external = "BAD" }
+        else if stat["date"] == latest_date && stat["domain_reputation"] == "LOW" && external != "BAD" { external = "LOW" }
+    }
+    mut result := local_reputation
+    mut applied := false
+    if external == "BAD" {
+        result = {"state":"QUARANTINED","limits":{"rate_per_hour":0,"concurrency":0},"reason_codes":["REPUTATION_MICROSOFT_SNDS_BAD"]}
+        applied = true
+    } else if external == "LOW" && local_reputation["state"] != "QUARANTINED" {
+        result = {"state":"DEGRADED","limits":{"rate_per_hour":min(get(local_reputation["limits"],"rate_per_hour",10),10),"concurrency":1},"reason_codes":["REPUTATION_MICROSOFT_SNDS_LOW"]}
+        applied = true
+    }
+    mut code := "MICROSOFT_SNDS_GUARD_UNCHANGED"
+    if applied { code = "MICROSOFT_SNDS_GUARD_APPLIED" }
     return {"ok":true,"code":code,"reputation":result,"external_reputation":external,"latest_date":latest_date,"applied":applied}
 }

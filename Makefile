@@ -131,6 +131,7 @@ test: unit
 	KUJO_BIN=$(KUJO) python3 tests/mime_interop.py
 	KUJO_BIN=$(KUJO) bash tests/reputation_observed_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/provider_feedback_integration.sh
+	KUJO_BIN=$(KUJO) bash tests/provider_reporter_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/spf_evaluation_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/tls_report_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/sdk_clients_test.sh

@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: mcp_runtime, mcp_contracts, spec_validate, packwrite_validate, diff_check
+- passed: provider_feedback_runtime, provider_reporter_runtime, provider_contracts, migration_contract, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence a runnable least-privilege Kujo-native MCP server that delegates to canonical Email API contracts without exposing secrets or crossing tenant boundaries.
+- Loop engineering: Implement and evidence fail-closed Yahoo CFL and Microsoft JMRP reporter authentication plus bounded Microsoft SNDS reputation input without guessing undocumented provider contracts.
 
 ## Remaining
 

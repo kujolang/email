@@ -19,10 +19,17 @@ credential-isolated Reputation Guard input. The adapter requests daily spam,
 SPF, DKIM, DMARC, inbound-TLS, reject and temporary-failure rates and applies a
 versioned Kujo classification; v2 does not expose the former v1 domain/IP
 reputation categories. The adapter records source freshness, preserves raw
-evidence privately, and cannot relax local policy. Yahoo Complaint Feedback
-Loop and Microsoft
-SNDS/JMRP still require operator enrollment and provider-origin ingestion
-adapters; they remain explicitly incomplete and are not inferred from scraped
-dashboards.
+evidence privately, and cannot relax local policy. Yahoo CFL and Microsoft
+JMRP now feed the canonical ARF complaint, suppression, and Reputation Guard
+path through explicit reporter policies. Yahoo uses its published exact
+envelope sender and DKIM domain. Microsoft does not publish a stable reporter
+identity in the cited public material, so JMRP requires operator-pinned
+enrolled envelope, From, DKIM, recipient, and sending-domain identities.
+Microsoft SNDS operator-normalized observations are bounded and can tighten
+Microsoft-scoped scheduling. Its generated automated-access URL is isolated in
+an owner-only file and restricted to the current exact portal origin; unknown
+live formats fail closed rather than being guessed. These are fixture-proven
+local contracts, not live enrollment evidence. See
+`docs/PROVIDER_FEEDBACK_2026-09-04.md`.
 
 Primary API sources: https://developers.google.com/workspace/gmail/postmaster/reference/rest/v2/domains.domainStats/query and https://developers.google.com/workspace/gmail/postmaster/guides/migration-v2 (observed 2026-09-02).

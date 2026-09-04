@@ -33,8 +33,10 @@
     "Post-receive MIME leaf content is decoded with fixed memory and explicit line/output bounds, body-free hashes and charset facts; malformed content is rejected and scanner-dependent content is quarantined before final SMTP acceptance",
     "Inbound SMTP advertises 8BITMIME only with bounded identity transfer processing and rejects binary CTE without BINARYMIME/CHUNKING",
     "SMTPUTF8 is explicitly unsupported: it is never advertised, internationalized reverse and forward paths receive RFC 6531 X.6.7 failures, and submission plus outbound serialization rejects internationalized envelope addresses before persistence or delivery",
-    "Google Postmaster Tools v2 observations are bounded, privately evidenced, deterministically normalized and may tighten but never relax local Reputation Guard policy",
-    "SQLite schema history is contiguous and name-bound through migration 35; upgrades run under an exclusive transaction, roll back interruption without losing queue, suppression or reputation state, serialize concurrent migrators, import legacy webhook keys exactly once and expose deterministic machine-readable status",
+        "Google Postmaster Tools v2 observations are bounded, privately evidenced, deterministically normalized and may tighten but never relax local Reputation Guard policy",
+        "Microsoft SNDS operator-normalized exports are bounded, privately evidenced and deterministically normalized; enrolled automated-access URLs use an exact-host owner-only credential boundary and fail closed on undocumented response formats; accepted observations may tighten but never relax Microsoft-scoped Reputation Guard policy",
+        "Yahoo CFL reports require the provider-published exact envelope sender and passing arf.mail.yahoo.com DKIM; Microsoft JMRP reports require operator-pinned enrolled envelope, From and passing DKIM identities; both require the configured report recipient and owned sending domain before complaint suppression or reputation mutation",
+        "SQLite schema history is contiguous and name-bound through migration 37; upgrades run under an exclusive transaction, roll back interruption without losing queue, suppression or reputation state, serialize concurrent migrators, import legacy webhook keys exactly once and expose deterministic machine-readable status",
     "Webhook and unsubscribe signing keys are tenant-bound owner-only files with secret-free plan/apply output, validated fingerprints, one active key, bounded grace overlap and audited retirement; webhooks dual-sign during grace and every unsubscribe link retains its exact signing key across rotation",
     "SPF evaluation uses live or deterministic fixture DNS with recursive include/redirect, A/AAAA/MX/exists/PTR, IPv4/IPv6 CIDR, complete RFC 7208 macro transforms, forward-confirmed p, bounded publisher explanations, ten DNS-term, two-void, recursion, fanout and trace bounds",
     "Inbound SMTP evaluates SPF at MAIL FROM against the socket-derived peer IP, uses HELO for a null reverse path, rejects fail/permerror, defers temperror, and persists a bounded observation before DATA",
@@ -150,13 +152,20 @@
         "command": "kujo run tests/scheduler_test.kujo && bash tests/scheduler_destination.sh && bash tests/scheduler_service.sh"
       }
     },
-    {
-      "description": "Google Postmaster Tools v2 normalization and integration contracts pass",
-      "check_type": "command_succeeds",
-      "params": {
-        "command": "kujo run tests/provider_feedback_test.kujo && bash tests/provider_feedback_integration.sh"
-      }
-    },
+        {
+            "description": "Google Postmaster Tools v2 and Microsoft SNDS normalization, acquisition-boundary and Reputation Guard integration contracts pass",
+            "check_type": "command_succeeds",
+            "params": {
+                "command": "kujo run tests/provider_feedback_test.kujo && bash tests/provider_feedback_integration.sh"
+            }
+        },
+        {
+            "description": "Yahoo CFL and Microsoft JMRP exact authenticated reporter-origin contracts feed canonical complaint suppression and reputation signals",
+            "check_type": "command_succeeds",
+            "params": {
+                "command": "bash tests/provider_reporter_integration.sh"
+            }
+        },
     {
       "description": "Recursive live-capable SPF evaluation contract passes",
       "check_type": "command_succeeds",

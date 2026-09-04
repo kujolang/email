@@ -116,3 +116,9 @@ SDKs use the same exact case-preserving contract. The ordered runner installs
 its busy handler before database pragmas and uses a bounded 60-second window so
 two real processes can serialize a compatibility migration before rechecking
 the exact history.
+
+Migration 37, `provider-feedback-origin-policies`, adds tenant/domain-scoped
+Yahoo CFL and Microsoft JMRP reporter policies. Policies contain exact public
+or operator-pinned envelope, From, DKIM and recipient identities and no secret
+material. The table and version stamp share the locked migration transaction,
+so interruption cannot expose an unstamped trust policy.

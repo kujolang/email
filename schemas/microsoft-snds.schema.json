@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/microsoft-snds.schema.json",
+  "title": "Kujo Email normalized Microsoft SNDS observation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ok", "code", "schema", "provider", "api_version", "domain", "observed_epoch", "fresh_until_epoch", "stats", "stat_count", "next_page_token", "raw_included", "normalization_id"],
+  "properties": {
+    "ok": {"const": true},
+    "code": {"const": "MICROSOFT_SNDS_NORMALIZED"},
+    "schema": {"const": "dev.kujolang.email.provider-feedback.v1"},
+    "provider": {"const": "microsoft-snds"},
+    "api_version": {"const": "operator-export-v1"},
+    "domain": {"type": "string", "minLength": 1, "maxLength": 253},
+    "observed_epoch": {"type": "integer", "minimum": 0},
+    "fresh_until_epoch": {"type": "integer", "minimum": 0},
+    "stats": {
+      "type": "array",
+      "maxItems": 366,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["date", "ip", "domain_reputation", "classification_reason_codes", "complaint_rate", "filtered_rate", "rcpt_commands", "data_commands", "message_recipients", "filtered_recipients", "complaints", "filter_result", "sample_helo", "sample_mail_from", "comments"],
+        "properties": {
+          "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+          "ip": {"type": "string", "minLength": 2, "maxLength": 45},
+          "domain_reputation": {"enum": ["HIGH", "LOW", "BAD", "UNKNOWN"]},
+          "classification_reason_codes": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"enum": ["MICROSOFT_SNDS_CRITICAL_THRESHOLD", "MICROSOFT_SNDS_WATCH_THRESHOLD", "MICROSOFT_SNDS_HEALTHY_THRESHOLDS", "MICROSOFT_SNDS_SIGNAL_INCOMPLETE"]}},
+          "complaint_rate": {"type": "number", "minimum": 0, "maximum": 1},
+          "filtered_rate": {"type": "number", "minimum": 0, "maximum": 1},
+          "rcpt_commands": {"type": "integer", "minimum": 0},
+          "data_commands": {"type": "integer", "minimum": 0},
+          "message_recipients": {"type": "integer", "minimum": 0},
+          "filtered_recipients": {"type": "integer", "minimum": 0},
+          "complaints": {"type": "integer", "minimum": 0},
+          "filter_result": {"enum": ["green", "yellow", "red", "unknown"]},
+          "sample_helo": {"type": "string", "maxLength": 253},
+          "sample_mail_from": {"type": "string", "maxLength": 320},
+          "comments": {"type": "array", "maxItems": 16, "items": {"type": "string", "minLength": 1, "maxLength": 256}}
+        }
+      }
+    },
+    "stat_count": {"type": "integer", "minimum": 0, "maximum": 366},
+    "next_page_token": {"const": ""},
+    "raw_included": {"const": false},
+    "normalization_id": {"type": "string", "pattern": "^em_microsoft_snds_[a-f0-9]{24}$"}
+  }
+}

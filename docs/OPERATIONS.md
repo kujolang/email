@@ -456,6 +456,58 @@ SMTP processing and cannot relax a stricter local Reputation Guard decision.
 Fixture sync requires the explicit `KUJO_EMAIL_ALLOW_PROVIDER_FIXTURE=1` test
 gate and must never be enabled in production.
 
+Configure provider complaint origins through deterministic plan/apply. Yahoo's
+security identities are fixed from its published Sender Hub contract:
+
+```bash
+./bin/kujo-email provider reporter-add --provider yahoo-cfl \
+  --domain example.com --report-recipient yahoo-feedback@example.com
+./bin/kujo-email provider reporter-add --provider yahoo-cfl \
+  --domain example.com --report-recipient yahoo-feedback@example.com --apply
+./bin/kujo-email feedback ingest-inbound em_inbound_... --type arf \
+  --provider yahoo-cfl --domain example.com
+```
+
+Microsoft's public JMRP material does not publish stable reporter origins. Pin
+the exact identities observed through the enrolled route; do not copy these
+placeholder values:
+
+```bash
+./bin/kujo-email provider reporter-add --provider microsoft-jmrp \
+  --domain example.com --report-recipient microsoft-feedback@example.com \
+  --envelope-sender reports@enrolled-origin.example \
+  --from-domain enrolled-origin.example \
+  --dkim-domain enrolled-origin.example
+```
+
+The apply form adds `--apply`. Ingestion additionally requires the stored raw
+message to match its private hash/size receipt, the configured SMTP recipient,
+the exact envelope and From identities, passing DKIM from the pinned domain,
+an owned `Reported-Domain`, and the canonical message/recipient binding.
+
+Microsoft SNDS uses a mode-0600 JSON credential containing only an
+`access_url` generated in the current enrolled portal. The URL is a secret and
+must not be passed as a CLI argument. The public portal does not publish its
+current response schema, so v1 accepts the documented internal
+`microsoft-snds-operator-export.v1` JSON boundary for offline normalization and
+fails closed on unknown live formats:
+
+```bash
+./bin/kujo-email provider add --provider microsoft-snds \
+  --domain example.com --credential-path .email/microsoft-snds.json
+./bin/kujo-email provider add --provider microsoft-snds \
+  --domain example.com --credential-path .email/microsoft-snds.json --apply
+KUJO_EMAIL_ALLOW_PROVIDER_FIXTURE=1 ./bin/kujo-email provider sync \
+  --provider microsoft-snds --domain example.com \
+  --source fixtures/microsoft-snds.json --observed-epoch 1788307200
+```
+
+Fresh BAD Microsoft observations quarantine only Microsoft-bound delivery;
+LOW observations constrain it. Stale/unavailable SNDS data never stops core
+SMTP and no provider observation can relax a stricter local decision. The
+dated source and trust analysis is in
+`docs/PROVIDER_FEEDBACK_2026-09-04.md`.
+
 The v1 classification thresholds are deterministic and intentionally stricter
 than a minimum acceptance posture. BAD means spam at or above 0.3%, DMARC below
 80%, or permanent rejects at or above 20%. LOW means spam at or above 0.1%, any

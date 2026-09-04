@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/provider-reporter.schema.json",
+  "title": "Kujo Email provider complaint reporter policy",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ok", "code", "schema", "policy_id", "provider", "sending_domain", "report_recipient", "expected_envelope_sender", "expected_from_domain", "expected_dkim_domain", "trust_basis", "source_url", "source_checked_at", "state", "secret_material_included"],
+  "properties": {
+    "ok": {"const": true},
+    "code": {"const": "PROVIDER_REPORTER_POLICY_VALID"},
+    "schema": {"const": "dev.kujolang.email.provider-reporter.v1"},
+    "policy_id": {"type": "string", "pattern": "^em_provider_reporter_[a-f0-9]{24}$"},
+    "provider": {"enum": ["yahoo-cfl", "microsoft-jmrp"]},
+    "sending_domain": {"type": "string", "minLength": 1, "maxLength": 253},
+    "report_recipient": {"type": "string", "minLength": 3, "maxLength": 320},
+    "expected_envelope_sender": {"type": "string", "minLength": 3, "maxLength": 320},
+    "expected_from_domain": {"type": "string", "minLength": 1, "maxLength": 253},
+    "expected_dkim_domain": {"type": "string", "minLength": 1, "maxLength": 253},
+    "trust_basis": {"enum": ["provider-published-exact-origin", "operator-pinned-enrolled-origin"]},
+    "source_url": {"type": "string", "format": "uri", "pattern": "^https://"},
+    "source_checked_at": {"const": "2026-09-04"},
+    "state": {"const": "ACTIVE"},
+    "secret_material_included": {"const": false}
+  }
+}

@@ -1,21 +1,30 @@
 # Context
 
-- objective: Implement and evidence a runnable least-privilege Kujo-native MCP server that delegates to canonical Email API contracts without exposing secrets or crossing tenant boundaries.
-- git_head: e5f76e4
+- objective: Implement and evidence fail-closed Yahoo CFL and Microsoft JMRP reporter authentication plus bounded Microsoft SNDS reputation input without guessing undocumented provider contracts.
+- git_head: 3eb1e95
 - changed_files:
-  - .gitignore
-  - .loop-engineering/iterations/001/context.md
-  - .loop-engineering/iterations/001/diff.patch
-  - .loop-engineering/iterations/001/eval.log
-  - .loop-engineering/iterations/001/gate-spec_validate.log
   - .loop-engineering/loop.yml
   - Makefile
   - README.md
   - docs/AGENT_CONTRACTS.md
+  - docs/ARCHITECTURE.md
+  - docs/DATA_MODEL.md
+  - docs/DEPENDENCIES_LICENSES.md
   - docs/IMPLEMENTATION_REPORT.md
+  - docs/MIGRATIONS.md
+  - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
+  - docs/PROVIDER_REQUIREMENTS_2026-08-31.md
+  - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - eval.json
-  - mcp/mcp.manifest.json
+  - schemas/migration-status.schema.json
+  - schemas/provider-integration.schema.json
   - specs/email-v1.spec.json
+  - src/main.kujo
+  - src/provider_feedback.kujo
+  - src/scheduler.kujo
+  - tests/migrations.sh
+  - tests/provider_feedback_integration.sh
+  - tests/provider_feedback_test.kujo
 - checklist_classification: checklist.tsv

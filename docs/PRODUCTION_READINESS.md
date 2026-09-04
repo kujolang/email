@@ -125,3 +125,10 @@ mandated SMTP, MIME, header/address, DKIM canonicalization, DSN, ARF, DMARC and
 TLS-RPT parser classes twice in both runtimes, with 2,050 assertions and the
 same content-bound digest per runtime. Native binary-input coverage-guided fuzz
 soak, sustained load and live infrastructure evidence remain incomplete.
+
+The older generic cross-tenant campaign blocker is also superseded for the
+canonical HTTP API. Two independently authenticated tenants are fixture-proven
+not to enumerate or reuse one another's domains, health, traces, queue counts,
+events, reputation, DNS plans, Doctor state, suppressions, sender identities or
+uploaded blobs. Sustained multi-tenant load and multi-node isolation remain
+incomplete.

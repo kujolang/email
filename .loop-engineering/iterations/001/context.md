@@ -1,7 +1,7 @@
 # Context
 
-- objective: Implement and evidence a deterministic cross-runtime generated fuzz campaign for every mandated Kujo Email protocol parser class, with bounded results and reproducible corpus evidence.
-- git_head: f87362c
+- objective: Implement and evidence a complete bounded cross-tenant API authorization campaign covering reads, mutation boundaries, sender identities and uploaded blobs without existence disclosure.
+- git_head: 3ab2145
 - changed_files:
   - .loop-engineering/loop.yml
   - Makefile

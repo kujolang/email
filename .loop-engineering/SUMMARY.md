@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: protocol_fuzz_vm, protocol_fuzz_interpreter, protocol_fuzz_eval, spec_validate, packwrite_validate, diff_check
+- passed: tenant_isolation_runtime, tenant_isolation_eval, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence a deterministic cross-runtime generated fuzz campaign for every mandated Kujo Email protocol parser class, with bounded results and reproducible corpus evidence.
+- Loop engineering: Implement and evidence a complete bounded cross-tenant API authorization campaign covering reads, mutation boundaries, sender identities and uploaded blobs without existence disclosure.
 
 ## Remaining
 

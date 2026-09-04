@@ -1,4 +1,4 @@
-objective: "Implement and evidence a deterministic cross-runtime generated fuzz campaign for every mandated Kujo Email protocol parser class, with bounded results and reproducible corpus evidence."
+objective: "Implement and evidence a complete bounded cross-tenant API authorization campaign covering reads, mutation boundaries, sender identities and uploaded blobs without existence disclosure."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -17,16 +17,12 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: protocol_fuzz_vm
-    command: "../kujo/target/debug/kujo run tests/protocol_fuzz_test.kujo"
+  - id: tenant_isolation_runtime
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/tenant_isolation_integration.sh"
     required: true
 
-  - id: protocol_fuzz_interpreter
-    command: "../kujo/target/debug/kujo run --interpreter tests/protocol_fuzz_test.kujo"
-    required: true
-
-  - id: protocol_fuzz_eval
-    command: "KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run ../eval/main.kujo -- run eval.json --filter 'protocol fuzz campaign' --output-dir eval_results/protocol-fuzz --summary-only"
+  - id: tenant_isolation_eval
+    command: "KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run ../eval/main.kujo -- run eval.json --filter 'Cross-tenant API authorization campaign' --output-dir eval_results/tenant-isolation --summary-only"
     required: true
 
   - id: spec_validate

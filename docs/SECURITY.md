@@ -147,3 +147,12 @@ network access. It repeats the corpus in-process, bounds serialized MIME output,
 and emits a content-bound digest that must match in the VM and interpreter.
 This closes the deterministic Kujo-level campaign; native binary-input fuzzing
 and sustained coverage-guided soak remain release work.
+
+### Tenant isolation campaign
+
+`tests/tenant_isolation_integration.sh` provisions two unrelated credentials
+and proves non-disclosure across every canonical read-only API, trace, queue,
+events, suppression, sender authorization and uploaded-blob reuse. Cross-tenant
+lookups return the same unknown-resource codes as absence, and ordinary outputs
+and logs contain no fixture bodies. This closes the bounded API authorization
+campaign; multi-node and sustained-load isolation remain release work.

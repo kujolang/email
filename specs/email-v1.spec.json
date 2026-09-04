@@ -31,6 +31,7 @@
     "Python and TypeScript SDK release packages are zero-runtime-dependency, version-aligned, byte-reproducible under a fixed source epoch, independently installable, declaration-complete and accompanied by a schema-valid content-free digest receipt",
     "The MCP adapter exposes tenant-bound domain list and health, reputation, queue status, immutable event pagination, deterministic DNS planning and a read-only Doctor projection through independent least-privilege scopes while excluding privileged mutations",
     "A deterministic generated corpus exercises SMTP commands and replies, MIME, headers, addresses, DKIM canonicalization, DSN, ARF, DMARC aggregate, DMARC failure and TLS-RPT parsers in both Kujo runtimes with identical evidence digests and bounded results",
+    "Two independent tenant credentials cannot enumerate or read each other's domains, health, messages, queues, events, reputation, DNS plans, Doctor state, suppressions or uploaded blobs, and cannot submit with the other tenant's sender identity",
     "The outbound scheduler runs bounded Kujo worker processes, leases and delivers multiple messages per worker, applies provider/message-kind scoped Reputation Guard limits, records durable health and restart evidence, supports pause/resume/drain, and quarantines interrupted delivery executions rather than blindly retrying",
     "Post-receive MIME leaf content is decoded with fixed memory and explicit line/output bounds, body-free hashes and charset facts; malformed content is rejected and scanner-dependent content is quarantined before final SMTP acceptance",
     "Inbound SMTP advertises 8BITMIME only with bounded identity transfer processing and rejects binary CTE without BINARYMIME/CHUNKING",
@@ -173,6 +174,13 @@
       "check_type": "command_succeeds",
       "params": {
         "command": "kujo run tests/protocol_fuzz_test.kujo && kujo run --interpreter tests/protocol_fuzz_test.kujo"
+      }
+    },
+    {
+      "description": "Cross-tenant API reads, mutations, sender identity and blob reuse fail closed without existence disclosure",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "bash tests/tenant_isolation_integration.sh"
       }
     },
     {

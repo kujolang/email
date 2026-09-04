@@ -1,0 +1,49 @@
+from src.dns_provider import dns_desired_records, dns_current_normalize, dns_plan_build, cloudflare_change_request
+
+let desired_result := dns_desired_records("Example.COM","k1","Mail.Example.com","PUBLICKEY","192.0.2.10","")
+assert(desired_result["ok"],"desired state valid")
+assert(desired_result["records"][0]["purpose"] == "mail-host-ipv4","stable desired ordering")
+assert(desired_result["records"][0]["proxied"] == false,"mail host is never proxied")
+assert(desired_result["records"][3]["content"] == "v=DKIM1; k=rsa; p=PUBLICKEY","real DKIM key planned")
+assert(desired_result["records"][7]["desired_action"] == "manual","PTR is separately manual")
+
+let current := [
+    {"id":"txt-unrelated","type":"TXT","name":"example.com","content":"google-site-verification=fixture","ttl":3600},
+    {"id":"a1","type":"A","name":"mail.example.com","content":"192.0.2.10","ttl":3600,"proxied":false,"comment":"managed-by=kujo-email"},
+    {"id":"mx1","type":"MX","name":"example.com","content":"mail.example.com","priority":10,"ttl":3600,"comment":"managed-by=kujo-email"},
+    {"id":"spf1","type":"TXT","name":"example.com","content":"v=spf1 mx -all","ttl":3600,"comment":"managed-by=kujo-email"}
+]
+let normalized_a := dns_current_normalize(current)
+let normalized_b := dns_current_normalize([current[3],current[1],current[0],current[2]])
+assert(to_json(normalized_a) == to_json(normalized_b),"current order canonicalized")
+let duplicate_normalized := dns_current_normalize([current[0],current[0]])
+assert(len(duplicate_normalized["records"]) == 2,"duplicate records are bounded without amplification")
+let null_normalized := dns_current_normalize([{"id":"nulls","type":"TXT","name":"example.com","content":"fixture","ttl":null,"priority":null,"proxied":null}])
+assert(null_normalized["records"][0]["priority"] == 0 && null_normalized["records"][0]["proxied"] == false,"provider nulls canonicalized")
+let plan_a := dns_plan_build("example.com","cloudflare",desired_result["records"],current,false)
+let plan_b := dns_plan_build("example.com","cloudflare",desired_result["records"],[current[3],current[1],current[0],current[2]],false)
+assert(plan_a["plan_hash"] == plan_b["plan_hash"],"plan hash deterministic")
+assert(plan_a["counts"]["unchanged"] == 3,"exact managed records unchanged")
+assert(plan_a["counts"]["create"] == 4,"missing managed records created")
+assert(plan_a["counts"]["manual"] == 1,"PTR remains manual")
+assert(plan_a["counts"]["blocked"] == 0,"unrelated TXT does not conflict")
+
+let proxy_conflict := dns_plan_build("example.com","cloudflare",desired_result["records"],[{"id":"a1","type":"A","name":"mail.example.com","content":"192.0.2.10","ttl":3600,"proxied":true}],false)
+assert(proxy_conflict["changes"][0]["action"] == "blocked","unmanaged proxied mail host blocks")
+assert(proxy_conflict["changes"][0]["reason_code"] == "EMAIL_DNS_UNMANAGED_CONFLICT","stable conflict reason")
+
+let stale := push(current,{"id":"old","type":"TXT","name":"old._domainkey.example.com","content":"v=DKIM1; p=OLD","comment":"managed-by=kujo-email"})
+let no_delete := dns_plan_build("example.com","cloudflare",desired_result["records"],stale,false)
+let with_delete := dns_plan_build("example.com","cloudflare",desired_result["records"],stale,true)
+assert(no_delete["changes"][len(no_delete["changes"]) - 1]["action"] == "blocked","deletion opt-in required")
+assert(with_delete["changes"][len(with_delete["changes"]) - 1]["action"] == "delete","managed deletion explicitly planned")
+
+let create_change := plan_a["changes"][3]
+let request := cloudflare_change_request(create_change,"zone1234567890123456","token12345678901234567890")
+assert(request["ok"],"Cloudflare request built")
+assert(request["options"]["method"] == "POST","create uses POST")
+assert(request["options"]["redirects"] == "none","redirects disabled")
+assert(request["options"]["destination_policy"] == "deny_private","private destinations denied")
+assert(contains(request["options"]["body"],"managed-by=kujo-email"),"ownership marker included")
+
+print("dns provider tests: 22 passed")

@@ -10,6 +10,7 @@
 | Reputation Guard states | Explainable throttle posture | Machine reason codes | Reduces abusive/degraded traffic |
 | Tenant-scoped IP pools | Separates critical and bulk reputation | Deterministic plan/apply and policy matching | Limits reputation spillover across traffic classes |
 | DNS plan-only default | Review before mutation | Structured action classes | Fewer auth/routing outages |
+| Deterministic DNS plan/apply | Ownership-aware diffs, exact-hash approval and content-free receipts make changes reviewable | Stable action/reason schemas and idempotent receipts avoid prose parsing | Unmanaged conflicts, proxied mail hosts and premature DKIM deletion fail closed |
 | Body-free trace | Useful lifecycle without content spill | Compact evidence refs | Better recipient privacy |
 | Bounded streaming attachment upload | Large attachments avoid base64 and whole-body memory pressure | Versioned upload references, preflight authorization and deterministic receipts | Tenant isolation and suppression-first submission remain intact before delivery work begins |
 | Bounded native HTTPS | One supervised API binary owns TLS, admission and certificate reload without a separate proxy contract | Canonical endpoint models, stable service/control schemas and deterministic drain receipts | Strict framing, timeouts and rate/concurrency ceilings reduce abuse and resource exhaustion |

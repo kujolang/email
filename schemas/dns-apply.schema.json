@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kujolang.dev/schemas/email/dns-apply.v1.json",
+  "title": "Kujo Email DNS apply receipt",
+  "type": "object",
+  "required": ["schema", "code", "applied", "plan_hash", "secret_material_included"],
+  "properties": {
+    "schema": {"const": "dev.kujolang.email.dns-apply.v1"},
+    "code": {"type": "string", "pattern": "^EMAIL_DNS_"},
+    "applied": {"type": "boolean"},
+    "plan_hash": {"type": "string", "pattern": "^em_dns_plan_[0-9a-f]{24}$"},
+    "idempotent_replay": {"type": "boolean"},
+    "fixture": {"type": "boolean"},
+    "secret_material_included": {"const": false}
+  },
+  "additionalProperties": true
+}

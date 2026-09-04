@@ -1,27 +1,29 @@
 
 ## gate: compile_and_unit
-$ ../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo check tests/migration_legacy_probe.kujo
+$ ../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo check src/dns_provider.kujo && ../kujo/target/debug/kujo run tests/dns_provider_test.kujo
 check passed: src/main.kujo
-check passed: tests/migration_legacy_probe.kujo
+Compiler optimization: 0 constants folded, 49 dead instructions removed, 0 peephole optimizations
+check passed: src/dns_provider.kujo
+dns provider tests: 22 passed
 gate compile_and_unit: pass
 
-## gate: ordered_migration_integration
+## gate: dns_provider_integration
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/dns_provider_integration.sh
+dns provider integration tests: 38 passed
+gate dns_provider_integration: pass
+
+## gate: migration_regression
 $ KUJO_BIN=../kujo/target/debug/kujo bash tests/migrations.sh
 ordered migration tests: 32 passed
-gate ordered_migration_integration: pass
+gate migration_regression: pass
 
 ## gate: core_regression
 $ KUJO_BIN=../kujo/target/debug/kujo bash tests/integration.sh
 integration tests: 108 passed
 gate core_regression: pass
 
-## gate: scheduler_regression
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/scheduler_service.sh
-scheduler service tests: 26 passed
-gate scheduler_regression: pass
-
 ## gate: schema_contracts
-$ python3 -m json.tool schemas/migration-status.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null
+$ python3 -m json.tool schemas/dns-plan.schema.json >/dev/null && python3 -m json.tool schemas/dns-apply.schema.json >/dev/null && python3 -m json.tool schemas/migration-status.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null
 gate schema_contracts: pass
 
 ## gate: spec_validate

@@ -1,2 +1,4 @@
 check passed: src/main.kujo
-check passed: tests/migration_legacy_probe.kujo
+Compiler optimization: 0 constants folded, 49 dead instructions removed, 0 peephole optimizations
+check passed: src/dns_provider.kujo
+dns provider tests: 22 passed

@@ -18,6 +18,21 @@ HTTP/1.1 framing, TLS 1.2+, per-IP admission, certificate reload, durable
 drain/resume and process-kill lease recovery. Live public deployment evidence
 remains incomplete.
 
+## 2026-09-04 deterministic DNS plan/apply evidence update
+
+R22–R26 and R52–R61 now include canonical provider-neutral desired state and a
+Cloudflare API adapter in `src/dns_provider.kujo`. Plans normalize provider
+order, emit exact stable hashes, classify create/update/delete/unchanged/
+blocked/manual, insert the real selected DKIM public key, keep PTR separate,
+refuse unmanaged conflicts and unsafe mail-host proxying, and never delete
+unknown records. Apply requires an exact reviewed hash, explicit mutation gate,
+an additional deletion approval, and a mode-0600 exact-zone token file. Durable
+receipts contain only request hashes and evidence identifiers. Evidence is 22
+Kujo unit checks, 38 CLI/provider integration checks, two JSON Schemas and
+migration 34. Live Cloudflare mutation/propagation and Route 53 remain
+incomplete. This update supersedes the table's older `plan-only DNS` and
+`33-version` descriptions.
+
 The full requirement text is in `MEGA_PROMPT.md`. This matrix records honest implementation disposition.
 
 | Requirements | Disposition | Implementation | Verification/evidence |

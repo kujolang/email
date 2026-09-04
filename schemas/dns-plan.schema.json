@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kujolang.dev/schemas/email/dns-plan.v1.json",
+  "title": "Kujo Email deterministic DNS plan",
+  "type": "object",
+  "required": ["ok", "code", "schema", "domain", "provider", "changes", "counts", "plan_hash", "apply_allowed", "secret_material_included"],
+  "properties": {
+    "ok": {"const": true},
+    "code": {"const": "EMAIL_DNS_PLAN_READY"},
+    "schema": {"const": "dev.kujolang.email.dns-plan.v1"},
+    "domain": {"type": "string", "minLength": 1},
+    "provider": {"enum": ["manual", "cloudflare"]},
+    "changes": {
+      "type": "array",
+      "maxItems": 1024,
+      "items": {
+        "type": "object",
+        "required": ["action", "purpose", "type", "name", "content", "safety", "reason_code"],
+        "properties": {
+          "action": {"enum": ["create", "update", "delete", "unchanged", "blocked", "manual"]},
+          "purpose": {"type": "string"},
+          "type": {"type": "string"},
+          "name": {"type": "string"},
+          "content": {"type": "string"},
+          "safety": {"type": "string"},
+          "reason_code": {"type": "string", "pattern": "^EMAIL_DNS_"},
+          "record_id": {"type": "string"}
+        },
+        "additionalProperties": true
+      }
+    },
+    "counts": {
+      "type": "object",
+      "required": ["create", "update", "delete", "unchanged", "blocked", "manual"],
+      "additionalProperties": {"type": "integer", "minimum": 0}
+    },
+    "plan_hash": {"type": "string", "pattern": "^em_dns_plan_[0-9a-f]{24}$"},
+    "apply_allowed": {"type": "boolean"},
+    "secret_material_included": {"const": false}
+  },
+  "additionalProperties": true
+}

@@ -1,4 +1,4 @@
-objective: "Implement and evidence ordered restartable SQLite migrations with exact history validation, atomic interruption rollback, concurrent-upgrader serialization, mixed-reader compatibility and stable machine contracts."
+objective: "Implement and evidence deterministic provider-neutral DNS desired-state plan/apply plus a credential-safe Cloudflare adapter, destructive safety gates, durable ambiguous-apply recovery and stable machine contracts."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -18,10 +18,14 @@ blocked_actions:
 
 eval_gates:
   - id: compile_and_unit
-    command: "../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo check tests/migration_legacy_probe.kujo"
+    command: "../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo check src/dns_provider.kujo && ../kujo/target/debug/kujo run tests/dns_provider_test.kujo"
     required: true
 
-  - id: ordered_migration_integration
+  - id: dns_provider_integration
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/dns_provider_integration.sh"
+    required: true
+
+  - id: migration_regression
     command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/migrations.sh"
     required: true
 
@@ -29,12 +33,8 @@ eval_gates:
     command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/integration.sh"
     required: true
 
-  - id: scheduler_regression
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/scheduler_service.sh"
-    required: true
-
   - id: schema_contracts
-    command: "python3 -m json.tool schemas/migration-status.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
+    command: "python3 -m json.tool schemas/dns-plan.schema.json >/dev/null && python3 -m json.tool schemas/dns-apply.schema.json >/dev/null && python3 -m json.tool schemas/migration-status.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
     required: true
 
   - id: spec_validate

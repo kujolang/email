@@ -33,6 +33,7 @@ check:
 	$(KUJO) check src/malware.kujo
 	$(KUJO) check src/https_service.kujo
 	$(KUJO) check src/scheduler.kujo
+	$(KUJO) check src/dns_provider.kujo
 	$(KUJO) check src/main.kujo
 	$(KUJO) check .kujo/packs/email/commands/doctor-email.kujo
 	$(KUJO) check sdk/kujo/email.kujo
@@ -73,6 +74,7 @@ check:
 	$(KUJO) check tests/message_test.kujo
 	$(KUJO) check tests/scheduler_test.kujo
 	$(KUJO) check tests/migration_legacy_probe.kujo
+	$(KUJO) check tests/dns_provider_test.kujo
 	$(KUJO) check tests/mime_outbound_test.kujo
 	$(KUJO) check tools/open_relay_probe.kujo
 
@@ -99,9 +101,11 @@ unit:
 	$(KUJO) run tests/dmarc_report_test.kujo
 	$(KUJO) run tests/message_test.kujo
 	$(KUJO) run tests/scheduler_test.kujo
+	$(KUJO) run tests/dns_provider_test.kujo
 
 test: unit
 	KUJO_BIN=$(KUJO) bash tests/migrations.sh
+	KUJO_BIN=$(KUJO) bash tests/dns_provider_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/dkim_test.sh
 	KUJO_BIN=$(KUJO) bash tests/inbound_dkim_verification.sh
 	KUJO_BIN=$(KUJO) bash tests/inbound_dmarc_enforcement.sh

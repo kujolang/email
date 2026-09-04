@@ -12,7 +12,11 @@ export KUJO_EMAIL_NOW=2026-08-31T00:00:00Z
 ./bin/kujo-email init example.com
 ./bin/kujo-email migration status
 ./bin/kujo-email key rotate --domain example.com --selector k1
-./bin/kujo-email dns plan --domain example.com
+./bin/kujo-email dns plan --domain example.com --provider manual
+# Cloudflare reads a reviewed 0600 credential file; no token is accepted on the CLI.
+./bin/kujo-email dns plan --domain example.com --provider cloudflare --credential-file .email/cloudflare.json
+# Apply requires the exact returned hash and remains separately live-gated.
+KUJO_EMAIL_ENABLE_DNS_APPLY=1 ./bin/kujo-email dns apply --domain example.com --provider cloudflare --credential-file .email/cloudflare.json --plan-hash em_dns_plan_... --apply
 ./bin/kujo-email dns verify --domain example.com --selector k1
 ./bin/kujo-email host check --domain example.com --port 465
 kujo doctor email --deep --json
@@ -32,13 +36,21 @@ KUJO_EMAIL_ENABLE_LIVE_DELIVERY=1 ./bin/kujo-email queue deliver-relay --message
 
 CLI machine output uses `dev.kujolang.email.cli.v1`; HTTP responses use `dev.kujolang.email.api.v1`. Marketing and subscription mail require consent; Kujo Email automatically creates signed RFC 8058 one-click headers when its HTTPS base URL and 32+ byte signing secret are configured. Suppression is checked before queue insertion. Credentials are tenant-bound, bcrypt-hashed, scope-limited and written once to a mode-0600 file; secret values never appear in JSON. `server start` remains a loopback development surface. The separately gated `server https-service` profile provides native TLS and arbitrary binding for production deployment work, but still reports `production_ready: false` until the remaining release gates pass.
 
-SQLite startup validates an exact contiguous 33-version migration history. An
+SQLite startup validates an exact contiguous 34-version migration history. An
 upgrade takes a `BEGIN IMMEDIATE` lock, applies compatibility work and its
 version stamp atomically, and fails closed on gaps, renamed migrations or a
 newer schema. `migration status` emits the stable
 `dev.kujolang.email.migration-status.v1` contract. An interruption fixture
 proves rollback preserves queued messages, suppressions and reputation state;
 this is single-node SQLite evidence, not PostgreSQL or multi-node HA evidence.
+
+DNS is canonical desired state, not opaque provider mutation. `dns plan`
+normalizes current records, deterministically classifies every change as
+`create`, `update`, `delete`, `unchanged`, `blocked`, or `manual`, and treats
+PTR as an infrastructure-provider action. Exact plan hashes, explicit apply,
+an additional deletion approval, ownership markers and immutable content-free
+receipts protect the Cloudflare adapter. Unmanaged conflicts and proxied mail
+hosts fail closed. See `docs/DNS.md`; Route 53 remains incomplete.
 
 The only diagnostics command is the canonical `kujo doctor email`. Its stable JSON contract is `schemas/doctor-profile.schema.json`; the profile is read-only, forwards `--deep`, emits explicit readiness and production-send fields, and can be discovered outside this repository by setting `KUJO_PACK_PATH` to the distributed `.kujo/packs/email` directory. Deep mode never mutates DNS, keys, queues, or sends mail.
 

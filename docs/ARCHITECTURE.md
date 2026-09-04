@@ -112,3 +112,13 @@ reason-coded drain and waits for the main process, avoiding an immediate signal
 that would bypass application leases. The secret-free deployment manifest is
 machine-readable. This preserves a later container/orchestrator adapter without
 changing service identifiers or control contracts.
+## DNS provider boundary
+
+`src/dns_provider.kujo` owns canonical desired/current normalization and the
+provider-independent change model. The control plane supplies tenant/domain,
+the selected DKIM public value and optional host addresses; providers supply
+bounded observations. Only the Cloudflare adapter translates approved changes
+to HTTPS requests. PTR remains outside this boundary as infrastructure-provider
+state. Migration 34 adds durable pre-mutation DNS receipts so a killed or
+ambiguous apply cannot be silently replayed. This supersedes the earlier
+version-33-only storage description below.

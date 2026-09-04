@@ -22,6 +22,7 @@ from src.artifact_lifecycle import artifact_collection, artifact_path_expected
 from src.https_service import https_read_head, https_read_body, https_spool_upload, https_error_response, https_send_response, https_request_object
 from src.scheduler import scheduler_service_run, scheduler_delivery_guard
 from src.webhook_service import webhook_service_run
+from src.dns_provider import dns_desired_records, dns_plan_build, cloudflare_credentials_load, cloudflare_change_request
 
 mut emit_capture_enabled := false
 mut emit_capture_value := null
@@ -88,7 +89,8 @@ func migration_contracts() {
         {"version":30,"name":"bounded-streaming-http-blob-uploads"},
         {"version":31,"name":"bounded-concurrent-public-https-service"},
         {"version":32,"name":"supervised-webhook-dispatcher"},
-        {"version":33,"name":"ordered-restartable-migration-runner"}
+        {"version":33,"name":"ordered-restartable-migration-runner"},
+        {"version":34,"name":"deterministic-dns-plan-apply-receipts"}
     ]
 }
 
@@ -148,6 +150,7 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS queue (message_id TEXT PRIMARY KEY, state TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, lease_owner TEXT, lease_until INTEGER, next_attempt_at INTEGER NOT NULL DEFAULT 0, last_reason_code TEXT, last_evidence_ref TEXT, FOREIGN KEY(message_id) REFERENCES messages(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS suppressions (tenant_id TEXT NOT NULL, recipient TEXT NOT NULL, scope TEXT NOT NULL, reason TEXT NOT NULL, evidence_ref TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(tenant_id,recipient,scope))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, message_id TEXT, tenant_id TEXT NOT NULL, sequence INTEGER NOT NULL, event_type TEXT NOT NULL, reason_code TEXT NOT NULL, evidence_ref TEXT NOT NULL, occurred_at TEXT NOT NULL, UNIQUE(message_id,sequence))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS dns_change_receipts (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, provider TEXT NOT NULL, plan_hash TEXT NOT NULL, credential_fingerprint TEXT NOT NULL, change_count INTEGER NOT NULL, completed_count INTEGER NOT NULL, request_hashes_json TEXT NOT NULL, state TEXT NOT NULL, reason_code TEXT NOT NULL, applied_at TEXT NOT NULL, UNIQUE(tenant_id,domain,provider,plan_hash))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS message_attempts (id TEXT PRIMARY KEY, message_id TEXT NOT NULL, attempt INTEGER NOT NULL, worker_id TEXT NOT NULL, route TEXT NOT NULL, response_code INTEGER NOT NULL, enhanced_code TEXT NOT NULL, reason_code TEXT NOT NULL, evidence_ref TEXT NOT NULL, started_at INTEGER NOT NULL, completed_at INTEGER NOT NULL, UNIQUE(message_id,attempt), FOREIGN KEY(message_id) REFERENCES messages(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS dkim_keys (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, selector TEXT NOT NULL, state TEXT NOT NULL, public_key_pem TEXT NOT NULL, public_value TEXT NOT NULL, private_key_path TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at TEXT NOT NULL, verified_at TEXT, activated_at TEXT, retired_at TEXT, retire_reason TEXT, UNIQUE(tenant_id,domain,selector), FOREIGN KEY(domain) REFERENCES domains(domain))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS api_credentials (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, secret_hash TEXT NOT NULL, scopes_json TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at TEXT NOT NULL, expires_at INTEGER NOT NULL DEFAULT 0, revoked_at TEXT, revoke_reason TEXT, last_used_at INTEGER NOT NULL DEFAULT 0, UNIQUE(tenant_id,name))", [])
@@ -377,8 +380,10 @@ func open_db() {
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (30,'bounded-streaming-http-blob-uploads','1970-01-01T00:00:00Z')",[])
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (31,'bounded-concurrent-public-https-service','1970-01-01T00:00:00Z')",[])
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (32,'supervised-webhook-dispatcher','1970-01-01T00:00:00Z')",[])
-    if migration_test_fault(33) { throw("EMAIL_SCHEMA_MIGRATION_FIXTURE_INTERRUPTED") }
-    db_execute(db,"INSERT INTO schema_migrations (version,name,applied_at) VALUES (33,'ordered-restartable-migration-runner','1970-01-01T00:00:00Z')",[])
+    if locked_history["current"] < 33 && migration_test_fault(33) { throw("EMAIL_SCHEMA_MIGRATION_FIXTURE_INTERRUPTED") }
+    db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (33,'ordered-restartable-migration-runner','1970-01-01T00:00:00Z')",[])
+    if migration_test_fault(34) { throw("EMAIL_SCHEMA_MIGRATION_FIXTURE_INTERRUPTED") }
+    db_execute(db,"INSERT INTO schema_migrations (version,name,applied_at) VALUES (34,'deterministic-dns-plan-apply-receipts','1970-01-01T00:00:00Z')",[])
     let completed_history := migration_history(db)
     if completed_history["ok"] == false || completed_history["current"] != completed_history["target"] { throw("EMAIL_SCHEMA_MIGRATION_HISTORY_INVALID") }
     db_execute(db,"COMMIT",[])
@@ -423,11 +428,145 @@ func cmd_init(db, argv) {
     emit(true, "init", {"tenant_id": tenant, "domain": domain, "host": host, "delivery_mode": "local", "readiness": "DNS_PENDING", "live_delivery": false})
 }
 
+func dns_current_file(path) {
+    if path == "" { return {"ok":true,"records":[]} }
+    if path_exists(path) == false || path_is_symlink(path) || file_size(path) < 2 || file_size(path) > 2097152 { return {"ok":false,"code":"EMAIL_DNS_CURRENT_FILE_UNSAFE"} }
+    mut payload := null
+    try { payload = parse_json(read_file(path)) } except error { return {"ok":false,"code":"EMAIL_DNS_CURRENT_FILE_INVALID"} }
+    if type(payload) == "array" { return {"ok":true,"records":payload} }
+    if type(payload) == "dict" && type(get(payload,"result",null)) == "array" { return {"ok":true,"records":payload["result"]} }
+    return {"ok":false,"code":"EMAIL_DNS_CURRENT_FILE_INVALID"}
+}
+
+func dns_cloudflare_fetch(credentials) {
+    mut records := []
+    mut page := 1
+    while page <= 10 {
+        let url := "https://api.cloudflare.com/client/v4/zones/" + credentials["zone_id"] + "/dns_records?per_page=100&page=" + to_string(page)
+        let options := {"method":"GET","timeout":30,"headers":{"Authorization":"Bearer " + credentials["api_token"],"Accept":"application/json","User-Agent":"Kujo-Email/1"},"pin_dns":true,"redirects":"none","max_response_bytes":2097152,"destination_policy":"deny_private"}
+        mut response := null
+        mut failed := false
+        try {
+            let result := http_request(url,options)
+            match result { case Ok(value): { response = value } case Err(error): { failed = true } }
+        } except error { failed = true }
+        if failed || type(response) != "dict" { return {"ok":false,"code":"EMAIL_DNS_CLOUDFLARE_TRANSPORT_FAILED"} }
+        if response["_status"] != 200 { return {"ok":false,"code":"EMAIL_DNS_CLOUDFLARE_HTTP_FAILED","status":response["_status"]} }
+        mut payload := null
+        try { payload = parse_json(response["_body"]) } except error { return {"ok":false,"code":"EMAIL_DNS_CLOUDFLARE_RESPONSE_INVALID"} }
+        if type(payload) != "dict" || get(payload,"success",false) != true || type(get(payload,"result",null)) != "array" { return {"ok":false,"code":"EMAIL_DNS_CLOUDFLARE_RESPONSE_INVALID"} }
+        for record in payload["result"] {
+            if len(records) >= 512 { return {"ok":false,"code":"EMAIL_DNS_CURRENT_RECORDS_INVALID"} }
+            records = push(records,record)
+        }
+        let info := get(payload,"result_info",{})
+        let total_pages := get(info,"total_pages",1)
+        if type(total_pages) != "int" || total_pages < 1 || total_pages > 10 { return {"ok":false,"code":"EMAIL_DNS_CLOUDFLARE_PAGE_LIMIT_EXCEEDED"} }
+        if page >= total_pages { return {"ok":true,"records":records,"pages":page} }
+        page += 1
+    }
+    return {"ok":false,"code":"EMAIL_DNS_CLOUDFLARE_PAGE_LIMIT_EXCEEDED"}
+}
+
+func dns_prepare_plan(db, argv) {
+    let domain := canonical_domain(arg_value(argv,"--domain",""))
+    let tenant := arg_value(argv,"--tenant","default")
+    let provider := to_lower(arg_value(argv,"--provider","manual"))
+    let rows := db_query(db,"SELECT domain,host FROM domains WHERE tenant_id=? AND domain=?",[tenant,domain])
+    if len(rows) == 0 { return {"ok":false,"code":"EMAIL_DOMAIN_UNKNOWN"} }
+    let selector := arg_value(argv,"--selector","k1")
+    let keys := db_query(db,"SELECT public_value FROM dkim_keys WHERE tenant_id=? AND domain=? AND selector=? AND state IN ('NEXT','VERIFIED','ACTIVE') ORDER BY CASE state WHEN 'ACTIVE' THEN 0 WHEN 'VERIFIED' THEN 1 ELSE 2 END LIMIT 1",[tenant,domain,selector])
+    mut public_value := ""
+    if len(keys) == 1 { public_value = keys[0]["public_value"] }
+    let desired := dns_desired_records(domain,selector,rows[0]["host"],public_value,arg_value(argv,"--ipv4",""),arg_value(argv,"--ipv6",""))
+    if desired["ok"] == false { return desired }
+    let current_path := arg_value(argv,"--current-file","")
+    mut current := dns_current_file(current_path)
+    mut credentials := null
+    if provider == "cloudflare" && current_path == "" {
+        credentials = cloudflare_credentials_load(arg_value(argv,"--credential-file",""))
+        if credentials["ok"] == false { return credentials }
+        current = dns_cloudflare_fetch(credentials)
+    }
+    if current["ok"] == false { return current }
+    mut plan := dns_plan_build(domain,provider,desired["records"],current["records"],has_arg(argv,"--include-deletes"))
+    if plan["ok"] == false { return plan }
+    plan["tenant_id"] := tenant
+    plan["mta_sts_policy"] := desired["mta_sts_policy"]
+    plan["current_source"] := "fixture-or-manual"
+    if provider == "cloudflare" && current_path == "" { plan["current_source"] := "cloudflare-api" }
+    return plan
+}
+
 func cmd_dns_plan(db, argv) {
-    let domain := arg_value(argv, "--domain", "")
-    let rows := db_query(db, "SELECT domain,host FROM domains WHERE domain = ?", [domain])
-    if len(rows) == 0 { emit(false, "dns.plan", {"code": "EMAIL_DOMAIN_UNKNOWN"}); return }
-    emit(true, "dns.plan", {"schema": "dev.kujolang.email.dns-plan.v1", "domain": domain, "mode": "plan-only", "records": dns_desired(domain, "k1", rows[0]["host"])})
+    let plan := dns_prepare_plan(db,argv)
+    emit(plan["ok"],"dns.plan",plan)
+}
+
+func cmd_dns_apply(db, argv) {
+    if has_arg(argv,"--apply") == false { emit(false,"dns.apply",{"code":"EMAIL_DNS_EXPLICIT_APPLY_REQUIRED","applied":false}); return }
+    let expected_hash := arg_value(argv,"--plan-hash","")
+    if expected_hash == "" { emit(false,"dns.apply",{"code":"EMAIL_DNS_PLAN_HASH_REQUIRED","applied":false}); return }
+    let replay_tenant := arg_value(argv,"--tenant","default")
+    let replay_domain := canonical_domain(arg_value(argv,"--domain",""))
+    let replay_provider := to_lower(arg_value(argv,"--provider","manual"))
+    let prior := db_query(db,"SELECT id,state,reason_code,applied_at,change_count,completed_count FROM dns_change_receipts WHERE tenant_id=? AND domain=? AND provider=? AND plan_hash=?",[replay_tenant,replay_domain,replay_provider,expected_hash])
+    if len(prior) == 1 && prior[0]["state"] == "APPLIED" { emit(true,"dns.apply",{"schema":"dev.kujolang.email.dns-apply.v1","code":"EMAIL_DNS_APPLY_IDEMPOTENT_REPLAY","applied":true,"idempotent_replay":true,"plan_hash":expected_hash,"receipt":prior[0],"secret_material_included":false}); return }
+    if len(prior) == 1 { emit(false,"dns.apply",{"schema":"dev.kujolang.email.dns-apply.v1","code":"EMAIL_DNS_APPLY_AMBIGUOUS","applied":false,"plan_hash":expected_hash,"receipt":prior[0],"secret_material_included":false}); return }
+    let plan := dns_prepare_plan(db,argv)
+    if plan["ok"] == false { emit(false,"dns.apply",plan); return }
+    if plan["plan_hash"] != expected_hash { emit(false,"dns.apply",{"code":"EMAIL_DNS_PLAN_CHANGED","expected_plan_hash":expected_hash,"actual_plan_hash":plan["plan_hash"],"applied":false}); return }
+    if plan["counts"]["blocked"] > 0 { emit(false,"dns.apply",{"code":"EMAIL_DNS_PLAN_BLOCKED","plan_hash":plan["plan_hash"],"applied":false}); return }
+    if plan["counts"]["delete"] > 0 && has_arg(argv,"--allow-delete") == false { emit(false,"dns.apply",{"code":"EMAIL_DNS_DELETE_APPROVAL_REQUIRED","plan_hash":plan["plan_hash"],"applied":false}); return }
+    if plan["provider"] == "manual" { emit(true,"dns.apply",{"schema":"dev.kujolang.email.dns-apply.v1","code":"EMAIL_DNS_MANUAL_BUNDLE_READY","applied":false,"plan_hash":plan["plan_hash"],"changes":plan["changes"],"secret_material_included":false}); return }
+    let credentials := cloudflare_credentials_load(arg_value(argv,"--credential-file",""))
+    if credentials["ok"] == false { emit(false,"dns.apply",credentials); return }
+    let fixture_apply := has_arg(argv,"--fixture-apply") && env_or("KUJO_EMAIL_ALLOW_DNS_FIXTURE","") == "1"
+    if fixture_apply == false && env_or("KUJO_EMAIL_ENABLE_DNS_APPLY","") != "1" { emit(false,"dns.apply",{"code":"EMAIL_DNS_LIVE_APPLY_DISABLED","applied":false,"plan_hash":plan["plan_hash"]}); return }
+    mut request_hashes := []
+    mut requests := []
+    mut request := null
+    for change in plan["changes"] {
+        if change["action"] == "create" || change["action"] == "update" || change["action"] == "delete" {
+            request = cloudflare_change_request(change,credentials["zone_id"],credentials["api_token"])
+            if request["ok"] == false { emit(false,"dns.apply",request); return }
+            request_hashes = push(request_hashes,sha256(request["options"]["method"] + ":" + request["url"] + ":" + get(request["options"],"body","")))
+            requests = push(requests,request)
+        }
+    }
+    let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+    let receipt_id := stable_id("dns_receipt",plan["tenant_id"] + ":" + plan["domain"] + ":" + plan["provider"] + ":" + plan["plan_hash"])
+    db_execute(db,"INSERT INTO dns_change_receipts (id,tenant_id,domain,provider,plan_hash,credential_fingerprint,change_count,completed_count,request_hashes_json,state,reason_code,applied_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[receipt_id,plan["tenant_id"],plan["domain"],plan["provider"],plan["plan_hash"],credentials["credential_fingerprint"],len(requests),0,to_json(request_hashes),"APPLYING","EMAIL_DNS_APPLY_STARTED",at])
+    mut completed := 0
+    for pending in requests {
+        if fixture_apply == false {
+            mut response := null
+            mut failed := false
+            try {
+                let result := http_request(pending["url"],pending["options"])
+                match result { case Ok(value): { response = value } case Err(error): { failed = true } }
+            } except error { failed = true }
+            if failed || type(response) != "dict" {
+                db_execute(db,"UPDATE dns_change_receipts SET state='AMBIGUOUS',reason_code='EMAIL_DNS_CLOUDFLARE_TRANSPORT_FAILED',completed_count=? WHERE id=?",[completed,receipt_id])
+                emit(false,"dns.apply",{"code":"EMAIL_DNS_CLOUDFLARE_TRANSPORT_FAILED","applied":false,"completed_changes":completed,"evidence_ref":"evidence:dns-apply:" + receipt_id}); return
+            }
+            if response["_status"] < 200 || response["_status"] >= 300 {
+                db_execute(db,"UPDATE dns_change_receipts SET state='PARTIAL',reason_code='EMAIL_DNS_CLOUDFLARE_HTTP_FAILED',completed_count=? WHERE id=?",[completed,receipt_id])
+                emit(false,"dns.apply",{"code":"EMAIL_DNS_CLOUDFLARE_HTTP_FAILED","status":response["_status"],"applied":false,"completed_changes":completed,"evidence_ref":"evidence:dns-apply:" + receipt_id}); return
+            }
+            mut response_payload := null
+            try { response_payload = parse_json(response["_body"]) } except error {}
+            if type(response_payload) != "dict" || get(response_payload,"success",false) != true {
+                db_execute(db,"UPDATE dns_change_receipts SET state='PARTIAL',reason_code='EMAIL_DNS_CLOUDFLARE_RESPONSE_INVALID',completed_count=? WHERE id=?",[completed,receipt_id])
+                emit(false,"dns.apply",{"code":"EMAIL_DNS_CLOUDFLARE_RESPONSE_INVALID","applied":false,"completed_changes":completed,"evidence_ref":"evidence:dns-apply:" + receipt_id}); return
+            }
+        }
+        completed += 1
+        db_execute(db,"UPDATE dns_change_receipts SET completed_count=? WHERE id=?",[completed,receipt_id])
+        if fixture_apply && env_or("KUJO_EMAIL_DNS_FAIL_AFTER_CHANGE","") == to_string(completed) { throw("EMAIL_DNS_APPLY_FIXTURE_INTERRUPTED") }
+    }
+    db_execute(db,"UPDATE dns_change_receipts SET state='APPLIED',reason_code='EMAIL_DNS_APPLY_RECORDED' WHERE id=?",[receipt_id])
+    emit(true,"dns.apply",{"schema":"dev.kujolang.email.dns-apply.v1","code":"EMAIL_DNS_APPLY_RECORDED","applied":true,"idempotent_replay":false,"fixture":fixture_apply,"plan_hash":plan["plan_hash"],"receipt":{"id":receipt_id,"provider":plan["provider"],"domain":plan["domain"],"change_count":len(requests),"completed_count":completed,"request_hashes":request_hashes,"evidence_ref":"evidence:dns-apply:" + receipt_id,"applied_at":at},"secret_material_included":false})
 }
 
 func cmd_dns_verify(db, argv) {
@@ -3401,6 +3540,7 @@ if len(argv) == 0 { print_help() } else {
     if command == "init" { cmd_init(db,argv) }
     else if command == "migration" { cmd_migration(db,argv) }
     else if command == "dns" && len(argv) > 1 && argv[1] == "plan" { cmd_dns_plan(db,argv) }
+    else if command == "dns" && len(argv) > 1 && argv[1] == "apply" { cmd_dns_apply(db,argv) }
     else if command == "dns" && len(argv) > 1 && argv[1] == "verify" { cmd_dns_verify(db,argv) }
     else if command == "host" && len(argv) > 1 && argv[1] == "check" { cmd_host_check(db,argv) }
     else if command == "host" && len(argv) > 1 { cmd_host_relay(db,argv) }

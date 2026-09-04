@@ -36,6 +36,7 @@ expected = [
     "submission-idempotency-payload-binding", "retained-message-artifact-lifecycle",
     "bounded-streaming-http-blob-uploads", "bounded-concurrent-public-https-service",
     "supervised-webhook-dispatcher", "ordered-restartable-migration-runner",
+    "deterministic-dns-plan-apply-receipts",
 ]
 rows = sqlite3.connect(sys.argv[1]).execute(
     "SELECT version,name FROM schema_migrations ORDER BY version"
@@ -46,7 +47,7 @@ PY
 
 state="$(new_state primary)"
 assert_history "${state}"
-test "$(sqlite3 "${state}/email.db" 'SELECT COUNT(*) FROM schema_migrations;')" = "33"
+test "$(sqlite3 "${state}/email.db" 'SELECT COUNT(*) FROM schema_migrations;')" = "34"
 
 sqlite3 "${state}/email.db" <<'SQL'
 INSERT INTO messages (id,tenant_id,idempotency_key,kind,sender,recipient,subject,state,provider,created_at)
@@ -57,16 +58,16 @@ INSERT INTO suppressions (tenant_id,recipient,scope,reason,evidence_ref,created_
 VALUES ('default','blocked@example.net','tenant','complaint','evidence:migration:suppression','2026-09-03T00:00:00Z');
 INSERT INTO reputation_snapshots (id,tenant_id,domain,destination,message_kind,prior_state,state,metrics_json,reason_codes_json,limits_json,manual_release_required,source_key,result_json,created_at)
 VALUES ('rep_migration','default','example.com','google','transactional','NEW','WATCH','{}','["REPUTATION_FIXTURE"]','{}',0,'migration-fixture','{}','2026-09-03T00:00:00Z');
-DELETE FROM schema_migrations WHERE version=33;
+DELETE FROM schema_migrations WHERE version=34;
 SQL
 before="$(sqlite3 "${state}/email.db" "SELECT (SELECT COUNT(*) FROM queue)||'|'||(SELECT COUNT(*) FROM suppressions)||'|'||(SELECT COUNT(*) FROM reputation_snapshots);")"
 set +e
-failure="$(KUJO_EMAIL_STATE_DIR="${state}" KUJO_EMAIL_ALLOW_MIGRATION_FIXTURE=1 KUJO_EMAIL_MIGRATION_FAIL_BEFORE_VERSION=33 "${repo_dir}/bin/kujo-email" queue status 2>&1)"
+failure="$(KUJO_EMAIL_STATE_DIR="${state}" KUJO_EMAIL_ALLOW_MIGRATION_FIXTURE=1 KUJO_EMAIL_MIGRATION_FAIL_BEFORE_VERSION=34 "${repo_dir}/bin/kujo-email" queue status 2>&1)"
 failure_code="$?"
 set -e
 test "${failure_code}" = "4"
 rg -q 'EMAIL_SCHEMA_MIGRATION_FIXTURE_INTERRUPTED' <<<"${failure}"
-test "$(sqlite3 "${state}/email.db" 'SELECT COUNT(*) FROM schema_migrations WHERE version=33;')" = "0"
+test "$(sqlite3 "${state}/email.db" 'SELECT COUNT(*) FROM schema_migrations WHERE version=34;')" = "0"
 test "$(sqlite3 "${state}/email.db" "SELECT (SELECT COUNT(*) FROM queue)||'|'||(SELECT COUNT(*) FROM suppressions)||'|'||(SELECT COUNT(*) FROM reputation_snapshots);")" = "${before}"
 
 KUJO_EMAIL_STATE_DIR="${state}" "${repo_dir}/bin/kujo-email" queue status >"${fixture_dir}/recovered.json"
@@ -75,7 +76,7 @@ assert_history "${state}"
 KUJO_EMAIL_STATE_DIR="${state}" "${repo_dir}/bin/kujo-email" migration status >"${fixture_dir}/migration-status-a.json"
 KUJO_EMAIL_STATE_DIR="${state}" "${repo_dir}/bin/kujo-email" migration status >"${fixture_dir}/migration-status-b.json"
 cmp "${fixture_dir}/migration-status-a.json" "${fixture_dir}/migration-status-b.json"
-python3 -c 'import json,jsonschema,sys; payload=json.load(open(sys.argv[1])); jsonschema.validate(payload["data"],json.load(open(sys.argv[2]))); assert payload["command"] == "migration.status"; assert payload["data"]["state"] == "CURRENT"; assert payload["data"]["current_version"] == payload["data"]["target_version"] == 33; assert payload["data"]["migration_required"] is False' "${fixture_dir}/migration-status-a.json" "${repo_dir}/schemas/migration-status.schema.json"
+python3 -c 'import json,jsonschema,sys; payload=json.load(open(sys.argv[1])); jsonschema.validate(payload["data"],json.load(open(sys.argv[2]))); assert payload["command"] == "migration.status"; assert payload["data"]["state"] == "CURRENT"; assert payload["data"]["current_version"] == payload["data"]["target_version"] == 34; assert payload["data"]["migration_required"] is False' "${fixture_dir}/migration-status-a.json" "${repo_dir}/schemas/migration-status.schema.json"
 test -z "$(rg -io 'password|private.key|secret' "${fixture_dir}/migration-status-a.json" || true)"
 test "$(sqlite3 "${state}/email.db" "SELECT state||'|'||last_reason_code||'|'||last_evidence_ref FROM queue WHERE message_id='msg_migration';")" = 'QUEUED|EMAIL_QUEUED|evidence:migration:queue'
 test "$(sqlite3 "${state}/email.db" "SELECT reason||'|'||evidence_ref FROM suppressions WHERE recipient='blocked@example.net';")" = 'complaint|evidence:migration:suppression'
@@ -88,29 +89,29 @@ rg -q 'msg_migration' "${fixture_dir}/legacy-vm.json"
 rg -q 'blocked@example.net' "${fixture_dir}/legacy-vm.json"
 rg -q 'migration-fixture' "${fixture_dir}/legacy-vm.json"
 
-sqlite3 "${state}/email.db" 'DELETE FROM schema_migrations WHERE version=33;'
+sqlite3 "${state}/email.db" 'DELETE FROM schema_migrations WHERE version=34;'
 KUJO_EMAIL_STATE_DIR="${state}" "${repo_dir}/bin/kujo-email" queue status >"${fixture_dir}/concurrent-a.json" &
 pid_a="$!"
 KUJO_EMAIL_STATE_DIR="${state}" "${repo_dir}/bin/kujo-email" queue status >"${fixture_dir}/concurrent-b.json" &
 pid_b="$!"
 wait "${pid_a}"
 wait "${pid_b}"
-test "$(sqlite3 "${state}/email.db" 'SELECT COUNT(*) FROM schema_migrations WHERE version=33;')" = "1"
+test "$(sqlite3 "${state}/email.db" 'SELECT COUNT(*) FROM schema_migrations WHERE version=34;')" = "1"
 rg -q '"ok": true' "${fixture_dir}/concurrent-a.json"
 rg -q '"ok": true' "${fixture_dir}/concurrent-b.json"
 
 mismatch="$(new_state mismatch)"
-sqlite3 "${mismatch}/email.db" "DELETE FROM schema_migrations WHERE version=33; UPDATE schema_migrations SET name='tampered' WHERE version=32;"
+sqlite3 "${mismatch}/email.db" "DELETE FROM schema_migrations WHERE version=34; UPDATE schema_migrations SET name='tampered' WHERE version=33;"
 set +e
 mismatch_out="$(KUJO_EMAIL_STATE_DIR="${mismatch}" "${repo_dir}/bin/kujo-email" queue status 2>&1)"
 mismatch_code="$?"
 set -e
 test "${mismatch_code}" = "4"
 rg -q 'EMAIL_SCHEMA_MIGRATION_NAME_MISMATCH' <<<"${mismatch_out}"
-test "$(sqlite3 "${mismatch}/email.db" 'SELECT COUNT(*) FROM schema_migrations WHERE version=33;')" = "0"
+test "$(sqlite3 "${mismatch}/email.db" 'SELECT COUNT(*) FROM schema_migrations WHERE version=34;')" = "0"
 
 gap="$(new_state gap)"
-sqlite3 "${gap}/email.db" 'DELETE FROM schema_migrations WHERE version IN (20,33);'
+sqlite3 "${gap}/email.db" 'DELETE FROM schema_migrations WHERE version IN (20,34);'
 set +e
 gap_out="$(KUJO_EMAIL_STATE_DIR="${gap}" "${repo_dir}/bin/kujo-email" queue status 2>&1)"
 gap_code="$?"
@@ -119,7 +120,7 @@ test "${gap_code}" = "4"
 rg -q 'EMAIL_SCHEMA_MIGRATION_HISTORY_GAP' <<<"${gap_out}"
 
 future="$(new_state future)"
-sqlite3 "${future}/email.db" "INSERT INTO schema_migrations VALUES (34,'future-schema','2026-09-03T00:00:00Z');"
+sqlite3 "${future}/email.db" "INSERT INTO schema_migrations VALUES (35,'future-schema','2026-09-03T00:00:00Z');"
 set +e
 future_out="$(KUJO_EMAIL_STATE_DIR="${future}" "${repo_dir}/bin/kujo-email" queue status 2>&1)"
 future_code="$?"

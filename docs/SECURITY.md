@@ -15,6 +15,17 @@ store raw responses as mode-0600 evidence. Provider observations are advisory
 inputs that may tighten delivery but never clear a local quarantine. Provider
 unavailability does not enter SMTP protocol correctness or authorization paths.
 
+Cloudflare DNS credentials use a separate exact two-field, bounded,
+non-symlink mode-0600 file. Zone identifiers accept only URL-safe identifier
+characters; tokens reject line breaks and never enter CLI arguments or output.
+API calls use verified HTTPS, pinned public DNS, no redirects, private-address
+denial and bounded response/pagination limits. Plans do not mutate. Apply is
+bound to an exact hash and live gate; deletions require a second approval and
+only ownership-marked records can be deleted. Unmanaged conflicts and proxied
+mail hosts fail closed. A durable receipt is written before the first request;
+crash or transport ambiguity blocks replay rather than risking an unseen
+duplicate mutation.
+
 Threats include open relay, credential/key theft, cross-tenant access, DNS takeover/misconfiguration, SMTP/MIME parser exploit, slowloris and resource exhaustion, queue flooding, attachment/decompression bombs, SSRF/DNS rebinding, command/path/log injection, secret leakage, TLS downgrade/certificate mismatch, replay/forged webhooks, unauthorized unsuppression, reputation poisoning, provider credential abuse and supply-chain compromise.
 
 The public-capable HTTPS profile is disabled by default and keeps transport

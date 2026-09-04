@@ -1,21 +1,22 @@
 # Context
 
-- objective: Implement and evidence ordered restartable SQLite migrations with exact history validation, atomic interruption rollback, concurrent-upgrader serialization, mixed-reader compatibility and stable machine contracts.
-- git_head: 7e3a364
+- objective: Implement and evidence deterministic provider-neutral DNS desired-state plan/apply plus a credential-safe Cloudflare adapter, destructive safety gates, durable ambiguous-apply recovery and stable machine contracts.
+- git_head: ab55bd5
 - changed_files:
   - .loop-engineering/loop.yml
   - Makefile
   - README.md
   - docs/AGENT_CONTRACTS.md
   - docs/ARCHITECTURE.md
+  - docs/DEPENDENCIES_LICENSES.md
   - docs/IMPLEMENTATION_REPORT.md
-  - docs/MIGRATIONS.md
-  - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
+  - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - docs/TRIPLE_WIN.md
   - eval.json
-  - evidence/INDEX.md
+  - schemas/migration-status.schema.json
   - specs/email-v1.spec.json
   - src/main.kujo
+  - tests/migrations.sh
 - checklist_classification: checklist.tsv

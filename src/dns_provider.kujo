@@ -1,0 +1,179 @@
+from src.core import canonical_domain, stable_id
+
+const DNS_MAX_RECORDS := 512
+const DNS_MANAGED_COMMENT := "managed-by=kujo-email"
+
+func dns_error(code) {
+    return {"ok":false,"code":code,"schema":"dev.kujolang.email.dns-plan.v1","secret_material_included":false}
+}
+
+func dns_record_key(record) {
+    return to_upper(record["type"]) + ":" + canonical_domain(record["name"]) + ":" + get(record,"purpose","")
+}
+
+func dns_record_equal(left, right) {
+    if to_upper(left["type"]) != to_upper(right["type"]) || canonical_domain(left["name"]) != canonical_domain(right["name"]) { return false }
+    if trim(get(left,"content","")) != trim(get(right,"content","")) { return false }
+    if get(left,"priority",0) != get(right,"priority",0) { return false }
+    if get(left,"proxied",false) != get(right,"proxied",false) { return false }
+    return true
+}
+
+func dns_record_candidate(wanted, existing) {
+    if existing["type"] != wanted["type"] || existing["name"] != wanted["name"] { return false }
+    if wanted["purpose"] == "spf" { return starts_with(to_lower(existing["content"]),"v=spf1 ") || existing["managed"] }
+    return true
+}
+
+export func dns_desired_records(domain_input, selector_input, host_input, dkim_public_value, ipv4, ipv6) {
+    let domain := canonical_domain(domain_input)
+    let host := canonical_domain(host_input)
+    let selector := to_lower(trim(selector_input))
+    if domain == "" || host == "" || selector == "" { return dns_error("EMAIL_DNS_DESIRED_INPUT_INVALID") }
+    let policy := "version: STSv1\r\nmode: enforce\r\nmx: " + host + "\r\nmax_age: 604800\r\n"
+    let policy_id := substring(sha256(domain + "\n" + policy),0,16)
+    mut records := []
+    if ipv4 != "" { records = push(records,{"purpose":"mail-host-ipv4","type":"A","name":host,"content":ipv4,"ttl":3600,"proxied":false,"safety":"review"}) }
+    if ipv6 != "" { records = push(records,{"purpose":"mail-host-ipv6","type":"AAAA","name":host,"content":ipv6,"ttl":3600,"proxied":false,"safety":"review"}) }
+    records = push(records,{"purpose":"inbound-mx","type":"MX","name":domain,"content":host,"priority":10,"ttl":3600,"proxied":false,"safety":"review"})
+    records = push(records,{"purpose":"spf","type":"TXT","name":domain,"content":"v=spf1 mx -all","ttl":3600,"proxied":false,"safety":"review"})
+    mut dkim := {"purpose":"dkim","type":"TXT","name":selector + "._domainkey." + domain,"content":"v=DKIM1; k=rsa; p=<public-key>","ttl":3600,"proxied":false,"safety":"key-required","desired_action":"blocked"}
+    if dkim_public_value != "" {
+        dkim["content"] := "v=DKIM1; k=rsa; p=" + dkim_public_value
+        dkim["safety"] := "review"
+        dkim["desired_action"] := "managed"
+    }
+    records = push(records,dkim)
+    records = push(records,{"purpose":"dmarc","type":"TXT","name":"_dmarc." + domain,"content":"v=DMARC1; p=none; rua=mailto:dmarc@" + domain,"ttl":3600,"proxied":false,"safety":"review"})
+    records = push(records,{"purpose":"mta-sts","type":"TXT","name":"_mta-sts." + domain,"content":"v=STSv1; id=" + policy_id,"ttl":3600,"proxied":false,"safety":"review"})
+    records = push(records,{"purpose":"tls-rpt","type":"TXT","name":"_smtp._tls." + domain,"content":"v=TLSRPTv1; rua=mailto:tls-reports@" + domain,"ttl":3600,"proxied":false,"safety":"review"})
+    records = push(records,{"purpose":"reverse-dns","type":"PTR","name":"<sending-ip>","content":host,"ttl":3600,"proxied":false,"safety":"infrastructure-provider","desired_action":"manual"})
+    return {"ok":true,"records":records,"mta_sts_policy":policy,"mta_sts_policy_id":policy_id}
+}
+
+export func dns_current_normalize(records) {
+    if type(records) != "array" || len(records) > DNS_MAX_RECORDS { return dns_error("EMAIL_DNS_CURRENT_RECORDS_INVALID") }
+    mut normalized := []
+    mut sort_keys := []
+    for record in records {
+        if type(record) != "dict" || type(get(record,"type",null)) != "string" || type(get(record,"name",null)) != "string" || type(get(record,"content",null)) != "string" { return dns_error("EMAIL_DNS_CURRENT_RECORD_INVALID") }
+        let record_type := to_upper(trim(record["type"]))
+        let name := canonical_domain(record["name"])
+        if record_type == "" || name == "" || len(record["content"]) > 65535 { return dns_error("EMAIL_DNS_CURRENT_RECORD_INVALID") }
+        let id := get(record,"id","")
+        if type(id) != "string" || len(id) > 256 { return dns_error("EMAIL_DNS_CURRENT_RECORD_INVALID") }
+        let comment := get(record,"comment","")
+        let managed := comment == DNS_MANAGED_COMMENT || get(record,"managed",false) == true
+        mut ttl := get(record,"ttl",3600)
+        mut priority := get(record,"priority",0)
+        if type(ttl) != "int" { ttl = 3600 }
+        if type(priority) != "int" { priority = 0 }
+        let proxied := get(record,"proxied",false) == true
+        let item := {"id":id,"type":record_type,"name":name,"content":trim(record["content"]),"ttl":ttl,"priority":priority,"proxied":proxied,"managed":managed}
+        normalized = push(normalized,item)
+        sort_keys = push(sort_keys,record_type + ":" + name + ":" + item["content"] + ":" + id)
+    }
+    let ordered_keys := sort(sort_keys)
+    mut ordered := []
+    mut processed_keys := []
+    for key in ordered_keys {
+        if contains(processed_keys,key) == false {
+            mut index := 0
+            while index < len(normalized) {
+                let item := normalized[index]
+                let item_key := item["type"] + ":" + item["name"] + ":" + item["content"] + ":" + item["id"]
+                if item_key == key { ordered = push(ordered,item) }
+                index += 1
+            }
+            processed_keys = push(processed_keys,key)
+        }
+    }
+    return {"ok":true,"records":ordered}
+}
+
+export func dns_plan_build(domain_input, provider, desired, current_input, include_deletes) {
+    let domain := canonical_domain(domain_input)
+    if domain == "" || (provider != "manual" && provider != "cloudflare") || type(desired) != "array" || len(desired) > DNS_MAX_RECORDS { return dns_error("EMAIL_DNS_PLAN_INPUT_INVALID") }
+    let current_result := dns_current_normalize(current_input)
+    if current_result["ok"] == false { return current_result }
+    let current := current_result["records"]
+    mut changes := []
+    mut claimed_ids := []
+    for wanted in desired {
+        let desired_action := get(wanted,"desired_action","managed")
+        if desired_action == "manual" || desired_action == "blocked" {
+            changes = push(changes,{"action":desired_action,"purpose":wanted["purpose"],"type":wanted["type"],"name":wanted["name"],"content":wanted["content"],"safety":wanted["safety"],"reason_code":"EMAIL_DNS_" + to_upper(replace(desired_action,"-","_"))})
+        } else {
+            mut candidates := []
+            for existing in current {
+                if dns_record_candidate(wanted,existing) { candidates = push(candidates,existing) }
+            }
+            mut exact := null
+            mut managed := null
+            for candidate in candidates {
+                if dns_record_equal(wanted,candidate) { exact = candidate }
+                if candidate["managed"] { managed = candidate }
+            }
+            if type(exact) == "dict" {
+                if exact["id"] != "" { claimed_ids = push(claimed_ids,exact["id"]) }
+                changes = push(changes,{"action":"unchanged","purpose":wanted["purpose"],"type":wanted["type"],"name":wanted["name"],"content":wanted["content"],"record_id":exact["id"],"safety":"none","reason_code":"EMAIL_DNS_ALREADY_DESIRED"})
+            } else if type(managed) == "dict" {
+                if managed["id"] != "" { claimed_ids = push(claimed_ids,managed["id"]) }
+                changes = push(changes,{"action":"update","purpose":wanted["purpose"],"type":wanted["type"],"name":wanted["name"],"content":wanted["content"],"priority":get(wanted,"priority",0),"ttl":get(wanted,"ttl",3600),"proxied":get(wanted,"proxied",false),"record_id":managed["id"],"safety":"review","reason_code":"EMAIL_DNS_MANAGED_UPDATE"})
+            } else if len(candidates) > 0 {
+                changes = push(changes,{"action":"blocked","purpose":wanted["purpose"],"type":wanted["type"],"name":wanted["name"],"content":wanted["content"],"safety":"unmanaged-conflict","reason_code":"EMAIL_DNS_UNMANAGED_CONFLICT"})
+            } else {
+                changes = push(changes,{"action":"create","purpose":wanted["purpose"],"type":wanted["type"],"name":wanted["name"],"content":wanted["content"],"priority":get(wanted,"priority",0),"ttl":get(wanted,"ttl",3600),"proxied":get(wanted,"proxied",false),"safety":"review","reason_code":"EMAIL_DNS_CREATE_REQUIRED"})
+            }
+        }
+    }
+    for existing in current {
+        if existing["managed"] && existing["id"] != "" && contains(claimed_ids,existing["id"]) == false {
+            mut action := "blocked"
+            mut reason := "EMAIL_DNS_DELETE_REQUIRES_OPT_IN"
+            if include_deletes { action = "delete"; reason = "EMAIL_DNS_MANAGED_DELETE_PLANNED" }
+            changes = push(changes,{"action":action,"purpose":"stale-managed","type":existing["type"],"name":existing["name"],"content":existing["content"],"record_id":existing["id"],"safety":"destructive","reason_code":reason})
+        }
+    }
+    mut counts := {"create":0,"update":0,"delete":0,"unchanged":0,"blocked":0,"manual":0}
+    for change in changes { counts[change["action"]] := counts[change["action"]] + 1 }
+    let canonical := {"schema":"dev.kujolang.email.dns-plan.v1","domain":domain,"provider":provider,"changes":changes,"counts":counts,"secret_material_included":false}
+    let plan_hash := stable_id("dns_plan",to_json(canonical))
+    let apply_allowed := counts["blocked"] == 0
+    return {"ok":true,"code":"EMAIL_DNS_PLAN_READY","schema":canonical["schema"],"domain":domain,"provider":provider,"changes":changes,"counts":counts,"plan_hash":plan_hash,"apply_allowed":apply_allowed,"secret_material_included":false}
+}
+
+export func cloudflare_credentials_load(path) {
+    if type(path) != "string" || path == "" || path_exists(path) == false || path_is_symlink(path) { return dns_error("EMAIL_DNS_CREDENTIAL_FILE_UNSAFE") }
+    mut metadata := null
+    try { metadata = io_file_metadata(path) } except error { return dns_error("EMAIL_DNS_CREDENTIAL_FILE_UNSAFE") }
+    if type(metadata) != "dict" || metadata["is_file"] == false || metadata["size"] < 40 || metadata["size"] > 16384 || get(metadata,"mode",0) != 384 { return dns_error("EMAIL_DNS_CREDENTIAL_FILE_UNSAFE") }
+    mut value := null
+    try { value = parse_json(read_file(path)) } except error { return dns_error("EMAIL_DNS_CREDENTIAL_FILE_INVALID") }
+    if type(value) != "dict" || len(keys(value)) != 2 || type(get(value,"api_token",null)) != "string" || type(get(value,"zone_id",null)) != "string" { return dns_error("EMAIL_DNS_CREDENTIAL_FILE_INVALID") }
+    if len(value["api_token"]) < 20 || len(value["api_token"]) > 8192 || len(value["zone_id"]) < 16 || len(value["zone_id"]) > 128 || contains(value["api_token"],"\n") || contains(value["api_token"],"\r") { return dns_error("EMAIL_DNS_CREDENTIAL_FILE_INVALID") }
+    mut index := 0
+    while index < len(value["zone_id"]) {
+        if index_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-",substring(value["zone_id"],index,index + 1)) < 0 { return dns_error("EMAIL_DNS_CREDENTIAL_FILE_INVALID") }
+        index += 1
+    }
+    return {"ok":true,"code":"EMAIL_DNS_CREDENTIAL_READY","api_token":value["api_token"],"zone_id":value["zone_id"],"credential_fingerprint":sha256(value["api_token"]),"secret_material_included":true}
+}
+
+export func cloudflare_change_request(change, zone_id, api_token) {
+    let action := get(change,"action","")
+    if action != "create" && action != "update" && action != "delete" { return dns_error("EMAIL_DNS_CHANGE_NOT_MUTABLE") }
+    mut method := "POST"
+    mut suffix := ""
+    mut body := null
+    if action == "update" { method = "PATCH"; suffix = "/" + change["record_id"] }
+    if action == "delete" { method = "DELETE"; suffix = "/" + change["record_id"] }
+    if action != "delete" {
+        body = {"type":change["type"],"name":change["name"],"content":change["content"],"ttl":get(change,"ttl",3600),"comment":DNS_MANAGED_COMMENT}
+        if change["type"] == "MX" { body["priority"] := get(change,"priority",10) }
+        if change["type"] == "A" || change["type"] == "AAAA" { body["proxied"] := false }
+    }
+    mut options := {"method":method,"timeout":30,"headers":{"Authorization":"Bearer " + api_token,"Accept":"application/json","Content-Type":"application/json","User-Agent":"Kujo-Email/1"},"pin_dns":true,"redirects":"none","max_response_bytes":2097152,"destination_policy":"deny_private"}
+    if type(body) == "dict" { options["body"] := to_json(body) }
+    return {"ok":true,"code":"EMAIL_DNS_CLOUDFLARE_REQUEST_READY","url":"https://api.cloudflare.com/client/v4/zones/" + zone_id + "/dns_records" + suffix,"options":options,"secret_material_included":true}
+}

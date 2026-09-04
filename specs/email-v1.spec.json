@@ -34,7 +34,8 @@
     "SPF evaluation uses live or deterministic fixture DNS with recursive include/redirect, A/AAAA/MX/exists, IPv4/IPv6 CIDR, ten-query, two-void, recursion and trace bounds",
     "Inbound SMTP evaluates SPF at MAIL FROM against the socket-derived peer IP, uses HELO for a null reverse path, rejects fail/permerror, defers temperror, and persists a bounded observation before DATA",
     "Inbound SMTP verifies at most eight RSA-SHA256 relaxed/relaxed DKIM signatures over the raw bounded spool using selector DNS, rejects unsafe partial-body signatures, enforces 1024-4096-bit RSA keys, and persists only normalized observations before final acceptance",
-    "Inbound SMTP applies RFC 9989 DMARC after SPF and DKIM, performs bounded DNS Tree Walk policy and organizational-domain discovery, distinguishes NXDOMAIN from NODATA for np/sp policy, and deterministically accepts, quarantines, rejects, or defers before final SMTP acceptance"
+    "Inbound SMTP applies RFC 9989 DMARC after SPF and DKIM, performs bounded DNS Tree Walk policy and organizational-domain discovery, distinguishes NXDOMAIN from NODATA for np/sp policy, and deterministically accepts, quarantines, rejects, or defers before final SMTP acceptance",
+    "DNS desired state produces deterministic provider-neutral and Cloudflare diffs, blocks unmanaged conflicts and proxied mail hosts, separates PTR, binds explicit apply to an exact plan hash, protects deletions, isolates mode-0600 credentials and persists content-free idempotent receipts"
   ],
   "eval_requirements": [
     {
@@ -196,6 +197,13 @@
       "check_type": "command_succeeds",
       "params": {
         "command": "bash tests/migrations.sh"
+      }
+    },
+    {
+      "description": "Deterministic provider-neutral and Cloudflare DNS plan/apply contracts pass",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "kujo run tests/dns_provider_test.kujo && bash tests/dns_provider_integration.sh"
       }
     },
     {

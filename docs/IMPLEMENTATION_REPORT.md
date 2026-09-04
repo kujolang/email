@@ -119,3 +119,15 @@ All production-critical limitations are listed in `docs/PRODUCTION_READINESS.md`
 ## Evidence index
 
 See `evidence/INDEX.md`, `.loop-engineering/`, `.eval-results/` (local generated), Muzzle reports (local generated), Workcell receipts (local generated), and RunLedger run `2026-08-31-codex-kujo-email-v1-foundation-001`.
+## 2026-09-04 DNS plan/apply slice
+
+The control plane now emits deterministic provider-neutral DNS desired-state
+diffs and can translate reviewed changes to Cloudflare's official HTTPS API.
+Plans use stable action/reason contracts, include the selected DKIM public key,
+separate PTR, block unmanaged conflicts and proxied mail hosts, and never delete
+unknown records. Apply requires an exact plan hash, explicit live gate,
+mode-0600 exact-zone token and separate destructive approval. Migration 34
+adds durable content-free receipts written before mutation; partial or
+ambiguous attempts block blind replay. Twenty-two unit and 38 integration/crash
+checks pass. Live Cloudflare mutation/propagation and Route 53 remain
+explicitly incomplete.

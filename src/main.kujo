@@ -1,7 +1,7 @@
 from src.core import canonical_domain, canonical_address, stable_id, address_domain, provider_group, message_policy, suppression_decision, dns_desired, dns_auth_readiness, tls_readiness, doctor_state, queue_result_decision
 from src.smtp import smtp_header_safe, smtp_message_headers, smtp_serialize_message, smtp_stream_message_headers, smtp_stream_wire, smtp_client_deliver, smtp_client_deliver_bound, smtp_client_deliver_relay
 from src.dkim import dkim_identifier_safe, dkim_domain_safe, dkim_public_key_value, dkim_dns_key_matches, dkim_sign, dkim_sign_body_hash, dkim_sha256_hex_base64
-from src.unsubscribe import unsubscribe_artifact, unsubscribe_request_validate
+from src.unsubscribe import unsubscribe_config, unsubscribe_artifact, unsubscribe_request_validate
 from src.smtp_server import smtp_server_run, smtp_server_run_service, smtp_server_spool_recovery
 from src.reputation import reputation_evaluate, warmup_evaluate, ip_pool_definition, ip_pool_select
 from src.feedback import dsn_parse, arf_parse, dmarc_failure_parse
@@ -90,7 +90,8 @@ func migration_contracts() {
         {"version":31,"name":"bounded-concurrent-public-https-service"},
         {"version":32,"name":"supervised-webhook-dispatcher"},
         {"version":33,"name":"ordered-restartable-migration-runner"},
-        {"version":34,"name":"deterministic-dns-plan-apply-receipts"}
+        {"version":34,"name":"deterministic-dns-plan-apply-receipts"},
+        {"version":35,"name":"managed-signing-key-lifecycle"}
     ]
 }
 
@@ -171,6 +172,8 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS dmarc_report_records (id TEXT PRIMARY KEY, report_id TEXT NOT NULL, record_index INTEGER NOT NULL, source_ip TEXT NOT NULL, source_scope TEXT NOT NULL, message_count INTEGER NOT NULL, header_from TEXT NOT NULL, disposition TEXT NOT NULL, dkim_result TEXT NOT NULL, spf_result TEXT NOT NULL, normalized_json TEXT NOT NULL, raw_evidence_ref TEXT NOT NULL, UNIQUE(report_id,record_index), FOREIGN KEY(report_id) REFERENCES dmarc_reports(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS audit_records (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, actor_credential_id TEXT NOT NULL, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, reason TEXT NOT NULL, evidence_ref TEXT NOT NULL, occurred_at TEXT NOT NULL, FOREIGN KEY(actor_credential_id) REFERENCES api_credentials(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS webhooks (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, url TEXT NOT NULL, event_types_json TEXT NOT NULL, secret_path TEXT NOT NULL, fingerprint TEXT NOT NULL, state TEXT NOT NULL, fixture_loopback INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(tenant_id,name))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS signing_keys (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, purpose TEXT NOT NULL, owner_id TEXT NOT NULL, state TEXT NOT NULL, secret_path TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at TEXT NOT NULL, activated_at TEXT, grace_until INTEGER NOT NULL DEFAULT 0, retired_at TEXT, audit_reason TEXT, UNIQUE(purpose,owner_id,fingerprint))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS unsubscribe_configs (tenant_id TEXT PRIMARY KEY, base_url TEXT NOT NULL, fixture_loopback INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS webhook_deliveries (id TEXT PRIMARY KEY, webhook_id TEXT NOT NULL, event_id TEXT NOT NULL, tenant_id TEXT NOT NULL, state TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, lease_owner TEXT, lease_until INTEGER, next_attempt_at INTEGER NOT NULL DEFAULT 0, last_status INTEGER NOT NULL DEFAULT 0, last_reason_code TEXT, last_evidence_ref TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(webhook_id,event_id), FOREIGN KEY(webhook_id) REFERENCES webhooks(id), FOREIGN KEY(event_id) REFERENCES events(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS relays (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL, server_name TEXT NOT NULL, credential_path TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(tenant_id,name))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS delivery_executions (id TEXT PRIMARY KEY, message_id TEXT NOT NULL, queue_attempt INTEGER NOT NULL, worker_id TEXT NOT NULL, route TEXT NOT NULL, plan_hash TEXT NOT NULL, state TEXT NOT NULL, started_at INTEGER NOT NULL, completed_at INTEGER NOT NULL DEFAULT 0, outcome_json TEXT NOT NULL DEFAULT '{}', evidence_ref TEXT NOT NULL, UNIQUE(message_id,queue_attempt), FOREIGN KEY(message_id) REFERENCES messages(id))", [])
@@ -336,6 +339,10 @@ func open_db() {
     mut has_submission_request_hash := false
     for column in submission_columns { if column["name"] == "request_hash" { has_submission_request_hash = true } }
     if has_submission_request_hash == false { db_execute(db, "ALTER TABLE message_submissions ADD COLUMN request_hash TEXT NOT NULL DEFAULT ''", []) }
+    let unsubscribe_columns := db_query(db,"PRAGMA table_info(unsubscribe_links)",[])
+    mut has_unsubscribe_key_id := false
+    for column in unsubscribe_columns { if column["name"] == "signing_key_id" { has_unsubscribe_key_id = true } }
+    if has_unsubscribe_key_id == false { db_execute(db,"ALTER TABLE unsubscribe_links ADD COLUMN signing_key_id TEXT",[]) }
     let legacy_inbound_authentication := to_json({"schema":"dev.kujolang.email.inbound-authentication.v1","spf_evaluated":false,"identity_domain":"","client_ip":"","spf":null,"dkim_evaluated":false,"dkim":null,"dkim_reason_code":"SMTP_DKIM_LEGACY_NOT_EVALUATED","dmarc_evaluated":false,"dmarc":null,"dmarc_reason_code":"SMTP_DMARC_LEGACY_NOT_EVALUATED","reason_code":"SMTP_SPF_LEGACY_NOT_EVALUATED","evidence_ref":"evidence:spf:legacy-not-evaluated"})
     db_execute(db,"UPDATE inbound_messages SET authentication_json=? WHERE authentication_json='{}'",[legacy_inbound_authentication])
     db_execute(db,"UPDATE inbound_messages SET authentication_json=json_set(authentication_json,'$.dkim_evaluated',json('false'),'$.dkim',json('null'),'$.dkim_reason_code','SMTP_DKIM_LEGACY_NOT_EVALUATED') WHERE json_extract(authentication_json,'$.dkim_evaluated') IS NULL",[])
@@ -383,7 +390,10 @@ func open_db() {
     if locked_history["current"] < 33 && migration_test_fault(33) { throw("EMAIL_SCHEMA_MIGRATION_FIXTURE_INTERRUPTED") }
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (33,'ordered-restartable-migration-runner','1970-01-01T00:00:00Z')",[])
     if migration_test_fault(34) { throw("EMAIL_SCHEMA_MIGRATION_FIXTURE_INTERRUPTED") }
-    db_execute(db,"INSERT INTO schema_migrations (version,name,applied_at) VALUES (34,'deterministic-dns-plan-apply-receipts','1970-01-01T00:00:00Z')",[])
+    db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (34,'deterministic-dns-plan-apply-receipts','1970-01-01T00:00:00Z')",[])
+    if migration_test_fault(35) { throw("EMAIL_SCHEMA_MIGRATION_FIXTURE_INTERRUPTED") }
+    db_execute(db,"INSERT OR IGNORE INTO signing_keys (id,tenant_id,purpose,owner_id,state,secret_path,fingerprint,created_at,activated_at) SELECT 'em_sign_' || substr(id,7),tenant_id,'webhook',id,'ACTIVE',secret_path,fingerprint,created_at,created_at FROM webhooks",[])
+    db_execute(db,"INSERT INTO schema_migrations (version,name,applied_at) VALUES (35,'managed-signing-key-lifecycle','1970-01-01T00:00:00Z')",[])
     let completed_history := migration_history(db)
     if completed_history["ok"] == false || completed_history["current"] != completed_history["target"] { throw("EMAIL_SCHEMA_MIGRATION_HISTORY_INVALID") }
     db_execute(db,"COMMIT",[])
@@ -844,6 +854,39 @@ func submission_blob_cleanup_created(blobs) {
     }
 }
 
+func unsubscribe_active_context(db, tenant) {
+    let configs := db_query(db,"SELECT base_url,fixture_loopback FROM unsubscribe_configs WHERE tenant_id=?",[tenant])
+    let keys := db_query(db,"SELECT id,secret_path,fingerprint,state FROM signing_keys WHERE tenant_id=? AND purpose='unsubscribe' AND owner_id=? AND state='ACTIVE' ORDER BY id",[tenant,tenant])
+    if len(configs) == 1 && len(keys) == 1 {
+        if configs[0]["fixture_loopback"] == 1 && env_or("KUJO_EMAIL_ALLOW_INSECURE_UNSUBSCRIBE_FIXTURE","0") != "1" { return {"ok":false,"code":"EMAIL_UNSUBSCRIBE_FIXTURE_DISABLED"} }
+        let loaded := signing_key_read(keys[0])
+        if loaded["ok"] == false { return loaded }
+        return {"ok":true,"base_url":configs[0]["base_url"],"fixture_loopback":configs[0]["fixture_loopback"] == 1,"key_id":keys[0]["id"],"secret":loaded["secret"],"managed":true}
+    }
+    if env_or("KUJO_EMAIL_ALLOW_INSECURE_UNSUBSCRIBE_FIXTURE","0") == "1" {
+        let base_url := env_or("KUJO_EMAIL_UNSUBSCRIBE_BASE_URL","")
+        let secret := env_or("KUJO_EMAIL_UNSUBSCRIBE_SECRET","")
+        let checked := unsubscribe_config(base_url,secret,true)
+        if checked["ok"] { return {"ok":true,"base_url":checked["base_url"],"fixture_loopback":checked["fixture_loopback"],"key_id":null,"secret":secret,"managed":false} }
+    }
+    return {"ok":false,"code":"EMAIL_UNSUBSCRIBE_MANAGED_KEY_REQUIRED"}
+}
+
+func unsubscribe_link_artifact(db, row, tenant, recipient, message_id) {
+    let key_id := get(row,"signing_key_id",null)
+    if type(key_id) == "string" && key_id != "" {
+        let keys := db_query(db,"SELECT id,secret_path,fingerprint,state FROM signing_keys WHERE id=? AND tenant_id=? AND purpose='unsubscribe' AND owner_id=?",[key_id,tenant,tenant])
+        if len(keys) != 1 { return {"ok":false,"code":"EMAIL_UNSUBSCRIBE_LINK_KEY_UNAVAILABLE"} }
+        let loaded := signing_key_read(keys[0])
+        if loaded["ok"] == false { return {"ok":false,"code":"EMAIL_UNSUBSCRIBE_LINK_KEY_UNAVAILABLE"} }
+        return unsubscribe_artifact(row["base_url"],loaded["secret"],tenant,recipient,message_id,env_or("KUJO_EMAIL_ALLOW_INSECURE_UNSUBSCRIBE_FIXTURE","0") == "1")
+    }
+    if env_or("KUJO_EMAIL_ALLOW_INSECURE_UNSUBSCRIBE_FIXTURE","0") == "1" {
+        return unsubscribe_artifact(row["base_url"],env_or("KUJO_EMAIL_UNSUBSCRIBE_SECRET",""),tenant,recipient,message_id,true)
+    }
+    return {"ok":false,"code":"EMAIL_UNSUBSCRIBE_LINK_KEY_UNAVAILABLE"}
+}
+
 func submit_normalized_message(db, tenant, normalized, idem, at) {
     if normalized["ok"] == false { return {"ok":false,"status":422,"data":{"code":normalized["code"]}} }
     if idem == "" || len(idem) > 200 || smtp_header_safe(idem) == false { return {"ok":false,"status":422,"data":{"code":"EMAIL_SUBMISSION_LIMIT_INVALID"}} }
@@ -933,8 +976,12 @@ func submit_normalized_message(db, tenant, normalized, idem, at) {
         mut ip_pool_id := override_pool_id
         if ip_pool_id == null && pool_selection["ok"] { ip_pool_id = pool_selection["pool_id"] }
         mut unsubscribe_data := {"ok":true,"headers":[],"token_hash":"","base_url":""}
+        mut unsubscribe_key_id := null
         if message["bulk"] {
-            unsubscribe_data = unsubscribe_artifact(env_or("KUJO_EMAIL_UNSUBSCRIBE_BASE_URL",""),env_or("KUJO_EMAIL_UNSUBSCRIBE_SECRET",""),tenant,recipient["address"],child_id,env_or("KUJO_EMAIL_ALLOW_INSECURE_UNSUBSCRIBE_FIXTURE","0") == "1")
+            let unsubscribe_context := unsubscribe_active_context(db,tenant)
+            if unsubscribe_context["ok"] == false { db_rollback(db); submission_blob_cleanup_created(blobs); return {"ok":false,"status":503,"data":{"code":unsubscribe_context["code"],"production_send_blocked":true}} }
+            unsubscribe_key_id = unsubscribe_context["key_id"]
+            unsubscribe_data = unsubscribe_artifact(unsubscribe_context["base_url"],unsubscribe_context["secret"],tenant,recipient["address"],child_id,unsubscribe_context["fixture_loopback"])
             if unsubscribe_data["ok"] == false { db_rollback(db); submission_blob_cleanup_created(blobs); return {"ok":false,"status":503,"data":{"code":unsubscribe_data["code"],"production_send_blocked":true}} }
         }
         mut stored_text := message["text"]
@@ -942,7 +989,7 @@ func submit_normalized_message(db, tenant, normalized, idem, at) {
         db_execute(db,"INSERT INTO messages (id,submission_id,tenant_id,idempotency_key,kind,sender,recipient,recipient_type,recipient_ordinal,subject,text_body,ip_pool_id,state,provider,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",[child_id,submission_id,tenant,child_idem,message["kind"],message["from"],recipient["address"],recipient["type"],recipient["ordinal"],message["subject"],stored_text,ip_pool_id,"QUEUED",provider,at])
         mut next_attempt := message["scheduled_epoch"]
         db_execute(db,"INSERT INTO queue (message_id,state,next_attempt_at) VALUES (?,?,?)",[child_id,"QUEUED",next_attempt])
-        if message["bulk"] { db_execute(db,"INSERT INTO unsubscribe_links (message_id,tenant_id,recipient,token_hash,base_url,created_at) VALUES (?,?,?,?,?,?)",[child_id,tenant,recipient["address"],unsubscribe_data["token_hash"],unsubscribe_data["base_url"],at]) }
+        if message["bulk"] { db_execute(db,"INSERT INTO unsubscribe_links (message_id,tenant_id,recipient,token_hash,base_url,created_at,signing_key_id) VALUES (?,?,?,?,?,?,?)",[child_id,tenant,recipient["address"],unsubscribe_data["token_hash"],unsubscribe_data["base_url"],at,unsubscribe_key_id]) }
         add_event(db,child_id,tenant,"email.accepted","EMAIL_ACCEPTED",at)
         add_event(db,child_id,tenant,"email.policy_passed","EMAIL_POLICY_ALLOWED",at)
         if ip_pool_id != null { add_event(db,child_id,tenant,"email.route_changed","IP_POOL_SELECTED",at) }
@@ -1110,10 +1157,10 @@ func signed_stream_delivery_message(db, row, message_id, now_epoch, persist_wire
 
     mut extra_headers := parse_json(submission["headers_json"])
     mut effective_blobs := blob_rows
-    let unsubscribe_rows := db_query(db,"SELECT token_hash,base_url FROM unsubscribe_links WHERE message_id=?",[message_id])
+    let unsubscribe_rows := db_query(db,"SELECT token_hash,base_url,signing_key_id FROM unsubscribe_links WHERE message_id=?",[message_id])
     if row["kind"] == "marketing" || row["kind"] == "subscription" {
         if len(unsubscribe_rows) != 1 { return {"ok":false,"code":"EMAIL_UNSUBSCRIBE_LINK_REQUIRED"} }
-        let unsubscribe_data := unsubscribe_artifact(unsubscribe_rows[0]["base_url"],env_or("KUJO_EMAIL_UNSUBSCRIBE_SECRET",""),row["tenant_id"],row["recipient"],message_id,env_or("KUJO_EMAIL_ALLOW_INSECURE_UNSUBSCRIBE_FIXTURE","0") == "1")
+        let unsubscribe_data := unsubscribe_link_artifact(db,unsubscribe_rows[0],row["tenant_id"],row["recipient"],message_id)
         if unsubscribe_data["ok"] == false || unsubscribe_data["token_hash"] != unsubscribe_rows[0]["token_hash"] { return {"ok":false,"code":"EMAIL_UNSUBSCRIBE_LINK_UNAVAILABLE"} }
         for unsubscribe_header in unsubscribe_data["headers"] { extra_headers = push(extra_headers,unsubscribe_header) }
         mut with_suffixes := []
@@ -1172,10 +1219,10 @@ func signed_delivery_message(db, row, message_id, now_epoch, persist_wire) {
         "date":env_or("KUJO_EMAIL_WIRE_DATE","Thu, 01 Jan 1970 00:00:00 +0000"),
         "id_seed":row["tenant_id"] + ":" + message_id
     }
-    let unsubscribe_rows := db_query(db,"SELECT token_hash,base_url FROM unsubscribe_links WHERE message_id=?",[message_id])
+    let unsubscribe_rows := db_query(db,"SELECT token_hash,base_url,signing_key_id FROM unsubscribe_links WHERE message_id=?",[message_id])
     if row["kind"] == "marketing" || row["kind"] == "subscription" {
         if len(unsubscribe_rows) != 1 { return {"ok":false,"code":"EMAIL_UNSUBSCRIBE_LINK_REQUIRED"} }
-        let unsubscribe_data := unsubscribe_artifact(unsubscribe_rows[0]["base_url"],env_or("KUJO_EMAIL_UNSUBSCRIBE_SECRET",""),row["tenant_id"],row["recipient"],message_id,env_or("KUJO_EMAIL_ALLOW_INSECURE_UNSUBSCRIBE_FIXTURE","0") == "1")
+        let unsubscribe_data := unsubscribe_link_artifact(db,unsubscribe_rows[0],row["tenant_id"],row["recipient"],message_id)
         if unsubscribe_data["ok"] == false || unsubscribe_data["token_hash"] != unsubscribe_rows[0]["token_hash"] { return {"ok":false,"code":"EMAIL_UNSUBSCRIBE_LINK_UNAVAILABLE"} }
         message_input["extra_headers"] := unsubscribe_data["headers"]
     }
@@ -2180,7 +2227,187 @@ func unsubscribe_apply(db, token, content_type, body, at) {
 }
 
 func cmd_unsubscribe(db, argv) {
-    emit(false,"unsubscribe",{"code":"EMAIL_UNSUBSCRIBE_HTTP_POST_REQUIRED","secret_cli_arguments_accepted":false})
+    if len(argv) < 2 { emit(false,"unsubscribe",{"code":"EMAIL_UNSUBSCRIBE_HTTP_POST_REQUIRED","secret_cli_arguments_accepted":false}); return }
+    let action := argv[1]
+    let tenant := arg_value(argv,"--tenant","default")
+    let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+    if action == "configure" {
+        let base_url := arg_value(argv,"--base-url","")
+        let allow_fixture := env_or("KUJO_EMAIL_ALLOW_INSECURE_UNSUBSCRIBE_FIXTURE","0") == "1"
+        let checked := unsubscribe_config(base_url,"00000000000000000000000000000000",allow_fixture)
+        if checked["ok"] == false { emit(false,"unsubscribe.configure",{"code":checked["code"]}); return }
+        let tenants := db_query(db,"SELECT COUNT(*) AS count FROM domains WHERE tenant_id=?",[tenant])
+        if tenants[0]["count"] == 0 { emit(false,"unsubscribe.configure",{"code":"EMAIL_TENANT_UNKNOWN"}); return }
+        let plan := {"tenant_id":tenant,"base_url":checked["base_url"],"fixture_loopback":checked["fixture_loopback"],"action":"UPSERT","secret_material_included":false}
+        if has_arg(argv,"--apply") == false { emit(true,"unsubscribe.configure.plan",plan); return }
+        db_begin(db)
+        db_execute(db,"INSERT INTO unsubscribe_configs (tenant_id,base_url,fixture_loopback,created_at,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(tenant_id) DO UPDATE SET base_url=excluded.base_url,fixture_loopback=excluded.fixture_loopback,updated_at=excluded.updated_at",[tenant,checked["base_url"],checked["fixture_loopback"],at,at])
+        add_event(db,tenant,tenant,"email.unsubscribe_key_rotated","EMAIL_UNSUBSCRIBE_CONFIGURATION_CHANGED",at)
+        db_commit(db)
+        emit(true,"unsubscribe.configure",plan); return
+    }
+    if action == "key-list" {
+        let rows := db_query(db,"SELECT id,state,fingerprint,created_at,activated_at,grace_until,retired_at,(audit_reason IS NOT NULL) AS audit_reason_recorded FROM signing_keys WHERE tenant_id=? AND purpose='unsubscribe' AND owner_id=? ORDER BY created_at,id",[tenant,tenant])
+        emit(true,"unsubscribe.key-list",{"tenant_id":tenant,"keys":rows,"secret_material_included":false}); return
+    }
+    if action == "key-rotate" {
+        let configs := db_query(db,"SELECT tenant_id FROM unsubscribe_configs WHERE tenant_id=?",[tenant])
+        if len(configs) != 1 { emit(false,"unsubscribe.key-rotate",{"code":"EMAIL_UNSUBSCRIBE_CONFIG_REQUIRED"}); return }
+        if len(db_query(db,"SELECT id FROM signing_keys WHERE tenant_id=? AND purpose='unsubscribe' AND owner_id=? AND state IN ('NEXT','GRACE')",[tenant,tenant])) > 0 { emit(false,"unsubscribe.key-rotate",{"code":"EMAIL_SIGNING_KEY_ROTATION_IN_PROGRESS"}); return }
+        let output_path := arg_value(argv,"--secret-output-file","")
+        let plan := {"tenant_id":tenant,"next_state":"NEXT","secret_destination":"private-file","secret_material_included":false}
+        if has_arg(argv,"--apply") == false { emit(true,"unsubscribe.key-rotate.plan",plan); return }
+        if output_path == "" { emit(false,"unsubscribe.key-rotate",{"code":"EMAIL_UNSUBSCRIBE_PRIVATE_OUTPUT_REQUIRED"}); return }
+        mut output_symlink := false
+        try { output_symlink = path_is_symlink(output_path) } except error { output_symlink = false }
+        if output_symlink || path_exists(output_path) { emit(false,"unsubscribe.key-rotate",{"code":"EMAIL_UNSUBSCRIBE_PRIVATE_OUTPUT_REQUIRED"}); return }
+        let key_id := "em_sign_" + random_id(24)
+        let secret := "unsubsec_" + random_id(64)
+        let receipt := io_write_private_file(output_path,secret + "\n",384)
+        if type(receipt) == "error" { emit(false,"unsubscribe.key-rotate",{"code":"EMAIL_UNSUBSCRIBE_PRIVATE_OUTPUT_FAILED"}); return }
+        let fingerprint := sha256(secret)
+        db_begin(db)
+        db_execute(db,"INSERT INTO signing_keys (id,tenant_id,purpose,owner_id,state,secret_path,fingerprint,created_at) VALUES (?,?,'unsubscribe',?,'NEXT',?,?,?)",[key_id,tenant,tenant,output_path,fingerprint,at])
+        add_event(db,key_id,tenant,"email.unsubscribe_key_rotated","EMAIL_UNSUBSCRIBE_SIGNING_KEY_CREATED",at)
+        db_commit(db)
+        emit(true,"unsubscribe.key-rotate",{"tenant_id":tenant,"key_id":key_id,"state":"NEXT","fingerprint":fingerprint,"secret_written":true,"secret_material_included":false}); return
+    }
+    if action == "key-activate" {
+        let key_id := arg_value(argv,"--key-id","")
+        let now_epoch := parse_int(arg_value(argv,"--now-epoch","0"))
+        let grace_until := parse_int(arg_value(argv,"--grace-until-epoch","0"))
+        let next := db_query(db,"SELECT id,secret_path,fingerprint FROM signing_keys WHERE id=? AND tenant_id=? AND purpose='unsubscribe' AND owner_id=? AND state='NEXT'",[key_id,tenant,tenant])
+        let active := db_query(db,"SELECT id,secret_path,fingerprint FROM signing_keys WHERE tenant_id=? AND purpose='unsubscribe' AND owner_id=? AND state='ACTIVE'",[tenant,tenant])
+        let grace := db_query(db,"SELECT id FROM signing_keys WHERE tenant_id=? AND purpose='unsubscribe' AND owner_id=? AND state='GRACE'",[tenant,tenant])
+        if now_epoch < 1 || len(next) != 1 || len(active) > 1 || len(grace) != 0 { emit(false,"unsubscribe.key-activate",{"code":"EMAIL_SIGNING_KEY_TRANSITION_INVALID"}); return }
+        if (len(active) == 0 && grace_until != 0) || (len(active) == 1 && (grace_until < now_epoch + 3600 || grace_until > now_epoch + 2592000)) { emit(false,"unsubscribe.key-activate",{"code":"EMAIL_SIGNING_KEY_GRACE_INVALID"}); return }
+        if signing_key_read(next[0])["ok"] == false { emit(false,"unsubscribe.key-activate",{"code":"EMAIL_SIGNING_KEY_STORAGE_INVALID"}); return }
+        if len(active) == 1 && signing_key_read(active[0])["ok"] == false { emit(false,"unsubscribe.key-activate",{"code":"EMAIL_SIGNING_KEY_STORAGE_INVALID"}); return }
+        mut previous_key_id := null
+        if len(active) == 1 { previous_key_id = active[0]["id"] }
+        let plan := {"tenant_id":tenant,"key_id":key_id,"previous_key_id":previous_key_id,"grace_until":grace_until,"secret_material_included":false}
+        if has_arg(argv,"--apply") == false { emit(true,"unsubscribe.key-activate.plan",plan); return }
+        db_begin(db)
+        if len(active) == 1 { db_execute(db,"UPDATE signing_keys SET state='GRACE',grace_until=? WHERE id=? AND state='ACTIVE'",[grace_until,active[0]["id"]]) }
+        db_execute(db,"UPDATE signing_keys SET state='ACTIVE',activated_at=?,grace_until=0 WHERE id=? AND state='NEXT'",[at,key_id])
+        let transition_state := db_query(db,"SELECT state,COUNT(*) AS count FROM signing_keys WHERE tenant_id=? AND purpose='unsubscribe' AND owner_id=? AND state IN ('ACTIVE','GRACE') GROUP BY state ORDER BY state",[tenant,tenant])
+        if len(transition_state) != 1 + len(active) { db_rollback(db); emit(false,"unsubscribe.key-activate",{"code":"EMAIL_SIGNING_KEY_TRANSITION_INVALID"}); return }
+        for transition_row in transition_state { if transition_row["count"] != 1 { db_rollback(db); emit(false,"unsubscribe.key-activate",{"code":"EMAIL_SIGNING_KEY_TRANSITION_INVALID"}); return } }
+        add_event(db,key_id,tenant,"email.unsubscribe_key_rotated","EMAIL_UNSUBSCRIBE_SIGNING_KEY_ACTIVATED",at)
+        db_commit(db)
+        mut previous_state := null
+        if len(active) == 1 { previous_state = "GRACE" }
+        emit(true,"unsubscribe.key-activate",{"tenant_id":tenant,"key_id":key_id,"previous_key_id":previous_key_id,"state":"ACTIVE","previous_state":previous_state,"grace_until":grace_until,"secret_material_included":false}); return
+    }
+    if action == "key-retire" {
+        let key_id := arg_value(argv,"--key-id","")
+        let now_epoch := parse_int(arg_value(argv,"--now-epoch","0"))
+        let reason := trim(arg_value(argv,"--audit-reason",""))
+        let keys := db_query(db,"SELECT id,grace_until FROM signing_keys WHERE id=? AND tenant_id=? AND purpose='unsubscribe' AND owner_id=? AND state='GRACE'",[key_id,tenant,tenant])
+        let queued := db_query(db,"SELECT COUNT(*) AS count FROM unsubscribe_links u JOIN queue q ON q.message_id=u.message_id WHERE u.tenant_id=? AND u.signing_key_id=? AND q.state IN ('QUEUED','SENDING','DEFERRED')",[tenant,key_id])
+        if len(keys) != 1 || now_epoch < keys[0]["grace_until"] || queued[0]["count"] > 0 || len(reason) < 8 || len(reason) > 500 { emit(false,"unsubscribe.key-retire",{"code":"EMAIL_SIGNING_KEY_RETIRE_DENIED"}); return }
+        let plan := {"tenant_id":tenant,"key_id":key_id,"audit_reason_recorded":true,"secret_file_deleted":false,"secret_material_included":false}
+        if has_arg(argv,"--apply") == false { emit(true,"unsubscribe.key-retire.plan",plan); return }
+        db_begin(db)
+        db_execute(db,"UPDATE signing_keys SET state='RETIRED',retired_at=?,audit_reason=? WHERE id=? AND state='GRACE'",[at,reason,key_id])
+        add_event(db,key_id,tenant,"email.unsubscribe_key_rotated","EMAIL_UNSUBSCRIBE_SIGNING_KEY_RETIRED",at)
+        db_commit(db)
+        emit(true,"unsubscribe.key-retire",{"tenant_id":tenant,"key_id":key_id,"state":"RETIRED","audit_reason_recorded":true,"secret_file_deleted":false,"secret_material_included":false}); return
+    }
+    emit(false,"unsubscribe",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND","secret_cli_arguments_accepted":false})
+}
+
+func signing_key_read(row) {
+    let path := row["secret_path"]
+    if path == "" { return {"ok":false,"code":"EMAIL_SIGNING_KEY_UNAVAILABLE"} }
+    mut symlink := false
+    try { symlink = path_is_symlink(path) } except error { symlink = false }
+    if symlink || path_exists(path) == false { return {"ok":false,"code":"EMAIL_SIGNING_KEY_UNAVAILABLE"} }
+    let metadata := io_file_metadata(path)
+    if type(metadata) != "dict" || metadata["is_file"] == false || get(metadata,"mode",0) != 384 || metadata["size"] < 32 || metadata["size"] > 4096 { return {"ok":false,"code":"EMAIL_SIGNING_KEY_STORAGE_INVALID"} }
+    mut secret := ""
+    try { secret = trim(read_file(path)) }
+    except error { return {"ok":false,"code":"EMAIL_SIGNING_KEY_UNAVAILABLE"} }
+    if len(secret) < 32 || sha256(secret) != row["fingerprint"] { return {"ok":false,"code":"EMAIL_SIGNING_KEY_MISMATCH"} }
+    return {"ok":true,"secret":secret}
+}
+
+func webhook_key_rows(db, tenant, webhook_id) {
+    return db_query(db,"SELECT id,state,fingerprint,created_at,activated_at,grace_until,retired_at,(audit_reason IS NOT NULL) AS audit_reason_recorded FROM signing_keys WHERE tenant_id=? AND purpose='webhook' AND owner_id=? ORDER BY created_at,id",[tenant,webhook_id])
+}
+
+func cmd_webhook_key(db, argv) {
+    let action := argv[1]
+    let tenant := arg_value(argv,"--tenant","default")
+    let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+    if action == "key-list" {
+        let webhook_id := arg_value(argv,"--id","")
+        let owners := db_query(db,"SELECT id FROM webhooks WHERE id=? AND tenant_id=?",[webhook_id,tenant])
+        if len(owners) != 1 { emit(false,"webhook.key-list",{"code":"EMAIL_WEBHOOK_UNKNOWN"}); return }
+        emit(true,"webhook.key-list",{"webhook_id":webhook_id,"tenant_id":tenant,"keys":webhook_key_rows(db,tenant,webhook_id),"secret_material_included":false}); return
+    }
+    if action == "key-rotate" {
+        let webhook_id := arg_value(argv,"--id","")
+        let output_path := arg_value(argv,"--secret-output-file","")
+        let owners := db_query(db,"SELECT id FROM webhooks WHERE id=? AND tenant_id=?",[webhook_id,tenant])
+        if len(owners) != 1 { emit(false,"webhook.key-rotate",{"code":"EMAIL_WEBHOOK_UNKNOWN"}); return }
+        if len(db_query(db,"SELECT id FROM signing_keys WHERE tenant_id=? AND purpose='webhook' AND owner_id=? AND state IN ('NEXT','GRACE')",[tenant,webhook_id])) > 0 { emit(false,"webhook.key-rotate",{"code":"EMAIL_SIGNING_KEY_ROTATION_IN_PROGRESS"}); return }
+        let plan := {"webhook_id":webhook_id,"tenant_id":tenant,"next_state":"NEXT","secret_destination":"private-file","secret_material_included":false}
+        if has_arg(argv,"--apply") == false { emit(true,"webhook.key-rotate.plan",plan); return }
+        if output_path == "" { emit(false,"webhook.key-rotate",{"code":"EMAIL_WEBHOOK_PRIVATE_OUTPUT_REQUIRED"}); return }
+        mut output_symlink := false
+        try { output_symlink = path_is_symlink(output_path) } except error { output_symlink = false }
+        if path_exists(output_path) || output_symlink { emit(false,"webhook.key-rotate",{"code":"EMAIL_WEBHOOK_PRIVATE_OUTPUT_REQUIRED"}); return }
+        let key_id := "em_sign_" + random_id(24)
+        let secret := "whsec_" + random_id(64)
+        let receipt := io_write_private_file(output_path,secret + "\n",384)
+        if type(receipt) == "error" { emit(false,"webhook.key-rotate",{"code":"EMAIL_WEBHOOK_PRIVATE_OUTPUT_FAILED"}); return }
+        let fingerprint := sha256(secret)
+        db_begin(db)
+        db_execute(db,"INSERT INTO signing_keys (id,tenant_id,purpose,owner_id,state,secret_path,fingerprint,created_at) VALUES (?,?, 'webhook',?,'NEXT',?,?,?)",[key_id,tenant,webhook_id,output_path,fingerprint,at])
+        add_event(db,webhook_id,tenant,"email.webhook_key_rotated","EMAIL_WEBHOOK_SIGNING_KEY_CREATED",at)
+        db_commit(db)
+        emit(true,"webhook.key-rotate",{"webhook_id":webhook_id,"key_id":key_id,"state":"NEXT","fingerprint":fingerprint,"secret_written":true,"secret_material_included":false}); return
+    }
+    if action == "key-activate" {
+        let webhook_id := arg_value(argv,"--id","")
+        let key_id := arg_value(argv,"--key-id","")
+        let now_epoch := parse_int(arg_value(argv,"--now-epoch","0"))
+        let grace_until := parse_int(arg_value(argv,"--grace-until-epoch","0"))
+        if now_epoch < 1 || grace_until < now_epoch + 3600 || grace_until > now_epoch + 2592000 { emit(false,"webhook.key-activate",{"code":"EMAIL_SIGNING_KEY_GRACE_INVALID"}); return }
+        let next := db_query(db,"SELECT id,secret_path,fingerprint FROM signing_keys WHERE id=? AND tenant_id=? AND purpose='webhook' AND owner_id=? AND state='NEXT'",[key_id,tenant,webhook_id])
+        let active := db_query(db,"SELECT id,secret_path,fingerprint FROM signing_keys WHERE tenant_id=? AND purpose='webhook' AND owner_id=? AND state='ACTIVE'",[tenant,webhook_id])
+        let grace := db_query(db,"SELECT id FROM signing_keys WHERE tenant_id=? AND purpose='webhook' AND owner_id=? AND state='GRACE'",[tenant,webhook_id])
+        if len(next) != 1 || len(active) != 1 || len(grace) != 0 { emit(false,"webhook.key-activate",{"code":"EMAIL_SIGNING_KEY_TRANSITION_INVALID"}); return }
+        if signing_key_read(next[0])["ok"] == false { emit(false,"webhook.key-activate",{"code":"EMAIL_SIGNING_KEY_STORAGE_INVALID"}); return }
+        if signing_key_read(active[0])["ok"] == false { emit(false,"webhook.key-activate",{"code":"EMAIL_SIGNING_KEY_STORAGE_INVALID"}); return }
+        if has_arg(argv,"--apply") == false { emit(true,"webhook.key-activate.plan",{"webhook_id":webhook_id,"key_id":key_id,"previous_key_id":active[0]["id"],"grace_until":grace_until,"secret_material_included":false}); return }
+        db_begin(db)
+        db_execute(db,"UPDATE signing_keys SET state='GRACE',grace_until=? WHERE id=? AND state='ACTIVE'",[grace_until,active[0]["id"]])
+        db_execute(db,"UPDATE signing_keys SET state='ACTIVE',activated_at=?,grace_until=0 WHERE id=? AND state='NEXT'",[at,key_id])
+        db_execute(db,"UPDATE webhooks SET secret_path=(SELECT secret_path FROM signing_keys WHERE id=?),fingerprint=(SELECT fingerprint FROM signing_keys WHERE id=?),updated_at=? WHERE id=? AND tenant_id=?",[key_id,key_id,at,webhook_id,tenant])
+        let transition_state := db_query(db,"SELECT state,COUNT(*) AS count FROM signing_keys WHERE tenant_id=? AND purpose='webhook' AND owner_id=? AND state IN ('ACTIVE','GRACE') GROUP BY state ORDER BY state",[tenant,webhook_id])
+        if len(transition_state) != 2 { db_rollback(db); emit(false,"webhook.key-activate",{"code":"EMAIL_SIGNING_KEY_TRANSITION_INVALID"}); return }
+        for transition_row in transition_state { if transition_row["count"] != 1 { db_rollback(db); emit(false,"webhook.key-activate",{"code":"EMAIL_SIGNING_KEY_TRANSITION_INVALID"}); return } }
+        add_event(db,webhook_id,tenant,"email.webhook_key_rotated","EMAIL_WEBHOOK_SIGNING_KEY_ACTIVATED",at)
+        db_commit(db)
+        emit(true,"webhook.key-activate",{"webhook_id":webhook_id,"key_id":key_id,"previous_key_id":active[0]["id"],"state":"ACTIVE","previous_state":"GRACE","grace_until":grace_until,"secret_material_included":false}); return
+    }
+    if action == "key-retire" {
+        let webhook_id := arg_value(argv,"--id","")
+        let key_id := arg_value(argv,"--key-id","")
+        let now_epoch := parse_int(arg_value(argv,"--now-epoch","0"))
+        let reason := trim(arg_value(argv,"--audit-reason",""))
+        let keys := db_query(db,"SELECT id,grace_until FROM signing_keys WHERE id=? AND tenant_id=? AND purpose='webhook' AND owner_id=? AND state='GRACE'",[key_id,tenant,webhook_id])
+        if len(keys) != 1 || now_epoch < keys[0]["grace_until"] || len(reason) < 8 || len(reason) > 500 { emit(false,"webhook.key-retire",{"code":"EMAIL_SIGNING_KEY_RETIRE_DENIED"}); return }
+        if has_arg(argv,"--apply") == false { emit(true,"webhook.key-retire.plan",{"webhook_id":webhook_id,"key_id":key_id,"audit_reason_recorded":true,"secret_file_deleted":false,"secret_material_included":false}); return }
+        db_begin(db)
+        db_execute(db,"UPDATE signing_keys SET state='RETIRED',retired_at=?,audit_reason=? WHERE id=? AND state='GRACE'",[at,reason,key_id])
+        add_event(db,webhook_id,tenant,"email.webhook_key_rotated","EMAIL_WEBHOOK_SIGNING_KEY_RETIRED",at)
+        db_commit(db)
+        emit(true,"webhook.key-retire",{"webhook_id":webhook_id,"key_id":key_id,"state":"RETIRED","audit_reason_recorded":true,"secret_file_deleted":false,"secret_material_included":false}); return
+    }
+    emit(false,"webhook",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND"})
 }
 
 func cmd_key(db, argv) {
@@ -2340,6 +2567,7 @@ func cmd_credential(db, argv) {
 func cmd_webhook(db, argv) {
     if len(argv) < 2 { emit(false,"webhook",{"code":"EMAIL_USAGE_SUBCOMMAND_REQUIRED"}); return }
     let action := argv[1]
+    if starts_with(action,"key-") { cmd_webhook_key(db,argv); return }
     let tenant := arg_value(argv,"--tenant","default")
     let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
     if action == "list" {
@@ -2367,13 +2595,19 @@ func cmd_webhook(db, argv) {
         let plan := {"tenant_id":tenant,"name":name,"url":destination["url"],"event_types":event_types["events"],"fixture_loopback":destination["fixture_loopback"],"secret_destination":"private-file","secret_material_included":false}
         if has_arg(argv,"--apply") == false { emit(true,"webhook.add.plan",plan); return }
         if secret_path == "" { emit(false,"webhook.add",{"code":"EMAIL_WEBHOOK_PRIVATE_OUTPUT_REQUIRED"}); return }
+        mut secret_symlink := false
+        try { secret_symlink = path_is_symlink(secret_path) } except error { secret_symlink = false }
+        if secret_symlink || path_exists(secret_path) { emit(false,"webhook.add",{"code":"EMAIL_WEBHOOK_PRIVATE_OUTPUT_REQUIRED"}); return }
         let webhook_id := "em_wh_" + random_id(24)
         let secret := "whsec_" + random_id(64)
         let receipt := io_write_private_file(secret_path,secret + "\n",384)
         if type(receipt) == "error" { emit(false,"webhook.add",{"code":"EMAIL_WEBHOOK_PRIVATE_OUTPUT_FAILED"}); return }
         let fingerprint := sha256(secret)
+        db_begin(db)
         db_execute(db,"INSERT INTO webhooks (id,tenant_id,name,url,event_types_json,secret_path,fingerprint,state,fixture_loopback,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",[webhook_id,tenant,name,destination["url"],to_json(event_types["events"]),secret_path,fingerprint,"ACTIVE",destination["fixture_loopback"],at,at])
+        db_execute(db,"INSERT INTO signing_keys (id,tenant_id,purpose,owner_id,state,secret_path,fingerprint,created_at,activated_at) VALUES (?,?, 'webhook',?,'ACTIVE',?,?,?,?)",["em_sign_" + random_id(24),tenant,webhook_id,secret_path,fingerprint,at,at])
         add_event(db,webhook_id,tenant,"email.webhook_added","EMAIL_WEBHOOK_ADDED",at)
+        db_commit(db)
         emit(true,"webhook.add",{"webhook_id":webhook_id,"tenant_id":tenant,"name":name,"url":destination["url"],"event_types":event_types["events"],"fingerprint":fingerprint,"fixture_loopback":destination["fixture_loopback"],"secret_written":true,"secret_material_included":false}); return
     }
     if action == "deliveries" {
@@ -2391,37 +2625,42 @@ func cmd_webhook(db, argv) {
         if current[0]["state"] == "DELIVERED" || current[0]["state"] == "DEAD_LETTER" { emit(true,"webhook.deliver",{"delivery_id":delivery_id,"state":current[0]["state"],"idempotent_replay":true,"request_sent":false}); return }
         let leased := db_query(db,"UPDATE webhook_deliveries SET state='SENDING',lease_owner=?,lease_until=?,updated_at=? WHERE id=? AND tenant_id=? AND next_attempt_at<=? AND ((state IN ('PENDING','DEFERRED')) OR (state='SENDING' AND lease_until<=?)) RETURNING id,webhook_id,event_id,tenant_id,state,attempt,lease_owner,lease_until",[worker,now_epoch + lease_seconds,at,delivery_id,tenant,now_epoch,now_epoch])
         if len(leased) == 0 { emit(false,"webhook.deliver",{"code":"EMAIL_WEBHOOK_LEASE_UNAVAILABLE"}); return }
-        let joined := db_query(db,"SELECT d.id,d.webhook_id,d.attempt,w.url,w.secret_path,w.fingerprint,w.fixture_loopback,e.id AS event_id,e.message_id,e.tenant_id,e.sequence,e.event_type,e.reason_code,e.evidence_ref,e.occurred_at FROM webhook_deliveries d JOIN webhooks w ON w.id=d.webhook_id JOIN events e ON e.id=d.event_id WHERE d.id=? AND w.state='ACTIVE'",[delivery_id])
+        let joined := db_query(db,"SELECT d.id,d.webhook_id,d.attempt,w.url,k.id AS signing_key_id,k.secret_path,k.fingerprint,w.fixture_loopback,e.id AS event_id,e.message_id,e.tenant_id,e.sequence,e.event_type,e.reason_code,e.evidence_ref,e.occurred_at FROM webhook_deliveries d JOIN webhooks w ON w.id=d.webhook_id JOIN signing_keys k ON k.owner_id=w.id AND k.purpose='webhook' AND k.state='ACTIVE' JOIN events e ON e.id=d.event_id WHERE d.id=? AND w.state='ACTIVE'",[delivery_id])
         if len(joined) != 1 {
             db_execute(db,"UPDATE webhook_deliveries SET state='DEAD_LETTER',lease_owner=NULL,lease_until=NULL,last_reason_code='EMAIL_WEBHOOK_CONFIGURATION_MISSING',updated_at=? WHERE id=? AND lease_owner=?",[at,delivery_id,worker])
             emit(false,"webhook.deliver",{"code":"EMAIL_WEBHOOK_CONFIGURATION_MISSING","state":"DEAD_LETTER"}); return
         }
         let row := joined[0]
-        let secret_path := row["secret_path"]
-        if path_exists(secret_path) == false || path_is_symlink(secret_path) || file_size(secret_path) > 4096 {
-            db_execute(db,"UPDATE webhook_deliveries SET state='DEAD_LETTER',lease_owner=NULL,lease_until=NULL,last_reason_code='EMAIL_WEBHOOK_SECRET_UNAVAILABLE',updated_at=? WHERE id=? AND lease_owner=?",[at,delivery_id,worker])
-            emit(false,"webhook.deliver",{"code":"EMAIL_WEBHOOK_SECRET_UNAVAILABLE","state":"DEAD_LETTER"}); return
+        let active_secret := signing_key_read(row)
+        if active_secret["ok"] == false {
+            db_execute(db,"UPDATE webhook_deliveries SET state='DEAD_LETTER',lease_owner=NULL,lease_until=NULL,last_reason_code=?,updated_at=? WHERE id=? AND lease_owner=?",[active_secret["code"],at,delivery_id,worker])
+            emit(false,"webhook.deliver",{"code":active_secret["code"],"state":"DEAD_LETTER"}); return
         }
-        mut secret := ""
-        try { secret = trim(read_file(secret_path)) }
-        except error {
-            db_execute(db,"UPDATE webhook_deliveries SET state='DEAD_LETTER',lease_owner=NULL,lease_until=NULL,last_reason_code='EMAIL_WEBHOOK_SECRET_UNAVAILABLE',updated_at=? WHERE id=? AND lease_owner=?",[at,delivery_id,worker])
-            emit(false,"webhook.deliver",{"code":"EMAIL_WEBHOOK_SECRET_UNAVAILABLE","state":"DEAD_LETTER"}); return
-        }
-        if sha256(secret) != row["fingerprint"] {
-            db_execute(db,"UPDATE webhook_deliveries SET state='DEAD_LETTER',lease_owner=NULL,lease_until=NULL,last_reason_code='EMAIL_WEBHOOK_SECRET_MISMATCH',updated_at=? WHERE id=? AND lease_owner=?",[at,delivery_id,worker])
-            emit(false,"webhook.deliver",{"code":"EMAIL_WEBHOOK_SECRET_MISMATCH","state":"DEAD_LETTER"}); return
-        }
-        let artifact := webhook_delivery_artifact(secret,delivery_id,row,now_epoch)
+        let artifact := webhook_delivery_artifact(active_secret["secret"],delivery_id,row,now_epoch)
         if artifact["ok"] == false {
             db_execute(db,"UPDATE webhook_deliveries SET state='DEAD_LETTER',lease_owner=NULL,lease_until=NULL,last_reason_code=?,updated_at=? WHERE id=? AND lease_owner=?",[artifact["code"],at,delivery_id,worker])
             emit(false,"webhook.deliver",artifact); return
         }
-        let headers := {
+        mut headers := {
             "Content-Type":"application/json","User-Agent":"Kujo-Email-Webhooks/1",
             "X-Kujo-Webhook-Id":row["webhook_id"],"X-Kujo-Webhook-Delivery":delivery_id,
             "X-Kujo-Webhook-Event":row["event_id"],"X-Kujo-Webhook-Timestamp":artifact["timestamp"],
-            "X-Kujo-Webhook-Signature":artifact["signature"],"Idempotency-Key":delivery_id
+            "X-Kujo-Webhook-Signature":artifact["signature"],"X-Kujo-Webhook-Key-Id":row["signing_key_id"],"Idempotency-Key":delivery_id
+        }
+        let grace_keys := db_query(db,"SELECT id,secret_path,fingerprint FROM signing_keys WHERE tenant_id=? AND purpose='webhook' AND owner_id=? AND state='GRACE' AND grace_until>=? ORDER BY id",[row["tenant_id"],row["webhook_id"],now_epoch])
+        if len(grace_keys) > 1 {
+            db_execute(db,"UPDATE webhook_deliveries SET state='DEAD_LETTER',lease_owner=NULL,lease_until=NULL,last_reason_code='EMAIL_SIGNING_KEY_STATE_INVALID',updated_at=? WHERE id=? AND lease_owner=?",[at,delivery_id,worker])
+            emit(false,"webhook.deliver",{"code":"EMAIL_SIGNING_KEY_STATE_INVALID","state":"DEAD_LETTER"}); return
+        }
+        if len(grace_keys) == 1 {
+            let grace_secret := signing_key_read(grace_keys[0])
+            if grace_secret["ok"] == false {
+                db_execute(db,"UPDATE webhook_deliveries SET state='DEAD_LETTER',lease_owner=NULL,lease_until=NULL,last_reason_code=?,updated_at=? WHERE id=? AND lease_owner=?",[grace_secret["code"],at,delivery_id,worker])
+                emit(false,"webhook.deliver",{"code":grace_secret["code"],"state":"DEAD_LETTER"}); return
+            }
+            let grace_artifact := webhook_delivery_artifact(grace_secret["secret"],delivery_id,row,now_epoch)
+            headers["X-Kujo-Webhook-Signature-Previous"] := grace_artifact["signature"]
+            headers["X-Kujo-Webhook-Previous-Key-Id"] := grace_keys[0]["id"]
         }
         mut options := {"method":"POST","timeout":10,"headers":headers,"body":artifact["body"],"pin_dns":true,"redirects":"none","max_response_bytes":65536,"destination_policy":"deny_private"}
         if row["fixture_loopback"] == 1 && env_or("KUJO_EMAIL_ALLOW_INSECURE_WEBHOOK_FIXTURE","0") == "1" { options["destination_policy"] := "inherit" }
@@ -3536,7 +3775,7 @@ func cmd_migration(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","migration status","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","feedback list|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","artifact collect --now-epoch <epoch> [--terminal-retention-seconds seconds] [--orphan-grace-seconds seconds] [--max-delete count] [--plan-hash hash --apply]","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver","server start (loopback development API)","server https-service (explicitly enabled, bounded concurrent TLS API)","server scheduler-service --route-mode direct|relay|direct-then-relay (explicitly enabled, bounded supervised outbound workers)","server webhook-service (explicitly enabled, bounded supervised webhook dispatcher)","server control drain|pause|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission (fixture only)","server smtp-inbound-service|smtp-submission-service (explicitly enabled, bounded concurrent)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
+    emit(true,"help",{"commands":["init <domain>","migration status","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","unsubscribe configure|key-list|key-rotate|key-activate|key-retire","feedback list|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","artifact collect --now-epoch <epoch> [--terminal-retention-seconds seconds] [--orphan-grace-seconds seconds] [--max-delete count] [--plan-hash hash --apply]","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver|key-list|key-rotate|key-activate|key-retire","server start (loopback development API)","server https-service (explicitly enabled, bounded concurrent TLS API)","server scheduler-service --route-mode direct|relay|direct-then-relay (explicitly enabled, bounded supervised outbound workers)","server webhook-service (explicitly enabled, bounded supervised webhook dispatcher)","server control drain|pause|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission (fixture only)","server smtp-inbound-service|smtp-submission-service (explicitly enabled, bounded concurrent)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
 }
 
 let argv := args()

@@ -1,5 +1,3 @@
 check passed: src/main.kujo
-Compiler optimization: 1 constants folded, 233 dead instructions removed, 0 peephole optimizations
-check passed: src/spf.kujo
-auth policy tests: 46 passed
-SPF evaluation tests: 36 passed
+unsubscribe tests: 24 passed
+webhook tests: 22 passed

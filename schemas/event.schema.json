@@ -5,7 +5,7 @@
   "required":["id","type","version","tenant_id","trace_id","occurred_at","reason_code","evidence_ref"],
   "properties":{
     "id":{"type":"string","pattern":"^em_evt_"},
-    "type":{"type":"string","enum":["email.accepted","email.validated","email.policy_passed","email.queued","email.sending","email.remote_accepted","email.deferred","email.bounced","email.complained","email.suppressed","email.unsubscribed","email.rejected","email.quarantined","email.cancelled","email.dns_changed","email.dkim_rotated","email.dkim_observed","email.dmarc_observed","email.malware_scanned","email.reputation_changed","email.route_changed","email.authentication_observed","email.inbound_parsed","email.credential_created","email.credential_revoked","email.ip_pool_changed","email.tls_report_received","email.warmup_changed","email.webhook_added"]},
+    "type":{"type":"string","enum":["email.accepted","email.validated","email.policy_passed","email.queued","email.sending","email.remote_accepted","email.deferred","email.bounced","email.complained","email.suppressed","email.unsubscribed","email.rejected","email.quarantined","email.cancelled","email.dns_changed","email.dkim_rotated","email.dkim_observed","email.dmarc_observed","email.malware_scanned","email.reputation_changed","email.route_changed","email.authentication_observed","email.inbound_parsed","email.credential_created","email.credential_revoked","email.ip_pool_changed","email.tls_report_received","email.warmup_changed","email.webhook_added","email.webhook_key_rotated","email.unsubscribe_key_rotated"]},
     "version":{"const":"1.0"},
     "tenant_id":{"type":"string"},
     "trace_id":{"type":"string"},

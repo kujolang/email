@@ -94,3 +94,15 @@ for the SQLite profile. Existing service drain/resume contracts cover
 single-node binary replacement. PostgreSQL migration coordination, true
 multi-node rolling upgrades and rollback across a destructive future migration
 remain part of the separate multi-node storage/HA gate.
+
+Migration 34, `deterministic-dns-plan-apply-receipts`, adds immutable,
+plan-bound DNS provider receipts without changing message or queue state.
+
+Migration 35, `managed-signing-key-lifecycle`, adds tenant-bound managed
+signing keys for webhooks and one-click unsubscribe, tenant unsubscribe origin
+configuration, and the immutable signing-key reference on each unsubscribe
+link. Existing webhook secret references are imported as active managed keys;
+secret bytes are neither copied nor emitted. The entire migration, import and
+version stamp share the ordered `BEGIN IMMEDIATE` transaction. Fault evidence
+proves rollback removes the new tables and preserves queue, suppression and
+reputation state; restart imports the legacy webhook key exactly once.

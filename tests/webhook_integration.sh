@@ -56,6 +56,7 @@ cp "${fixture_dir}/retry.secret" "${fixture_dir}/redirect.secret"
 chmod 600 "${fixture_dir}/redirect.secret"
 retry_fingerprint="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read().strip()).hexdigest())' "${fixture_dir}/retry.secret")"
 sqlite3 "${fixture_dir}/state/email.db" "UPDATE webhooks SET fingerprint='${retry_fingerprint}' WHERE id='${redirect_hook}';"
+sqlite3 "${fixture_dir}/state/email.db" "UPDATE signing_keys SET secret_path='${fixture_dir}/redirect.secret',fingerprint='${retry_fingerprint}' WHERE owner_id='${redirect_hook}' AND purpose='webhook' AND state='ACTIVE';"
 
 "${repo_dir}/bin/kujo-email" send --from billing@example.com --to customer@example.net --kind transactional --subject Receipt --text Thanks --idempotency-key webhook-1 >/dev/null
 retry_delivery="$(sqlite3 "${fixture_dir}/state/email.db" "SELECT id FROM webhook_deliveries WHERE webhook_id='${retry_hook}';")"
@@ -83,6 +84,7 @@ inbound_hook="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"][
 cp "${fixture_dir}/retry.secret" "${fixture_dir}/inbound.secret"
 chmod 600 "${fixture_dir}/inbound.secret"
 sqlite3 "${fixture_dir}/state/email.db" "UPDATE webhooks SET fingerprint='${retry_fingerprint}' WHERE id='${inbound_hook}';"
+sqlite3 "${fixture_dir}/state/email.db" "UPDATE signing_keys SET secret_path='${fixture_dir}/inbound.secret',fingerprint='${retry_fingerprint}' WHERE owner_id='${inbound_hook}' AND purpose='webhook' AND state='ACTIVE';"
 smtp_port="$(python3 - <<'PY'
 import socket
 sock = socket.socket()

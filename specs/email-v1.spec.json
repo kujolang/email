@@ -30,7 +30,8 @@
     "Post-receive MIME leaf content is decoded with fixed memory and explicit line/output bounds, body-free hashes and charset facts; malformed content is rejected and scanner-dependent content is quarantined before final SMTP acceptance",
     "Inbound SMTP advertises 8BITMIME only with bounded identity transfer processing and rejects binary CTE without BINARYMIME/CHUNKING",
     "Google Postmaster Tools v2 observations are bounded, privately evidenced, deterministically normalized and may tighten but never relax local Reputation Guard policy",
-    "SQLite schema history is contiguous and name-bound; migration 33 runs under an exclusive transaction, rolls back interruption without losing queue, suppression or reputation state, serializes concurrent migrators and exposes deterministic machine-readable status",
+    "SQLite schema history is contiguous and name-bound through migration 35; upgrades run under an exclusive transaction, roll back interruption without losing queue, suppression or reputation state, serialize concurrent migrators, import legacy webhook keys exactly once and expose deterministic machine-readable status",
+    "Webhook and unsubscribe signing keys are tenant-bound owner-only files with secret-free plan/apply output, validated fingerprints, one active key, bounded grace overlap and audited retirement; webhooks dual-sign during grace and every unsubscribe link retains its exact signing key across rotation",
     "SPF evaluation uses live or deterministic fixture DNS with recursive include/redirect, A/AAAA/MX/exists/PTR, IPv4/IPv6 CIDR, complete RFC 7208 macro transforms, forward-confirmed p, bounded publisher explanations, ten DNS-term, two-void, recursion, fanout and trace bounds",
     "Inbound SMTP evaluates SPF at MAIL FROM against the socket-derived peer IP, uses HELO for a null reverse path, rejects fail/permerror, defers temperror, and persists a bounded observation before DATA",
     "Inbound SMTP verifies at most eight RSA-SHA256 relaxed/relaxed DKIM signatures over the raw bounded spool using selector DNS, rejects unsafe partial-body signatures, enforces 1024-4096-bit RSA keys, and persists only normalized observations before final acceptance",
@@ -197,6 +198,13 @@
       "check_type": "command_succeeds",
       "params": {
         "command": "bash tests/migrations.sh"
+      }
+    },
+    {
+      "description": "Managed webhook and unsubscribe signing-key lifecycle contracts pass",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "bash tests/webhook_key_rotation.sh && bash tests/unsubscribe_key_rotation.sh"
       }
     },
     {

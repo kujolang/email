@@ -7,18 +7,18 @@
     "schema":{"const":"dev.kujolang.email.migration-status.v1"},
     "state":{"enum":["CURRENT","BLOCKED"]},
     "current_version":{"type":"integer","minimum":0},
-    "target_version":{"const":34},
+    "target_version":{"const":35},
     "migration_required":{"type":"boolean"},
     "history_valid":{"type":"boolean"},
     "reason_code":{"type":"string","minLength":1},
     "migrations":{
       "type":"array",
-      "maxItems":34,
+      "maxItems":35,
       "items":{
         "type":"object",
         "required":["version","name","applied_at"],
         "properties":{
-          "version":{"type":"integer","minimum":1,"maximum":34},
+          "version":{"type":"integer","minimum":1,"maximum":35},
           "name":{"type":"string","minLength":1},
           "applied_at":{"type":"string","minLength":1}
         },

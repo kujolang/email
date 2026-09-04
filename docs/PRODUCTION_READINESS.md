@@ -8,6 +8,12 @@ forward-confirmed `%{p}`, required-but-discouraged PTR evaluation, publisher
 Any older wording below that lists “SPF macro expansion” as incomplete is
 superseded. Live public SPF authorization evidence remains a release blocker.
 
+The 2026-09-04 managed signing-key slice completes webhook and unsubscribe
+creation, activation, bounded grace overlap, dual-signing, queued-link key
+binding and audited retirement with mode-0600/fingerprint enforcement. Any
+older wording below that lists managed webhook or unsubscribe key rotation as
+incomplete is superseded. Live public deployment evidence remains a blocker.
+
 Implemented and verified at foundation level: PackWrite package, bounded Loop workflow, Kujo-native deterministic core policies, versioned inbound/submission SMTP state and open-relay model, serial fixture listeners plus explicitly enabled bounded concurrent STARTTLS inbound/authenticated-submission services, and a signed external open-relay challenge/receipt workflow. Concurrent services cap Kujo workers, isolate SQLite/WAL connections, use socket-derived peer IPs, enforce per-IP active/rate limits through expiring leases and retain private evidence/body-free inspection. SMTP DATA is received line-by-line into a retained, bounded mode-0600 private spool, atomically published with size/SHA-256/durability facts, and stale unreferenced crash artifacts use read-only plan plus explicit quarantine apply/receipt semantics. The external Kujo probe performs nine fresh-session unauthenticated relay attempts, never issues `DATA`, signs canonical observations with a pinned RSA key, and only a fresh, public-source, exact-domain/host/port-bound receipt can promote Doctor or live delivery readiness. Bounded MIME metadata parsing, retry jitter, provider grouping, explicit multi-signal Reputation Guard/rate/concurrency decisions, conservative warmup, persistent explainable snapshots, tenant-scoped deterministic IP-pool plan/apply/inspection/assignment state with source-bound fixture SMTP, verified-STARTTLS authenticated relay transport, owner-only credential references and tenant-bound relay configuration, and immutable direct/relay route plans with normalized implicit/null MX semantics and ambiguous-acceptance quarantine decisions are present. DNS plan and live verification, TLS host readiness, Doctor readiness states, SQLite/WAL schema, idempotent local and HTTP acceptance, tenant-bound scoped credential lifecycle, pre-queue suppression, atomic queue leases, deterministic retry result application, expired-lease recovery, immutable delivery-attempt evidence, immutable events, body-free tenant-scoped trace, schemas/OpenAPI/MCP manifest, primary-source matrices, Fence boundaries, Muzzle-preserved verification and a no-network Workcell policy-fixture run are also present. Reusable DNS, verified TLS/STARTTLS, bounded HTTP/compression/private spooling, socket-derived TCP endpoints/timeouts and source-bound TCP are present in Kujo core at commits `5d9fdc2`, `32df023`, `7e3cd9d`, `bd1fdd0`, `eaff4f3`, `64b3342`, `768e09d`, `d8882b2`, `ea4f173` and `6f5b487` with capability, boundary and round-trip tests.
 
 The loopback API now supports a separate-scope 1..20 MiB raw attachment
@@ -20,7 +26,7 @@ HTTPS profile now adds bounded concurrent workers, strict HTTP/1.1 framing, TLS
 process-kill lease recovery. Its local evidence does not replace live public
 deployment and policy-fetch proof.
 
-SQLite schema migration is now ordered through version 34. Exact version/name
+SQLite schema migration is now ordered through version 35. Exact version/name
 history validation, one `BEGIN IMMEDIATE` upgrade transaction, post-lock
 revalidation, interruption rollback, exact restart, concurrent starter
 serialization, deterministic status output and VM/interpreter legacy-reader

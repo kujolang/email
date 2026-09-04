@@ -48,6 +48,14 @@ valid credential without the required scope returns `403`.
 | `POST /v1/unsubscribe/{token}` | capability token | Exact RFC 8058 one-click POST; idempotent suppression. |
 | `GET /.well-known/mta-sts.txt` | none | Host-bound deterministic MTA-STS policy when configured. |
 
+The public one-click endpoint validates only the capability token hash and the
+exact RFC 8058 POST shape. Signing-key management is deliberately absent from
+the application API: operators use the plan/apply CLI with filesystem
+capabilities. Bulk submission requires one tenant `ACTIVE` managed unsubscribe
+key. The accepted link records that exact key ID, so a later activation cannot
+change a queued message's headers or URL. Grace-key retirement fails closed
+while any queued, sending or deferred message still references it.
+
 ## Message submission
 
 `POST /v1/messages` accepts the complete `schemas/message-submit.schema.json`

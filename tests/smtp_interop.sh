@@ -18,8 +18,6 @@ export KUJO_EMAIL_NOW="2026-08-31T00:00:00Z"
 export KUJO_EMAIL_WIRE_DATE="Mon, 31 Aug 2026 00:00:00 +0000"
 export KUJO_EMAIL_ALLOW_FIXTURE_DELIVERY=1
 export KUJO_EMAIL_ALLOW_DNS_FIXTURE=1
-export KUJO_EMAIL_UNSUBSCRIBE_BASE_URL="https://mail.example.com"
-export KUJO_EMAIL_UNSUBSCRIBE_SECRET="0123456789abcdef0123456789abcdef"
 
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
   -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost" \
@@ -41,6 +39,10 @@ test -s "${fixture_dir}/port"
 fixture_port="$(<"${fixture_dir}/port")"
 
 "${repo_dir}/bin/kujo-email" init example.com >/dev/null
+"${repo_dir}/bin/kujo-email" unsubscribe configure --base-url https://mail.example.com --apply >/dev/null
+unsubscribe_key_out="$("${repo_dir}/bin/kujo-email" unsubscribe key-rotate --secret-output-file "${fixture_dir}/unsubscribe-1.secret" --apply)"
+unsubscribe_key_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["key_id"])' <<<"${unsubscribe_key_out}")"
+"${repo_dir}/bin/kujo-email" unsubscribe key-activate --key-id "${unsubscribe_key_id}" --now-epoch 100 --apply >/dev/null
 pool_out="$("${repo_dir}/bin/kujo-email" ip-pool create --name marketing-fixture --ip 127.0.0.1 --domain example.com --kind marketing --criticality normal --priority 1 --apply)"
 pool_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["pool_id"])' <<<"${pool_out}")"
 "${repo_dir}/bin/kujo-email" ip-pool verify --pool marketing-fixture --apply >/dev/null
@@ -54,6 +56,13 @@ send_out="$("${repo_dir}/bin/kujo-email" send \
   --subject News --text $'first\n.hidden' --idempotency-key smtp-interop-1)"
 message_id="$(sed -n 's/.*"message_id": "\([^"]*\)".*/\1/p' <<<"${send_out}")"
 test -n "${message_id}"
+
+# Rotate after acceptance. Materialization must continue to use the immutable
+# key referenced by the queued message, not the new active key.
+unsubscribe_next_out="$("${repo_dir}/bin/kujo-email" unsubscribe key-rotate --secret-output-file "${fixture_dir}/unsubscribe-2.secret" --apply)"
+unsubscribe_next_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["key_id"])' <<<"${unsubscribe_next_out}")"
+"${repo_dir}/bin/kujo-email" unsubscribe key-activate --key-id "${unsubscribe_next_id}" --now-epoch 100 --grace-until-epoch 3700 --apply >/dev/null
+test "$(sqlite3 "${fixture_dir}/state/email.db" "SELECT signing_key_id FROM unsubscribe_links WHERE message_id='${message_id}';")" = "${unsubscribe_key_id}"
 
 "${repo_dir}/bin/kujo-email" queue lease --worker smtp-fixture --now-epoch 100 --lease-seconds 60 >/dev/null
 delivery_out="$("${repo_dir}/bin/kujo-email" queue deliver-fixture \
@@ -281,6 +290,10 @@ rg -q 'EMAIL_RELAY_EXECUTION_STARTED' <<<"${durable_trace}"
 
 export KUJO_EMAIL_STATE_DIR="${fixture_dir}/fallback-state"
 "${repo_dir}/bin/kujo-email" init example.com >/dev/null
+"${repo_dir}/bin/kujo-email" unsubscribe configure --base-url https://mail.example.com --apply >/dev/null
+fallback_unsubscribe_key_out="$("${repo_dir}/bin/kujo-email" unsubscribe key-rotate --secret-output-file "${fixture_dir}/fallback-unsubscribe.secret" --apply)"
+fallback_unsubscribe_key_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["key_id"])' <<<"${fallback_unsubscribe_key_out}")"
+"${repo_dir}/bin/kujo-email" unsubscribe key-activate --key-id "${fallback_unsubscribe_key_id}" --now-epoch 500 --apply >/dev/null
 "${repo_dir}/bin/kujo-email" ip-pool create --name fallback-pool --ip 127.0.0.1 \
   --domain example.com --kind marketing --criticality normal --priority 1 --apply >/dev/null
 "${repo_dir}/bin/kujo-email" ip-pool verify --pool fallback-pool --apply >/dev/null

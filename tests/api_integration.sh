@@ -44,9 +44,11 @@ print(sock.getsockname()[1])
 sock.close()
 PY
 )"
-export KUJO_EMAIL_UNSUBSCRIBE_BASE_URL="http://127.0.0.1:${port}"
-export KUJO_EMAIL_UNSUBSCRIBE_SECRET="0123456789abcdef0123456789abcdef"
 export KUJO_EMAIL_ALLOW_INSECURE_UNSUBSCRIBE_FIXTURE=1
+"${repo_dir}/bin/kujo-email" unsubscribe configure --base-url "http://127.0.0.1:${port}" --apply >/dev/null
+unsubscribe_key_out="$("${repo_dir}/bin/kujo-email" unsubscribe key-rotate --secret-output-file "${api_dir}/unsubscribe.secret" --apply)"
+unsubscribe_key_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["key_id"])' <<<"${unsubscribe_key_out}")"
+"${repo_dir}/bin/kujo-email" unsubscribe key-activate --key-id "${unsubscribe_key_id}" --now-epoch 100 --apply >/dev/null
 
 primary_out="$("${repo_dir}/bin/kujo-email" credential create \
   --name api-primary \

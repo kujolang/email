@@ -5,15 +5,25 @@ All CLI output is a `dev.kujolang.email.cli.v1` envelope. HTTP output is a `dev.
 Agents inspect schema state with `kujo email migration status` (or the local
 `bin/kujo-email` equivalent) and validate `data` against
 `schemas/migration-status.schema.json`. `CURRENT` requires exact contiguous
-version/name history through version 34. Startup fails closed on a gap, renamed
+version/name history through version 35. Startup fails closed on a gap, renamed
 entry or schema newer than the runtime; agents must not repair the migration
 table directly.
 
 Diagnostics use only `kujo doctor email --json` and the versioned `schemas/doctor-profile.schema.json` contract. Top-level `readiness` is one of `NOT_CONFIGURED`, `DNS_PENDING`, `NETWORK_BLOCKED`, `AUTH_INCOMPLETE`, `SECURITY_FAILED`, `REPUTATION_RISK`, `WARMING`, `READY`, `DEGRADED`, or `QUARANTINED`; `production_send_enabled` remains independently explicit. The profile opens existing state through Kujo's immutable read-only SQLite primitive, never initializes or migrates state, and forwards `--deep` without authorizing mutation or delivery. Agents must use check IDs and reason codes rather than rendered prose.
 
-Scopes are independent: `email:send:transactional`, `email:send:marketing`, `email:blob:write`, `email:message:read-own`, `email:domain:read`, `email:reputation:read`, `email:ip-pool:read`, `email:ip-pool:write`, `email:queue:read`, `email:suppression:check`, `email:suppression:remove`, `email:dns:read`, `email:dns:write`, `email:key:rotate`, `email:doctor:read`, `email:feedback:ingest`, `email:tenant:admin`.
+Scopes are independent: `email:send:transactional`, `email:send:marketing`, `email:blob:write`, `email:message:read-own`, `email:domain:read`, `email:reputation:read`, `email:ip-pool:read`, `email:ip-pool:write`, `email:queue:read`, `email:suppression:check`, `email:suppression:remove`, `email:dns:read`, `email:dns:write`, `email:key:read`, `email:key:rotate`, `email:doctor:read`, `email:feedback:ingest`, `email:tenant:admin`.
 
 DNS mutation, key rotation, suppression removal, feedback ingestion and tenant administration are blocked by default. HTTP bearer credentials enforce the same canonical scopes and tenant boundary for submission, blob upload, trace, suppression and bounded feedback ingestion. Blob authorization completes before body intake; ordinary output exposes only upload identity, exact size/hash, state, expiry and evidence reference. Feedback callers submit canonical base64 artifact requests for DSN, ARF, TLS-RPT or DMARC; tenant identity comes only from the credential, never request data. Lifecycle commands use plan/apply and audited revocation. Current MCP is a versioned manifest, not a running server. The public-capable HTTPS profile is native, bounded and disabled by default; finite receipts use `schemas/https-service.schema.json`, while drain/resume plans use `schemas/https-service-control.schema.json`. The webhook dispatcher follows the same pattern through `schemas/webhook-service.schema.json` and `schemas/webhook-service-control.schema.json`; agents inspect health and apply pause/resume/drain through canonical `server control` commands rather than parsing logs. Provider-specific authentication adapters, broader endpoint coverage, live deployment and full cross-tenant adversarial tests remain incomplete.
+
+Webhook and unsubscribe signing-key changes are operator-only plan/apply CLI
+operations under `email:key:rotate`; list results conform to
+`schemas/signing-key.schema.json` and expose only stable IDs, states,
+fingerprints and lifecycle timestamps. Agents never read or transport private
+key files. Webhook receivers select `X-Kujo-Webhook-Key-Id` and may verify
+`X-Kujo-Webhook-Signature-Previous` with
+`X-Kujo-Webhook-Previous-Key-Id` during grace. Bulk-message agents do not
+select keys: acceptance binds the tenant's sole active key to each recipient
+link deterministically.
 
 Outbound scheduling is an explicit opt-in service, not an implicit side effect
 of submission. `server scheduler-service` emits

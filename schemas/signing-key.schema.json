@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/signing-key.schema.json",
+  "title": "Kujo Email managed signing key",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "state", "fingerprint", "created_at", "activated_at", "grace_until", "retired_at", "audit_reason_recorded"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^em_sign_[a-z0-9]{24}$"},
+    "state": {"enum": ["NEXT", "ACTIVE", "GRACE", "RETIRED"]},
+    "fingerprint": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "created_at": {"type": "string", "format": "date-time"},
+    "activated_at": {"type": ["string", "null"], "format": "date-time"},
+    "grace_until": {"type": "integer", "minimum": 0},
+    "retired_at": {"type": ["string", "null"], "format": "date-time"},
+    "audit_reason_recorded": {
+      "oneOf": [
+        {"type": "boolean"},
+        {"type": "integer", "enum": [0, 1]}
+      ]
+    }
+  }
+}

@@ -10,6 +10,8 @@
     {"name":"email.suppression.check","scope":"email:suppression:check","safety":"read_only"},
     {"name":"email.feedback.ingest","scope":"email:feedback:ingest","safety":"write_scoped"},
     {"name":"email.webhook.list","scope":"email:webhook:read","safety":"read_only"},
+    {"name":"email.webhook.signing_keys.list","scope":"email:webhook:read","output_schema":"../schemas/signing-key.schema.json","safety":"read_only"},
+    {"name":"email.unsubscribe.signing_keys.list","scope":"email:key:read","output_schema":"../schemas/signing-key.schema.json","safety":"read_only"},
     {"name":"email.dns.plan","scope":"email:dns:read","safety":"read_only"},
     {"name":"email.doctor","scope":"email:doctor:read","safety":"read_only"}
   ],

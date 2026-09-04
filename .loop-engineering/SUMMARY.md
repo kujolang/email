@@ -2,21 +2,21 @@
 
 ## Verdict
 
-partial
+failed
 
 ## Completed
 
-- configured loop run completed through iteration 1
+- configured loop run completed through iteration 2
 
 ## Verification
 
-- passed: compile_and_unit, spf_integration, migration_regression, core_regression, schema_contracts, spec_validate, packwrite_validate, diff_check
+- passed: compile_and_unit, managed_signing_key_lifecycle, migration_regression, smtp_rotation_interoperability, schema_contracts, spec_validate, packwrite_validate, diff_check
 - blocked: none
-- failed: none
+- failed: core_regression
 
 ## Commits
 
-- Loop engineering: Implement and evidence complete bounded RFC 7208 SPF macro, PTR and explanation evaluation using real SMTP session context and a reusable Kujo expanded-IP primitive.
+- Loop engineering: Implement and evidence tenant-bound managed webhook and RFC 8058 unsubscribe signing-key lifecycle with private storage, bounded rotation, immutable queued-message binding, dual-signature grace and audited retirement.
 
 ## Remaining
 
@@ -33,4 +33,4 @@ partial
 
 ## Next Start
 
-- remaining checklist items require another iteration or external action
+- required gate failed

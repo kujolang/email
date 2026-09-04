@@ -1,4 +1,4 @@
-objective: "Implement and evidence complete bounded RFC 7208 SPF macro, PTR and explanation evaluation using real SMTP session context and a reusable Kujo expanded-IP primitive."
+objective: "Implement and evidence tenant-bound managed webhook and RFC 8058 unsubscribe signing-key lifecycle with private storage, bounded rotation, immutable queued-message binding, dual-signature grace and audited retirement."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -18,11 +18,11 @@ blocked_actions:
 
 eval_gates:
   - id: compile_and_unit
-    command: "../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo check src/spf.kujo && ../kujo/target/debug/kujo run tests/auth_policy_test.kujo && ../kujo/target/debug/kujo run tests/spf_evaluation_test.kujo"
+    command: "../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo run tests/unsubscribe_test.kujo && ../kujo/target/debug/kujo run tests/webhook_test.kujo"
     required: true
 
-  - id: spf_integration
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/spf_evaluation_integration.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_spf_preaccept.sh"
+  - id: managed_signing_key_lifecycle
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/unsubscribe_key_rotation.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/webhook_key_rotation.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/webhook_integration.sh"
     required: true
 
   - id: migration_regression
@@ -33,8 +33,12 @@ eval_gates:
     command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/integration.sh"
     required: true
 
+  - id: smtp_rotation_interoperability
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_interop.sh"
+    required: true
+
   - id: schema_contracts
-    command: "python3 -m json.tool schemas/spf-evaluation.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
+    command: "python3 -m json.tool schemas/signing-key.schema.json >/dev/null && python3 -m json.tool schemas/migration-status.schema.json >/dev/null && python3 -m json.tool mcp/mcp.manifest.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
     required: true
 
   - id: spec_validate

@@ -105,6 +105,7 @@ unit:
 
 test: unit
 	KUJO_BIN=$(KUJO) bash tests/migrations.sh
+	KUJO_BIN=$(KUJO) bash tests/unsubscribe_key_rotation.sh
 	KUJO_BIN=$(KUJO) bash tests/dns_provider_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/dkim_test.sh
 	KUJO_BIN=$(KUJO) bash tests/inbound_dkim_verification.sh
@@ -125,6 +126,7 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/sdk_clients_test.sh
 	KUJO_BIN=$(KUJO) bash tests/mta_sts_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/webhook_integration.sh
+	KUJO_BIN=$(KUJO) bash tests/webhook_key_rotation.sh
 	KUJO_BIN=$(KUJO) bash tests/webhook_service.sh
 	KUJO_BIN=$(KUJO) bash tests/routing_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/relay_integration.sh

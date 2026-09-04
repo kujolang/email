@@ -297,11 +297,30 @@ KUJO_EMAIL_ENABLE_WEBHOOK_SERVICE=1 ./bin/kujo-email server webhook-service \
   --max-idle-polls 0 --poll-interval-ms 250 --lease-seconds 60 \
   --child-timeout-ms 30000 --max-consecutive-failures 8
 ./bin/kujo-email server control status --service-id webhook:dispatcher
+
+# Create a NEXT key without overwriting an existing path, then overlap safely.
+./bin/kujo-email webhook key-rotate --id em_wh_... \
+  --secret-output-file .email/inbound-app-next.secret --apply
+./bin/kujo-email webhook key-activate --id em_wh_... --key-id em_sign_... \
+  --now-epoch 1788134400 --grace-until-epoch 1788220800 --apply
+./bin/kujo-email webhook key-retire --id em_wh_... --key-id em_sign_old_... \
+  --now-epoch 1788220800 --audit-reason 'receiver rollout verified' --apply
+
+# One-click uses the same managed lifecycle and binds each accepted link to a key.
+./bin/kujo-email unsubscribe configure --base-url https://mail.example.com --apply
+./bin/kujo-email unsubscribe key-rotate \
+  --secret-output-file .email/unsubscribe-next.secret --apply
+./bin/kujo-email unsubscribe key-activate --key-id em_sign_... \
+  --now-epoch 1788134400 --apply
 ```
 
-The receiver verifies `X-Kujo-Webhook-Signature` as HMAC-SHA256 over
+The receiver selects `X-Kujo-Webhook-Key-Id` and verifies
+`X-Kujo-Webhook-Signature` as HMAC-SHA256 over
 `v1\n<timestamp>\n<delivery-id>\n<SHA-256(body)>`, rejects stale timestamps and
-deduplicates `Idempotency-Key`. A 2xx response completes delivery; 408, 425,
+deduplicates `Idempotency-Key`. During grace it also verifies
+`X-Kujo-Webhook-Signature-Previous` with
+`X-Kujo-Webhook-Previous-Key-Id`; deploy receiver support before activation.
+A 2xx response completes delivery; 408, 425,
 429, 5xx and transport failures use bounded deterministic retry, while other
 statuses enter `DEAD_LETTER`. Redirects are never followed. Production
 destinations must be HTTPS and cannot resolve to private/link-local addresses.

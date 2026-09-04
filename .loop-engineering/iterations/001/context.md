@@ -1,29 +1,34 @@
 # Context
 
-- objective: Implement and evidence complete bounded RFC 7208 SPF macro, PTR and explanation evaluation using real SMTP session context and a reusable Kujo expanded-IP primitive.
-- git_head: c307304
+- objective: Implement and evidence tenant-bound managed webhook and RFC 8058 unsubscribe signing-key lifecycle with private storage, bounded rotation, immutable queued-message binding, dual-signature grace and audited retirement.
+- git_head: a2fa527
 - changed_files:
   - .loop-engineering/loop.yml
+  - Makefile
   - README.md
+  - docs/AGENT_CONTRACTS.md
+  - docs/API.md
   - docs/ARCHITECTURE.md
+  - docs/DATA_MODEL.md
   - docs/IMPLEMENTATION_REPORT.md
-  - docs/KUJO_CAPABILITY_GAPS.md
+  - docs/MIGRATIONS.md
   - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
   - docs/RFC_MATRIX.md
   - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - docs/TRIPLE_WIN.md
+  - eval.json
   - evidence/INDEX.md
-  - schemas/spf-evaluation.schema.json
+  - llms.txt
+  - mcp/mcp.manifest.json
+  - schemas/event.schema.json
+  - schemas/migration-status.schema.json
   - specs/email-v1.spec.json
-  - src/auth_policy.kujo
   - src/main.kujo
-  - src/smtp_server.kujo
-  - src/spf.kujo
-  - tests/auth_policy_test.kujo
-  - tests/fixtures/inbound-spf.json
-  - tests/inbound_spf_preaccept.sh
-  - tests/spf_evaluation_integration.sh
-  - tests/spf_evaluation_test.kujo
+  - tests/api_integration.sh
+  - tests/migrations.sh
+  - tests/smtp_interop.sh
+  - tests/webhook_fixture.py
+  - tests/webhook_integration.sh
 - checklist_classification: checklist.tsv

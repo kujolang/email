@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 secret_path = pathlib.Path(sys.argv[1])
 port_path = pathlib.Path(sys.argv[2])
 observations_path = pathlib.Path(sys.argv[3])
+previous_secret_path = pathlib.Path(sys.argv[4]) if len(sys.argv) > 4 else None
 attempts: dict[str, int] = {}
 
 
@@ -26,6 +27,12 @@ class Handler(BaseHTTPRequestHandler):
         material = f"v1\n{timestamp}\n{delivery_id}\n{hashlib.sha256(body).hexdigest()}".encode()
         expected = "v1=" + hmac.new(secret, material, hashlib.sha256).hexdigest()
         valid = length == len(body) and hmac.compare_digest(signature, expected)
+        previous_signature = self.headers.get("X-Kujo-Webhook-Signature-Previous", "")
+        previous_valid = previous_signature == ""
+        if previous_secret_path is not None:
+            previous_secret = previous_secret_path.read_text(encoding="utf-8").strip().encode()
+            previous_expected = "v1=" + hmac.new(previous_secret, material, hashlib.sha256).hexdigest()
+            previous_valid = hmac.compare_digest(previous_signature, previous_expected)
         payload: dict[str, object] = {}
         try:
             payload = json.loads(body)
@@ -44,6 +51,9 @@ class Handler(BaseHTTPRequestHandler):
             "event_id": self.headers.get("X-Kujo-Webhook-Event"),
             "timestamp": timestamp,
             "signature_valid": valid,
+            "previous_signature_valid": previous_valid,
+            "key_id": self.headers.get("X-Kujo-Webhook-Key-Id", ""),
+            "previous_key_id": self.headers.get("X-Kujo-Webhook-Previous-Key-Id", ""),
             "body_sha256": hashlib.sha256(body).hexdigest(),
             "body_size": len(body),
         }

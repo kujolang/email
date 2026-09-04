@@ -1,0 +1,4 @@
+let latin1 := decode_base64("Y2Fm6Q==")
+let decoded := decode_charset(latin1,"iso-8859-1",16)
+assert(decoded == "café","ISO-8859-1 bytes decode to deterministic UTF-8 text")
+print("charset decode capability: pass")

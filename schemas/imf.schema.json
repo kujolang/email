@@ -21,7 +21,12 @@
     "minute": {"type": "integer", "minimum": 0, "maximum": 59},
     "second": {"type": "integer", "minimum": 0, "maximum": 60},
     "zone_offset_minutes": {"type": "integer", "minimum": -1439, "maximum": 1439},
-    "obsolete_syntax": {"type": "boolean"}
+    "obsolete_syntax": {"type": "boolean"},
+    "charset": {"type": "string", "minLength": 1, "maxLength": 64},
+    "language": {"type": "string", "maxLength": 63, "pattern": "^$|^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$"},
+    "encoding": {"enum": ["B", "Q"]},
+    "value": {"type": "string", "maxLength": 8192},
+    "encoded_word_count": {"type": "integer", "minimum": 0, "maximum": 128}
   },
   "additionalProperties": true
 }

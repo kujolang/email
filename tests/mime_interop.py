@@ -9,9 +9,12 @@ import tempfile
 from email import policy
 from email.parser import BytesParser
 
+import jsonschema
+
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 KUJO = os.environ.get("KUJO_BIN", str(REPO.parent / "kujo" / "target" / "debug" / "kujo"))
+MIME_SCHEMA = json.loads((REPO / "schemas" / "mime-message.schema.json").read_text())
 
 
 def kujo_parse(raw: bytes) -> dict:
@@ -63,6 +66,8 @@ def main() -> None:
         actual = kujo_parse(raw)
         assert actual["ok"], label
         checks += 1
+        jsonschema.validate(actual, MIME_SCHEMA)
+        checks += 1
         assert actual["media_type"] == expected_type, label
         checks += 1
         assert actual["part_count"] == expected_parts, label
@@ -77,6 +82,33 @@ def main() -> None:
         b"Content-Disposition: attachment; filename=../secret.txt\r\n\r\nbody"
     )
     assert unsafe["ok"] is False and unsafe["code"] == "MIME_FILENAME_UNSAFE"
+    checks += 1
+
+    extended_raw = (
+        root
+        + b"Content-Type: multipart/mixed; boundary=ext\r\n\r\n"
+        b"--ext\r\nContent-Type: text/plain\r\n\r\nbody\r\n"
+        b"--ext\r\nContent-Type: application/pdf\r\n"
+        b"Content-Disposition: attachment; filename*1*=report%2Epdf; "
+        b"filename*0*=utf-8'en'quarterly%20\r\n\r\n%PDF\r\n--ext--"
+    )
+    reference_message = BytesParser(policy=policy.default).parsebytes(extended_raw)
+    reference_filename = list(reference_message.walk())[2].get_filename()
+    actual_extended = kujo_parse(extended_raw)
+    assert actual_extended["ok"]
+    checks += 1
+    jsonschema.validate(actual_extended, MIME_SCHEMA)
+    checks += 1
+    assert reference_filename == "quarterly report.pdf"
+    checks += 1
+    assert actual_extended["parts"][1]["filename"] == reference_filename
+    checks += 1
+    assert actual_extended["parts"][1]["filename_charset"] == "utf-8"
+    assert actual_extended["parts"][1]["filename_language"] == "en"
+    assert actual_extended["parts"][1]["filename_extended"] is True
+    assert actual_extended["parts"][1]["filename_segment_count"] == 2
+    checks += 1
+    assert actual_extended["attachment_count"] == 1
     checks += 1
     print(f"mime interoperability tests: {checks} passed")
 

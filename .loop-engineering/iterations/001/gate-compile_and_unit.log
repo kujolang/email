@@ -1,15 +1,8 @@
-Compiler optimization: 0 constants folded, 214 dead instructions removed, 0 peephole optimizations
-check passed: src/feedback.kujo
-check passed: src/main.kujo
-feedback tests: 54 passed
-Type checking warnings:
-  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
-  --> 0:0
-   = note: Function must be defined before it is called
-
-  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
-  --> 0:0
-   = note: Function must be defined before it is called
-
-
-feedback tests: 54 passed
+Compiler optimization: 15 constants folded, 438 dead instructions removed, 3 peephole optimizations
+check passed: src/imf.kujo
+Compiler optimization: 4 constants folded, 348 dead instructions removed, 0 peephole optimizations
+check passed: src/mime.kujo
+IMF address, date and encoded-word tests: 47 passed
+IMF address, date and encoded-word tests: 47 passed
+mime tests: 53 passed
+mime tests: 53 passed

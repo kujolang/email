@@ -1,46 +1,38 @@
 
 ## gate: compile_and_unit
-$ ../kujo/target/debug/kujo check src/feedback.kujo && ../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo run tests/feedback_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/feedback_test.kujo
-Compiler optimization: 0 constants folded, 214 dead instructions removed, 0 peephole optimizations
-check passed: src/feedback.kujo
-check passed: src/main.kujo
-feedback tests: 54 passed
-Type checking warnings:
-  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
-  --> 0:0
-   = note: Function must be defined before it is called
-
-  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
-  --> 0:0
-   = note: Function must be defined before it is called
-
-
-feedback tests: 54 passed
+$ ../kujo/target/debug/kujo check src/imf.kujo && ../kujo/target/debug/kujo check src/mime.kujo && ../kujo/target/debug/kujo run tests/imf_test.kujo && ../kujo/target/debug/kujo run tests/imf_test.kujo --interpreter && ../kujo/target/debug/kujo run tests/mime_test.kujo && ../kujo/target/debug/kujo run tests/mime_test.kujo --interpreter
+Compiler optimization: 15 constants folded, 438 dead instructions removed, 3 peephole optimizations
+check passed: src/imf.kujo
+Compiler optimization: 4 constants folded, 348 dead instructions removed, 0 peephole optimizations
+check passed: src/mime.kujo
+IMF address, date and encoded-word tests: 47 passed
+IMF address, date and encoded-word tests: 47 passed
+mime tests: 53 passed
+mime tests: 53 passed
 gate compile_and_unit: pass
 
-## gate: authenticated_feedback_mime
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/feedback_mime_integration.sh
+## gate: charset_capability_gap
+$ ../kujo/target/debug/kujo run evidence/capability-gaps/charset-decode-gap.kujo && ../kujo/target/debug/kujo run evidence/capability-gaps/charset-decode-gap.kujo --interpreter
+charset decode capability: pass
+charset decode capability: pass
+gate charset_capability_gap: pass
+
+## gate: interoperability
+$ KUJO_BIN=../kujo/target/debug/kujo python3 tests/imf_interop.py && KUJO_BIN=../kujo/target/debug/kujo python3 tests/imf_outbound_interop.py && KUJO_BIN=../kujo/target/debug/kujo python3 tests/mime_interop.py
+IMF interoperability tests: 14 passed
+outbound IMF interoperability tests: 5 passed
+mime interoperability tests: 25 passed
+gate interoperability: pass
+
+## gate: inbound_mime_regression
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/mime_transfer_decode.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_mime_policy.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/feedback_mime_integration.sh
+MIME transfer decode and inspection tests: 38 passed
+inbound MIME policy tests: 18 passed
 authenticated DSN/ARF MIME ingestion tests: 23 passed
-gate authenticated_feedback_mime: pass
-
-## gate: feedback_api_regression
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/feedback_api_integration.sh
-authenticated feedback API integration tests: 57 passed
-gate feedback_api_regression: pass
-
-## gate: core_integration_regression
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/integration.sh
-integration tests: 108 passed
-gate core_integration_regression: pass
-
-## gate: mime_regression
-$ ../kujo/target/debug/kujo run tests/mime_test.kujo && KUJO_BIN=../kujo/target/debug/kujo python3 tests/mime_interop.py
-mime tests: 31 passed
-mime interoperability tests: 16 passed
-gate mime_regression: pass
+gate inbound_mime_regression: pass
 
 ## gate: schema_contracts
-$ python3 -m json.tool schemas/feedback-origin.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null && python3 -m json.tool specs/email-v1.spec.json >/dev/null
+$ python3 -m json.tool schemas/imf.schema.json >/dev/null && python3 -m json.tool schemas/mime-message.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null && python3 -m json.tool specs/email-v1.spec.json >/dev/null
 gate schema_contracts: pass
 
 ## gate: spec_validate

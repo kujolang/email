@@ -70,6 +70,14 @@ any transient mismatch. The service still has no live public-listener proof, so
 it must not
 be exposed as a production MTA.
 
+Header handling is a separate bounded contract: RFC 2047 encoded words and
+RFC 2231 filename parameters use Kujo's strict no-replacement charset decoder.
+Continued parameters are reconstructed by numeric index, decoded filenames are
+checked again for traversal/control characters, and duplicate, gapped,
+ambiguous or malformed encodings fail closed. This does not yet convert the
+contents of a legacy-charset text body; such bodies remain quarantined by the
+policy above.
+
 Run a locally supervised ClamAV daemon with current official signatures and
 explicit `StreamMaxLength`, `MaxScanSize`, `MaxFileSize`, archive-recursion,
 file-count, and scan-time ceilings that cover the 26,214,400-byte Email input

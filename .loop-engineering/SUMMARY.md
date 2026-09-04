@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: compile_and_unit, authenticated_feedback_mime, feedback_api_regression, core_integration_regression, mime_regression, schema_contracts, spec_validate, packwrite_validate, diff_check
+- passed: compile_and_unit, charset_capability_gap, interoperability, inbound_mime_regression, schema_contracts, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence bounded authenticated full-MIME ingestion for RFC 3464 DSNs, RFC 5965 ARF complaints and RFC 9991 DMARC failure reports received through Kujo inbound SMTP.
+- Loop engineering: Implement and evidence strict bounded RFC 2047 encoded-word and RFC 2231 MIME parameter decoding with reusable Kujo charset support, deterministic security failures and independent interoperability.
 
 ## Remaining
 

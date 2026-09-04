@@ -1,1 +1,3 @@
-inbound MIME policy tests: 17 passed
+MIME transfer decode and inspection tests: 38 passed
+inbound MIME policy tests: 18 passed
+authenticated DSN/ARF MIME ingestion tests: 23 passed

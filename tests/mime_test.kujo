@@ -1,4 +1,4 @@
-from src.mime import mime_parse_message
+from src.mime import mime_parse_message, mime_parameter_decode
 
 let root := "Date: Fri, 21 Nov 1997 09:55:06 -0600\r\nFrom: sender@example.net\r\n"
 let plain := mime_parse_message(root + "To: inbox@example.com\r\nSubject: Hello\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nhello")
@@ -36,6 +36,38 @@ assert(traversal["ok"] == false && traversal["code"] == "MIME_FILENAME_UNSAFE", 
 
 let absolute := mime_parse_message("Content-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=folder\\secret.txt\r\n\r\nbody")
 assert(absolute["ok"] == false && absolute["code"] == "MIME_FILENAME_UNSAFE", "platform path filename rejected")
+
+let utf8_filename := mime_parameter_decode("attachment; filename*=utf-8'en'caf%C3%A9.txt","filename")
+assert(utf8_filename["ok"] && utf8_filename["value"] == "café.txt" && utf8_filename["charset"] == "utf-8" && utf8_filename["language"] == "en" && utf8_filename["extended"], "RFC 2231 single extended UTF-8 parameter decoded")
+let latin1_filename := mime_parameter_decode("attachment; filename*=iso-8859-1'fr'caf%E9.txt","filename")
+assert(latin1_filename["ok"] && latin1_filename["value"] == "café.txt", "RFC 2231 legacy charset parameter decoded")
+let continued_filename := mime_parameter_decode("attachment; filename*1*=report%2Epdf; filename*0*=utf-8'en'quarterly%20","filename")
+assert(continued_filename["ok"] && continued_filename["value"] == "quarterly report.pdf" && continued_filename["segment_count"] == 2, "out-of-order RFC 2231 continuations reassembled by index")
+let continued_entity := mime_parse_message(root + "Content-Type: multipart/mixed; boundary=ext\r\n\r\n--ext\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename*1*=report%2Epdf; filename*0*=utf-8'en'quarterly%20\r\n\r\n%PDF\r\n--ext--")
+assert(continued_entity["ok"] && continued_entity["attachment_count"] == 1 && continued_entity["parts"][0]["filename_charset"] == "utf-8" && continued_entity["parts"][0]["filename_language"] == "en" && continued_entity["parts"][0]["filename_extended"] && continued_entity["parts"][0]["filename_segment_count"] == 2, "extended filename provenance exposed in canonical MIME entity")
+let mixed_continuation := mime_parameter_decode("attachment; filename*0*=utf-8''safe%20; filename*1=name.txt","filename")
+assert(mixed_continuation["ok"] && mixed_continuation["value"] == "safe name.txt", "encoded and unencoded continuation segments compose")
+assert(mime_parameter_decode("attachment; filename*1*=tail; filename*0*=utf-8''head; filename*1*=duplicate","filename")["ok"] == false, "duplicate continuation index denied")
+assert(mime_parameter_decode("attachment; filename*0*=utf-8''head; filename*2*=tail","filename")["ok"] == false, "continuation gap denied")
+assert(mime_parameter_decode("attachment; filename*00*=utf-8''head","filename")["ok"] == false, "continuation leading zero denied")
+assert(mime_parameter_decode("attachment; filename=safe.txt; filename*=utf-8''other.txt","filename")["ok"] == false, "ambiguous regular and extended parameters denied")
+assert(mime_parameter_decode("attachment; filename*=utf-8''bad%ZZ.txt","filename")["ok"] == false, "malformed percent escape denied")
+assert(mime_parameter_decode("attachment; filename*=x-kujo-unknown''safe.txt","filename")["ok"] == false, "unsupported extended charset denied")
+assert(mime_parameter_decode("attachment; filename*=utf-8''raw space.txt","filename")["ok"] == false, "raw space in encoded attribute denied")
+assert(mime_parameter_decode("attachment; filename*=utf-8''raw*star.txt","filename")["ok"] == false, "raw asterisk in encoded attribute denied")
+assert(mime_parameter_decode("attachment; filename*=utf-8''raw(name).txt","filename")["ok"] == false, "raw MIME tspecial in encoded attribute denied")
+assert(mime_parameter_decode("attachment; filename*=utf-8'missing","filename")["ok"] == false, "missing extended delimiter denied")
+assert(mime_parameter_decode("attachment; filename*32*=utf-8''overflow","filename")["ok"] == false, "continuation segment bound enforced")
+assert(mime_parameter_decode("attachment; filename=one.txt; filename=two.txt","filename")["ok"] == false, "duplicate regular parameter denied")
+let encoded_traversal := mime_parse_message("Content-Type: application/octet-stream\r\nContent-Disposition: attachment; filename*=utf-8''..%2Fsecret.txt\r\n\r\nbody")
+assert(encoded_traversal["ok"] == false && encoded_traversal["code"] == "MIME_FILENAME_UNSAFE", "encoded path traversal filename denied")
+let encoded_nul := mime_parse_message("Content-Type: application/octet-stream\r\nContent-Disposition: attachment; filename*=utf-8''safe%00.txt\r\n\r\nbody")
+assert(encoded_nul["ok"] == false && encoded_nul["code"] == "MIME_FILENAME_UNSAFE", "decoded NUL filename denied")
+let plain_control := mime_parse_message("Content-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=unsafe" + decode_base64_utf8("AQ==") + ".txt\r\n\r\nbody")
+assert(plain_control["ok"] == false && plain_control["code"] == "MIME_FILENAME_UNSAFE", "plain control-bearing filename denied")
+let bidi_filename := mime_parse_message("Content-Type: application/octet-stream\r\nContent-Disposition: attachment; filename*=utf-8''safe%E2%80%AEtxt.exe\r\n\r\nbody")
+assert(bidi_filename["ok"] == false && bidi_filename["code"] == "MIME_FILENAME_UNSAFE", "Unicode bidi filename spoofing denied")
+assert(mime_parse_message("Content-Type: multipart/mixed; boundary=x; boundary=y\r\n\r\n--x--")["code"] == "MIME_BOUNDARY_INVALID", "duplicate boundary parameter denied")
 
 let missing_boundary := mime_parse_message("Content-Type: multipart/mixed\r\n\r\nbody")
 assert(missing_boundary["ok"] == false && missing_boundary["code"] == "MIME_BOUNDARY_INVALID", "multipart boundary required")
@@ -84,4 +116,4 @@ while i < 101 {
 let part_flood := mime_parse_message("Content-Type: multipart/mixed; boundary=many\r\n\r\n" + join(flooded_parts,"\r\n") + "\r\n--many--")
 assert(part_flood["ok"] == false && part_flood["code"] == "MIME_PART_COUNT_EXCEEDED", "part count bound enforced")
 
-print("mime tests: 31 passed")
+print("mime tests: 53 passed")

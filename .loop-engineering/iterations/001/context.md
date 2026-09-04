@@ -1,28 +1,25 @@
 # Context
 
-- objective: Implement and evidence bounded authenticated full-MIME ingestion for RFC 3464 DSNs, RFC 5965 ARF complaints and RFC 9991 DMARC failure reports received through Kujo inbound SMTP.
-- git_head: df02daf
+- objective: Implement and evidence strict bounded RFC 2047 encoded-word and RFC 2231 MIME parameter decoding with reusable Kujo charset support, deterministic security failures and independent interoperability.
+- git_head: 4b0967c
 - changed_files:
-  - .loop-engineering/iterations/001/context.md
-  - .loop-engineering/iterations/001/diff.patch
-  - .loop-engineering/iterations/001/eval.log
-  - .loop-engineering/iterations/001/gate-compile_and_unit.log
   - .loop-engineering/loop.yml
-  - Makefile
-  - README.md
-  - docs/AGENT_CONTRACTS.md
-  - docs/ARCHITECTURE.md
+  - docs/DEPENDENCIES_LICENSES.md
   - docs/IMPLEMENTATION_REPORT.md
+  - docs/KUJO_CAPABILITY_GAPS.md
   - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
   - docs/RFC_MATRIX.md
-  - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - eval.json
   - evidence/INDEX.md
+  - schemas/imf.schema.json
+  - schemas/mime-message.schema.json
   - specs/email-v1.spec.json
-  - src/feedback.kujo
-  - src/main.kujo
-  - tests/arf_complaint.fixture
-  - tests/feedback_test.kujo
+  - src/imf.kujo
+  - src/mime.kujo
+  - tests/imf_interop.py
+  - tests/imf_test.kujo
+  - tests/mime_interop.py
+  - tests/mime_test.kujo
 - checklist_classification: checklist.tsv

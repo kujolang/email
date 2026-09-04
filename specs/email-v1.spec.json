@@ -38,6 +38,7 @@
     "SPF evaluation uses live or deterministic fixture DNS with recursive include/redirect, A/AAAA/MX/exists/PTR, IPv4/IPv6 CIDR, complete RFC 7208 macro transforms, forward-confirmed p, bounded publisher explanations, ten DNS-term, two-void, recursion, fanout and trace bounds",
     "Inbound SMTP evaluates SPF at MAIL FROM against the socket-derived peer IP, uses HELO for a null reverse path, rejects fail/permerror, defers temperror, and persists a bounded observation before DATA",
     "Inbound SMTP verifies at most eight RSA-SHA256 relaxed/relaxed DKIM signatures over the raw bounded spool using selector DNS, rejects unsafe partial-body signatures, enforces 1024-4096-bit RSA keys, and persists only normalized observations before final acceptance",
+    "RFC 2047 encoded words and RFC 2231 single or continued MIME parameters decode registered charsets strictly without replacement, preserve bounded charset and language metadata, reject malformed percent encoding plus duplicate, gapped or ambiguous forms, and re-apply filename safety after decoding",
     "Inbound SMTP applies RFC 9989 DMARC after SPF and DKIM, performs bounded DNS Tree Walk policy and organizational-domain discovery, distinguishes NXDOMAIN from NODATA for np/sp policy, and deterministically accepts, quarantines, rejects, or defers before final SMTP acceptance",
     "DNS desired state produces deterministic provider-neutral and Cloudflare diffs, blocks unmanaged conflicts and proxied mail hosts, separates PTR, binds explicit apply to an exact plan hash, protects deletions, isolates mode-0600 credentials and persists content-free idempotent receipts"
   ],
@@ -186,7 +187,14 @@
       "description": "Bounded RFC 5322 and RFC 2047 address, date, identifier, encoded-word, folding and root-message contracts pass against independent Python oracles",
       "check_type": "command_succeeds",
       "params": {
-        "command": "kujo run tests/imf_test.kujo && kujo run tests/mime_test.kujo && python3 tests/imf_interop.py && python3 tests/imf_outbound_interop.py"
+        "command": "kujo run tests/imf_test.kujo && kujo run --interpreter tests/imf_test.kujo && kujo run tests/mime_test.kujo && kujo run --interpreter tests/mime_test.kujo && python3 tests/imf_interop.py && python3 tests/imf_outbound_interop.py && python3 tests/mime_interop.py"
+      }
+    },
+    {
+      "description": "The reusable strict charset capability gap is closed in both Kujo runtimes",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "kujo run evidence/capability-gaps/charset-decode-gap.kujo && kujo run --interpreter evidence/capability-gaps/charset-decode-gap.kujo"
       }
     },
     {

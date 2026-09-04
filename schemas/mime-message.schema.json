@@ -11,7 +11,7 @@
     "message_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "media_type": {"type": "string"},
     "headers": {"type": "array", "maxItems": 200},
-    "parts": {"type": "array", "maxItems": 100},
+    "parts": {"type": "array", "maxItems": 100, "items": {"$ref": "#/$defs/entity"}},
     "part_count": {"type": "integer", "minimum": 1, "maximum": 100},
     "attachment_count": {"type": "integer", "minimum": 0, "maximum": 50},
     "body_included": {"const": false},
@@ -27,6 +27,31 @@
       "type": "array",
       "maxItems": 100,
       "items": {"type": "string", "pattern": "^[A-Z0-9_]+$"}
+    }
+  },
+  "$defs": {
+    "entity": {
+      "type": "object",
+      "required": ["ok", "code", "schema", "media_type", "disposition", "filename", "filename_charset", "filename_language", "filename_extended", "filename_segment_count", "transfer_encoding", "headers", "parts", "part_count", "attachment_count", "body_included"],
+      "properties": {
+        "ok": {"const": true},
+        "code": {"enum": ["MIME_MULTIPART_PARSED", "MIME_LEAF_PARSED"]},
+        "schema": {"const": "dev.kujolang.email.mime.v1"},
+        "media_type": {"type": "string", "minLength": 3},
+        "disposition": {"type": "string"},
+        "filename": {"type": "string", "maxLength": 255},
+        "filename_charset": {"type": "string", "maxLength": 64},
+        "filename_language": {"type": "string", "maxLength": 63, "pattern": "^$|^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$"},
+        "filename_extended": {"type": "boolean"},
+        "filename_segment_count": {"type": "integer", "minimum": 0, "maximum": 32},
+        "transfer_encoding": {"enum": ["7bit", "8bit", "binary", "base64", "quoted-printable"]},
+        "headers": {"type": "array", "maxItems": 200},
+        "parts": {"type": "array", "maxItems": 100, "items": {"$ref": "#/$defs/entity"}},
+        "part_count": {"type": "integer", "minimum": 1, "maximum": 100},
+        "attachment_count": {"type": "integer", "minimum": 0, "maximum": 50},
+        "body_included": {"const": false}
+      },
+      "additionalProperties": true
     }
   }
 }

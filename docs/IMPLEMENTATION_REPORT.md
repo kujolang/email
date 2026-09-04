@@ -25,11 +25,21 @@ The 2026-09-04 IMF slice adds a bounded Kujo-native RFC 5322/RFC 6854/RFC 2047
 module and integrates it into submission, MIME, DMARC and outbound SMTP.
 Modern mailbox and mixed-group lists, Date, Message-ID lists, required root
 fields, conditional Sender, encoded-word contexts, 76-octet folding and
-case-preserved local parts now have 43 IMF, 31 MIME, 35 SMTP and 12 independent
+case-preserved local parts now have 47 IMF, 53 MIME, 35 SMTP and 17 independent
 Python checks. Migration 36 records the case-preserving contract and two real
 concurrent starters serialize under a bounded busy window. Complete obsolete
 syntax, resent/trace semantics and broad legacy charset conversion remain
 explicitly partial.
+
+The 2026-09-04 RFC 2231 follow-up adds strict registered-charset decoding to
+RFC 2047 encoded words and MIME parameters. Kujo core commit `9c59c84` supplies
+the reusable bounded no-replacement decoder after a committed minimal gap
+reproducer proved the primitive absent. Email reconstructs continued
+parameters by index, preserves charset/language provenance, refuses malformed,
+duplicate, gapped or ambiguous forms, and re-applies filename safety after
+decoding. Forty-seven IMF and 53 MIME assertions pass in both runtimes; 14 IMF
+and 25 MIME independent Python/schema checks pass. Streaming conversion of
+legacy-charset text bodies remains incomplete and unclaimed.
 
 ## What was built
 
@@ -114,8 +124,8 @@ Threat/abuse models, relay-negative logic, fail-closed policy, hashed/tenant-bou
 - SMTP wire contracts: 21 assertions pass.
 - Inbound SMTP state/security: 28 state/boundary assertions and 9 open-relay negative scenarios pass.
 - Inbound SMTP interoperability: 23 independent-client checks cover TCP/STARTTLS, MAIL SIZE/BODY, actual relay/cross-tenant denial, local acceptance, peer metadata, private raw evidence and body-free inspection.
-- IMF/MIME parser: 43 IMF and 31 MIME assertions, 12 independent Python checks, 38 VM/interpreter/schema transfer-inspection checks, 13 large file-range checks and 18 TCP/TLS policy/persistence checks pass.
-- MIME interoperability: 16 checks match Python's standard-library parser for media type, part and attachment counts across plain, alternative and attachment fixtures; unsafe filename policy is independently contrasted.
+- IMF/MIME parser: 47 IMF and 53 MIME assertions in both runtimes, 17 independent IMF Python checks, 38 VM/interpreter/schema transfer-inspection checks, 13 large file-range checks and 18 TCP/TLS policy/persistence checks pass.
+- MIME interoperability: 25 checks validate the canonical schema and match Python's standard-library parser for media type, part and attachment counts plus RFC 2231 continued filenames; unsafe filename policy is independently contrasted.
 - Feedback normalization: 54 DSN/ARF/RFC 9991 parser, full-MIME and origin-authentication assertions pass in VM and interpreter modes; 23 retained-inbound integration checks cover canonical ingestion, replay, tenant isolation and fail-closed source/authentication policy.
 - SMTP interoperability/security: 78 loopback checks pass, including verified TLS 1.3, post-upgrade EHLO, signed-wire DKIM, independently observed one-click headers, downgrade refusal, durable direct delivery and safe authenticated-relay fallback.
 - DKIM: 16 Kujo assertions, 3 independent cryptographic checks and lifecycle integration checks pass, including the RFC relaxed empty-body vector, OpenSSL verification and mode-0600 key rotation ordering.
@@ -129,7 +139,7 @@ Threat/abuse models, relay-negative logic, fail-closed policy, hashed/tenant-bou
 - Bounded concurrent SMTP services: 27 independent checks pass for simultaneous STARTTLS inbound persistence, simultaneous authenticated submission queueing, socket-derived per-IP admission, deterministic 421 denial and lease cleanup.
 - Eval: all 92 expanded foundation gates pass in 1,800,779 ms, including the canonical `kujo doctor email` profile/schema contract, bounded concurrent HTTPS and its security/recovery suite, the bounded attachment-upload and interruption-recovery contract, exact RFC 9990 aggregate and RFC 9991 failure-report normalization/persistence, RFC 9989 DMARC VM/interpreter and end-to-end enforcement, receive-time SMTP DATA streaming, deterministic crash-spool recovery, bounded concurrent SMTP, bounded MIME transfer inspection, signed external open-relay readiness, authenticated tenant-bound feedback ingestion, bounded compressed DMARC extraction, independent DKIM verification, destination-aware observed reputation signals, Reputation Guard/warmup/IP-pool source verification, DSN/ARF normalization, SPF, one-click unsubscribe, inbound SMTP and durable direct/relay execution.
 - Fence: 0 violations.
-- Muzzle: the current full verification workflow succeeded in 3,547,265 ms with preserved local log/report, `make verify`, all 92 Eval gates, PackWrite validation and strict Spec validation; the focused bounded-upload workflow succeeded in 161,205 ms, and the release webhook integration also passed 25 consecutive isolated runs.
+- Muzzle: the RFC 2047/RFC 2231 charset workflow succeeded in 70,827 ms with preserved dual-runtime, independent interoperability, schema, inbound-regression and strict Spec evidence. The prior full verification workflow succeeded in 3,547,265 ms with `make verify`, all 92 then-current Eval gates, PackWrite validation and strict Spec validation; the focused bounded-upload workflow succeeded in 161,205 ms, and the release webhook integration also passed 25 consecutive isolated runs.
 - Workcell: no-network hostile SMTP/MIME run `wc-21f3915ee14545d28b06f94c5d57e127` passed 6 policy checks, 9 open-relay negatives and 19 MIME adversarial checks; its five-file manifest verified offline.
 - Loop Engineering: product gates passed, but the harness reached `blocked` after its generated evidence contained trailing whitespace and the diff gate failed three times; those evidence files were normalized afterward. The earlier recorded SSH blocker is resolved and the repository is pushed.
 

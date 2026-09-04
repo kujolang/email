@@ -2,6 +2,15 @@
 
 Verdict: **NOT READY FOR PRODUCTION OR INTERNET EXPOSURE**.
 
+The 2026-09-04 RFC 2231 slice closes legacy charset conversion for RFC 2047
+encoded words and MIME parameters. Kujo core commit `9c59c84` provides strict,
+bounded, no-replacement decoding after the committed capability probe proved
+the generic gap. Continued parameters, charset/language metadata, malformed
+percent encodings, duplicate/gapped/ambiguous forms and post-decode filename
+safety pass dual-runtime and independent Python/schema evidence. Streaming
+legacy-charset text-body conversion remains incomplete, so such bodies retain
+the existing quarantine policy.
+
 The 2026-09-04 authenticated-feedback MIME slice closes local RFC 3464, RFC
 5965 and RFC 9991 container extraction for reports already accepted by Kujo
 inbound SMTP. It validates a 4 MiB-capped `multipart/report`, exact part

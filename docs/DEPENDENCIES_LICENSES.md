@@ -6,6 +6,14 @@ The bounded upload path adds no Email runtime dependency. It uses Kujo's existin
 
 The reusable Kujo XML primitive uses `quick-xml` 0.42 under its MIT license. Email consumes only the bounded `parse_xml_bounded` language contract; it does not link an Email-specific Rust parser.
 
+The reusable Kujo charset primitive uses `encoding_rs` 0.8.35 under
+`(Apache-2.0 OR MIT) AND BSD-3-Clause`. Email links no charset library itself;
+it consumes only Kujo core's strict, bounded, no-replacement `decode_charset`
+contract. Kujo special-cases ISO-8859-1 so MIME octets retain their registered
+meaning rather than the browser-oriented Windows-1252 alias. Replacement path:
+the Kujo standard-library contract is stable while the internal conforming
+decoder remains replaceable.
+
 PackWrite, Loop Engineering, Spec, Eval, Muzzle, RunLedger, Fence and Workcell are development/evidence tools and do not sit in mail delivery. Python 3's standard library supplies test-only SMTP and MIME interoperability oracles, and the OpenSSL CLI generates an ephemeral test certificate; neither is linked into or required by the Email runtime. The generated MCP contract targets the Kujo MCP ecosystem. Existing MTAs are not linked or embedded.
 
 The Google Postmaster Tools adapter uses Google's official HTTPS API as an optional external evidence source. It stores an operator-provided OAuth access token only through a mode-0600 credential reference, bounds requests/responses/pagination, and keeps the API outside core SMTP availability. It introduces service-terms and credential-management obligations but no linked source dependency. The Cloudflare DNS adapter similarly calls only the official HTTPS API, uses an exact-zone API token from a mode-0600 file, and links no Cloudflare code. Provider failure cannot alter core SMTP availability; re-planning is the replacement/recovery path. Route53 DNS, Yahoo CFL, Microsoft SNDS/JMRP and object storage remain future adapters. Each requires separate credentials, license/terms review, least-privilege isolation, failure policy and replacement path before inclusion.

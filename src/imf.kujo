@@ -544,11 +544,25 @@ func imf_q_decode(value) {
     return {"ok":true,"code":"IMF_ENCODED_WORD_Q_DECODED","bytes":output}
 }
 
-func imf_decode_utf8_bytes(value, charset) {
-    if charset == "us-ascii" && bytes_is_ascii(value) == false { return imf_error("IMF_ENCODED_WORD_CHARSET_INVALID") }
+func imf_encoded_word_language_valid(value) {
+    if value == "" { return true }
+    if len(value) > 63 || starts_with(value,"-") || ends_with(value,"-") { return false }
+    let allowed := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-"
+    mut i := 0
+    while i < len(value) {
+        if index_of(allowed,substring(value,i,i + 1)) < 0 { return false }
+        i += 1
+    }
+    return true
+}
+
+func imf_decode_text_bytes(value, charset) {
     mut decoded := ""
-    try { decoded = decode_base64_utf8(encode_base64(value)) }
-    except error { return imf_error("IMF_ENCODED_WORD_TEXT_INVALID") }
+    try { decoded = decode_charset(value,charset,IMF_MAX_HEADER_VALUE_BYTES) }
+    except error {
+        if contains(to_string(error),"label is unsupported") { return imf_error("IMF_ENCODED_WORD_CHARSET_UNSUPPORTED") }
+        return imf_error("IMF_ENCODED_WORD_CHARSET_INVALID")
+    }
     if contains(decoded,"\r") || contains(decoded,"\n") || contains(decoded,decode_base64_utf8("AA==")) { return imf_error("IMF_ENCODED_WORD_TEXT_INVALID") }
     return {"ok":true,"code":"IMF_ENCODED_WORD_TEXT_DECODED","value":decoded}
 }
@@ -560,8 +574,12 @@ export func imf_encoded_word_decode(value) {
     let inner := substring(value,2,len(value) - 2)
     let parts := split(inner,"?")
     if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" { return imf_error("IMF_ENCODED_WORD_INVALID") }
-    let charset := to_lower(parts[0])
-    if charset != "utf-8" && charset != "us-ascii" { return imf_error("IMF_ENCODED_WORD_CHARSET_UNSUPPORTED") }
+    let charset_parts := split(parts[0],"*")
+    if len(charset_parts) > 2 || charset_parts[0] == "" { return imf_error("IMF_ENCODED_WORD_CHARSET_INVALID") }
+    let charset := to_lower(charset_parts[0])
+    mut language := ""
+    if len(charset_parts) == 2 { language = charset_parts[1] }
+    if imf_encoded_word_language_valid(language) == false { return imf_error("IMF_ENCODED_WORD_LANGUAGE_INVALID") }
     let encoding := to_lower(parts[1])
     mut decoded_bytes := bytes([])
     if encoding == "b" {
@@ -573,9 +591,9 @@ export func imf_encoded_word_decode(value) {
         decoded_bytes = decoded["bytes"]
     } else { return imf_error("IMF_ENCODED_WORD_ENCODING_UNSUPPORTED") }
     if len(decoded_bytes) == 0 || len(decoded_bytes) > IMF_MAX_HEADER_VALUE_BYTES { return imf_error("IMF_ENCODED_WORD_OUTPUT_LIMIT") }
-    let text := imf_decode_utf8_bytes(decoded_bytes,charset)
+    let text := imf_decode_text_bytes(decoded_bytes,charset)
     if text["ok"] == false { return text }
-    return {"ok":true,"code":"IMF_ENCODED_WORD_DECODED","schema":"dev.kujolang.email.imf.v1","charset":charset,"encoding":to_upper(encoding),"value":text["value"],"encoded_word_count":1}
+    return {"ok":true,"code":"IMF_ENCODED_WORD_DECODED","schema":"dev.kujolang.email.imf.v1","charset":charset,"language":language,"encoding":to_upper(encoding),"value":text["value"],"encoded_word_count":1}
 }
 
 func imf_wsp_only(value) {

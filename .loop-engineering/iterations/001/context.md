@@ -1,34 +1,7 @@
 # Context
 
 - objective: Implement and evidence tenant-bound managed webhook and RFC 8058 unsubscribe signing-key lifecycle with private storage, bounded rotation, immutable queued-message binding, dual-signature grace and audited retirement.
-- git_head: a2fa527
+- git_head: f3a285f
 - changed_files:
-  - .loop-engineering/loop.yml
-  - Makefile
-  - README.md
-  - docs/AGENT_CONTRACTS.md
-  - docs/API.md
-  - docs/ARCHITECTURE.md
-  - docs/DATA_MODEL.md
-  - docs/IMPLEMENTATION_REPORT.md
-  - docs/MIGRATIONS.md
-  - docs/OPERATIONS.md
-  - docs/PRODUCTION_READINESS.md
-  - docs/RFC_MATRIX.md
-  - docs/SECURITY.md
-  - docs/TRACEABILITY.md
-  - docs/TRIPLE_WIN.md
-  - eval.json
-  - evidence/INDEX.md
-  - llms.txt
-  - mcp/mcp.manifest.json
-  - schemas/event.schema.json
-  - schemas/migration-status.schema.json
-  - specs/email-v1.spec.json
-  - src/main.kujo
-  - tests/api_integration.sh
-  - tests/migrations.sh
-  - tests/smtp_interop.sh
-  - tests/webhook_fixture.py
-  - tests/webhook_integration.sh
+  - tests/integration.sh
 - checklist_classification: checklist.tsv

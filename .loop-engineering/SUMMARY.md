@@ -2,17 +2,17 @@
 
 ## Verdict
 
-failed
+partial
 
 ## Completed
 
-- configured loop run completed through iteration 2
+- configured loop run completed through iteration 1
 
 ## Verification
 
-- passed: compile_and_unit, managed_signing_key_lifecycle, migration_regression, smtp_rotation_interoperability, schema_contracts, spec_validate, packwrite_validate, diff_check
+- passed: compile_and_unit, managed_signing_key_lifecycle, migration_regression, core_regression, smtp_rotation_interoperability, schema_contracts, spec_validate, packwrite_validate, diff_check
 - blocked: none
-- failed: core_regression
+- failed: none
 
 ## Commits
 
@@ -33,4 +33,4 @@ failed
 
 ## Next Start
 
-- required gate failed
+- remaining checklist items require another iteration or external action

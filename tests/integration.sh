@@ -21,7 +21,7 @@ if [[ -d "${state_dir}/message-blobs" ]]; then
   orphan_before="$(find "${state_dir}/message-blobs" -type f | wc -l | tr -d ' ')"
 fi
 failed_bulk="$("${repo_dir}/bin/kujo-email" send --from news@example.com --to consented@example.net --kind marketing --subject News --text 'News body' --consent --idempotency-key failed-bulk-1)"
-rg -q 'EMAIL_UNSUBSCRIBE_SECRET_REQUIRED' <<<"${failed_bulk}"
+rg -q 'EMAIL_UNSUBSCRIBE_MANAGED_KEY_REQUIRED' <<<"${failed_bulk}"
 orphan_after=0
 if [[ -d "${state_dir}/message-blobs" ]]; then
   orphan_after="$(find "${state_dir}/message-blobs" -type f | wc -l | tr -d ' ')"

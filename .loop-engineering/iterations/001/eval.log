@@ -20,6 +20,8 @@ gate migration_regression: pass
 
 ## gate: core_regression
 $ KUJO_BIN=../kujo/target/debug/kujo bash tests/integration.sh
+integration tests: 108 passed
+gate core_regression: pass
 
 ## gate: smtp_rotation_interoperability
 $ KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_interop.sh

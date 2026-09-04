@@ -399,6 +399,11 @@ func mime_decode_leaf_file(path, start, end, transfer_encoding, media_type, cont
     let content_class := mime_detect_content_class(decoded["prefix"],media_type)
     mut policy := "accept"
     mut reasons := []
+    mut text_charset := ""
+    mut text_utf8_size := 0
+    mut text_utf8_sha256 := ""
+    mut text_ascii := true
+    mut text_contains_nul := false
     if starts_with(media_type,"text/") {
         if decoded["contains_nul"] { return mime_error("MIME_TEXT_NUL_INVALID") }
         let charset_result := mime_parameter(content_type_raw,"charset")
@@ -408,9 +413,37 @@ func mime_decode_leaf_file(path, start, end, transfer_encoding, media_type, cont
             if decoded["utf8_valid"] == false { return mime_error("MIME_TEXT_UTF8_INVALID") }
         } else if charset == "" || charset == "us-ascii" {
             if decoded["ascii"] == false { return mime_error("MIME_TEXT_ASCII_INVALID") }
-        } else {
-            policy = "quarantine"
-            reasons = push(reasons,"MIME_TEXT_CHARSET_UNSUPPORTED")
+        }
+        mut selected_charset := charset
+        if selected_charset == "" { selected_charset = "us-ascii" }
+        mut text := null
+        try { text = decode_text_file_range_info(path,to_int(start),to_int(end - start),mode,selected_charset,MIME_MAX_DECODED_BYTES,0) }
+        except error {
+            let detail := to_string(error)
+            if contains(detail,"label is unsupported") {
+                policy = "quarantine"
+                reasons = push(reasons,"MIME_TEXT_CHARSET_UNSUPPORTED")
+                text = null
+            } else if contains(detail,"label is invalid") {
+                return mime_error("MIME_CHARSET_MALFORMED")
+            } else if contains(detail,"output exceeds configured limit") {
+                return mime_error("MIME_TEXT_UTF8_SIZE_EXCEEDED")
+            } else if charset == "utf-8" || charset == "utf8" {
+                return mime_error("MIME_TEXT_UTF8_INVALID")
+            } else if charset == "" || charset == "us-ascii" {
+                return mime_error("MIME_TEXT_ASCII_INVALID")
+            } else {
+                return mime_error("MIME_TEXT_CHARSET_INVALID")
+            }
+        }
+        if text != null {
+            if type(text) != "dict" || get(text,"schema","") != "kujo.file.text_decode.v1" { return mime_error("MIME_TEXT_CHARSET_INVALID") }
+            if text["text_contains_nul"] { return mime_error("MIME_TEXT_NUL_INVALID") }
+            text_charset = text["charset"]
+            text_utf8_size = text["utf8_bytes"]
+            text_utf8_sha256 = text["utf8_sha256"]
+            text_ascii = text["text_ascii"]
+            text_contains_nul = text["text_contains_nul"]
         }
     }
     if content_class == "executable" {
@@ -440,6 +473,8 @@ func mime_decode_leaf_file(path, start, end, transfer_encoding, media_type, cont
         "ok":true,"code":"MIME_TRANSFER_DECODED","schema":"dev.kujolang.email.mime-inspection.v1",
         "decoded_size":decoded["output_bytes"],"decoded_sha256":decoded["sha256"],
         "decoded_ascii":decoded["ascii"],"decoded_utf8_valid":decoded["utf8_valid"],
+        "text_charset":text_charset,"text_utf8_size":text_utf8_size,"text_utf8_sha256":text_utf8_sha256,
+        "text_ascii":text_ascii,"text_contains_nul":text_contains_nul,"text_body_included":false,
         "content_class":content_class,"content_policy":policy,"inspection_reason_codes":reasons,
         "decoded_body_included":false
     }
@@ -601,7 +636,7 @@ func mime_entity_file(path, start, end, depth) {
     if inspection["ok"] == false { return inspection }
     mut attachment_count := 0
     if attachment { attachment_count = 1 }
-    return {"ok":true,"code":"MIME_LEAF_PARSED","schema":"dev.kujolang.email.mime.v1","media_type":media_type,"disposition":disposition,"filename":filename_result["filename"],"filename_charset":filename_result["charset"],"filename_language":filename_result["language"],"filename_extended":filename_result["extended"],"filename_segment_count":filename_result["segment_count"],"transfer_encoding":transfer_encoding,"headers":headers,"header_start":start,"body_start":body_start,"entity_end":end,"body_size":body_size,"body_sha256":body_hash["sha256"],"decoded_size":inspection["decoded_size"],"decoded_sha256":inspection["decoded_sha256"],"decoded_ascii":inspection["decoded_ascii"],"decoded_utf8_valid":inspection["decoded_utf8_valid"],"content_class":inspection["content_class"],"content_policy":inspection["content_policy"],"inspection_reason_codes":inspection["inspection_reason_codes"],"parts":[],"part_count":1,"attachment_count":attachment_count,"depth":depth,"body_included":false,"decoded_body_included":false,"source":"file_range"}
+    return {"ok":true,"code":"MIME_LEAF_PARSED","schema":"dev.kujolang.email.mime.v1","media_type":media_type,"disposition":disposition,"filename":filename_result["filename"],"filename_charset":filename_result["charset"],"filename_language":filename_result["language"],"filename_extended":filename_result["extended"],"filename_segment_count":filename_result["segment_count"],"transfer_encoding":transfer_encoding,"headers":headers,"header_start":start,"body_start":body_start,"entity_end":end,"body_size":body_size,"body_sha256":body_hash["sha256"],"decoded_size":inspection["decoded_size"],"decoded_sha256":inspection["decoded_sha256"],"decoded_ascii":inspection["decoded_ascii"],"decoded_utf8_valid":inspection["decoded_utf8_valid"],"text_charset":inspection["text_charset"],"text_utf8_size":inspection["text_utf8_size"],"text_utf8_sha256":inspection["text_utf8_sha256"],"text_ascii":inspection["text_ascii"],"text_contains_nul":inspection["text_contains_nul"],"text_body_included":false,"content_class":inspection["content_class"],"content_policy":inspection["content_policy"],"inspection_reason_codes":inspection["inspection_reason_codes"],"parts":[],"part_count":1,"attachment_count":attachment_count,"depth":depth,"body_included":false,"decoded_body_included":false,"source":"file_range"}
 }
 
 func mime_entity(raw, depth) {
@@ -710,5 +745,5 @@ export func mime_parse_file(path, expected_size, expected_sha256) {
     if parsed["ok"] == false { return parsed }
     let root_imf := mime_root_imf_valid(parsed["headers"])
     if root_imf["ok"] == false { return root_imf }
-    return {"ok":true,"code":"MIME_MESSAGE_PARSED","schema":"dev.kujolang.email.mime.v1","message_size":expected_size,"message_sha256":actual_sha256,"media_type":parsed["media_type"],"headers":parsed["headers"],"parts":parsed["parts"],"part_count":parsed["part_count"],"attachment_count":parsed["attachment_count"],"body_sha256":parsed["body_sha256"],"body_size":parsed["body_size"],"body_start":parsed["body_start"],"entity_end":parsed["entity_end"],"decoded_size":parsed["decoded_size"],"decoded_sha256":get(parsed,"decoded_sha256",""),"decoded_ascii":parsed["decoded_ascii"],"decoded_utf8_valid":parsed["decoded_utf8_valid"],"content_class":get(parsed,"content_class","multipart"),"content_policy":parsed["content_policy"],"inspection_reason_codes":parsed["inspection_reason_codes"],"body_included":false,"decoded_body_included":false,"source":"file_range"}
+    return {"ok":true,"code":"MIME_MESSAGE_PARSED","schema":"dev.kujolang.email.mime.v1","message_size":expected_size,"message_sha256":actual_sha256,"media_type":parsed["media_type"],"headers":parsed["headers"],"parts":parsed["parts"],"part_count":parsed["part_count"],"attachment_count":parsed["attachment_count"],"body_sha256":parsed["body_sha256"],"body_size":parsed["body_size"],"body_start":parsed["body_start"],"entity_end":parsed["entity_end"],"decoded_size":parsed["decoded_size"],"decoded_sha256":get(parsed,"decoded_sha256",""),"decoded_ascii":parsed["decoded_ascii"],"decoded_utf8_valid":parsed["decoded_utf8_valid"],"text_charset":get(parsed,"text_charset",""),"text_utf8_size":get(parsed,"text_utf8_size",0),"text_utf8_sha256":get(parsed,"text_utf8_sha256",""),"text_ascii":get(parsed,"text_ascii",true),"text_contains_nul":get(parsed,"text_contains_nul",false),"text_body_included":false,"content_class":get(parsed,"content_class","multipart"),"content_policy":parsed["content_policy"],"inspection_reason_codes":parsed["inspection_reason_codes"],"body_included":false,"decoded_body_included":false,"source":"file_range"}
 }

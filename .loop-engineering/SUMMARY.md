@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: compile_and_unit, charset_capability_gap, interoperability, inbound_mime_regression, schema_contracts, spec_validate, packwrite_validate, diff_check
+- passed: compile_and_unit, charset_capability_gap, inbound_mime_regression, schema_contracts, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence strict bounded RFC 2047 encoded-word and RFC 2231 MIME parameter decoding with reusable Kujo charset support, deterministic security failures and independent interoperability.
+- Loop engineering: Implement and evidence bounded streaming transfer decoding plus strict registered-charset conversion for MIME text bodies with separate raw/UTF-8 identities and no persisted content.
 
 ## Remaining
 

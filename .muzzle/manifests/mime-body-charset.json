@@ -1,0 +1,14 @@
+{
+  "name": "mime-body-charset",
+  "summary": "Verify bounded streaming MIME transfer and strict registered-charset conversion, body-free normalized identity, inbound policy and adjacent feedback regressions while preserving full logs.",
+  "runner": "bash",
+  "script": "workflows/mime-body-charset.sh",
+  "args": [],
+  "quiet_by_default": true,
+  "safety": {
+    "require_git_repo": true,
+    "allow_dirty_tree": true,
+    "requires_network": false,
+    "human_approval_recommended": false
+  }
+}

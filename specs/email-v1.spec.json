@@ -39,6 +39,7 @@
     "Inbound SMTP evaluates SPF at MAIL FROM against the socket-derived peer IP, uses HELO for a null reverse path, rejects fail/permerror, defers temperror, and persists a bounded observation before DATA",
     "Inbound SMTP verifies at most eight RSA-SHA256 relaxed/relaxed DKIM signatures over the raw bounded spool using selector DNS, rejects unsafe partial-body signatures, enforces 1024-4096-bit RSA keys, and persists only normalized observations before final acceptance",
     "RFC 2047 encoded words and RFC 2231 single or continued MIME parameters decode registered charsets strictly without replacement, preserve bounded charset and language metadata, reject malformed percent encoding plus duplicate, gapped or ambiguous forms, and re-apply filename safety after decoding",
+    "Text MIME leaves stream transfer decoding and strict registered-charset conversion with bounded memory, separate raw and normalized UTF-8 identities, no persisted content prefix, and deterministic malformed, NUL and expansion failures",
     "Inbound SMTP applies RFC 9989 DMARC after SPF and DKIM, performs bounded DNS Tree Walk policy and organizational-domain discovery, distinguishes NXDOMAIN from NODATA for np/sp policy, and deterministically accepts, quarantines, rejects, or defers before final SMTP acceptance",
     "DNS desired state produces deterministic provider-neutral and Cloudflare diffs, blocks unmanaged conflicts and proxied mail hosts, separates PTR, binds explicit apply to an exact plan hash, protects deletions, isolates mode-0600 credentials and persists content-free idempotent receipts"
   ],
@@ -195,6 +196,13 @@
       "check_type": "command_succeeds",
       "params": {
         "command": "kujo run evidence/capability-gaps/charset-decode-gap.kujo && kujo run --interpreter evidence/capability-gaps/charset-decode-gap.kujo"
+      }
+    },
+    {
+      "description": "Streaming MIME text conversion closes the reusable file-range charset gap and passes body-free inbound policy evidence",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "kujo run evidence/capability-gaps/charset-file-range-gap.kujo -- tests/fixtures/latin1_qp_body.txt && kujo run --interpreter evidence/capability-gaps/charset-file-range-gap.kujo -- tests/fixtures/latin1_qp_body.txt && bash tests/mime_transfer_decode.sh && bash tests/inbound_mime_policy.sh"
       }
     },
     {

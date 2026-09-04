@@ -1,0 +1,6 @@
+let argv := args()
+assert(len(argv) == 1,"fixture path required")
+let info := decode_text_file_range_info(argv[0],0,6,"quoted-printable","iso-8859-1",64,16)
+assert(info["utf8_bytes"] == 5,"legacy text expands to bounded UTF-8")
+assert(decode_base64_utf8(encode_base64(info["utf8_prefix"])) == "café","streamed transfer and charset decoding compose")
+print("streaming charset capability: pass")

@@ -47,12 +47,17 @@ message("invalid-base64.eml", "Content-Type: text/plain\r\nContent-Transfer-Enco
 message("invalid-quoted.eml", "Content-Type: text/plain\r\nContent-Transfer-Encoding: quoted-printable", b"unsafe \r\n")
 message("executable.eml", "Content-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64", wrapped_base64(b"MZ" + b"\x00" * 30))
 message("invalid-utf8.eml", "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64", wrapped_base64(b"\xff"))
-message("unsupported-charset.eml", "Content-Type: text/plain; charset=iso-8859-1\r\nContent-Transfer-Encoding: quoted-printable", b"caf=E9\r\n")
+message("unsupported-charset.eml", "Content-Type: text/plain; charset=x-kujo-unknown\r\nContent-Transfer-Encoding: quoted-printable", b"plain\r\n")
 message("archive.eml", "Content-Type: application/zip\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=sample.zip", wrapped_base64(b"PK\x03\x04" + b"fixture"))
 message("binary.eml", "Content-Type: application/octet-stream\r\nContent-Transfer-Encoding: binary", b"\x00\xff")
 message("long-base64.eml", "Content-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64", b"A" * 80 + b"\r\n")
 message("long-quoted.eml", "Content-Type: text/plain\r\nContent-Transfer-Encoding: quoted-printable", b"a" * 77 + b"\r\n")
 message("text-nul.eml", "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64", wrapped_base64(b"safe\x00unsafe"))
+message("latin1.eml", "Content-Type: text/plain; charset=iso-8859-1\r\nContent-Transfer-Encoding: quoted-printable", b"caf=E9\r\n")
+message("windows-1252.eml", "Content-Type: text/plain; charset=windows-1252\r\nContent-Transfer-Encoding: base64", wrapped_base64(b"Price \x80\r\n"))
+shift_jis = "こんにちは".encode("shift_jis")
+message("shift-jis.eml", "Content-Type: text/plain; charset=shift_jis\r\nContent-Transfer-Encoding: quoted-printable", b"".join(f"={byte:02X}".encode("ascii") for byte in shift_jis) + b"\r\n")
+message("invalid-shift-jis.eml", "Content-Type: text/plain; charset=shift_jis\r\nContent-Transfer-Encoding: quoted-printable", b"=82\r\n")
 PY
 
 args=()
@@ -75,11 +80,24 @@ append_fixture "${fixture_dir}/binary.eml"
 append_fixture "${fixture_dir}/long-base64.eml"
 append_fixture "${fixture_dir}/long-quoted.eml"
 append_fixture "${fixture_dir}/text-nul.eml"
+append_fixture "${fixture_dir}/latin1.eml"
+append_fixture "${fixture_dir}/windows-1252.eml"
+append_fixture "${fixture_dir}/shift-jis.eml"
+append_fixture "${fixture_dir}/invalid-shift-jis.eml"
 
 vm_output="$("${KUJO_BIN}" run "${repo_dir}/tests/mime_transfer_decode_test.kujo" -- "${args[@]}")"
 interpreter_output="$("${KUJO_BIN}" run --interpreter "${repo_dir}/tests/mime_transfer_decode_test.kujo" -- "${args[@]}")"
 test "${vm_output}" = "${interpreter_output}"
 rg -q '"schema":"dev.kujolang.email.mime-inspection-evidence.v1"' <<<"${vm_output}"
 if rg -q 'prefix|Kujo café transfer evidence' <<<"${vm_output}"; then exit 1; fi
+python3 - "${vm_output}" <<'PY'
+from hashlib import sha256
+import json
+import sys
+
+evidence = json.loads(sys.argv[1])
+assert evidence["latin1_text_sha256"] == sha256("café\r\n".encode()).hexdigest()
+assert evidence["shift_jis_text_sha256"] == sha256("こんにちは\r\n".encode()).hexdigest()
+PY
 "${KUJO_BIN}" run "${repo_dir}/tests/mime_inspection_schema_test.kujo" -- "${args[@]}" >/dev/null
-printf 'MIME transfer decode and inspection tests: 38 passed\n'
+printf 'MIME transfer decode and inspection tests: 52 passed\n'

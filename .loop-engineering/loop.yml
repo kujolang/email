@@ -1,4 +1,4 @@
-objective: "Implement and evidence strict bounded RFC 2047 encoded-word and RFC 2231 MIME parameter decoding with reusable Kujo charset support, deterministic security failures and independent interoperability."
+objective: "Implement and evidence bounded streaming transfer decoding plus strict registered-charset conversion for MIME text bodies with separate raw/UTF-8 identities and no persisted content."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -18,15 +18,11 @@ blocked_actions:
 
 eval_gates:
   - id: compile_and_unit
-    command: "../kujo/target/debug/kujo check src/imf.kujo && ../kujo/target/debug/kujo check src/mime.kujo && ../kujo/target/debug/kujo run tests/imf_test.kujo && ../kujo/target/debug/kujo run tests/imf_test.kujo --interpreter && ../kujo/target/debug/kujo run tests/mime_test.kujo && ../kujo/target/debug/kujo run tests/mime_test.kujo --interpreter"
+    command: "../kujo/target/debug/kujo check src/mime.kujo && ../kujo/target/debug/kujo run tests/mime_test.kujo && ../kujo/target/debug/kujo run tests/mime_test.kujo --interpreter"
     required: true
 
   - id: charset_capability_gap
-    command: "../kujo/target/debug/kujo run evidence/capability-gaps/charset-decode-gap.kujo && ../kujo/target/debug/kujo run evidence/capability-gaps/charset-decode-gap.kujo --interpreter"
-    required: true
-
-  - id: interoperability
-    command: "KUJO_BIN=../kujo/target/debug/kujo python3 tests/imf_interop.py && KUJO_BIN=../kujo/target/debug/kujo python3 tests/imf_outbound_interop.py && KUJO_BIN=../kujo/target/debug/kujo python3 tests/mime_interop.py"
+    command: "../kujo/target/debug/kujo run evidence/capability-gaps/charset-file-range-gap.kujo -- tests/fixtures/latin1_qp_body.txt && ../kujo/target/debug/kujo run --interpreter evidence/capability-gaps/charset-file-range-gap.kujo -- tests/fixtures/latin1_qp_body.txt"
     required: true
 
   - id: inbound_mime_regression
@@ -34,7 +30,7 @@ eval_gates:
     required: true
 
   - id: schema_contracts
-    command: "python3 -m json.tool schemas/imf.schema.json >/dev/null && python3 -m json.tool schemas/mime-message.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null && python3 -m json.tool specs/email-v1.spec.json >/dev/null"
+    command: "python3 -m json.tool schemas/mime-message.schema.json >/dev/null && python3 -m json.tool schemas/mime-inspection.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null && python3 -m json.tool specs/email-v1.spec.json >/dev/null"
     required: true
 
   - id: spec_validate

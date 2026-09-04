@@ -59,10 +59,11 @@ ceiling, and socket-derived peer IPs drive active/rate admission. The current
 service streams raw-octet DATA into a bounded mode-0600 private spool before
 no-overwrite publication. Post-receive MIME handling uses fixed-memory
 file-range identity/Base64/quoted-printable decoding, caps encoded lines and
-decoded output, validates ASCII/UTF-8 text, and persists only hashes, classes,
-policy and reason codes. Malformed transfer data is rejected; executables,
-archives, opaque application content, embedded messages, unsupported charsets
-and attachments are quarantined until a configured scanner clears them. The
+decoded output, and strictly converts registered text charsets to UTF-8 while
+persisting separate raw/normalized hashes, classes, policy and reason codes.
+Malformed transfer or charset data, NUL and UTF-8 expansion beyond policy are
+rejected; executables, archives, opaque application content, embedded messages,
+unknown charsets and attachments are quarantined until a configured scanner clears them. The
 inspection prefix and decoded body are never persisted. Certificate/key files
 are reloaded for every accepted connection; use
 atomic same-filesystem replacement and expect a fail-closed rejection during
@@ -74,9 +75,9 @@ Header handling is a separate bounded contract: RFC 2047 encoded words and
 RFC 2231 filename parameters use Kujo's strict no-replacement charset decoder.
 Continued parameters are reconstructed by numeric index, decoded filenames are
 checked again for traversal/control characters, and duplicate, gapped,
-ambiguous or malformed encodings fail closed. This does not yet convert the
-contents of a legacy-charset text body; such bodies remain quarantined by the
-policy above.
+ambiguous or malformed encodings fail closed. Legacy-charset text bodies use
+the same strict no-replacement policy through a fixed-memory file-range
+converter; only normalized size/hash facts are retained.
 
 Run a locally supervised ClamAV daemon with current official signatures and
 explicit `StreamMaxLength`, `MaxScanSize`, `MaxFileSize`, archive-recursion,

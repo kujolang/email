@@ -1,8 +1,4 @@
-Compiler optimization: 15 constants folded, 438 dead instructions removed, 3 peephole optimizations
-check passed: src/imf.kujo
-Compiler optimization: 4 constants folded, 348 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 4 constants folded, 365 dead instructions removed, 0 peephole optimizations
 check passed: src/mime.kujo
-IMF address, date and encoded-word tests: 47 passed
-IMF address, date and encoded-word tests: 47 passed
 mime tests: 53 passed
 mime tests: 53 passed

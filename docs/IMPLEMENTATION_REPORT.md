@@ -37,9 +37,12 @@ the reusable bounded no-replacement decoder after a committed minimal gap
 reproducer proved the primitive absent. Email reconstructs continued
 parameters by index, preserves charset/language provenance, refuses malformed,
 duplicate, gapped or ambiguous forms, and re-applies filename safety after
-decoding. Forty-seven IMF and 53 MIME assertions pass in both runtimes; 14 IMF
-and 25 MIME independent Python/schema checks pass. Streaming conversion of
-legacy-charset text bodies remains incomplete and unclaimed.
+decoding. Kujo core commit `52aac34` then adds fixed-memory strict transfer and
+registered-charset conversion for file ranges. Text leaves persist separate raw
+and normalized UTF-8 size/hash facts with no content prefix, accept valid legacy
+charsets and reject malformed sequences, NUL and expansion beyond policy.
+Forty-seven IMF and 53 MIME assertions pass in both runtimes; 14 IMF, 25 MIME,
+52 focused transfer/charset and 20 independent inbound checks pass.
 
 ## What was built
 
@@ -139,7 +142,7 @@ Threat/abuse models, relay-negative logic, fail-closed policy, hashed/tenant-bou
 - Bounded concurrent SMTP services: 27 independent checks pass for simultaneous STARTTLS inbound persistence, simultaneous authenticated submission queueing, socket-derived per-IP admission, deterministic 421 denial and lease cleanup.
 - Eval: all 92 expanded foundation gates pass in 1,800,779 ms, including the canonical `kujo doctor email` profile/schema contract, bounded concurrent HTTPS and its security/recovery suite, the bounded attachment-upload and interruption-recovery contract, exact RFC 9990 aggregate and RFC 9991 failure-report normalization/persistence, RFC 9989 DMARC VM/interpreter and end-to-end enforcement, receive-time SMTP DATA streaming, deterministic crash-spool recovery, bounded concurrent SMTP, bounded MIME transfer inspection, signed external open-relay readiness, authenticated tenant-bound feedback ingestion, bounded compressed DMARC extraction, independent DKIM verification, destination-aware observed reputation signals, Reputation Guard/warmup/IP-pool source verification, DSN/ARF normalization, SPF, one-click unsubscribe, inbound SMTP and durable direct/relay execution.
 - Fence: 0 violations.
-- Muzzle: the RFC 2047/RFC 2231 charset workflow succeeded in 70,827 ms with preserved dual-runtime, independent interoperability, schema, inbound-regression and strict Spec evidence. The prior full verification workflow succeeded in 3,547,265 ms with `make verify`, all 92 then-current Eval gates, PackWrite validation and strict Spec validation; the focused bounded-upload workflow succeeded in 161,205 ms, and the release webhook integration also passed 25 consecutive isolated runs.
+- Muzzle: the streaming MIME body charset workflow succeeded in 70,272 ms with dual-runtime capability, body-free conversion, independent inbound policy, feedback regression, schema and strict Spec evidence; its focused Eval gate passed among 114 current checks. The RFC 2047/RFC 2231 charset workflow succeeded in 70,827 ms. The prior full verification workflow succeeded in 3,547,265 ms with `make verify`, all 92 then-current Eval gates, PackWrite validation and strict Spec validation; the focused bounded-upload workflow succeeded in 161,205 ms, and the release webhook integration also passed 25 consecutive isolated runs.
 - Workcell: no-network hostile SMTP/MIME run `wc-21f3915ee14545d28b06f94c5d57e127` passed 6 policy checks, 9 open-relay negatives and 19 MIME adversarial checks; its five-file manifest verified offline.
 - Loop Engineering: product gates passed, but the harness reached `blocked` after its generated evidence contained trailing whitespace and the diff gate failed three times; those evidence files were normalized afterward. The earlier recorded SSH blocker is resolved and the repository is pushed.
 

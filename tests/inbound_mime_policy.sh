@@ -33,7 +33,7 @@ chmod 600 "${fixture_dir}/tls-key.pem"
 
 "${repo_dir}/bin/kujo-email" init example.com >/dev/null
 "${repo_dir}/bin/kujo-email" server smtp-inbound \
-  --host 127.0.0.1 --port "${port}" --smtp-host mail.example.com --max-connections 6 \
+  --host 127.0.0.1 --port "${port}" --smtp-host mail.example.com --max-connections 8 \
   --certificate-path "${fixture_dir}/tls-cert.pem" --private-key-path "${fixture_dir}/tls-key.pem" \
   --now-epoch 1788307200 --read-timeout-ms 5000 --write-timeout-ms 5000 \
   >"${fixture_dir}/server.json" 2>"${fixture_dir}/server.err" &
@@ -109,20 +109,33 @@ deliver(
      "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\nbody").encode("utf-8"),
     554,
 )
+deliver(
+    "From: sender@example.net\r\nTo: user@example.com\r\nSubject: latin1\r\n"
+    "Content-Type: text/plain; charset=iso-8859-1\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n"
+    "caf=E9",
+    250,
+)
+deliver(
+    "From: sender@example.net\r\nTo: user@example.com\r\nSubject: invalid shift jis\r\n"
+    "Content-Type: text/plain; charset=shift_jis\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n"
+    "=82",
+    554,
+)
 PY
 
 wait "${server_pid}"
 server_pid=""
 rg -q 'SMTP_FIXTURE_SERVER_COMPLETE' "${fixture_dir}/server.json"
 db="${fixture_dir}/state/email.db"
-test "$(sqlite3 "${db}" "SELECT COUNT(*) FROM inbound_messages;")" = "6"
-test "$(sqlite3 "${db}" "SELECT COUNT(*) FROM inbound_messages WHERE state='RECEIVED' AND json_extract(mime_json,'$.content_policy')='accept';")" = "2"
+test "$(sqlite3 "${db}" "SELECT COUNT(*) FROM inbound_messages;")" = "8"
+test "$(sqlite3 "${db}" "SELECT COUNT(*) FROM inbound_messages WHERE state='RECEIVED' AND json_extract(mime_json,'$.content_policy')='accept';")" = "3"
 test "$(sqlite3 "${db}" "SELECT COUNT(*) FROM inbound_messages WHERE state='QUARANTINED' AND json_extract(mime_json,'$.content_policy')='quarantine';")" = "1"
-test "$(sqlite3 "${db}" "SELECT COUNT(*) FROM inbound_messages WHERE state='REJECTED' AND raw_path='';")" = "3"
+test "$(sqlite3 "${db}" "SELECT COUNT(*) FROM inbound_messages WHERE state='REJECTED' AND raw_path='';")" = "4"
 test "$(sqlite3 "${db}" "SELECT COUNT(*) FROM events WHERE event_type='email.quarantined' AND reason_code='SMTP_MIME_CONTENT_QUARANTINE';")" = "1"
-test "$(sqlite3 "${db}" "SELECT COUNT(*) FROM events WHERE event_type='email.rejected' AND reason_code IN ('MIME_TRANSFER_DECODE_FAILED','MIME_TEXT_UTF8_INVALID','MIME_SMTPUTF8_HEADER_UNSUPPORTED');")" = "3"
-test "$(find "${fixture_dir}/state/smtp-spool" -type f -name '*.eml' | wc -l | tr -d ' ')" = "3"
+test "$(sqlite3 "${db}" "SELECT COUNT(*) FROM events WHERE event_type='email.rejected' AND reason_code IN ('MIME_TRANSFER_DECODE_FAILED','MIME_TEXT_UTF8_INVALID','MIME_TEXT_CHARSET_INVALID','MIME_SMTPUTF8_HEADER_UNSUPPORTED');")" = "4"
+test "$(find "${fixture_dir}/state/smtp-spool" -type f -name '*.eml' | wc -l | tr -d ' ')" = "4"
 test "$(sqlite3 "${db}" "SELECT COUNT(*) FROM inbound_messages WHERE mime_json LIKE '%prefix%' OR mime_json LIKE '%safe café body%';")" = "0"
 test "$(sqlite3 "${db}" "SELECT COUNT(*) FROM inbound_messages WHERE state='RECEIVED' AND length(json_extract(mime_json,'$.decoded_sha256'))=64 AND json_extract(mime_json,'$.decoded_size')=15;")" = "1"
+test "$(sqlite3 "${db}" "SELECT COUNT(*) FROM inbound_messages WHERE state='RECEIVED' AND json_extract(mime_json,'$.text_charset')='iso-8859-1' AND json_extract(mime_json,'$.text_utf8_size')=5 AND length(json_extract(mime_json,'$.text_utf8_sha256'))=64 AND json_extract(mime_json,'$.text_body_included')=0;")" = "1"
 
-printf 'inbound MIME policy tests: 18 passed\n'
+printf 'inbound MIME policy tests: 20 passed\n'

@@ -7,9 +7,11 @@ encoded words and MIME parameters. Kujo core commit `9c59c84` provides strict,
 bounded, no-replacement decoding after the committed capability probe proved
 the generic gap. Continued parameters, charset/language metadata, malformed
 percent encodings, duplicate/gapped/ambiguous forms and post-decode filename
-safety pass dual-runtime and independent Python/schema evidence. Streaming
-legacy-charset text-body conversion remains incomplete, so such bodies retain
-the existing quarantine policy.
+safety pass dual-runtime and independent Python/schema evidence. The follow-up
+Kujo core commit `52aac34` adds strict fixed-memory transfer-plus-charset
+conversion for file ranges. Email now accepts valid registered legacy text
+charsets, records separate raw and normalized UTF-8 identities without body
+content, and rejects malformed input, NUL and output expansion beyond policy.
 
 The 2026-09-04 authenticated-feedback MIME slice closes local RFC 3464, RFC
 5965 and RFC 9991 container extraction for reports already accepted by Kujo

@@ -1,7 +1,7 @@
 from src.mime import mime_parse_file
 
 let argv := args()
-assert(len(argv) == 40,"usage: transfer decode fixture arguments")
+assert(len(argv) == 52,"usage: transfer decode fixture arguments")
 
 func parse_at(index) {
     return mime_parse_file(argv[index],to_int(argv[index + 1]),argv[index + 2])
@@ -56,6 +56,26 @@ assert(long_quoted["ok"] == false && long_quoted["code"] == "MIME_TRANSFER_DECOD
 let text_nul := parse_at(37)
 assert(text_nul["ok"] == false && text_nul["code"] == "MIME_TEXT_NUL_INVALID","decoded text NUL rejected")
 
+let latin1 := parse_at(40)
+assert(latin1["ok"] && latin1["content_policy"] == "accept","latin1 body accepted")
+assert(latin1["text_charset"] == "iso-8859-1","latin1 charset canonical")
+assert(latin1["text_utf8_size"] == 7 && latin1["text_utf8_sha256"] == sha256("café\r\n"),"latin1 normalized identity")
+assert(latin1["decoded_size"] == 6 && latin1["decoded_utf8_valid"] == false,"raw and normalized identity separated")
+assert(latin1["text_body_included"] == false && contains(keys(latin1),"utf8_prefix") == false,"latin1 body-free")
+
+let windows_body := parse_at(43)
+assert(windows_body["ok"] && windows_body["content_policy"] == "accept","windows-1252 body accepted")
+assert(windows_body["text_charset"] == "windows-1252","windows charset canonical")
+assert(windows_body["text_utf8_size"] == 11 && windows_body["text_utf8_sha256"] == sha256("Price €\r\n"),"windows normalized identity")
+
+let shift_jis := parse_at(46)
+assert(shift_jis["ok"] && shift_jis["content_policy"] == "accept","shift-jis body accepted")
+assert(shift_jis["text_charset"] == "shift_jis","shift-jis charset canonical")
+assert(shift_jis["text_utf8_sha256"] == sha256("こんにちは\r\n"),"shift-jis normalized identity")
+
+let invalid_shift_jis := parse_at(49)
+assert(invalid_shift_jis["ok"] == false && invalid_shift_jis["code"] == "MIME_TEXT_CHARSET_INVALID","malformed shift-jis rejected")
+
 print(to_json({
     "archive_policy":archive["content_policy"],
     "base64_decoded_sha256":base64["decoded_sha256"],
@@ -63,5 +83,7 @@ print(to_json({
     "executable_policy":executable["content_policy"],
     "quoted_decoded_sha256":quoted["decoded_sha256"],
     "quoted_decoded_size":quoted["decoded_size"],
+    "latin1_text_sha256":latin1["text_utf8_sha256"],
+    "shift_jis_text_sha256":shift_jis["text_utf8_sha256"],
     "schema":"dev.kujolang.email.mime-inspection-evidence.v1"
 }))

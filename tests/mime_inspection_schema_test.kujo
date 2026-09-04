@@ -1,14 +1,14 @@
 from src.mime import mime_parse_file
 
 let argv := args()
-assert(len(argv) == 40,"usage: MIME inspection schema fixture arguments")
+assert(len(argv) == 52,"usage: MIME inspection schema fixture arguments")
 let schema := parse_json(read_file("schemas/mime-inspection.schema.json"))
 
 mut parsed := null
-for index in [0,5,16,22,25] {
+for index in [0,5,16,22,25,40,43,46] {
     parsed = mime_parse_file(argv[index],to_int(argv[index + 1]),argv[index + 2])
     assert(parsed["ok"],"schema fixture parsed")
     assert(json_schema_validate(parsed,schema)["valid"],"inspection output matches schema")
 }
 
-print("MIME inspection schema tests: 5 passed")
+print("MIME inspection schema tests: 8 passed")

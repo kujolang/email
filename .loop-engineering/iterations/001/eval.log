@@ -1,38 +1,27 @@
 
 ## gate: compile_and_unit
-$ ../kujo/target/debug/kujo check src/imf.kujo && ../kujo/target/debug/kujo check src/mime.kujo && ../kujo/target/debug/kujo run tests/imf_test.kujo && ../kujo/target/debug/kujo run tests/imf_test.kujo --interpreter && ../kujo/target/debug/kujo run tests/mime_test.kujo && ../kujo/target/debug/kujo run tests/mime_test.kujo --interpreter
-Compiler optimization: 15 constants folded, 438 dead instructions removed, 3 peephole optimizations
-check passed: src/imf.kujo
-Compiler optimization: 4 constants folded, 348 dead instructions removed, 0 peephole optimizations
+$ ../kujo/target/debug/kujo check src/mime.kujo && ../kujo/target/debug/kujo run tests/mime_test.kujo && ../kujo/target/debug/kujo run tests/mime_test.kujo --interpreter
+Compiler optimization: 4 constants folded, 365 dead instructions removed, 0 peephole optimizations
 check passed: src/mime.kujo
-IMF address, date and encoded-word tests: 47 passed
-IMF address, date and encoded-word tests: 47 passed
 mime tests: 53 passed
 mime tests: 53 passed
 gate compile_and_unit: pass
 
 ## gate: charset_capability_gap
-$ ../kujo/target/debug/kujo run evidence/capability-gaps/charset-decode-gap.kujo && ../kujo/target/debug/kujo run evidence/capability-gaps/charset-decode-gap.kujo --interpreter
-charset decode capability: pass
-charset decode capability: pass
+$ ../kujo/target/debug/kujo run evidence/capability-gaps/charset-file-range-gap.kujo -- tests/fixtures/latin1_qp_body.txt && ../kujo/target/debug/kujo run --interpreter evidence/capability-gaps/charset-file-range-gap.kujo -- tests/fixtures/latin1_qp_body.txt
+streaming charset capability: pass
+streaming charset capability: pass
 gate charset_capability_gap: pass
-
-## gate: interoperability
-$ KUJO_BIN=../kujo/target/debug/kujo python3 tests/imf_interop.py && KUJO_BIN=../kujo/target/debug/kujo python3 tests/imf_outbound_interop.py && KUJO_BIN=../kujo/target/debug/kujo python3 tests/mime_interop.py
-IMF interoperability tests: 14 passed
-outbound IMF interoperability tests: 5 passed
-mime interoperability tests: 25 passed
-gate interoperability: pass
 
 ## gate: inbound_mime_regression
 $ KUJO_BIN=../kujo/target/debug/kujo bash tests/mime_transfer_decode.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_mime_policy.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/feedback_mime_integration.sh
-MIME transfer decode and inspection tests: 38 passed
-inbound MIME policy tests: 18 passed
+MIME transfer decode and inspection tests: 52 passed
+inbound MIME policy tests: 20 passed
 authenticated DSN/ARF MIME ingestion tests: 23 passed
 gate inbound_mime_regression: pass
 
 ## gate: schema_contracts
-$ python3 -m json.tool schemas/imf.schema.json >/dev/null && python3 -m json.tool schemas/mime-message.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null && python3 -m json.tool specs/email-v1.spec.json >/dev/null
+$ python3 -m json.tool schemas/mime-message.schema.json >/dev/null && python3 -m json.tool schemas/mime-inspection.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null && python3 -m json.tool specs/email-v1.spec.json >/dev/null
 gate schema_contracts: pass
 
 ## gate: spec_validate

@@ -1,10 +1,9 @@
 # Context
 
-- objective: Implement and evidence strict bounded RFC 2047 encoded-word and RFC 2231 MIME parameter decoding with reusable Kujo charset support, deterministic security failures and independent interoperability.
-- git_head: 4b0967c
+- objective: Implement and evidence bounded streaming transfer decoding plus strict registered-charset conversion for MIME text bodies with separate raw/UTF-8 identities and no persisted content.
+- git_head: cb88d55
 - changed_files:
   - .loop-engineering/loop.yml
-  - docs/DEPENDENCIES_LICENSES.md
   - docs/IMPLEMENTATION_REPORT.md
   - docs/KUJO_CAPABILITY_GAPS.md
   - docs/OPERATIONS.md
@@ -13,13 +12,12 @@
   - docs/TRACEABILITY.md
   - eval.json
   - evidence/INDEX.md
-  - schemas/imf.schema.json
+  - schemas/mime-inspection.schema.json
   - schemas/mime-message.schema.json
   - specs/email-v1.spec.json
-  - src/imf.kujo
   - src/mime.kujo
-  - tests/imf_interop.py
-  - tests/imf_test.kujo
-  - tests/mime_interop.py
-  - tests/mime_test.kujo
+  - tests/inbound_mime_policy.sh
+  - tests/mime_inspection_schema_test.kujo
+  - tests/mime_transfer_decode.sh
+  - tests/mime_transfer_decode_test.kujo
 - checklist_classification: checklist.tsv

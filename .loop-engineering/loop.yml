@@ -1,4 +1,4 @@
-objective: "Implement and evidence fail-closed Yahoo CFL and Microsoft JMRP reporter authentication plus bounded Microsoft SNDS reputation input without guessing undocumented provider contracts."
+objective: "Implement and evidence tenant-bound read-only MCP control-plane tools for domain health, reputation, queue status, immutable events, deterministic DNS planning and Doctor readiness without adding privileged mutation surfaces."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -17,20 +17,16 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: provider_feedback_runtime
-    command: "../kujo/target/debug/kujo run tests/provider_feedback_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/provider_feedback_test.kujo && KUJO_BIN=../kujo/target/debug/kujo bash tests/provider_feedback_integration.sh"
+  - id: mcp_control_plane_runtime
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/mcp_server_integration.sh"
     required: true
 
-  - id: provider_reporter_runtime
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/provider_reporter_integration.sh"
+  - id: mcp_control_plane_contracts
+    command: "../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo check mcp/server.kujo && python3 -m json.tool mcp/mcp.manifest.json >/dev/null && python3 -m json.tool schemas/mcp-tool-result.schema.json >/dev/null && python3 -c 'import yaml; yaml.safe_load(open(\"openapi/email-v1.yaml\"))'"
     required: true
 
-  - id: provider_contracts
-    command: "../kujo/target/debug/kujo check src/provider_feedback.kujo && ../kujo/target/debug/kujo check src/scheduler.kujo && ../kujo/target/debug/kujo check src/main.kujo && python3 -m json.tool schemas/provider-integration.schema.json >/dev/null && python3 -m json.tool schemas/provider-reporter.schema.json >/dev/null && python3 -m json.tool schemas/provider-report-origin.schema.json >/dev/null && python3 -m json.tool schemas/microsoft-snds.schema.json >/dev/null"
-    required: true
-
-  - id: migration_contract
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/migrations.sh"
+  - id: mcp_eval
+    command: "KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run ../eval/main.kujo -- run eval.json --filter 'MCP control plane' --output-dir eval_results/mcp-control-plane --summary-only"
     required: true
 
   - id: spec_validate

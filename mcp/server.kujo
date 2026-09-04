@@ -37,6 +37,41 @@ TOOLS := [
         "inputSchema":{"type":"object","additionalProperties":false,"required":["recipient"],"properties":{"recipient":{"type":"string"}}},
         "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},
         "requiredScope":"email:suppression:check"
+    },
+    {
+        "name":"email.domain.list","description":"List domains owned by the credential tenant.",
+        "inputSchema":{"type":"object","additionalProperties":false},
+        "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},"requiredScope":"email:domain:read"
+    },
+    {
+        "name":"email.domain.health","description":"Read deterministic readiness and reason codes for one or all tenant domains.",
+        "inputSchema":{"type":"object","additionalProperties":false,"properties":{"domain":{"type":"string","maxLength":253},"observed_epoch":{"type":"integer","minimum":0}}},
+        "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},"requiredScope":"email:domain:read"
+    },
+    {
+        "name":"email.reputation.get","description":"Read normalized reputation state, snapshots, reason codes, and signal freshness without raw provider evidence.",
+        "inputSchema":{"type":"object","additionalProperties":false,"properties":{"domain":{"type":"string","maxLength":253}}},
+        "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},"requiredScope":"email:reputation:read"
+    },
+    {
+        "name":"email.queue.status","description":"Read tenant-scoped aggregate durable queue state without message content.",
+        "inputSchema":{"type":"object","additionalProperties":false},
+        "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},"requiredScope":"email:queue:read"
+    },
+    {
+        "name":"email.events.query","description":"Query a bounded tenant-scoped page of immutable events using a stable append cursor.",
+        "inputSchema":{"type":"object","additionalProperties":false,"properties":{"message_id":{"type":"string","maxLength":128},"after_cursor":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":200}}},
+        "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},"requiredScope":"email:events:read"
+    },
+    {
+        "name":"email.dns.plan","description":"Build a deterministic provider-neutral DNS diff from request-supplied observations; never applies changes.",
+        "inputSchema":{"type":"object","additionalProperties":false,"required":["domain"],"properties":{"domain":{"type":"string","maxLength":253},"selector":{"type":"string","maxLength":63},"ipv4":{"type":"string"},"ipv6":{"type":"string"},"current_records":{"type":"array","maxItems":512},"include_deletes":{"type":"boolean"}}},
+        "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},"requiredScope":"email:dns:read"
+    },
+    {
+        "name":"email.doctor","description":"Read the tenant-scoped Doctor readiness projection; canonical full diagnostics remain kujo doctor email --json.",
+        "inputSchema":{"type":"object","additionalProperties":false,"properties":{"observed_epoch":{"type":"integer","minimum":0}}},
+        "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},"requiredScope":"email:doctor:read"
     }
 ]
 
@@ -160,6 +195,34 @@ func tool_execute(config, name, arguments) {
         if object_keys_allowed(arguments,["recipient"]) == false || type(get(arguments,"recipient",null)) != "string" || len(arguments["recipient"]) < 3 || len(arguments["recipient"]) > 320 || contains(arguments["recipient"],"\r") || contains(arguments["recipient"],"\n") { return mcp_error("EMAIL_MCP_RECIPIENT_INVALID","Recipient is invalid") }
         return upstream_call(config,name,"POST","/v1/suppressions/check",{"recipient":arguments["recipient"]},"")
     }
+    if name == "email.domain.list" {
+        if object_keys_allowed(arguments,[]) == false { return mcp_error("EMAIL_MCP_ARGUMENTS_INVALID","Domain list accepts no arguments") }
+        return upstream_call(config,name,"GET","/v1/domains",{},"")
+    }
+    if name == "email.domain.health" {
+        if object_keys_allowed(arguments,["domain","observed_epoch"]) == false { return mcp_error("EMAIL_MCP_ARGUMENTS_INVALID","Domain health arguments are invalid") }
+        return upstream_call(config,name,"POST","/v1/domains/health",arguments,"")
+    }
+    if name == "email.reputation.get" {
+        if object_keys_allowed(arguments,["domain"]) == false { return mcp_error("EMAIL_MCP_ARGUMENTS_INVALID","Reputation arguments are invalid") }
+        return upstream_call(config,name,"POST","/v1/reputation/query",arguments,"")
+    }
+    if name == "email.queue.status" {
+        if object_keys_allowed(arguments,[]) == false { return mcp_error("EMAIL_MCP_ARGUMENTS_INVALID","Queue status accepts no arguments") }
+        return upstream_call(config,name,"GET","/v1/queue/status",{},"")
+    }
+    if name == "email.events.query" {
+        if object_keys_allowed(arguments,["message_id","after_cursor","limit"]) == false { return mcp_error("EMAIL_MCP_ARGUMENTS_INVALID","Event query arguments are invalid") }
+        return upstream_call(config,name,"POST","/v1/events/query",arguments,"")
+    }
+    if name == "email.dns.plan" {
+        if object_keys_allowed(arguments,["domain","selector","ipv4","ipv6","current_records","include_deletes"]) == false || type(get(arguments,"domain",null)) != "string" { return mcp_error("EMAIL_MCP_ARGUMENTS_INVALID","DNS plan arguments are invalid") }
+        return upstream_call(config,name,"POST","/v1/dns/plan",arguments,"")
+    }
+    if name == "email.doctor" {
+        if object_keys_allowed(arguments,["observed_epoch"]) == false { return mcp_error("EMAIL_MCP_ARGUMENTS_INVALID","Doctor arguments are invalid") }
+        return upstream_call(config,name,"POST","/v1/doctor",arguments,"")
+    }
     return mcp_error("EMAIL_MCP_TOOL_NOT_IMPLEMENTED","Tool is not implemented")
 }
 
@@ -188,7 +251,9 @@ func parse_rpc(req) {
 
 let argv := args()
 if has_arg(argv,"--self-check") {
-    print(to_json({"ok":true,"schema":MCP_SCHEMA,"server":"kujo-email","version":MCP_VERSION,"tool_count":len(TOOLS),"tools":["email.send","email.message.trace","email.suppression.check"],"network_started":false,"secret_material_included":false}))
+    mut tool_names := []
+    for tool in TOOLS { tool_names = push(tool_names,tool["name"]) }
+    print(to_json({"ok":true,"schema":MCP_SCHEMA,"server":"kujo-email","version":MCP_VERSION,"tool_count":len(TOOLS),"tools":tool_names,"network_started":false,"secret_material_included":false}))
     exit(0)
 }
 

@@ -14,7 +14,7 @@ Start the Email API and create a dedicated least-privilege credential:
 export KUJO_EMAIL_STATE_DIR=.email
 ./bin/kujo-email credential create \
   --name application-agent \
-  --scopes email:send:transactional,email:message:read-own,email:suppression:check \
+  --scopes email:send:transactional,email:message:read-own,email:suppression:check,email:domain:read,email:reputation:read,email:queue:read,email:events:read,email:dns:read,email:doctor:read \
   --secret-output-file .email/application-agent.secret \
   --apply
 ./bin/kujo-email server start --host 127.0.0.1 --port 8787
@@ -53,6 +53,19 @@ Implemented tools:
   pool requests still require their conditional API scopes.
 - `email.message.trace` — requires `email:message:read-own` and returns no body.
 - `email.suppression.check` — requires `email:suppression:check`.
+- `email.domain.list` and `email.domain.health` — require
+  `email:domain:read`; health returns deterministic readiness reason codes.
+- `email.reputation.get` — requires `email:reputation:read` and excludes raw
+  provider evidence.
+- `email.queue.status` — requires `email:queue:read` and returns aggregate
+  tenant state without message content.
+- `email.events.query` — requires `email:events:read`; pages are bounded to 200
+  immutable events and use an append-only integer cursor.
+- `email.dns.plan` — requires `email:dns:read`; it accepts bounded current DNS
+  observations and returns a deterministic manual-provider plan without applying it.
+- `email.doctor` — requires `email:doctor:read`; it is a read-only tenant
+  projection of the same readiness gates. `kujo doctor email --json` remains the
+  canonical full Doctor contract and `--deep` is intentionally unavailable to MCP.
 
 Example:
 
@@ -75,6 +88,5 @@ Example:
 ```
 
 Feedback ingestion, DNS mutation, key rotation, suppression removal and tenant
-administration are deliberately not present. Read-only domain, DNS, Doctor,
-queue and reputation tools remain future control-plane endpoint work and are
-not advertised as implemented.
+administration are deliberately not present. Unknown domains and messages are
+reported as absent rather than disclosing another tenant's state.

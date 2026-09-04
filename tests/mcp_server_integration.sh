@@ -34,14 +34,14 @@ rpc() {
 "${repo_dir}/bin/kujo-email" init tenant-b.example --tenant tenant-b >/dev/null
 "${repo_dir}/bin/kujo-email" suppression add --recipient blocked@example.net --reason complaint >/dev/null
 "${repo_dir}/bin/kujo-email" credential create --name mcp-agent \
-  --scopes email:send:transactional,email:message:read-own,email:suppression:check \
+  --scopes email:send:transactional,email:message:read-own,email:suppression:check,email:domain:read,email:reputation:read,email:queue:read,email:events:read,email:dns:read,email:doctor:read \
   --secret-output-file "${fixture_dir}/mcp.secret" --apply >/dev/null
 "${repo_dir}/bin/kujo-email" credential create --tenant tenant-b --name tenant-b-api \
   --scopes email:send:transactional,email:message:read-own \
   --secret-output-file "${fixture_dir}/tenant-b.secret" --apply >/dev/null
 
 self_check="$("${repo_dir}/bin/kujo-email-mcp" --self-check)"
-python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["tool_count"] == 3 and not d["network_started"]' <<<"${self_check}"
+python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["tool_count"] == 10 and not d["network_started"]' <<<"${self_check}"
 
 set +e
 "${repo_dir}/bin/kujo-email-mcp" --host 0.0.0.0 --credential-file "${fixture_dir}/mcp.secret" >"${fixture_dir}/public-bind.json" 2>&1
@@ -78,10 +78,10 @@ for _ in $(seq 1 200); do
   kill -0 "${mcp_pid}" 2>/dev/null || { sed -n '1,160p' "${fixture_dir}/mcp.log"; exit 1; }
   sleep 0.05
 done
-python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["status"] == "READY" and d["tool_count"] == 3 and not d["secret_material_included"]' <"${fixture_dir}/health.json"
+python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["status"] == "READY" and d["tool_count"] == 10 and not d["secret_material_included"]' <"${fixture_dir}/health.json"
 
 tools="$(rpc '{"jsonrpc":"2.0","id":"list-1","params":{}}' tools/list)"
-python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["id"] == "list-1"; t=d["result"]["tools"]; assert [x["name"] for x in t] == ["email.send","email.message.trace","email.suppression.check"]; assert all(x["requiredScope"].startswith("email:") for x in t)' <<<"${tools}"
+python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["id"] == "list-1"; t=d["result"]["tools"]; assert len(t) == 10; assert [x["name"] for x in t][-7:] == ["email.domain.list","email.domain.health","email.reputation.get","email.queue.status","email.events.query","email.dns.plan","email.doctor"]; assert all(x["requiredScope"].startswith("email:") for x in t)' <<<"${tools}"
 
 send_call='{"jsonrpc":"2.0","id":"send-1","params":{"name":"email.send","arguments":{"idempotency_key":"mcp-order-1","kind":"transactional","from":"billing@example.com","to":["customer@example.net"],"subject":"MCP receipt","text":"Thanks"}}}'
 send="$(rpc "${send_call}" tools/call)"
@@ -92,6 +92,25 @@ python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["result"]["status"
 
 trace="$(rpc "{\"jsonrpc\":\"2.0\",\"id\":\"trace-1\",\"params\":{\"name\":\"email.message.trace\",\"arguments\":{\"message_id\":\"${message_id}\"}}}" tools/call)"
 python3 -c 'import json,sys; d=json.load(sys.stdin); r=d["result"]["response"]["data"]["result"]; assert not r["body_included"] and len(r["events"]) >= 3' <<<"${trace}"
+
+domains="$(rpc '{"jsonrpc":"2.0","id":"domains-1","params":{"name":"email.domain.list","arguments":{}}}' tools/call)"
+python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]["response"]["data"]["result"]; assert [d["domain"] for d in r["domains"]] == ["example.com"]; assert not r["secret_material_included"]' <<<"${domains}"
+health="$(rpc '{"jsonrpc":"2.0","id":"health-1","params":{"name":"email.domain.health","arguments":{"domain":"example.com","observed_epoch":1788553800}}}' tools/call)"
+python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]["response"]["data"]["result"]; assert len(r["domains"]) == 1 and r["domains"][0]["readiness"]["code"] == "DOCTOR_OPEN_RELAY_RISK"' <<<"${health}"
+queue="$(rpc '{"jsonrpc":"2.0","id":"queue-1","params":{"name":"email.queue.status","arguments":{}}}' tools/call)"
+python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]["response"]["data"]["result"]; assert r["total"] == 1 and not r["message_content_included"]' <<<"${queue}"
+events="$(rpc "{\"jsonrpc\":\"2.0\",\"id\":\"events-1\",\"params\":{\"name\":\"email.events.query\",\"arguments\":{\"message_id\":\"${message_id}\",\"limit\":2}}}" tools/call)"
+events_cursor="$(python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]["response"]["data"]["result"]; assert len(r["events"]) == 2 and not r["message_content_included"]; print(r["next_cursor"])' <<<"${events}")"
+events_page_2="$(rpc "{\"jsonrpc\":\"2.0\",\"id\":\"events-2\",\"params\":{\"name\":\"email.events.query\",\"arguments\":{\"message_id\":\"${message_id}\",\"after_cursor\":${events_cursor},\"limit\":2}}}" tools/call)"
+python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]["response"]["data"]["result"]; assert len(r["events"]) >= 1' <<<"${events_page_2}"
+reputation="$(rpc '{"jsonrpc":"2.0","id":"reputation-1","params":{"name":"email.reputation.get","arguments":{"domain":"example.com"}}}' tools/call)"
+python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]["response"]["data"]["result"]; assert r["domains"][0]["domain"] == "example.com" and not r["raw_provider_evidence_included"]' <<<"${reputation}"
+dns_plan="$(rpc '{"jsonrpc":"2.0","id":"dns-1","params":{"name":"email.dns.plan","arguments":{"domain":"example.com","ipv4":"192.0.2.10","current_records":[]}}}' tools/call)"
+dns_hash="$(python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]["response"]["data"]["result"]; assert r["code"] == "EMAIL_DNS_PLAN_READY" and r["current_source"] == "request"; print(r["plan_hash"])' <<<"${dns_plan}")"
+dns_replay="$(rpc '{"jsonrpc":"2.0","id":"dns-2","params":{"name":"email.dns.plan","arguments":{"domain":"example.com","ipv4":"192.0.2.10","current_records":[]}}}' tools/call)"
+python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]["response"]["data"]["result"]; assert r["plan_hash"] == sys.argv[1]' "${dns_hash}" <<<"${dns_replay}"
+doctor="$(rpc '{"jsonrpc":"2.0","id":"doctor-1","params":{"name":"email.doctor","arguments":{"observed_epoch":1788553800}}}' tools/call)"
+python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]["response"]["data"]["result"]; assert r["canonical_command"] == "kujo doctor email --json" and r["read_only"] and not r["production_send_enabled"]' <<<"${doctor}"
 
 suppressed="$(rpc '{"jsonrpc":"2.0","id":"suppression-1","params":{"name":"email.suppression.check","arguments":{"recipient":"blocked@example.net"}}}' tools/call)"
 rg -q 'EMAIL_SUPPRESSED_COMPLAINT' <<<"${suppressed}"
@@ -104,6 +123,13 @@ tenant_b_send="$(curl --silent --fail -H "Authorization: Bearer ${tenant_b_secre
 tenant_b_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["result"]["message_id"])' <<<"${tenant_b_send}")"
 cross_tenant="$(rpc "{\"jsonrpc\":\"2.0\",\"id\":\"cross-tenant\",\"params\":{\"name\":\"email.message.trace\",\"arguments\":{\"message_id\":\"${tenant_b_id}\"}}}" tools/call)"
 python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["error"]["code"] == -32001 and d["error"]["data"]["code"] == "EMAIL_MESSAGE_UNKNOWN"' <<<"${cross_tenant}"
+cross_domain="$(rpc '{"jsonrpc":"2.0","id":"cross-domain","params":{"name":"email.domain.health","arguments":{"domain":"tenant-b.example"}}}' tools/call)"
+python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["error"]["data"]["code"] == "EMAIL_DOMAIN_UNKNOWN"' <<<"${cross_domain}"
+all_events="$(rpc '{"jsonrpc":"2.0","id":"events-all","params":{"name":"email.events.query","arguments":{"limit":200}}}' tools/call)"
+python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]["response"]["data"]["result"]; assert all(e["message_id"] != sys.argv[1] for e in r["events"])' "${tenant_b_id}" <<<"${all_events}"
+tenant_b_queue_status="$(curl --silent --output "${fixture_dir}/tenant-b-queue.json" --write-out '%{http_code}' -H "Authorization: Bearer ${tenant_b_secret}" "http://127.0.0.1:${api_port}/v1/queue/status")"
+test "${tenant_b_queue_status}" = "403"
+rg -q 'EMAIL_AUTH_SCOPE_DENIED' "${fixture_dir}/tenant-b-queue.json"
 
 unknown="$(rpc '{"jsonrpc":"2.0","id":"unknown-1","params":{"name":"email.key.rotate","arguments":{}}}' tools/call)"
 python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["error"]["code"] == -32601 and d["error"]["data"]["code"] == "EMAIL_MCP_TOOL_UNKNOWN"' <<<"${unknown}"
@@ -138,4 +164,4 @@ assert all(t["implemented"] for t in manifest["tools"])
 assert manifest["security"]["bind"] == "loopback-only"
 PY
 
-echo "mcp server integration tests: 34 passed"
+echo "mcp server integration tests: 49 passed"

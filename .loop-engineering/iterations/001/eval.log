@@ -1,52 +1,21 @@
 
-## gate: provider_feedback_runtime
-$ ../kujo/target/debug/kujo run tests/provider_feedback_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/provider_feedback_test.kujo && KUJO_BIN=../kujo/target/debug/kujo bash tests/provider_feedback_integration.sh
-provider feedback tests: 31 passed
-Type checking warnings:
-  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
-  --> 0:0
-   = note: Function must be defined before it is called
+## gate: mcp_control_plane_runtime
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/mcp_server_integration.sh
+mcp server integration tests: 49 passed
+gate mcp_control_plane_runtime: pass
 
-  [KUJORUN001] [runtime] Type Error: Comparison '==' between incompatible types: Bool and Int
-  --> 0:0
-   = help: Convert one value to match the type of the other
-   = note: Comparison operators require both operands to have compatible types
+## gate: mcp_control_plane_contracts
+$ ../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo check mcp/server.kujo && python3 -m json.tool mcp/mcp.manifest.json >/dev/null && python3 -m json.tool schemas/mcp-tool-result.schema.json >/dev/null && python3 -c 'import yaml; yaml.safe_load(open(\"openapi/email-v1.yaml\"))
+bash: -c: line 0: unexpected EOF while looking for matching `''
+bash: -c: line 1: syntax error: unexpected end of file
 
-  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
-  --> 0:0
-   = note: Function must be defined before it is called
+## gate: mcp_eval
+$ KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run ../eval/main.kujo -- run eval.json --filter 'MCP control plane' --output-dir eval_results/mcp-control-plane --summary-only
+Compiler optimization: 2 constants folded, 81 dead instructions removed, 0 peephole optimizations
+Running eval suite: eval.json
 
-  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
-  --> 0:0
-   = note: Function must be defined before it is called
-
-  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
-  --> 0:0
-   = note: Function must be defined before it is called
-
-
-provider feedback tests: 31 passed
-provider feedback integration tests: 40 passed
-gate provider_feedback_runtime: pass
-
-## gate: provider_reporter_runtime
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/provider_reporter_integration.sh
-provider reporter integration tests: 29 passed
-gate provider_reporter_runtime: pass
-
-## gate: provider_contracts
-$ ../kujo/target/debug/kujo check src/provider_feedback.kujo && ../kujo/target/debug/kujo check src/scheduler.kujo && ../kujo/target/debug/kujo check src/main.kujo && python3 -m json.tool schemas/provider-integration.schema.json >/dev/null && python3 -m json.tool schemas/provider-reporter.schema.json >/dev/null && python3 -m json.tool schemas/provider-report-origin.schema.json >/dev/null && python3 -m json.tool schemas/microsoft-snds.schema.json >/dev/null
-Compiler optimization: 1 constants folded, 156 dead instructions removed, 0 peephole optimizations
-check passed: src/provider_feedback.kujo
-Compiler optimization: 6 constants folded, 444 dead instructions removed, 0 peephole optimizations
-check passed: src/scheduler.kujo
-check passed: src/main.kujo
-gate provider_contracts: pass
-
-## gate: migration_contract
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/migrations.sh
-ordered migration tests: 32 passed
-gate migration_contract: pass
+Summary: PASS | suite=kujo-email-v1-foundation | passed=1 | failed=0 | skipped=118 | total=119 | pass_rate=0% | duration_ms=80866
+gate mcp_eval: pass
 
 ## gate: spec_validate
 $ KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json

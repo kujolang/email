@@ -2557,7 +2557,7 @@ func credential_scope_allowed(scope) {
     let allowed := [
         "email:send:transactional","email:send:marketing","email:message:read-own","email:domain:read",
         "email:reputation:read","email:ip-pool:read","email:ip-pool:write","email:ip-pool:override","email:route:override","email:queue:read","email:suppression:check","email:suppression:remove",
-        "email:dns:read","email:dns:write","email:key:rotate","email:doctor:read","email:feedback:ingest","email:blob:write","email:tenant:admin"
+        "email:dns:read","email:dns:write","email:key:rotate","email:doctor:read","email:events:read","email:feedback:ingest","email:blob:write","email:tenant:admin"
     ]
     return contains(allowed,scope)
 }
@@ -3201,6 +3201,54 @@ func api_trace_data(db, tenant, message_id) {
     return {"ok":true,"status":200,"data":{"message":messages[0],"events":events,"body_included":false}}
 }
 
+func api_readiness_for_domain(row, relay_fresh) {
+    if relay_fresh == false { return {"state":"SECURITY_FAILED","code":"DOCTOR_OPEN_RELAY_RISK"} }
+    if row["tls_ready"] != 1 { return {"state":"SECURITY_FAILED","code":"DOCTOR_TLS_REQUIRED"} }
+    if row["dns_verified"] != 1 { return {"state":"DNS_PENDING","code":"DOCTOR_DNS_PENDING"} }
+    if row["dkim_verified"] != 1 { return {"state":"AUTH_INCOMPLETE","code":"DOCTOR_DKIM_REQUIRED"} }
+    if row["reputation_state"] == "QUARANTINED" { return {"state":"QUARANTINED","code":"DOCTOR_REPUTATION_QUARANTINED"} }
+    if row["warming"] == 1 { return {"state":"WARMING","code":"DOCTOR_WARMUP_ACTIVE"} }
+    if row["reputation_state"] == "DEGRADED" || row["reputation_state"] == "THROTTLED" { return {"state":"DEGRADED","code":"DOCTOR_REPUTATION_DEGRADED"} }
+    return {"state":"READY","code":"DOCTOR_READY"}
+}
+
+func api_readiness_rank(state) {
+    if state == "SECURITY_FAILED" { return 90 }
+    if state == "QUARANTINED" { return 80 }
+    if state == "AUTH_INCOMPLETE" { return 70 }
+    if state == "DNS_PENDING" { return 60 }
+    if state == "NETWORK_BLOCKED" { return 50 }
+    if state == "REPUTATION_RISK" { return 40 }
+    if state == "DEGRADED" { return 30 }
+    if state == "WARMING" { return 20 }
+    if state == "NOT_CONFIGURED" { return 10 }
+    return 0
+}
+
+func api_domain_health_rows(db, tenant, domain, observed_epoch) {
+    mut sql := "SELECT tenant_id,domain,host,dns_verified,dkim_verified,tls_ready,open_relay_safe,open_relay_verified_at,open_relay_expires_at,open_relay_receipt_id,warming,reputation_state,created_at FROM domains WHERE tenant_id=?"
+    mut params := [tenant]
+    if domain != "" { sql += " AND domain=?"; params = push(params,domain) }
+    sql += " ORDER BY domain"
+    let rows := db_query(db,sql,params)
+    mut domains := []
+    for row in rows {
+        let receipts := db_query(db,"SELECT r.id FROM open_relay_receipts r JOIN relay_probe_keys k ON k.probe_id=r.probe_id AND k.state='ACTIVE' WHERE r.id=? AND r.tenant_id=? AND r.domain=?",[row["open_relay_receipt_id"],tenant,row["domain"]])
+        let relay_fresh := row["open_relay_safe"] == 1 && row["open_relay_verified_at"] > 0 && row["open_relay_expires_at"] >= observed_epoch && len(receipts) == 1
+        domains = push(domains,{"tenant_id":tenant,"domain":row["domain"],"host":row["host"],"readiness":api_readiness_for_domain(row,relay_fresh),"dns_verified":row["dns_verified"] == 1,"dkim_verified":row["dkim_verified"] == 1,"tls_ready":row["tls_ready"] == 1,"open_relay_evidence_fresh":relay_fresh,"warming":row["warming"] == 1,"reputation_state":row["reputation_state"],"created_at":row["created_at"]})
+    }
+    return domains
+}
+
+func api_query_payload(req, allowed) {
+    if starts_with(to_lower(api_request_header(req,"Content-Type")),"application/json") == false { return {"ok":false,"status":415,"code":"EMAIL_REQUEST_CONTENT_TYPE_REQUIRED"} }
+    let parsed := api_parse_json(req["body"])
+    if parsed["ok"] == false { return {"ok":false,"status":400,"code":parsed["code"]} }
+    let value := parsed["value"]
+    if type(value) != "dict" || api_object_keys_allowed(value,allowed) == false { return {"ok":false,"status":422,"code":"EMAIL_QUERY_INPUT_INVALID"} }
+    return {"ok":true,"value":value}
+}
+
 func api_dispatch_result(db, req, mta_sts) {
     let method := req["method"]
     let path := req["path"]
@@ -3213,6 +3261,113 @@ func api_dispatch_result(db, req, mta_sts) {
         return {"status":200,"body":mta_sts["policy"],"headers":{"Content-Type":mta_sts["content_type"],"Cache-Control":"public, max-age=" + to_string(mta_sts["max_age"]),"X-Content-Type-Options":"nosniff"}}
     }
     if method == "PUT" && path == "/v1/blobs" { return api_blob_upload_result(db,req) }
+    if method == "GET" && path == "/v1/domains" {
+        let auth := api_authenticate(db,req,"email:domain:read",to_int(now()))
+        if auth["ok"] == false { return api_json_result(auth["status"],"api.domains.list",false,auth,request_id) }
+        let domains := db_query(db,"SELECT domain,host,dns_verified,dkim_verified,tls_ready,warming,reputation_state,created_at FROM domains WHERE tenant_id=? ORDER BY domain",[auth["tenant_id"]])
+        return api_json_result(200,"api.domains.list",true,{"schema":"dev.kujolang.email.domain-list.v1","domains":domains,"secret_material_included":false},request_id)
+    }
+    if method == "POST" && path == "/v1/domains/health" {
+        let auth := api_authenticate(db,req,"email:domain:read",to_int(now()))
+        if auth["ok"] == false { return api_json_result(auth["status"],"api.domains.health",false,auth,request_id) }
+        let query := api_query_payload(req,["domain","observed_epoch"])
+        if query["ok"] == false { return api_json_result(query["status"],"api.domains.health",false,{"code":query["code"]},request_id) }
+        let domain_value := get(query["value"],"domain","")
+        if type(domain_value) != "string" { return api_json_result(422,"api.domains.health",false,{"code":"EMAIL_QUERY_INPUT_INVALID"},request_id) }
+        let domain := canonical_domain(domain_value)
+        let observed_epoch := get(query["value"],"observed_epoch",to_int(now()))
+        if type(observed_epoch) != "int" || observed_epoch < 0 { return api_json_result(422,"api.domains.health",false,{"code":"EMAIL_QUERY_INPUT_INVALID"},request_id) }
+        let domains := api_domain_health_rows(db,auth["tenant_id"],domain,observed_epoch)
+        if domain != "" && len(domains) == 0 { return api_json_result(404,"api.domains.health",false,{"code":"EMAIL_DOMAIN_UNKNOWN"},request_id) }
+        return api_json_result(200,"api.domains.health",true,{"schema":"dev.kujolang.email.domain-health.v1","observed_epoch":observed_epoch,"domains":domains,"secret_material_included":false},request_id)
+    }
+    if method == "GET" && path == "/v1/queue/status" {
+        let auth := api_authenticate(db,req,"email:queue:read",to_int(now()))
+        if auth["ok"] == false { return api_json_result(auth["status"],"api.queue.status",false,auth,request_id) }
+        let counts := db_query(db,"SELECT q.state,COUNT(*) AS count,MIN(q.next_attempt_at) AS earliest_next_attempt_at,MAX(q.attempt) AS maximum_attempt FROM queue q JOIN messages m ON m.id=q.message_id WHERE m.tenant_id=? GROUP BY q.state ORDER BY q.state",[auth["tenant_id"]])
+        let total := db_query(db,"SELECT COUNT(*) AS count FROM queue q JOIN messages m ON m.id=q.message_id WHERE m.tenant_id=?",[auth["tenant_id"]])
+        return api_json_result(200,"api.queue.status",true,{"schema":"dev.kujolang.email.queue-status.v1","total":total[0]["count"],"states":counts,"message_content_included":false,"secret_material_included":false},request_id)
+    }
+    if method == "POST" && path == "/v1/events/query" {
+        let auth := api_authenticate(db,req,"email:events:read",to_int(now()))
+        if auth["ok"] == false { return api_json_result(auth["status"],"api.events.query",false,auth,request_id) }
+        let query := api_query_payload(req,["message_id","after_cursor","limit"])
+        if query["ok"] == false { return api_json_result(query["status"],"api.events.query",false,{"code":query["code"]},request_id) }
+        let limit := get(query["value"],"limit",100)
+        let after_cursor := get(query["value"],"after_cursor",0)
+        let message_id := get(query["value"],"message_id","")
+        if type(limit) != "int" || limit < 1 || limit > 200 || type(after_cursor) != "int" || after_cursor < 0 || type(message_id) != "string" || len(message_id) > 128 { return api_json_result(422,"api.events.query",false,{"code":"EMAIL_QUERY_INPUT_INVALID"},request_id) }
+        mut events := []
+        if message_id == "" { events = db_query(db,"SELECT rowid AS cursor,id,message_id,sequence,event_type,reason_code,evidence_ref,occurred_at FROM events WHERE tenant_id=? AND rowid>? ORDER BY rowid LIMIT ?",[auth["tenant_id"],after_cursor,limit]) }
+        else { events = db_query(db,"SELECT rowid AS cursor,id,message_id,sequence,event_type,reason_code,evidence_ref,occurred_at FROM events WHERE tenant_id=? AND message_id=? AND rowid>? ORDER BY rowid LIMIT ?",[auth["tenant_id"],message_id,after_cursor,limit]) }
+        mut next_cursor := after_cursor
+        if len(events) > 0 { next_cursor = events[len(events) - 1]["cursor"] }
+        return api_json_result(200,"api.events.query",true,{"schema":"dev.kujolang.email.event-query.v1","events":events,"next_cursor":next_cursor,"limit":limit,"message_content_included":false,"secret_material_included":false},request_id)
+    }
+    if method == "POST" && path == "/v1/reputation/query" {
+        let auth := api_authenticate(db,req,"email:reputation:read",to_int(now()))
+        if auth["ok"] == false { return api_json_result(auth["status"],"api.reputation.get",false,auth,request_id) }
+        let query := api_query_payload(req,["domain"])
+        if query["ok"] == false { return api_json_result(query["status"],"api.reputation.get",false,{"code":query["code"]},request_id) }
+        let domain_value := get(query["value"],"domain","")
+        if type(domain_value) != "string" { return api_json_result(422,"api.reputation.get",false,{"code":"EMAIL_QUERY_INPUT_INVALID"},request_id) }
+        let domain := canonical_domain(domain_value)
+        mut params := [auth["tenant_id"]]
+        mut suffix := ""
+        if domain != "" { suffix = " AND domain=?"; params = push(params,domain) }
+        let domains := db_query(db,"SELECT domain,reputation_state,warming FROM domains WHERE tenant_id=?" + suffix + " ORDER BY domain",params)
+        if domain != "" && len(domains) == 0 { return api_json_result(404,"api.reputation.get",false,{"code":"EMAIL_DOMAIN_UNKNOWN"},request_id) }
+        let snapshots := db_query(db,"SELECT id,domain,destination,message_kind,prior_state,state,metrics_json,reason_codes_json,limits_json,manual_release_required,created_at FROM reputation_snapshots WHERE tenant_id=?" + suffix + " ORDER BY created_at,id",params)
+        let signals := db_query(db,"SELECT domain,destination,message_kind,signal_type,SUM(signal_count) AS count,MAX(observed_epoch) AS freshest_epoch FROM reputation_signals WHERE tenant_id=?" + suffix + " GROUP BY domain,destination,message_kind,signal_type ORDER BY domain,destination,message_kind,signal_type",params)
+        return api_json_result(200,"api.reputation.get",true,{"schema":"dev.kujolang.email.reputation-query.v1","domains":domains,"snapshots":snapshots,"signals":signals,"raw_provider_evidence_included":false,"secret_material_included":false},request_id)
+    }
+    if method == "POST" && path == "/v1/dns/plan" {
+        let auth := api_authenticate(db,req,"email:dns:read",to_int(now()))
+        if auth["ok"] == false { return api_json_result(auth["status"],"api.dns.plan",false,auth,request_id) }
+        let query := api_query_payload(req,["domain","selector","ipv4","ipv6","current_records","include_deletes"])
+        if query["ok"] == false { return api_json_result(query["status"],"api.dns.plan",false,{"code":query["code"]},request_id) }
+        let payload := query["value"]
+        let domain_value := get(payload,"domain","")
+        if type(domain_value) != "string" { return api_json_result(422,"api.dns.plan",false,{"code":"EMAIL_QUERY_INPUT_INVALID"},request_id) }
+        let domain := canonical_domain(domain_value)
+        let rows := db_query(db,"SELECT host FROM domains WHERE tenant_id=? AND domain=?",[auth["tenant_id"],domain])
+        if len(rows) == 0 { return api_json_result(404,"api.dns.plan",false,{"code":"EMAIL_DOMAIN_UNKNOWN"},request_id) }
+        let selector := get(payload,"selector","k1")
+        let ipv4 := get(payload,"ipv4","")
+        let ipv6 := get(payload,"ipv6","")
+        let current := get(payload,"current_records",[])
+        let include_deletes := get(payload,"include_deletes",false)
+        if domain == "" || type(selector) != "string" || len(selector) > 63 || type(ipv4) != "string" || type(ipv6) != "string" || type(current) != "array" || len(current) > 512 || type(include_deletes) != "bool" { return api_json_result(422,"api.dns.plan",false,{"code":"EMAIL_QUERY_INPUT_INVALID"},request_id) }
+        let keys := db_query(db,"SELECT public_value FROM dkim_keys WHERE tenant_id=? AND domain=? AND selector=? AND state IN ('NEXT','VERIFIED','ACTIVE') ORDER BY CASE state WHEN 'ACTIVE' THEN 0 WHEN 'VERIFIED' THEN 1 ELSE 2 END LIMIT 1",[auth["tenant_id"],domain,selector])
+        mut public_value := ""
+        if len(keys) == 1 { public_value = keys[0]["public_value"] }
+        let desired := dns_desired_records(domain,selector,rows[0]["host"],public_value,ipv4,ipv6)
+        if desired["ok"] == false { return api_json_result(422,"api.dns.plan",false,desired,request_id) }
+        mut plan := dns_plan_build(domain,"manual",desired["records"],current,include_deletes)
+        if plan["ok"] == false { return api_json_result(422,"api.dns.plan",false,plan,request_id) }
+        plan["tenant_id"] := auth["tenant_id"]
+        plan["mta_sts_policy"] := desired["mta_sts_policy"]
+        plan["current_source"] := "request"
+        return api_json_result(200,"api.dns.plan",true,plan,request_id)
+    }
+    if method == "POST" && path == "/v1/doctor" {
+        let auth := api_authenticate(db,req,"email:doctor:read",to_int(now()))
+        if auth["ok"] == false { return api_json_result(auth["status"],"api.doctor",false,auth,request_id) }
+        let query := api_query_payload(req,["observed_epoch"])
+        if query["ok"] == false { return api_json_result(query["status"],"api.doctor",false,{"code":query["code"]},request_id) }
+        let observed_epoch := get(query["value"],"observed_epoch",to_int(now()))
+        if type(observed_epoch) != "int" || observed_epoch < 0 { return api_json_result(422,"api.doctor",false,{"code":"EMAIL_QUERY_INPUT_INVALID"},request_id) }
+        let domains := api_domain_health_rows(db,auth["tenant_id"],"",observed_epoch)
+        mut readiness := "NOT_CONFIGURED"
+        mut readiness_rank := api_readiness_rank(readiness)
+        mut production_send_enabled := len(domains) > 0
+        for item in domains {
+            if item["readiness"]["state"] != "READY" { production_send_enabled = false }
+            let rank := api_readiness_rank(item["readiness"]["state"])
+            if rank > readiness_rank || (readiness == "NOT_CONFIGURED" && item["readiness"]["state"] == "READY") { readiness = item["readiness"]["state"]; readiness_rank = rank }
+        }
+        return api_json_result(200,"api.doctor",true,{"schema":"dev.kujolang.email.doctor-projection.v1","canonical_command":"kujo doctor email --json","readiness":readiness,"production_send_enabled":production_send_enabled,"observed_epoch":observed_epoch,"domains":domains,"read_only":true,"deep":false,"secret_material_included":false},request_id)
+    }
     if method == "POST" && path == "/v1/messages" {
         let content_type := to_lower(api_request_header(req,"Content-Type"))
         if starts_with(content_type,"application/json") == false { return api_json_result(415,"api.messages.submit",false,{"code":"EMAIL_REQUEST_CONTENT_TYPE_REQUIRED"},request_id) }
@@ -3747,6 +3902,13 @@ func cmd_server(db, argv) {
         let request_id := api_request_id(req)
         return api_json_response(200,"api.health",true,{"status":"ok","schema":"dev.kujolang.email.api.v1"},request_id)
     })
+    server = server.route("GET","/v1/domains",func(req) { return api_http_response(api_dispatch_result(db,req,mta_sts)) })
+    server = server.route("POST","/v1/domains/health",func(req) { return api_http_response(api_dispatch_result(db,req,mta_sts)) })
+    server = server.route("GET","/v1/queue/status",func(req) { return api_http_response(api_dispatch_result(db,req,mta_sts)) })
+    server = server.route("POST","/v1/events/query",func(req) { return api_http_response(api_dispatch_result(db,req,mta_sts)) })
+    server = server.route("POST","/v1/reputation/query",func(req) { return api_http_response(api_dispatch_result(db,req,mta_sts)) })
+    server = server.route("POST","/v1/dns/plan",func(req) { return api_http_response(api_dispatch_result(db,req,mta_sts)) })
+    server = server.route("POST","/v1/doctor",func(req) { return api_http_response(api_dispatch_result(db,req,mta_sts)) })
     server = server.route("POST","/v1/messages",func(req) {
         let request_id := api_request_id(req)
         let content_type := to_lower(api_request_header(req,"Content-Type"))

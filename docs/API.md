@@ -39,6 +39,13 @@ valid credential without the required scope returns `403`.
 | Method and path | Scope | Contract |
 |---|---|---|
 | `GET /health` | none | Local process health only; not production readiness. |
+| `GET /v1/domains` | `email:domain:read` | Deterministically ordered tenant domain list. |
+| `POST /v1/domains/health` | `email:domain:read` | One or all tenant domains with explicit readiness states and reason codes. |
+| `GET /v1/queue/status` | `email:queue:read` | Body-free aggregate queue counts, attempts and next deadlines. |
+| `POST /v1/events/query` | `email:events:read` | At most 200 immutable tenant events after a stable append cursor, optionally for one message. |
+| `POST /v1/reputation/query` | `email:reputation:read` | Normalized state, snapshots and signals without private provider evidence. |
+| `POST /v1/dns/plan` | `email:dns:read` | Pure deterministic manual-provider DNS plan from bounded request observations; no mutation. |
+| `POST /v1/doctor` | `email:doctor:read` | Tenant-scoped, non-deep, read-only readiness projection; canonical full diagnostics remain `kujo doctor email --json`. |
 | `PUT /v1/blobs` | `email:blob:write` | Preflight-authorized, idempotent raw attachment upload streamed into private storage. Requires `Idempotency-Key`, `X-Kujo-Filename`, `Content-Type`, and a 1..20 MiB body. |
 | `POST /v1/messages` | `email:send:transactional` or `email:send:marketing`; optional overrides require their own scopes | Idempotent, suppression-first bounded multi-recipient submission. Requires `Idempotency-Key`. |
 | `GET /v1/messages/{message_id}/trace` | `email:message:read-own` | Tenant-bound body-free lifecycle trace. |

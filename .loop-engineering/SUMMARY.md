@@ -2,21 +2,21 @@
 
 ## Verdict
 
-partial
+failed
 
 ## Completed
 
-- configured loop run completed through iteration 1
+- configured loop run completed through iteration 2
 
 ## Verification
 
-- passed: provider_feedback_runtime, provider_reporter_runtime, provider_contracts, migration_contract, spec_validate, packwrite_validate, diff_check
+- passed: mcp_control_plane_runtime, mcp_eval, spec_validate, packwrite_validate, diff_check
 - blocked: none
-- failed: none
+- failed: mcp_control_plane_contracts
 
 ## Commits
 
-- Loop engineering: Implement and evidence fail-closed Yahoo CFL and Microsoft JMRP reporter authentication plus bounded Microsoft SNDS reputation input without guessing undocumented provider contracts.
+- Loop engineering: Implement and evidence tenant-bound read-only MCP control-plane tools for domain health, reputation, queue status, immutable events, deterministic DNS planning and Doctor readiness without adding privileged mutation surfaces.
 
 ## Remaining
 
@@ -33,4 +33,4 @@ partial
 
 ## Next Start
 
-- remaining checklist items require another iteration or external action
+- required gate failed

@@ -1,30 +1,20 @@
 # Context
 
-- objective: Implement and evidence fail-closed Yahoo CFL and Microsoft JMRP reporter authentication plus bounded Microsoft SNDS reputation input without guessing undocumented provider contracts.
-- git_head: 3eb1e95
+- objective: Implement and evidence tenant-bound read-only MCP control-plane tools for domain health, reputation, queue status, immutable events, deterministic DNS planning and Doctor readiness without adding privileged mutation surfaces.
+- git_head: a0b7206
 - changed_files:
   - .loop-engineering/loop.yml
-  - Makefile
-  - README.md
   - docs/AGENT_CONTRACTS.md
-  - docs/ARCHITECTURE.md
-  - docs/DATA_MODEL.md
-  - docs/DEPENDENCIES_LICENSES.md
-  - docs/IMPLEMENTATION_REPORT.md
-  - docs/MIGRATIONS.md
-  - docs/OPERATIONS.md
+  - docs/API.md
+  - docs/MCP.md
   - docs/PRODUCTION_READINESS.md
-  - docs/PROVIDER_REQUIREMENTS_2026-08-31.md
-  - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - eval.json
-  - schemas/migration-status.schema.json
-  - schemas/provider-integration.schema.json
+  - mcp/mcp.manifest.json
+  - mcp/server.kujo
+  - openapi/email-v1.yaml
+  - schemas/mcp-tool-result.schema.json
   - specs/email-v1.spec.json
   - src/main.kujo
-  - src/provider_feedback.kujo
-  - src/scheduler.kujo
-  - tests/migrations.sh
-  - tests/provider_feedback_integration.sh
-  - tests/provider_feedback_test.kujo
+  - tests/mcp_server_integration.sh
 - checklist_classification: checklist.tsv

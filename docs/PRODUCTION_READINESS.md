@@ -95,13 +95,14 @@ contain licenses and declarations, and emit a schema-valid body-free digest
 receipt. Registry publication remains an operator release action.
 
 The manifest-only MCP limitation is now superseded. A Kujo-native loopback
-server loads a dedicated owner-only credential and proxies only three declared
-tools—transactional submission, body-free trace and suppression check—to the
-canonical API. Tests prove idempotent replay, malformed and oversized request
+server loads a dedicated owner-only credential and proxies ten declared tools
+to the canonical API: transactional submission, body-free trace, suppression
+check, domain list/health, reputation, queue status, immutable event query,
+deterministic DNS planning and a read-only Doctor projection. Tests prove
+idempotent replay, bounded cursor pagination, malformed and oversized request
 handling, cross-site/DNS-rebinding denial, conditional-scope denial,
-cross-tenant non-disclosure and absence of
-credential material in logs or responses. Domain, DNS, Doctor, queue and
-reputation tools remain explicit future control-plane endpoint work.
+cross-tenant non-disclosure and absence of credential material in logs or
+responses. Privileged mutation tools remain excluded.
 
 Raw inbound SMTP, DSN/ARF, DMARC failure, DMARC aggregate, TLS-RPT and provider-observation artifacts now share the exact-hash retention boundary used by outbound content. Collection is bounded, read-only until an exact plan hash is applied, refuses unsafe paths/modes/symlinks, retains fresh provider observations and preserves normalized rows, hashes and content-free receipts after deletion. Thirty-one focused checks cover all six raw-evidence classes and freshness retention.
 

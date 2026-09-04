@@ -76,7 +76,7 @@
     {"name":"TLS-RPT normalization and persistence","check":"command_succeeds","params":{"command":"$KUJO_BIN run tests/tls_report_test.kujo && KUJO_BIN=$KUJO_BIN bash tests/tls_report_integration.sh"},"timeout_seconds":120},
     {"name":"Kujo, Python and TypeScript SDK contracts","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/sdk_clients_test.sh"},"timeout_seconds":180},
     {"name":"Reproducible installable Python and TypeScript SDK packages","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/sdk_packaging.sh"},"timeout_seconds":180},
-    {"name":"Runnable scoped MCP server","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/mcp_server_integration.sh"},"timeout_seconds":180},
+    {"name":"Runnable scoped MCP control plane","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/mcp_server_integration.sh"},"timeout_seconds":240},
     {"name":"MTA-STS policy service","check":"command_succeeds","params":{"command":"$KUJO_BIN run tests/mta_sts_test.kujo && KUJO_BIN=$KUJO_BIN bash tests/mta_sts_integration.sh"},"timeout_seconds":120},
     {"name":"SPF and DMARC policy analysis","check":"command_succeeds","params":{"command":"$KUJO_BIN run tests/auth_policy_test.kujo"},"timeout_seconds":120},
     {"name":"Recursive live-capable SPF evaluation","check":"command_succeeds","params":{"command":"$KUJO_BIN run tests/spf_evaluation_test.kujo && KUJO_BIN=$KUJO_BIN bash tests/spf_evaluation_integration.sh"},"timeout_seconds":180},

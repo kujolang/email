@@ -11,6 +11,117 @@ servers:
       emailHost:
         default: mail.example.com
 paths:
+  /domains:
+    get:
+      operationId: listDomains
+      security: [{bearerAuth: []}]
+      x-kujo-required-scope: email:domain:read
+      responses:
+        "200": {description: Deterministically ordered tenant domain list}
+        "401": {description: Missing, invalid, expired, or revoked credential}
+        "403": {description: Scope denial}
+  /domains/health:
+    post:
+      operationId: getDomainHealth
+      security: [{bearerAuth: []}]
+      x-kujo-required-scope: email:domain:read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                domain: {type: string, maxLength: 253}
+                observed_epoch: {type: integer, minimum: 0}
+      responses:
+        "200": {description: Tenant-scoped readiness states and stable reason codes}
+        "404": {description: Domain absent from the authenticated tenant}
+  /queue/status:
+    get:
+      operationId: getQueueStatus
+      security: [{bearerAuth: []}]
+      x-kujo-required-scope: email:queue:read
+      responses:
+        "200": {description: Body-free tenant queue aggregates}
+  /events/query:
+    post:
+      operationId: queryEvents
+      security: [{bearerAuth: []}]
+      x-kujo-required-scope: email:events:read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                message_id: {type: string, maxLength: 128}
+                after_cursor: {type: integer, minimum: 0}
+                limit: {type: integer, minimum: 1, maximum: 200, default: 100}
+      responses:
+        "200": {description: Bounded immutable event page and append cursor}
+  /reputation/query:
+    post:
+      operationId: getReputation
+      security: [{bearerAuth: []}]
+      x-kujo-required-scope: email:reputation:read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                domain: {type: string, maxLength: 253}
+      responses:
+        "200": {description: Normalized reputation state and signals without raw provider evidence}
+        "404": {description: Domain absent from the authenticated tenant}
+  /dns/plan:
+    post:
+      operationId: planDns
+      security: [{bearerAuth: []}]
+      x-kujo-required-scope: email:dns:read
+      description: Pure read-only planning from bounded request-supplied current records; never applies DNS changes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [domain]
+              properties:
+                domain: {type: string, maxLength: 253}
+                selector: {type: string, maxLength: 63, default: k1}
+                ipv4: {type: string}
+                ipv6: {type: string}
+                current_records: {type: array, maxItems: 512, items: {type: object}}
+                include_deletes: {type: boolean, default: false}
+      responses:
+        "200": {description: Deterministic provider-neutral DNS plan}
+        "404": {description: Domain absent from the authenticated tenant}
+        "422": {description: Invalid desired state or current-record input}
+  /doctor:
+    post:
+      operationId: getDoctorProjection
+      security: [{bearerAuth: []}]
+      x-kujo-required-scope: email:doctor:read
+      description: Tenant-scoped read-only readiness projection. The canonical full profile is kujo doctor email --json.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                observed_epoch: {type: integer, minimum: 0}
+      responses:
+        "200": {description: Stable readiness state and per-domain reason codes}
   /blobs:
     put:
       operationId: uploadBlob

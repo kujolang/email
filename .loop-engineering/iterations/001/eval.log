@@ -1,16 +1,18 @@
 
 ## gate: compile_and_unit
-$ ../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo check src/dns_provider.kujo && ../kujo/target/debug/kujo run tests/dns_provider_test.kujo
+$ ../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo check src/spf.kujo && ../kujo/target/debug/kujo run tests/auth_policy_test.kujo && ../kujo/target/debug/kujo run tests/spf_evaluation_test.kujo
 check passed: src/main.kujo
-Compiler optimization: 0 constants folded, 49 dead instructions removed, 0 peephole optimizations
-check passed: src/dns_provider.kujo
-dns provider tests: 22 passed
+Compiler optimization: 1 constants folded, 233 dead instructions removed, 0 peephole optimizations
+check passed: src/spf.kujo
+auth policy tests: 46 passed
+SPF evaluation tests: 36 passed
 gate compile_and_unit: pass
 
-## gate: dns_provider_integration
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/dns_provider_integration.sh
-dns provider integration tests: 38 passed
-gate dns_provider_integration: pass
+## gate: spf_integration
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/spf_evaluation_integration.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_spf_preaccept.sh
+SPF evaluation integration tests: 11 passed
+inbound SPF pre-accept tests: 22 passed
+gate spf_integration: pass
 
 ## gate: migration_regression
 $ KUJO_BIN=../kujo/target/debug/kujo bash tests/migrations.sh
@@ -23,7 +25,7 @@ integration tests: 108 passed
 gate core_regression: pass
 
 ## gate: schema_contracts
-$ python3 -m json.tool schemas/dns-plan.schema.json >/dev/null && python3 -m json.tool schemas/dns-apply.schema.json >/dev/null && python3 -m json.tool schemas/migration-status.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null
+$ python3 -m json.tool schemas/spf-evaluation.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null
 gate schema_contracts: pass
 
 ## gate: spec_validate

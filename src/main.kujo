@@ -15,7 +15,7 @@ from src.dmarc_report import dmarc_aggregate_parse
 from src.compressed_report import compressed_xml_report_read, compressed_xml_report_decode
 from src.provider_feedback import google_postmaster_normalize, google_postmaster_credentials_load, google_postmaster_request
 from src.open_relay import open_relay_challenge, open_relay_receipt_verify
-from src.spf import spf_evaluate_fixture, spf_evaluate_live
+from src.spf import spf_evaluate_fixture_context, spf_evaluate_live_context
 from src.message import message_normalize, message_idempotency_hash, message_resolve_uploads
 from src.mime_outbound import mime_outbound_build, mime_outbound_append_blob_suffix
 from src.artifact_lifecycle import artifact_collection, artifact_path_expected
@@ -2832,8 +2832,14 @@ func cmd_auth(db, argv) {
     let domain := canonical_domain(arg_value(argv,"--domain",""))
     let client_ip := arg_value(argv,"--client-ip","")
     if domain == "" || client_ip == "" { emit(false,"auth.spf-evaluate",{"code":"SPF_INPUT_INVALID"}); return }
+    let context := {
+        "sender":arg_value(argv,"--sender","postmaster@" + domain),
+        "helo":arg_value(argv,"--helo",domain),
+        "receiver":arg_value(argv,"--receiver","unknown"),
+        "timestamp":to_int(arg_value(argv,"--now-epoch","0"))
+    }
     let source := arg_value(argv,"--source","")
-    if source == "" { emit(true,"auth.spf-evaluate",spf_evaluate_live(domain,client_ip)); return }
+    if source == "" { emit(true,"auth.spf-evaluate",spf_evaluate_live_context(domain,client_ip,context)); return }
     if env_or("KUJO_EMAIL_ALLOW_DNS_FIXTURE","0") != "1" || path_is_symlink(source) { emit(false,"auth.spf-evaluate",{"code":"EMAIL_DNS_FIXTURE_DENIED"}); return }
     let metadata := io_file_metadata(source)
     if type(metadata) != "dict" || metadata["is_file"] == false || metadata["size"] < 2 || metadata["size"] > 1048576 { emit(false,"auth.spf-evaluate",{"code":"EMAIL_DNS_FIXTURE_INVALID"}); return }
@@ -2841,7 +2847,7 @@ func cmd_auth(db, argv) {
     try { fixture = parse_json(read_file(source)) }
     except error { emit(false,"auth.spf-evaluate",{"code":"EMAIL_DNS_FIXTURE_INVALID"}); return }
     if type(fixture) != "dict" { emit(false,"auth.spf-evaluate",{"code":"EMAIL_DNS_FIXTURE_INVALID"}); return }
-    emit(true,"auth.spf-evaluate",spf_evaluate_fixture(domain,client_ip,fixture))
+    emit(true,"auth.spf-evaluate",spf_evaluate_fixture_context(domain,client_ip,fixture,context))
 }
 
 func api_trace_data(db, tenant, message_id) {

@@ -1,22 +1,29 @@
 # Context
 
-- objective: Implement and evidence deterministic provider-neutral DNS desired-state plan/apply plus a credential-safe Cloudflare adapter, destructive safety gates, durable ambiguous-apply recovery and stable machine contracts.
-- git_head: ab55bd5
+- objective: Implement and evidence complete bounded RFC 7208 SPF macro, PTR and explanation evaluation using real SMTP session context and a reusable Kujo expanded-IP primitive.
+- git_head: c307304
 - changed_files:
   - .loop-engineering/loop.yml
-  - Makefile
   - README.md
-  - docs/AGENT_CONTRACTS.md
   - docs/ARCHITECTURE.md
-  - docs/DEPENDENCIES_LICENSES.md
   - docs/IMPLEMENTATION_REPORT.md
+  - docs/KUJO_CAPABILITY_GAPS.md
+  - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
+  - docs/RFC_MATRIX.md
   - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - docs/TRIPLE_WIN.md
-  - eval.json
-  - schemas/migration-status.schema.json
+  - evidence/INDEX.md
+  - schemas/spf-evaluation.schema.json
   - specs/email-v1.spec.json
+  - src/auth_policy.kujo
   - src/main.kujo
-  - tests/migrations.sh
+  - src/smtp_server.kujo
+  - src/spf.kujo
+  - tests/auth_policy_test.kujo
+  - tests/fixtures/inbound-spf.json
+  - tests/inbound_spf_preaccept.sh
+  - tests/spf_evaluation_integration.sh
+  - tests/spf_evaluation_test.kujo
 - checklist_classification: checklist.tsv

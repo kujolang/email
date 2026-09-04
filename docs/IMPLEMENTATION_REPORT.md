@@ -4,6 +4,15 @@
 
 An evidence-backed Kujo-native foundation was built and pushed to `kujolang/email`. It is deliberately local-only and **not production-ready**. The full mandate remains the target contract; difficult unimplemented protocol/security work is explicit rather than silently deferred.
 
+The 2026-09-04 SPF slice adds complete RFC 7208 macro transforms, exact IPv4
+and IPv6 expansion vectors, bounded forward-confirmed `%{p}`, interoperable
+PTR evaluation, safe publisher `exp` text and actual SMTP sender/HELO/receiver/
+time context. It adds 46 static-policy checks, 36 evaluator checks, 11 CLI
+checks and 22 real TCP/STARTTLS context checks. Kujo core commit `fe67c72`
+provides the reusable fully expanded IP literal needed for IPv6 nibble form.
+This paragraph supersedes older “SPF macros incomplete” wording below; only
+live public authorization evidence remains incomplete for this SPF slice.
+
 ## What was built
 
 - PackWrite execution package preserving R01–R76 and six bounded phases.

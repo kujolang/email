@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: compile_and_unit, dns_provider_integration, migration_regression, core_regression, schema_contracts, spec_validate, packwrite_validate, diff_check
+- passed: compile_and_unit, spf_integration, migration_regression, core_regression, schema_contracts, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence deterministic provider-neutral DNS desired-state plan/apply plus a credential-safe Cloudflare adapter, destructive safety gates, durable ambiguous-apply recovery and stable machine contracts.
+- Loop engineering: Implement and evidence complete bounded RFC 7208 SPF macro, PTR and explanation evaluation using real SMTP session context and a reusable Kujo expanded-IP primitive.
 
 ## Remaining
 

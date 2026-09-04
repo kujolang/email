@@ -76,8 +76,11 @@ fanout and trace limits travel with the evaluation state across include and
 redirect recursion. Address authorization uses Kujo core A/AAAA lookups and the
 family-aware `ip_cidr_contains` primitive added in core commit `7733dbb`.
 Transport errors remain `temperror`; malformed policy, cycles and exceeded
-limits remain `permerror`. SPF macro expansion is still
-incomplete, so this evaluator alone does not promote production readiness.
+limits remain `permerror`. The evaluator implements RFC 7208 macro transforms,
+IPv6 nibble expansion, bounded forward-confirmed `%{p}`, PTR interoperability
+and publisher `exp` text. SMTP supplies the actual envelope sender, most recent
+HELO/EHLO, receiver identity and evaluation epoch. Publisher explanations are
+ASCII/control-bounded diagnostic data and never override local policy.
 
 IP-pool selection is connected to the socket boundary rather than remaining metadata. `ip-pool verify` records two separate facts: a capability-gated ephemeral local bind proof and Kujo's fail-closed IP-scope classification. Direct delivery actively repeats the bind probe before execution; live mode additionally requires a publicly routable classification. Outbound SMTP uses `tcp_connect_bound` to bind that exact source address before STARTTLS. Receipts expose only the non-secret pool/source identity, and fixtures prove complete signed delivery from a selected loopback pool while also proving loopback cannot pass the live public-source gate.
 

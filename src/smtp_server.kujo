@@ -3,7 +3,7 @@ from src.inbound_smtp import inbound_smtp_new, inbound_smtp_step, inbound_smtp_t
 from src.mime import mime_parse_file
 from src.smtp import smtp_byte_length, smtp_header_safe
 from src.credential_auth import credential_authenticate
-from src.spf import spf_evaluate_fixture, spf_evaluate_live
+from src.spf import spf_evaluate_fixture_context, spf_evaluate_live_context
 from src.dkim_verify import dkim_verify_message_file
 from src.dmarc import dmarc_evaluate_message
 from src.malware import malware_scan_message, malware_config_valid
@@ -540,12 +540,15 @@ func smtp_server_persist_dmarc_terminal(db, state, authentication, parsed, messa
     return {"ok":false,"code":event_code,"smtp_reply":smtp_reply,"message_id":message_id,"evidence_ref":evidence,"persisted":true,"body_included":false}
 }
 
-func smtp_server_authentication(spf_mode, spf_fixture, state, helo_identity, peer_ip) {
+func smtp_server_authentication(spf_mode, spf_fixture, state, helo_identity, peer_ip, receiver, now_epoch) {
     mut identity_domain := canonical_domain(address_domain(state["mail_from"]))
     if state["mail_from"] == "" { identity_domain = canonical_domain(helo_identity) }
+    mut sender := state["mail_from"]
+    if sender == "" { sender = "postmaster@" + identity_domain }
+    let context := {"sender":sender,"helo":helo_identity,"receiver":receiver,"timestamp":now_epoch}
     mut evaluation := {"ok":false,"code":"SPF_NOT_EVALUATED"}
-    if spf_mode == "fixture" { evaluation = spf_evaluate_fixture(identity_domain,peer_ip,spf_fixture) }
-    else { evaluation = spf_evaluate_live(identity_domain,peer_ip) }
+    if spf_mode == "fixture" { evaluation = spf_evaluate_fixture_context(identity_domain,peer_ip,spf_fixture,context) }
+    else { evaluation = spf_evaluate_live_context(identity_domain,peer_ip,context) }
     return {
         "schema":"dev.kujolang.email.inbound-authentication.v1","spf_evaluated":true,
         "identity_domain":identity_domain,"client_ip":peer_ip,"spf":evaluation,
@@ -698,7 +701,7 @@ func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domain
                     state = sender_result["state"]
                     smtp_server_send(client,secure,tls_on,smtp_server_reply(sender_result))
                 } else if mode == "inbound" && starts_with(to_upper(raw_line),"MAIL FROM:") && result["ok"] && spf_mode != "disabled" {
-                    authentication = smtp_server_authentication(spf_mode,spf_fixture,state,helo_identity,peer_ip)
+                    authentication = smtp_server_authentication(spf_mode,spf_fixture,state,helo_identity,peer_ip,host,now_epoch)
                     let checked := inbound_smtp_spf_result(state,authentication["spf"])
                     state = checked["state"]
                     smtp_server_send(client,secure,tls_on,smtp_server_reply(checked))

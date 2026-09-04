@@ -1,1 +1,2 @@
-SPF evaluation integration tests: 9 passed
+SPF evaluation integration tests: 11 passed
+inbound SPF pre-accept tests: 22 passed

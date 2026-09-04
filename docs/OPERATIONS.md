@@ -20,18 +20,23 @@ Evaluate SPF authorization as a read-only machine contract:
 
 ```bash
 ./bin/kujo-email auth spf-evaluate \
-  --domain example.com --client-ip 192.0.2.10
+  --domain example.com --client-ip 192.0.2.10 \
+  --sender sender@example.com --helo client.example.net \
+  --receiver mail.example.com --now-epoch 1788480000
 ```
 
-The live evaluator uses bounded Kujo A/AAAA/MX/TXT lookups and IPv4/IPv6 CIDR
+The live evaluator uses bounded Kujo A/AAAA/MX/TXT/PTR lookups and IPv4/IPv6 CIDR
 matching. It evaluates recursive include and redirect terms, `a`, `mx`, `exists`,
-`ip4`, `ip6` and qualifiers with global limits of ten DNS queries, two void
-queries, ten recursion levels, ten MX hosts and 128 trace facts. Fixture replay
+discouraged `ptr`, `ip4`, `ip6`, qualifiers, every RFC 7208 macro transform and
+the `exp` modifier. `%{p}` is forward-confirmed and capped at ten PTR names.
+Global limits cover ten DNS-causing terms, two void queries, ten recursion
+levels, ten MX/PTR hosts and 128 trace facts. Fixture replay
 requires `KUJO_EMAIL_ALLOW_DNS_FIXTURE=1` and a regular JSON file no larger than
 1 MiB. Output uses `dev.kujolang.email.spf-evaluation.v1`; it reports pass, fail,
 softfail, neutral, none, temperror or permerror with exact reason and evidence
-codes. SMTP inbound applies this policy before RCPT/DATA; macro expansion and
-live public authorization evidence remain release gates.
+codes. Publisher explanations are marked `publisher`, capped at 512 ASCII bytes,
+and never decide local SMTP policy. SMTP inbound applies this policy before
+RCPT/DATA; live public authorization evidence remains a release gate.
 
 The bounded concurrent SMTP services are separately gated and still report
 `production_ready: false`. A bounded fixture run can collect per-connection

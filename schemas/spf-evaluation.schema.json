@@ -4,7 +4,7 @@
   "title": "Kujo Email SPF evaluation",
   "type": "object",
   "additionalProperties": false,
-  "required": ["ok", "code", "schema", "result", "domain", "policy_domain", "client_ip", "dns_lookups", "lookup_limit", "void_lookups", "void_lookup_limit", "trace", "trace_truncated", "evidence_ref"],
+  "required": ["ok", "code", "schema", "result", "domain", "policy_domain", "client_ip", "dns_lookups", "lookup_limit", "void_lookups", "void_lookup_limit", "trace", "trace_truncated", "explanation", "explanation_source", "evidence_ref"],
   "properties": {
     "ok": {"const": true},
     "code": {"type": "string", "pattern": "^SPF_"},
@@ -33,6 +33,8 @@
       }
     },
     "trace_truncated": {"type": "boolean"},
+    "explanation": {"type": "string", "maxLength": 512},
+    "explanation_source": {"enum": ["none", "publisher"]},
     "evidence_ref": {"type": "string", "pattern": "^evidence:spf:em_spf_eval_[a-f0-9]{24}$"}
   }
 }

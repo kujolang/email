@@ -12,6 +12,7 @@ func spf_result(code, result, domain, client_ip, state) {
     return {"ok":true,"code":code,"schema":"dev.kujolang.email.spf-evaluation.v1","result":result,
         "domain":root_domain,"policy_domain":domain,"client_ip":client_ip,"dns_lookups":state["dns_lookups"],"lookup_limit":SPF_MAX_DNS_LOOKUPS,
         "void_lookups":state["void_lookups"],"void_lookup_limit":SPF_MAX_VOID_LOOKUPS,"trace":state["trace"],
+        "explanation":"","explanation_source":"none",
         "trace_truncated":state["trace_truncated"],"evidence_ref":"evidence:spf:" + stable_id("spf_eval",root_domain + ":" + client_ip + ":" + result + ":" + to_json(state["trace"]))}
 }
 
@@ -44,6 +45,7 @@ func spf_live_records(domain, record_type) {
         else if record_type == "A" { response = dns_lookup_a(domain,options) }
         else if record_type == "AAAA" { response = dns_lookup_aaaa(domain,options) }
         else if record_type == "MX" { response = dns_lookup_mx(domain,options) }
+        else if record_type == "PTR" { response = dns_lookup_ptr(domain,options) }
         else { return {"ok":false,"code":"SPF_DNS_TYPE_INVALID"} }
     } except error { return {"ok":false,"code":"SPF_DNS_TEMPERROR"} }
     if type(response) != "dict" || get(response,"schema_version","") != "kujo.dns.lookup.v1" { return {"ok":false,"code":"SPF_DNS_TEMPERROR"} }
@@ -85,13 +87,302 @@ func spf_query_failure(code, domain, client_ip, state) {
     return spf_result(code,result,domain,client_ip,state)
 }
 
-func spf_domain_term(body, fallback) {
+func spf_macro_split(value, delimiters) {
+    mut parts := []
+    mut part := ""
+    mut index := 0
+    while index < len(value) {
+        let character := substring(value,index,index + 1)
+        if contains(delimiters,character) { parts = push(parts,part); part = "" }
+        else { part += character }
+        index += 1
+    }
+    return push(parts,part)
+}
+
+func spf_macro_reverse(parts) {
+    mut reversed := []
+    mut index := len(parts)
+    while index > 0 { index -= 1; reversed = push(reversed,parts[index]) }
+    return reversed
+}
+
+func spf_macro_join(parts) {
+    mut result := ""
+    mut index := 0
+    while index < len(parts) {
+        if index > 0 { result += "." }
+        result += parts[index]
+        index += 1
+    }
+    return result
+}
+
+func spf_ipv6_macro(client_info) {
+    let expanded := replace(client_info["expanded_address"],":","")
+    mut result := ""
+    mut index := 0
+    while index < len(expanded) {
+        if index > 0 { result += "." }
+        result += substring(expanded,index,index + 1)
+        index += 1
+    }
+    return result
+}
+
+func spf_macro_source(letter, context, domain, client_ip) {
+    let lower := to_lower(letter)
+    if lower == "s" { return {"ok":true,"value":context["sender"]} }
+    if lower == "l" { return {"ok":true,"value":context["local_part"]} }
+    if lower == "o" { return {"ok":true,"value":context["sender_domain"]} }
+    if lower == "d" { return {"ok":true,"value":domain} }
+    if lower == "p" { return {"ok":true,"value":get(context,"validated_domain","unknown")} }
+    if lower == "h" { return {"ok":true,"value":context["helo"]} }
+    if lower == "v" {
+        if context["client_info"]["family"] == "ipv4" { return {"ok":true,"value":"in-addr"} }
+        return {"ok":true,"value":"ip6"}
+    }
+    if lower == "i" {
+        if context["client_info"]["family"] == "ipv4" { return {"ok":true,"value":client_ip} }
+        return {"ok":true,"value":spf_ipv6_macro(context["client_info"])}
+    }
+    if lower == "c" { return {"ok":true,"value":client_ip} }
+    if lower == "r" { return {"ok":true,"value":context["receiver"]} }
+    if lower == "t" { return {"ok":true,"value":to_string(context["timestamp"])} }
+    return {"ok":false,"code":"SPF_MACRO_LETTER_INVALID"}
+}
+
+export func spf_macro_expand(value, context, domain, client_ip, explanation) {
+    if type(value) != "string" || len(value) > 4096 || type(context) != "dict" { return {"ok":false,"code":"SPF_MACRO_INPUT_INVALID"} }
+    mut output := ""
+    mut index := 0
+    while index < len(value) {
+        let character := substring(value,index,index + 1)
+        if character != "%" { output += character; index += 1; continue }
+        if index + 1 >= len(value) { return {"ok":false,"code":"SPF_MACRO_SYNTAX_INVALID"} }
+        let next := substring(value,index + 1,index + 2)
+        if next == "%" { output += "%"; index += 2; continue }
+        if next == "_" { output += " "; index += 2; continue }
+        if next == "-" { output += "%20"; index += 2; continue }
+        if next != "{" { return {"ok":false,"code":"SPF_MACRO_SYNTAX_INVALID"} }
+        mut close := index + 2
+        while close < len(value) && substring(value,close,close + 1) != "}" { close += 1 }
+        if close >= len(value) { return {"ok":false,"code":"SPF_MACRO_SYNTAX_INVALID"} }
+        let expression := substring(value,index + 2,close)
+        if expression == "" { return {"ok":false,"code":"SPF_MACRO_SYNTAX_INVALID"} }
+        let letter := substring(expression,0,1)
+        let lower_letter := to_lower(letter)
+        if contains("slodipvhcrt",lower_letter) == false { return {"ok":false,"code":"SPF_MACRO_LETTER_INVALID"} }
+        if explanation == false && contains("crt",lower_letter) { return {"ok":false,"code":"SPF_MACRO_CONTEXT_INVALID"} }
+        mut expression_index := 1
+        mut digits := ""
+        while expression_index < len(expression) && contains("0123456789",substring(expression,expression_index,expression_index + 1)) {
+            digits += substring(expression,expression_index,expression_index + 1)
+            expression_index += 1
+        }
+        mut reverse := false
+        if expression_index < len(expression) && substring(expression,expression_index,expression_index + 1) == "r" { reverse = true; expression_index += 1 }
+        let delimiters := substring(expression,expression_index,len(expression))
+        mut delimiter_index := 0
+        while delimiter_index < len(delimiters) {
+            if contains(".-+,/_=",substring(delimiters,delimiter_index,delimiter_index + 1)) == false { return {"ok":false,"code":"SPF_MACRO_TRANSFORM_INVALID"} }
+            delimiter_index += 1
+        }
+        mut keep := 0
+        if digits != "" {
+            keep = parse_int(digits)
+            if keep < 1 || keep > 127 { return {"ok":false,"code":"SPF_MACRO_TRANSFORM_INVALID"} }
+        }
+        let source := spf_macro_source(letter,context,domain,client_ip)
+        if source["ok"] == false { return source }
+        mut split_on := delimiters
+        if split_on == "" { split_on = "." }
+        mut parts := spf_macro_split(source["value"],split_on)
+        if reverse { parts = spf_macro_reverse(parts) }
+        if keep > 0 && len(parts) > keep { parts = slice(parts,len(parts) - keep,len(parts)) }
+        mut replacement := spf_macro_join(parts)
+        if letter != lower_letter { replacement = encode_uri_component(replacement) }
+        output += replacement
+        if len(output) > 8192 { return {"ok":false,"code":"SPF_MACRO_OUTPUT_LIMIT"} }
+        index = close + 1
+    }
+    return {"ok":true,"code":"SPF_MACRO_EXPANDED","value":output}
+}
+
+func spf_domain_valid(value) {
+    if value == "" || len(value) > 253 || contains(value," ") || contains(value,"\r") || contains(value,"\n") { return false }
+    let labels := split(value,".")
+    if len(labels) < 2 { return false }
+    mut index := 0
+    for label in labels {
+        if label == "" || len(label) > 63 { return false }
+        mut char_index := 0
+        while char_index < len(label) {
+            if index_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-",substring(label,char_index,char_index + 1)) < 0 { return false }
+            char_index += 1
+        }
+        index += 1
+    }
+    let top := labels[len(labels) - 1]
+    return index_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",substring(top,0,1)) >= 0
+}
+
+func spf_normalize_domain(value) {
+    mut domain := canonical_domain(value)
+    if ends_with(domain,".") { domain = substring(domain,0,len(domain) - 1) }
+    return domain
+}
+
+func spf_domain_truncate(value) {
+    mut result := value
+    while len(result) > 253 {
+        let dot := index_of(result,".")
+        if dot < 0 { return "" }
+        result = substring(result,dot + 1,len(result))
+    }
+    return result
+}
+
+func spf_domain_raw(body, fallback) {
     let colon := index_of(body,":")
     if colon < 0 { return fallback }
     let raw := substring(body,colon + 1,len(body))
-    let slash := index_of(raw,"/")
-    if slash < 0 { return canonical_domain(raw) }
-    return canonical_domain(substring(raw,0,slash))
+    mut depth := 0
+    mut index := 0
+    while index < len(raw) {
+        let character := substring(raw,index,index + 1)
+        if character == "{" && index > 0 && substring(raw,index - 1,index) == "%" { depth += 1 }
+        else if character == "}" && depth > 0 { depth -= 1 }
+        else if character == "/" && depth == 0 { return substring(raw,0,index) }
+        index += 1
+    }
+    return raw
+}
+
+func spf_outside_slash(value) {
+    mut depth := 0
+    mut index := 0
+    while index < len(value) {
+        let character := substring(value,index,index + 1)
+        if character == "{" && index > 0 && substring(value,index - 1,index) == "%" { depth += 1 }
+        else if character == "}" && depth > 0 { depth -= 1 }
+        else if character == "/" && depth == 0 { return index }
+        index += 1
+    }
+    return -1
+}
+
+func spf_validated_domain(mode, fixture, domain, client_ip, state) {
+    mut context := state["context"]
+    context["validated_domain_resolved"] = true
+    context["validated_domain"] = "unknown"
+    state["context"] = context
+    let ptr_query := spf_query(mode,fixture,client_ip,"PTR",state,true)
+    state = ptr_query["state"]
+    if ptr_query["ok"] == false {
+        if ptr_query["code"] == "SPF_LOOKUP_LIMIT_EXCEEDED" || ptr_query["code"] == "SPF_VOID_LOOKUP_LIMIT_EXCEEDED" {
+            return {"ok":false,"code":ptr_query["code"],"state":state}
+        }
+        return {"ok":true,"value":"unknown","state":state}
+    }
+    let family := state["context"]["client_info"]["family"]
+    mut record_type := "A"
+    if family == "ipv6" { record_type = "AAAA" }
+    let names := sort(ptr_query["records"])
+    mut validated := []
+    mut index := 0
+    while index < len(names) && index < 10 {
+        let name := spf_normalize_domain(names[index])
+        if spf_domain_valid(name) {
+            let address_query := spf_query(mode,fixture,name,record_type,state,false)
+            state = address_query["state"]
+            if address_query["ok"] == false {
+                if address_query["code"] == "SPF_LOOKUP_LIMIT_EXCEEDED" || address_query["code"] == "SPF_VOID_LOOKUP_LIMIT_EXCEEDED" {
+                    return {"ok":false,"code":address_query["code"],"state":state}
+                }
+            } else {
+                for address in address_query["records"] {
+                    mut normalized := ""
+                    try { normalized = ip_classify(address)["address"] }
+                    except error { normalized = "" }
+                    if normalized == client_ip { validated = push(validated,name) }
+                }
+            }
+        }
+        index += 1
+    }
+    validated = sort(validated)
+    mut selected := "unknown"
+    for name in validated { if name == domain { selected = name } }
+    if selected == "unknown" {
+        for name in validated {
+            if ends_with(name,"." + domain) && selected == "unknown" { selected = name }
+        }
+    }
+    if selected == "unknown" && len(validated) > 0 { selected = validated[0] }
+    context = state["context"]
+    context["validated_domain"] = selected
+    context["validated_domains"] = validated
+    state["context"] = context
+    return {"ok":true,"value":selected,"state":state}
+}
+
+func spf_resolve_p_macros(mode, fixture, value, domain, client_ip, state) {
+    mut index := 0
+    while index + 2 < len(value) {
+        if substring(value,index,index + 2) == "%{" && to_lower(substring(value,index + 2,index + 3)) == "p" {
+            let validated := spf_validated_domain(mode,fixture,domain,client_ip,state)
+            state = validated["state"]
+            if validated["ok"] == false { return {"ok":false,"code":validated["code"],"state":state} }
+        }
+        index += 1
+    }
+    return {"ok":true,"state":state}
+}
+
+func spf_domain_term(mode, fixture, body, fallback, domain, client_ip, state) {
+    let raw := spf_domain_raw(body,fallback)
+    let resolved := spf_resolve_p_macros(mode,fixture,raw,domain,client_ip,state)
+    state = resolved["state"]
+    if resolved["ok"] == false { return {"ok":false,"code":resolved["code"],"state":state} }
+    let expanded := spf_macro_expand(raw,state["context"],domain,client_ip,false)
+    if expanded["ok"] == false { return {"ok":false,"code":expanded["code"],"state":state} }
+    let target := spf_normalize_domain(spf_domain_truncate(expanded["value"]))
+    if spf_domain_valid(target) == false { return {"ok":false,"code":"SPF_DOMAIN_SPEC_INVALID","state":state} }
+    return {"ok":true,"target":target,"state":state}
+}
+
+func spf_explanation(mode, fixture, exp_domain, domain, client_ip, state) {
+    if exp_domain == "" { return {"text":"","source":"none","state":state} }
+    let target_result := spf_domain_term(mode,fixture,"exp:" + exp_domain,"",domain,client_ip,state)
+    state = target_result["state"]
+    if target_result["ok"] == false { return {"text":"","source":"none","state":state} }
+    let queried := spf_query(mode,fixture,target_result["target"],"TXT",state,false)
+    state = queried["state"]
+    if queried["ok"] == false || len(queried["records"]) != 1 { return {"text":"","source":"none","state":state} }
+    let resolved := spf_resolve_p_macros(mode,fixture,queried["records"][0],domain,client_ip,state)
+    state = resolved["state"]
+    if resolved["ok"] == false { return {"text":"","source":"none","state":state} }
+    let expanded := spf_macro_expand(queried["records"][0],state["context"],domain,client_ip,true)
+    if expanded["ok"] == false || len(expanded["value"]) > 512 || contains(expanded["value"],"\r") || contains(expanded["value"],"\n") { return {"text":"","source":"none","state":state} }
+    let octets := decode_base64(encode_base64(expanded["value"]))
+    if bytes_is_ascii(octets) == false { return {"text":"","source":"none","state":state} }
+    return {"text":expanded["value"],"source":"publisher","state":state}
+}
+
+func spf_with_explanation(result, mode, fixture, exp_domain, domain, client_ip, state, allowed) {
+    mut text := ""
+    mut source := "none"
+    if allowed && result["result"] == "fail" {
+        let explanation := spf_explanation(mode,fixture,exp_domain,domain,client_ip,state)
+        state = explanation["state"]
+        text = explanation["text"]
+        source = explanation["source"]
+        result = spf_result(result["code"],result["result"],domain,client_ip,state)
+    }
+    result["explanation"] = text
+    result["explanation_source"] = source
+    return result
 }
 
 func spf_network_term(body, family) {
@@ -104,7 +395,7 @@ func spf_network_term(body, family) {
 }
 
 func spf_address_cidr(body, family) {
-    let slash := index_of(body,"/")
+    let slash := spf_outside_slash(body)
     if slash < 0 {
         if family == "ipv4" { return "32" }
         return "128"
@@ -140,7 +431,7 @@ func spf_addresses_match(records, client_ip, prefix) {
     return false
 }
 
-func spf_evaluate_record(mode, fixture, domain, client_ip, record, state, depth) {
+func spf_evaluate_record(mode, fixture, domain, client_ip, record, state, depth, allow_explanation) {
     if depth > SPF_MAX_RECURSION { return spf_result("SPF_RECURSION_LIMIT_EXCEEDED","permerror",domain,client_ip,state) }
     for visited in state["visited"] { if visited == domain { return spf_result("SPF_RECURSION_CYCLE","permerror",domain,client_ip,state) } }
     state["visited"] = push(state["visited"],domain)
@@ -150,11 +441,18 @@ func spf_evaluate_record(mode, fixture, domain, client_ip, record, state, depth)
     if family == "" { return spf_result("SPF_CLIENT_IP_INVALID","permerror",domain,client_ip,state) }
     let terms := split(record," ")
     mut redirect_domain := ""
+    mut exp_domain := ""
+    mut modifier_index := 1
+    while modifier_index < len(terms) {
+        let modifier_term := terms[modifier_index]
+        if starts_with(to_lower(modifier_term),"redirect=") { redirect_domain = trim(substring(modifier_term,index_of(modifier_term,"=") + 1,len(modifier_term))) }
+        if starts_with(to_lower(modifier_term),"exp=") { exp_domain = trim(substring(modifier_term,index_of(modifier_term,"=") + 1,len(modifier_term))) }
+        modifier_index += 1
+    }
     mut index := 1
     while index < len(terms) {
         let term := terms[index]
         if contains(term,"=") {
-            if starts_with(to_lower(term),"redirect=") { redirect_domain = canonical_domain(substring(term,index_of(term,"=") + 1,len(term))) }
             index += 1
             continue
         }
@@ -165,7 +463,7 @@ func spf_evaluate_record(mode, fixture, domain, client_ip, record, state, depth)
             body = substring(body,1,len(body))
         }
         let colon := index_of(body,":")
-        let slash := index_of(body,"/")
+        let slash := spf_outside_slash(body)
         mut stop := len(body)
         if colon >= 0 && colon < stop { stop = colon }
         if slash >= 0 && slash < stop { stop = slash }
@@ -181,7 +479,10 @@ func spf_evaluate_record(mode, fixture, domain, client_ip, record, state, depth)
             try { matched = ip_cidr_contains(client_ip,network) }
             except error { return spf_result("SPF_IP6_INVALID","permerror",domain,client_ip,state) }
         } else if mechanism == "a" {
-            let target := spf_domain_term(body,domain)
+            let target_result := spf_domain_term(mode,fixture,body,domain,domain,client_ip,state)
+            state = target_result["state"]
+            if target_result["ok"] == false { return spf_result(target_result["code"],"permerror",domain,client_ip,state) }
+            let target := target_result["target"]
             mut record_type := "A"
             if family == "ipv6" { record_type = "AAAA" }
             let queried := spf_query(mode,fixture,target,record_type,state,true)
@@ -189,7 +490,10 @@ func spf_evaluate_record(mode, fixture, domain, client_ip, record, state, depth)
             if queried["ok"] == false { return spf_query_failure(queried["code"],domain,client_ip,state) }
             matched = spf_addresses_match(queried["records"],client_ip,spf_address_cidr(body,family))
         } else if mechanism == "mx" {
-            let target := spf_domain_term(body,domain)
+            let target_result := spf_domain_term(mode,fixture,body,domain,domain,client_ip,state)
+            state = target_result["state"]
+            if target_result["ok"] == false { return spf_result(target_result["code"],"permerror",domain,client_ip,state) }
+            let target := target_result["target"]
             let mx_query := spf_query(mode,fixture,target,"MX",state,true)
             state = mx_query["state"]
             if mx_query["ok"] == false { return spf_query_failure(mx_query["code"],domain,client_ip,state) }
@@ -197,26 +501,32 @@ func spf_evaluate_record(mode, fixture, domain, client_ip, record, state, depth)
             mut address_type := "A"
             if family == "ipv6" { address_type = "AAAA" }
             for mx_host in mx_query["records"] {
-                let address_query := spf_query(mode,fixture,canonical_domain(mx_host),address_type,state,true)
+                let address_query := spf_query(mode,fixture,canonical_domain(mx_host),address_type,state,false)
                 state = address_query["state"]
                 if address_query["ok"] == false { return spf_query_failure(address_query["code"],domain,client_ip,state) }
                 if spf_addresses_match(address_query["records"],client_ip,spf_address_cidr(body,family)) { matched = true }
             }
         } else if mechanism == "exists" {
-            let target := spf_domain_term(body,domain)
+            let target_result := spf_domain_term(mode,fixture,body,domain,domain,client_ip,state)
+            state = target_result["state"]
+            if target_result["ok"] == false { return spf_result(target_result["code"],"permerror",domain,client_ip,state) }
+            let target := target_result["target"]
             let queried := spf_query(mode,fixture,target,"A",state,true)
             state = queried["state"]
             if queried["ok"] == false { return spf_query_failure(queried["code"],domain,client_ip,state) }
             matched = len(queried["records"]) > 0
         } else if mechanism == "include" {
-            let target := spf_domain_term(body,"")
+            let target_result := spf_domain_term(mode,fixture,body,"",domain,client_ip,state)
+            state = target_result["state"]
+            if target_result["ok"] == false { return spf_result(target_result["code"],"permerror",domain,client_ip,state) }
+            let target := target_result["target"]
             let policy_query := spf_query(mode,fixture,target,"TXT",state,true)
             state = policy_query["state"]
             if policy_query["ok"] == false { return spf_query_failure(policy_query["code"],domain,client_ip,state) }
             let child_analysis := spf_analyze(policy_query["records"])
             if child_analysis["ok"] == false { return spf_result(child_analysis["code"],"permerror",domain,client_ip,state) }
             let prior_visited := state["visited"]
-            let child := spf_evaluate_record(mode,fixture,target,client_ip,child_analysis["record"],state,depth + 1)
+            let child := spf_evaluate_record(mode,fixture,target,client_ip,child_analysis["record"],state,depth + 1,false)
             state["dns_lookups"] = child["dns_lookups"]
             state["void_lookups"] = child["void_lookups"]
             state["trace"] = child["trace"]
@@ -224,34 +534,61 @@ func spf_evaluate_record(mode, fixture, domain, client_ip, record, state, depth)
             if child["result"] == "temperror" || child["result"] == "permerror" { return child }
             state["visited"] = prior_visited
             matched = child["result"] == "pass"
+        } else if mechanism == "ptr" {
+            let target_result := spf_domain_term(mode,fixture,body,domain,domain,client_ip,state)
+            state = target_result["state"]
+            if target_result["ok"] == false { return spf_result(target_result["code"],"permerror",domain,client_ip,state) }
+            let validated := spf_validated_domain(mode,fixture,domain,client_ip,state)
+            state = validated["state"]
+            if validated["ok"] == false { return spf_result(validated["code"],"permerror",domain,client_ip,state) }
+            for name in get(state["context"],"validated_domains",[]) {
+                if name == target_result["target"] || ends_with(name,"." + target_result["target"]) { matched = true }
+            }
         }
         state = spf_trace(state,domain,term,"SPF_MECHANISM_MATCH_" + to_upper(to_string(matched)))
         if matched {
             let qualified := spf_qualifier_result(qualifier)
-            return spf_result(qualified["code"],qualified["result"],domain,client_ip,state)
+            let result := spf_result(qualified["code"],qualified["result"],domain,client_ip,state)
+            return spf_with_explanation(result,mode,fixture,exp_domain,domain,client_ip,state,allow_explanation)
         }
         index += 1
     }
     if redirect_domain != "" {
+        let redirect_result := spf_domain_term(mode,fixture,"redirect:" + redirect_domain,"",domain,client_ip,state)
+        state = redirect_result["state"]
+        if redirect_result["ok"] == false { return spf_result(redirect_result["code"],"permerror",domain,client_ip,state) }
+        redirect_domain = redirect_result["target"]
         let policy_query := spf_query(mode,fixture,redirect_domain,"TXT",state,true)
         state = policy_query["state"]
         if policy_query["ok"] == false { return spf_query_failure(policy_query["code"],domain,client_ip,state) }
         let redirected_analysis := spf_analyze(policy_query["records"])
         if redirected_analysis["ok"] == false { return spf_result(redirected_analysis["code"],"permerror",domain,client_ip,state) }
-        return spf_evaluate_record(mode,fixture,redirect_domain,client_ip,redirected_analysis["record"],state,depth + 1)
+        return spf_evaluate_record(mode,fixture,redirect_domain,client_ip,redirected_analysis["record"],state,depth + 1,allow_explanation)
     }
-    return spf_result("SPF_NEUTRAL","neutral",domain,client_ip,state)
+    let result := spf_result("SPF_NEUTRAL","neutral",domain,client_ip,state)
+    return spf_with_explanation(result,mode,fixture,exp_domain,domain,client_ip,state,false)
 }
 
-func spf_evaluate(mode, fixture, domain_input, client_ip) {
-    let domain := canonical_domain(domain_input)
+func spf_evaluate(mode, fixture, domain_input, client_ip, context_input) {
+    let domain := spf_normalize_domain(domain_input)
     if domain == "" || (mode != "fixture" && mode != "live") { return {"ok":false,"code":"SPF_INPUT_INVALID","schema":"dev.kujolang.email.spf-evaluation.v1"} }
     mut client_info := null
     try { client_info = ip_classify(client_ip) }
     except error { return {"ok":false,"code":"SPF_CLIENT_IP_INVALID","schema":"dev.kujolang.email.spf-evaluation.v1"} }
     if type(client_info) != "dict" { return {"ok":false,"code":"SPF_CLIENT_IP_INVALID","schema":"dev.kujolang.email.spf-evaluation.v1"} }
     let normalized_client_ip := client_info["address"]
-    let state := {"root_domain":domain,"dns_lookups":0,"void_lookups":0,"trace":[],"trace_truncated":false,"visited":[]}
+    mut sender := get(context_input,"sender","")
+    if sender == "" { sender = "postmaster@" + domain }
+    let sender_parts := split(sender,"@")
+    if len(sender_parts) != 2 || sender_parts[0] == "" || canonical_domain(sender_parts[1]) == "" { return {"ok":false,"code":"SPF_SENDER_INVALID","schema":"dev.kujolang.email.spf-evaluation.v1"} }
+    mut helo := canonical_domain(get(context_input,"helo",domain))
+    if helo == "" { helo = domain }
+    mut receiver := canonical_domain(get(context_input,"receiver","unknown"))
+    if receiver == "" { receiver = "unknown" }
+    let timestamp := get(context_input,"timestamp",0)
+    if type(timestamp) != "int" || timestamp < 0 { return {"ok":false,"code":"SPF_TIMESTAMP_INVALID","schema":"dev.kujolang.email.spf-evaluation.v1"} }
+    let context := {"sender":sender,"local_part":sender_parts[0],"sender_domain":canonical_domain(sender_parts[1]),"helo":helo,"receiver":receiver,"timestamp":timestamp,"client_info":client_info,"validated_domain":"unknown","validated_domain_resolved":false,"validated_domains":[]}
+    let state := {"root_domain":domain,"dns_lookups":0,"void_lookups":0,"trace":[],"trace_truncated":false,"visited":[],"context":context}
     let policy_query := spf_query(mode,fixture,domain,"TXT",state,false)
     if policy_query["ok"] == false { return spf_result(policy_query["code"],"temperror",domain,normalized_client_ip,state) }
     let analysis := spf_analyze(policy_query["records"])
@@ -260,9 +597,13 @@ func spf_evaluate(mode, fixture, domain_input, client_ip) {
         if analysis["code"] == "SPF_RECORD_MISSING" { result = "none" }
         return spf_result(analysis["code"],result,domain,normalized_client_ip,state)
     }
-    return spf_evaluate_record(mode,fixture,domain,normalized_client_ip,analysis["record"],state,0)
+    return spf_evaluate_record(mode,fixture,domain,normalized_client_ip,analysis["record"],state,0,true)
 }
 
-export func spf_evaluate_fixture(domain, client_ip, fixture) { return spf_evaluate("fixture",fixture,domain,client_ip) }
+export func spf_evaluate_fixture(domain, client_ip, fixture) { return spf_evaluate("fixture",fixture,domain,client_ip,{}) }
 
-export func spf_evaluate_live(domain, client_ip) { return spf_evaluate("live",{},domain,client_ip) }
+export func spf_evaluate_live(domain, client_ip) { return spf_evaluate("live",{},domain,client_ip,{}) }
+
+export func spf_evaluate_fixture_context(domain, client_ip, fixture, context) { return spf_evaluate("fixture",fixture,domain,client_ip,context) }
+
+export func spf_evaluate_live_context(domain, client_ip, context) { return spf_evaluate("live",{},domain,client_ip,context) }

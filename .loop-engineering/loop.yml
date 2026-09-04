@@ -1,4 +1,4 @@
-objective: "Implement and evidence deterministic provider-neutral DNS desired-state plan/apply plus a credential-safe Cloudflare adapter, destructive safety gates, durable ambiguous-apply recovery and stable machine contracts."
+objective: "Implement and evidence complete bounded RFC 7208 SPF macro, PTR and explanation evaluation using real SMTP session context and a reusable Kujo expanded-IP primitive."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -18,11 +18,11 @@ blocked_actions:
 
 eval_gates:
   - id: compile_and_unit
-    command: "../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo check src/dns_provider.kujo && ../kujo/target/debug/kujo run tests/dns_provider_test.kujo"
+    command: "../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo check src/spf.kujo && ../kujo/target/debug/kujo run tests/auth_policy_test.kujo && ../kujo/target/debug/kujo run tests/spf_evaluation_test.kujo"
     required: true
 
-  - id: dns_provider_integration
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/dns_provider_integration.sh"
+  - id: spf_integration
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/spf_evaluation_integration.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_spf_preaccept.sh"
     required: true
 
   - id: migration_regression
@@ -34,7 +34,7 @@ eval_gates:
     required: true
 
   - id: schema_contracts
-    command: "python3 -m json.tool schemas/dns-plan.schema.json >/dev/null && python3 -m json.tool schemas/dns-apply.schema.json >/dev/null && python3 -m json.tool schemas/migration-status.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
+    command: "python3 -m json.tool schemas/spf-evaluation.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
     required: true
 
   - id: spec_validate

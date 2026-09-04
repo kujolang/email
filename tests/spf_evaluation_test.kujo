@@ -1,4 +1,4 @@
-from src.spf import spf_evaluate_fixture
+from src.spf import spf_evaluate_fixture, spf_evaluate_fixture_context, spf_macro_expand
 
 let fixture := {
     "example.com":{"TXT":["v=spf1 include:_spf.example.net mx -all"],"MX":["mx.example.com"]},
@@ -18,7 +18,7 @@ assert(included["evidence_ref"] != "" && included["trace_truncated"] == false,"S
 let evaluation_schema := parse_json(read_file("schemas/spf-evaluation.schema.json"))
 assert(json_schema_validate(included,evaluation_schema)["valid"],"SPF output matches versioned schema")
 let mx := spf_evaluate_fixture("example.com","198.51.100.10",fixture)
-assert(mx["result"] == "pass" && mx["dns_lookups"] == 3,"MX and address queries are counted")
+assert(mx["result"] == "pass" && mx["dns_lookups"] == 2,"include and MX terms are counted once with bounded address expansion")
 let fail := spf_evaluate_fixture("example.com","203.0.113.99",fixture)
 assert(fail["result"] == "fail" && fail["code"] == "SPF_FAIL","terminal fail qualifier")
 let redirected := spf_evaluate_fixture("redirect.example","2001:db8::44",fixture)
@@ -43,4 +43,41 @@ let void_fixture := {"void.test":{"TXT":["v=spf1 exists:a.test exists:b.test exi
 let voided := spf_evaluate_fixture("void.test","192.0.2.1",void_fixture)
 assert(voided["result"] == "permerror" && voided["code"] == "SPF_VOID_LOOKUP_LIMIT_EXCEEDED","void lookup limit enforced")
 
-print("SPF evaluation tests: 16 passed")
+let macro_context := {"sender":"strong-bad@email.example.com","local_part":"strong-bad","sender_domain":"email.example.com","helo":"mx.example.org","receiver":"receiver.example.net","timestamp":12345,"client_info":ip_classify("192.0.2.3"),"validated_domain":"mx.example.org"}
+assert(spf_macro_expand("%{s}",macro_context,"email.example.com","192.0.2.3",false)["value"] == "strong-bad@email.example.com","RFC s macro")
+assert(spf_macro_expand("%{o}",macro_context,"email.example.com","192.0.2.3",false)["value"] == "email.example.com","RFC o macro")
+assert(spf_macro_expand("%{d2}",macro_context,"email.example.com","192.0.2.3",false)["value"] == "example.com","RFC digit transformer")
+assert(spf_macro_expand("%{d2r}",macro_context,"email.example.com","192.0.2.3",false)["value"] == "example.email","RFC reverse and digit transformers")
+assert(spf_macro_expand("%{l-}",macro_context,"email.example.com","192.0.2.3",false)["value"] == "strong.bad","RFC custom delimiter")
+assert(spf_macro_expand("%{lr-}",macro_context,"email.example.com","192.0.2.3",false)["value"] == "bad.strong","RFC reverse custom delimiter")
+assert(spf_macro_expand("%{ir}.%{v}._spf.%{d2}",macro_context,"email.example.com","192.0.2.3",false)["value"] == "3.2.0.192.in-addr._spf.example.com","RFC IPv4 compound expansion")
+assert(spf_macro_expand("%{S}",macro_context,"email.example.com","192.0.2.3",false)["value"] == "strong-bad%40email.example.com","uppercase macros URL escape")
+assert(spf_macro_expand("100%% ready%_now%-ok",macro_context,"email.example.com","192.0.2.3",false)["value"] == "100% ready now%20ok","literal macro escapes")
+assert(spf_macro_expand("%{c}",macro_context,"email.example.com","192.0.2.3",false)["code"] == "SPF_MACRO_CONTEXT_INVALID","explanation-only macro denied in domain spec")
+assert(spf_macro_expand("%{d0}",macro_context,"email.example.com","192.0.2.3",false)["code"] == "SPF_MACRO_TRANSFORM_INVALID","zero transformer rejected")
+assert(spf_macro_expand("%{d128}",macro_context,"email.example.com","192.0.2.3",false)["code"] == "SPF_MACRO_TRANSFORM_INVALID","over-limit transformer rejected")
+
+let ipv6_context := {"sender":"strong-bad@email.example.com","local_part":"strong-bad","sender_domain":"email.example.com","helo":"mx.example.org","receiver":"receiver.example.net","timestamp":12345,"client_info":ip_classify("2001:db8::cb01"),"validated_domain":"mx.example.org"}
+assert(spf_macro_expand("%{ir}.%{v}._spf.%{d2}",ipv6_context,"email.example.com","2001:db8::cb01",false)["value"] == "1.0.b.c.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6._spf.example.com","RFC IPv6 nibble expansion")
+
+let p_fixture := {"ptr.example":{"TXT":["v=spf1 exists:%{p} -all"]},"192.0.2.3":{"PTR":["mail.ptr.example"]},"mail.ptr.example":{"A":["192.0.2.3"]}}
+let p_result := spf_evaluate_fixture_context("ptr.example","192.0.2.3",p_fixture,{"sender":"strong-bad@ptr.example","helo":"mx.sender.example","receiver":"receiver.example.net","timestamp":12345})
+assert(p_result["result"] == "pass" && p_result["dns_lookups"] == 2,"validated p macro uses forward-confirmed reverse DNS")
+let ptr_fixture := {"ptr-mechanism.example":{"TXT":["v=spf1 ptr -all"]},"192.0.2.3":{"PTR":["mail.ptr-mechanism.example."]},"mail.ptr-mechanism.example":{"A":["192.0.2.3"]}}
+let ptr_result := spf_evaluate_fixture("ptr-mechanism.example","192.0.2.3",ptr_fixture)
+assert(ptr_result["result"] == "pass" && ptr_result["dns_lookups"] == 1,"discouraged PTR mechanism remains interoperable and bounded")
+
+let exp_fixture := {"exp.example":{"TXT":["v=spf1 -all exp=explain.exp.example"]},"explain.exp.example":{"TXT":["Denied %{c} by %{r} at %{t}"]}}
+let explained := spf_evaluate_fixture_context("exp.example","192.0.2.3",exp_fixture,{"sender":"strong-bad@exp.example","helo":"mx.sender.example","receiver":"receiver.example.net","timestamp":12345})
+assert(explained["result"] == "fail" && explained["explanation"] == "Denied 192.0.2.3 by receiver.example.net at 12345" && explained["explanation_source"] == "publisher","exp modifier safely expands explanation context")
+let unsafe_exp := spf_evaluate_fixture("exp.example","192.0.2.3",{"exp.example":{"TXT":["v=spf1 -all exp=unsafe.example"]},"unsafe.example":{"TXT":["unsafe\r\ntext"]}})
+assert(unsafe_exp["result"] == "fail" && unsafe_exp["explanation"] == "" && unsafe_exp["explanation_source"] == "none","control-bearing publisher explanation ignored")
+
+let include_exp_fixture := {"include-exp.example":{"TXT":["v=spf1 include:child.include-exp.example -all exp=root-text.example"]},"child.include-exp.example":{"TXT":["v=spf1 -all exp=child-text.example"]},"root-text.example":{"TXT":["root explanation"]},"child-text.example":{"TXT":["child explanation"]}}
+let include_explained := spf_evaluate_fixture("include-exp.example","192.0.2.3",include_exp_fixture)
+assert(include_explained["explanation"] == "root explanation","include explanation does not escape recursive scope")
+
+let macro_fixture := {"macro.example":{"TXT":["v=spf1 exists:%{ir}.spf.%{d2} -all"]},"3.2.0.192.spf.macro.example":{"A":["203.0.113.8"]}}
+assert(spf_evaluate_fixture_context("macro.example","192.0.2.3",macro_fixture,{"sender":"strong-bad@macro.example"})["result"] == "pass","expanded domain drives deterministic mechanism lookup")
+
+print("SPF evaluation tests: 36 passed")

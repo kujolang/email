@@ -101,6 +101,7 @@ server_pid=""
 rg -q 'SMTP_FIXTURE_SERVER_COMPLETE' "${fixture_dir}/server.json"
 test "$(sqlite3 "${fixture_dir}/state/email.db" 'SELECT COUNT(*) FROM inbound_messages;')" = "2"
 test "$(sqlite3 "${fixture_dir}/state/email.db" "SELECT COUNT(*) FROM inbound_messages WHERE json_extract(authentication_json,'$.spf.result')='pass' AND json_extract(authentication_json,'$.client_ip')='127.0.0.1';")" = "2"
+test "$(sqlite3 "${fixture_dir}/state/email.db" "SELECT COUNT(*) FROM inbound_messages WHERE mail_from='sender@pass.example' AND json_extract(authentication_json,'$.spf.dns_lookups')=1;")" = "1"
 test "$(sqlite3 "${fixture_dir}/state/email.db" "SELECT COUNT(*) FROM events WHERE event_type='email.authentication_observed' AND reason_code='SMTP_SPF_OBSERVED_PASS';")" = "2"
 
 message_id="$(sqlite3 "${fixture_dir}/state/email.db" 'SELECT id FROM inbound_messages ORDER BY id LIMIT 1;')"
@@ -110,7 +111,7 @@ rg -q '"spf_evaluated": true' <<<"${shown}"
 rg -q '"client_ip": "127.0.0.1"' <<<"${shown}"
 if rg -q 'accepted after peer-bound SPF|null reverse path' <<<"${shown}"; then exit 1; fi
 
-sqlite3 "${fixture_dir}/state/email.db" "INSERT INTO inbound_messages (id,tenant_id,mail_from,recipients_json,peer_address,message_sha256,message_size,raw_path,mime_json,state,received_at) VALUES ('em_inbound_000000000000000000000000','default','legacy@remote.test','[\"user@example.com\"]','127.0.0.1:25','0000000000000000000000000000000000000000000000000000000000000000',0,'legacy.eml','{}','RECEIVED','2026-09-01T00:00:00Z');"
+sqlite3 "${fixture_dir}/state/email.db" "INSERT INTO inbound_messages (id,tenant_id,mail_from,recipients_json,peer_address,message_sha256,message_size,raw_path,mime_json,authentication_json,state,received_at) VALUES ('em_inbound_000000000000000000000000','default','legacy@remote.test','[\"user@example.com\"]','127.0.0.1:25','0000000000000000000000000000000000000000000000000000000000000000',0,'legacy.eml','{}','{\"schema\":\"dev.kujolang.email.inbound-authentication.v1\",\"spf_evaluated\":false,\"identity_domain\":\"\",\"client_ip\":\"\",\"spf\":null,\"dkim_evaluated\":false,\"dkim\":null,\"dkim_reason_code\":\"SMTP_DKIM_LEGACY_NOT_EVALUATED\",\"dmarc_evaluated\":false,\"dmarc\":null,\"dmarc_reason_code\":\"SMTP_DMARC_LEGACY_NOT_EVALUATED\",\"reason_code\":\"SMTP_SPF_LEGACY_NOT_EVALUATED\",\"evidence_ref\":\"evidence:spf:legacy-not-evaluated\"}','RECEIVED','2026-09-01T00:00:00Z');"
 legacy_list="$("${repo_dir}/bin/kujo-email" inbound list)"
 rg -q 'SMTP_SPF_LEGACY_NOT_EVALUATED' <<<"${legacy_list}"
 rg -q 'SMTP_DKIM_LEGACY_NOT_EVALUATED' <<<"${legacy_list}"
@@ -122,4 +123,4 @@ if rg -q 'authentication_json|recipients_json' <<<"${legacy_list}"; then exit 1;
 denied="$({ KUJO_EMAIL_ALLOW_DNS_FIXTURE=0 "${repo_dir}/bin/kujo-email" server smtp-inbound --host 127.0.0.1 --port 1 --spf-fixture-file "${repo_dir}/tests/fixtures/inbound-spf.json"; } 2>/dev/null || true)"
 rg -q 'SMTP_SPF_FIXTURE_DENIED' <<<"${denied}"
 
-printf 'inbound SPF pre-accept tests: 21 passed\n'
+printf 'inbound SPF pre-accept tests: 22 passed\n'

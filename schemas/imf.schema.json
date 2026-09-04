@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kujolang.dev/email/schemas/imf.schema.json",
+  "title": "Kujo Email bounded Internet Message Format result",
+  "type": "object",
+  "required": ["ok", "code", "schema"],
+  "properties": {
+    "ok": {"type": "boolean"},
+    "code": {"type": "string", "pattern": "^IMF_[A-Z0-9_]+$"},
+    "schema": {"const": "dev.kujolang.email.imf.v1"},
+    "address": {"type": "string", "maxLength": 998},
+    "local_part": {"type": "string", "maxLength": 64},
+    "domain": {"type": "string", "maxLength": 255},
+    "domain_literal": {"type": "boolean"},
+    "display_name": {"type": "string", "maxLength": 998},
+    "day_name": {"type": "string", "maxLength": 3},
+    "day": {"type": "integer", "minimum": 1, "maximum": 31},
+    "month": {"type": "integer", "minimum": 1, "maximum": 12},
+    "year": {"type": "integer", "minimum": 1900},
+    "hour": {"type": "integer", "minimum": 0, "maximum": 23},
+    "minute": {"type": "integer", "minimum": 0, "maximum": 59},
+    "second": {"type": "integer", "minimum": 0, "maximum": 60},
+    "zone_offset_minutes": {"type": "integer", "minimum": -1439, "maximum": 1439},
+    "obsolete_syntax": {"type": "boolean"}
+  },
+  "additionalProperties": true
+}

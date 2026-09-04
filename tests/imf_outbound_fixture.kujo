@@ -1,0 +1,18 @@
+from src.smtp import smtp_serialize_message
+
+let argv := args()
+if len(argv) != 1 { print(to_json({"ok":false,"code":"IMF_OUTBOUND_FIXTURE_ARGUMENT_REQUIRED"})) }
+else {
+    let subject := read_file(argv[0])
+    if type(subject) == "error" { print(to_json({"ok":false,"code":"IMF_OUTBOUND_FIXTURE_READ_FAILED"})) }
+    else {
+        print(to_json(smtp_serialize_message({
+            "from":"Sender@Example.com",
+            "to":"Recipient@Example.net",
+            "subject":subject,
+            "text":"body",
+            "date":"Fri, 21 Nov 1997 09:55:06 -0600",
+            "id_seed":"imf-outbound-interoperability"
+        })))
+    }
+}

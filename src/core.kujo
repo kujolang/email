@@ -3,7 +3,24 @@ export func canonical_domain(value) {
 }
 
 export func canonical_address(value) {
-    return to_lower(trim(value))
+    let cleaned := trim(value)
+    mut quoted := false
+    mut escaped := false
+    mut at := -1
+    mut i := 0
+    while i < len(cleaned) {
+        let ch := substring(cleaned,i,i + 1)
+        if escaped { escaped = false }
+        else if quoted && ch == "\\" { escaped = true }
+        else if ch == "\"" { quoted = quoted == false }
+        else if quoted == false && ch == "@" {
+            if at >= 0 { return cleaned }
+            at = i
+        }
+        i += 1
+    }
+    if quoted || escaped || at <= 0 || at >= len(cleaned) - 1 { return cleaned }
+    return substring(cleaned,0,at) + "@" + to_lower(substring(cleaned,at + 1,len(cleaned)))
 }
 
 export func stable_id(kind, seed) {

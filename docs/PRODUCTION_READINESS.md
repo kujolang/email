@@ -33,7 +33,7 @@ HTTPS profile now adds bounded concurrent workers, strict HTTP/1.1 framing, TLS
 process-kill lease recovery. Its local evidence does not replace live public
 deployment and policy-fetch proof.
 
-SQLite schema migration is now ordered through version 35. Exact version/name
+SQLite schema migration is now ordered through version 36. Exact version/name
 history validation, one `BEGIN IMMEDIATE` upgrade transaction, post-lock
 revalidation, interruption rollback, exact restart, concurrent starter
 serialization, deterministic status output and VM/interpreter legacy-reader

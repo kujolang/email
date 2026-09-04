@@ -1,5 +1,6 @@
 from src.core import canonical_domain, stable_id
 from src.auth_policy import dmarc_analyze, dmarc_record_current, domain_name_valid
+from src.imf import imf_mailbox
 
 const DMARC_MAX_TREE_QUERIES := 8
 const DMARC_MAX_TOTAL_QUERIES := 32
@@ -246,18 +247,9 @@ export func dmarc_author_domain(headers) {
     if raw == "" || len(raw) > 8192 || dmarc_top_level_commas(raw) != 0 || contains(raw,"\r") || contains(raw,"\n") {
         return {"ok":false,"code":"DMARC_AUTHOR_MAILBOX_INVALID","domain":""}
     }
-    mut mailbox := raw
-    let left := index_of(raw,"<")
-    let right := index_of(raw,">")
-    if left >= 0 || right >= 0 {
-        if left < 0 || right <= left || index_of(substring(raw,left + 1,len(raw)),"<") >= 0 || index_of(substring(raw,right + 1,len(raw)),">") >= 0 || trim(substring(raw,right + 1,len(raw))) != "" {
-            return {"ok":false,"code":"DMARC_AUTHOR_MAILBOX_INVALID","domain":""}
-        }
-        mailbox = trim(substring(raw,left + 1,right))
-    }
-    let parts := split(mailbox,"@")
-    if len(parts) != 2 || trim(parts[0]) == "" { return {"ok":false,"code":"DMARC_AUTHOR_MAILBOX_INVALID","domain":""} }
-    let domain := canonical_domain(parts[1])
+    let mailbox := imf_mailbox(raw)
+    if mailbox["ok"] == false || mailbox["domain_literal"] { return {"ok":false,"code":"DMARC_AUTHOR_MAILBOX_INVALID","domain":""} }
+    let domain := canonical_domain(mailbox["domain"])
     if domain_name_valid(domain) == false { return {"ok":false,"code":"DMARC_AUTHOR_DOMAIN_INVALID","domain":""} }
     return {"ok":true,"code":"DMARC_AUTHOR_DOMAIN_EXTRACTED","domain":domain}
 }

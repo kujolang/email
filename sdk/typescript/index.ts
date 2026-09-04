@@ -45,6 +45,12 @@ export class KujoEmailError extends Error {
   }
 }
 
+const canonicalAddress = (value: string): string => {
+  const cleaned = value.trim();
+  const at = cleaned.lastIndexOf("@");
+  return at > 0 && at < cleaned.length - 1 ? cleaned.slice(0, at) + "@" + cleaned.slice(at + 1).toLowerCase() : cleaned;
+};
+
 export class KujoEmailClient {
   private readonly baseUrl: string;
   constructor(baseUrl: string, private readonly credential: string, private readonly transport: Transport = fetch) {
@@ -73,12 +79,12 @@ export class KujoEmailClient {
     if (!message.from.includes("@") || recipients.length === 0 || recipients.some(address => !address.includes("@")) || !message.subject || /[\r\n]/.test(message.subject)) throw new KujoEmailError("EMAIL_SDK_MESSAGE_INVALID");
     if ((message.kind === "marketing" || message.kind === "subscription") && !message.consentRef) throw new KujoEmailError("EMAIL_POLICY_CONSENT_REQUIRED");
     if (!message.text && !message.html) throw new KujoEmailError("EMAIL_SDK_MESSAGE_INVALID");
-    const body: Record<string, unknown> = {kind: message.kind, from: message.from.trim().toLowerCase(), to: recipients.map(address => address.trim().toLowerCase()), subject: message.subject};
+    const body: Record<string, unknown> = {kind: message.kind, from: canonicalAddress(message.from), to: recipients.map(canonicalAddress), subject: message.subject};
     if (message.text) body.text = message.text;
     if (message.html) body.html = message.html;
-    if (message.cc?.length) body.cc = message.cc.map(address => address.trim().toLowerCase());
-    if (message.bcc?.length) body.bcc = message.bcc.map(address => address.trim().toLowerCase());
-    if (message.replyTo) body.reply_to = message.replyTo;
+    if (message.cc?.length) body.cc = message.cc.map(canonicalAddress);
+    if (message.bcc?.length) body.bcc = message.bcc.map(canonicalAddress);
+    if (message.replyTo) body.reply_to = canonicalAddress(message.replyTo);
     if (message.headers?.length) body.headers = message.headers;
     if (message.attachments?.length) body.attachments = message.attachments.map(attachment => (
       "uploadId" in attachment

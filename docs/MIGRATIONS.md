@@ -106,3 +106,13 @@ secret bytes are neither copied nor emitted. The entire migration, import and
 version stamp share the ordered `BEGIN IMMEDIATE` transaction. Fault evidence
 proves rollback removes the new tables and preserves queue, suppression and
 reputation state; restart imports the legacy webhook key exactly once.
+
+Migration 36, `rfc5322-case-preserving-addresses`, records the external
+contract change from whole-address lowercasing to preservation of the RFC 5321
+local part with canonical lowercase domains. It does not rewrite historical
+rows because their original local-part case cannot be recovered. New
+submissions, suppression identities, unsubscribe capabilities and all three
+SDKs use the same exact case-preserving contract. The ordered runner installs
+its busy handler before database pragmas and uses a bounded 60-second window so
+two real processes can serialize a compatibility migration before rechecking
+the exact history.

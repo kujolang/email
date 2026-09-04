@@ -24,20 +24,6 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
   -keyout "${fixture_dir}/key.pem" -out "${fixture_dir}/cert.pem" \
   >"${fixture_dir}/openssl.log" 2>&1
 
-python3 "${repo_dir}/tests/smtp_fixture.py" \
-  --port-file "${fixture_dir}/port" \
-  --cert "${fixture_dir}/cert.pem" \
-  --key "${fixture_dir}/key.pem" \
-  --transcript "${fixture_dir}/transcript.json" &
-fixture_pid="$!"
-
-for _ in $(seq 1 100); do
-  [[ -s "${fixture_dir}/port" ]] && break
-  sleep 0.05
-done
-test -s "${fixture_dir}/port"
-fixture_port="$(<"${fixture_dir}/port")"
-
 "${repo_dir}/bin/kujo-email" init example.com >/dev/null
 "${repo_dir}/bin/kujo-email" unsubscribe configure --base-url https://mail.example.com --apply >/dev/null
 unsubscribe_key_out="$("${repo_dir}/bin/kujo-email" unsubscribe key-rotate --secret-output-file "${fixture_dir}/unsubscribe-1.secret" --apply)"
@@ -63,6 +49,19 @@ unsubscribe_next_out="$("${repo_dir}/bin/kujo-email" unsubscribe key-rotate --se
 unsubscribe_next_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["key_id"])' <<<"${unsubscribe_next_out}")"
 "${repo_dir}/bin/kujo-email" unsubscribe key-activate --key-id "${unsubscribe_next_id}" --now-epoch 100 --grace-until-epoch 3700 --apply >/dev/null
 test "$(sqlite3 "${fixture_dir}/state/email.db" "SELECT signing_key_id FROM unsubscribe_links WHERE message_id='${message_id}';")" = "${unsubscribe_key_id}"
+
+python3 "${repo_dir}/tests/smtp_fixture.py" \
+  --port-file "${fixture_dir}/port" \
+  --cert "${fixture_dir}/cert.pem" \
+  --key "${fixture_dir}/key.pem" \
+  --transcript "${fixture_dir}/transcript.json" &
+fixture_pid="$!"
+for _ in $(seq 1 100); do
+  [[ -s "${fixture_dir}/port" ]] && break
+  sleep 0.05
+done
+test -s "${fixture_dir}/port"
+fixture_port="$(<"${fixture_dir}/port")"
 
 "${repo_dir}/bin/kujo-email" queue lease --worker smtp-fixture --now-epoch 100 --lease-seconds 60 >/dev/null
 delivery_out="$("${repo_dir}/bin/kujo-email" queue deliver-fixture \

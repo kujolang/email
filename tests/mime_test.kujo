@@ -1,19 +1,35 @@
 from src.mime import mime_parse_message
 
-let plain := mime_parse_message("From: sender@example.net\r\nTo: inbox@example.com\r\nSubject: Hello\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nhello")
+let root := "Date: Fri, 21 Nov 1997 09:55:06 -0600\r\nFrom: sender@example.net\r\n"
+let plain := mime_parse_message(root + "To: inbox@example.com\r\nSubject: Hello\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nhello")
 assert(plain["ok"] && plain["media_type"] == "text/plain", "plain message parsed")
 assert(plain["part_count"] == 1 && plain["attachment_count"] == 0, "plain counts")
 assert(plain["body_included"] == false && len(plain["message_sha256"]) == 64, "body-free evidence")
 
-let multipart_wire := "From: sender@example.net\r\nTo: inbox@example.com\r\nContent-Type: multipart/mixed; boundary=kujo-boundary\r\n\r\npreamble\r\n--kujo-boundary\r\nContent-Type: text/plain\r\n\r\nhello\r\n--kujo-boundary\r\nContent-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=report.txt\r\n\r\nSGVsbG8=\r\n--kujo-boundary--\r\nepilogue"
+let multipart_wire := root + "To: inbox@example.com\r\nContent-Type: multipart/mixed; boundary=kujo-boundary\r\n\r\npreamble\r\n--kujo-boundary\r\nContent-Type: text/plain\r\n\r\nhello\r\n--kujo-boundary\r\nContent-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=report.txt\r\n\r\nSGVsbG8=\r\n--kujo-boundary--\r\nepilogue"
 let multipart := mime_parse_message(multipart_wire)
 assert(multipart["ok"] && multipart["media_type"] == "multipart/mixed", "multipart parsed")
 assert(multipart["part_count"] == 3 && multipart["attachment_count"] == 1, "multipart counts")
 assert(multipart["parts"][1]["filename"] == "report.txt", "safe filename retained")
 assert(multipart["parts"][1]["transfer_encoding"] == "base64", "transfer encoding modeled")
 
-let folded := mime_parse_message("Subject: a\r\n folded value\r\nContent-Type: text/plain\r\n\r\nbody")
-assert(folded["ok"] && folded["headers"][0]["value"] == "a folded value", "folded header bounded and normalized")
+let folded := mime_parse_message(root + "Subject: a\r\n folded value\r\nContent-Type: text/plain\r\n\r\nbody")
+assert(folded["ok"] && folded["headers"][2]["value"] == "a folded value", "folded header bounded and normalized")
+let encoded_subject := mime_parse_message("Date: Fri, 21 Nov 1997 09:55:06 -0600\r\nFrom: =?UTF-8?Q?Jos=C3=A9?= <sender@example.net>\r\nSubject: =?UTF-8?B?Y2Fmw6k=?=\r\nContent-Type: text/plain\r\n\r\nbody")
+assert(encoded_subject["ok"] && encoded_subject["headers"][1]["decoded_value"] == "José <sender@example.net>" && encoded_subject["headers"][2]["decoded_value"] == "café", "RFC 2047 address phrase and subject decoded deterministically")
+assert(mime_parse_message(root + "Subject: café\r\nContent-Type: text/plain\r\n\r\nbody")["code"] == "MIME_SMTPUTF8_HEADER_UNSUPPORTED", "raw UTF-8 header denied while SMTPUTF8 is unsupported")
+assert(mime_parse_message("From: sender@example.net\r\nContent-Type: text/plain\r\n\r\nbody")["code"] == "MIME_DATE_REQUIRED", "root message requires Date")
+assert(mime_parse_message("Date: Fri, 21 Nov 1997 09:55:06 -0600\r\nContent-Type: text/plain\r\n\r\nbody")["code"] == "MIME_FROM_REQUIRED", "root message requires From")
+assert(mime_parse_message("Date: Fri, 21 Nov 1997 09:55:06 -0600\r\nFrom: a@example.com, b@example.net\r\nContent-Type: text/plain\r\n\r\nbody")["code"] == "MIME_SENDER_REQUIRED", "multiple authors require Sender")
+let multiple_authors := mime_parse_message("Date: Fri, 21 Nov 1997 09:55:06 -0600\r\nFrom: a@example.com, Team: b@example.net;\r\nSender: agent@example.org\r\nReferences: <first@example.com> <second@example.net>\r\nIn-Reply-To: <second@example.net>\r\nContent-Type: text/plain\r\n\r\nbody")
+assert(multiple_authors["ok"], "multiple authors with Sender and message-id lists are valid")
+assert(mime_parse_message(root + "References: <first@example.com>, <second@example.net>\r\nContent-Type: text/plain\r\n\r\nbody")["code"] == "MIME_MESSAGE_ID_LIST_INVALID", "invalid References syntax denied")
+let malformed_encoded_subject := mime_parse_message("Subject: =?UTF-8?Q?bad=ZZ?=\r\nContent-Type: text/plain\r\n\r\nbody")
+assert(malformed_encoded_subject["ok"] == false && starts_with(malformed_encoded_subject["code"],"MIME_ENCODED_WORD_INVALID_"), "malformed RFC 2047 encoded-word rejected")
+assert(mime_parse_message("Date: Fri, 31 Feb 2026 24:00:00 +2500\r\nContent-Type: text/plain\r\n\r\nbody")["code"] == "MIME_DATE_INVALID", "invalid structured date rejected")
+assert(mime_parse_message("From: a..b@example.com\r\nContent-Type: text/plain\r\n\r\nbody")["code"] == "MIME_ADDRESS_LIST_INVALID", "invalid structured author address rejected")
+assert(mime_parse_message("Message-ID: missing-brackets@example.com\r\nContent-Type: text/plain\r\n\r\nbody")["code"] == "MIME_MESSAGE_ID_INVALID", "invalid message identifier rejected")
+assert(mime_parse_message("From: a@example.com\r\nFrom: b@example.com\r\nContent-Type: text/plain\r\n\r\nbody")["code"] == "MIME_SECURITY_HEADER_DUPLICATE", "duplicate singleton IMF header rejected")
 
 let traversal := mime_parse_message("Content-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=../secret.txt\r\n\r\nbody")
 assert(traversal["ok"] == false && traversal["code"] == "MIME_FILENAME_UNSAFE", "path traversal filename rejected")
@@ -68,4 +84,4 @@ while i < 101 {
 let part_flood := mime_parse_message("Content-Type: multipart/mixed; boundary=many\r\n\r\n" + join(flooded_parts,"\r\n") + "\r\n--many--")
 assert(part_flood["ok"] == false && part_flood["code"] == "MIME_PART_COUNT_EXCEEDED", "part count bound enforced")
 
-print("mime tests: 19 passed")
+print("mime tests: 31 passed")

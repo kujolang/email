@@ -99,7 +99,7 @@ crash_hook="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["w
 cp "${fixture_dir}/webhook.secret" "${fixture_dir}/crash.secret"
 chmod 600 "${fixture_dir}/crash.secret"
 fingerprint="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read().strip()).hexdigest())' "${fixture_dir}/webhook.secret")"
-sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "UPDATE webhooks SET fingerprint='${fingerprint}' WHERE id='${crash_hook}';"
+sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "BEGIN; UPDATE webhooks SET fingerprint='${fingerprint}' WHERE id='${crash_hook}'; UPDATE signing_keys SET fingerprint='${fingerprint}' WHERE owner_id='${crash_hook}' AND purpose='webhook' AND state='ACTIVE'; COMMIT;"
 "${repo_dir}/bin/kujo-email" send --from sender@example.com --to crash@example.net --kind transactional --subject Crash --text retry --idempotency-key webhook-service-crash >/dev/null
 crash_delivery="$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "SELECT id FROM webhook_deliveries WHERE webhook_id='${crash_hook}';")"
 

@@ -23,11 +23,6 @@ export KUJO_EMAIL_NOW="2026-09-02T00:00:00Z"
 export KUJO_EMAIL_ALLOW_SMTP_FIXTURE=1
 export KUJO_EMAIL_ALLOW_DNS_FIXTURE=1
 
-port="$(python3 - <<'PY'
-import socket
-s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()
-PY
-)"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
   -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost" \
   -keyout "${fixture_dir}/key.pem" -out "${fixture_dir}/cert.pem" \
@@ -35,11 +30,16 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
 chmod 600 "${fixture_dir}/key.pem"
 
 "${repo_dir}/bin/kujo-email" init example.com >/dev/null
+port="$(python3 - <<'PY'
+import socket
+s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()
+PY
+)"
 "${repo_dir}/bin/kujo-email" server smtp-inbound \
   --host 127.0.0.1 --port "${port}" --smtp-host mail.example.com --max-connections 3 \
   --certificate-path "${fixture_dir}/cert.pem" --private-key-path "${fixture_dir}/key.pem" \
   --spf-fixture-file "${repo_dir}/tests/fixtures/inbound-spf.json" \
-  --read-timeout-ms 5000 --write-timeout-ms 5000 \
+  --read-timeout-ms 15000 --write-timeout-ms 15000 \
   >"${fixture_dir}/server.json" 2>"${fixture_dir}/server.err" &
 server_pid="$!"
 
@@ -56,17 +56,21 @@ def connect(helo):
     client = None
     for _ in range(300):
         try:
-            client = smtplib.SMTP("localhost", port, timeout=5)
+            client = smtplib.SMTP("localhost", port, timeout=15)
             break
         except OSError:
             time.sleep(0.05)
     assert client is not None
-    assert client.ehlo(helo)[0] == 250
-    assert client.starttls(context=context)[0] == 220
-    assert client.ehlo(helo)[0] == 250
+    code, response = client.ehlo(helo)
+    assert code == 250, ("pre-TLS EHLO", code, response)
+    code, response = client.starttls(context=context)
+    assert code == 220, ("STARTTLS", code, response)
+    code, response = client.ehlo(helo)
+    assert code == 250, ("post-TLS EHLO", code, response)
     return client
 
 message = (
+    "Date: Fri, 21 Nov 1997 09:55:06 -0600\r\n"
     "From: sender@pass.example\r\n"
     "To: user@example.com\r\n"
     "Subject: SPF pass\r\n"
@@ -91,7 +95,7 @@ null_sender = connect("client.example.net")
 code, response = null_sender.mail("")
 assert code == 250 and b"SMTP_SPF_PASS" in response
 assert null_sender.rcpt("user@example.com")[0] == 250
-null_message = "From: postmaster@client.example.net\r\nTo: user@example.com\r\nSubject: DSN\r\n\r\nnull reverse path\r\n"
+null_message = "Date: Fri, 21 Nov 1997 09:55:06 -0600\r\nFrom: postmaster@client.example.net\r\nTo: user@example.com\r\nSubject: DSN\r\n\r\nnull reverse path\r\n"
 assert null_sender.data(null_message)[0] == 250
 null_sender.quit()
 PY

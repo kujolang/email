@@ -1,4 +1,4 @@
-objective: "Implement and evidence an explicit fail-closed SMTPUTF8 boundary across machine submission, SMTP state, real wire behavior and outbound serialization without advertising unsupported RFC 6531 capability."
+objective: "Implement and evidence bounded RFC 5322 mailbox, address-list, date, message-identifier and RFC 2047 header handling, preserving local-part case and failing closed while SMTPUTF8 remains unsupported."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -18,23 +18,27 @@ blocked_actions:
 
 eval_gates:
   - id: compile_and_unit
-    command: "../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo run tests/inbound_smtp_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/inbound_smtp_test.kujo && ../kujo/target/debug/kujo run tests/message_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/message_test.kujo && ../kujo/target/debug/kujo run tests/smtp_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/smtp_test.kujo"
+    command: "../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo run tests/imf_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/imf_test.kujo && ../kujo/target/debug/kujo run tests/mime_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/mime_test.kujo && ../kujo/target/debug/kujo run tests/smtp_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/smtp_test.kujo && ../kujo/target/debug/kujo run tests/message_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/message_test.kujo"
     required: true
 
-  - id: smtputf8_wire_interoperability
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_smtp_interop.sh"
+  - id: imf_interoperability
+    command: "KUJO_BIN=../kujo/target/debug/kujo python3 tests/imf_interop.py && KUJO_BIN=../kujo/target/debug/kujo python3 tests/imf_outbound_interop.py && KUJO_BIN=../kujo/target/debug/kujo python3 tests/mime_interop.py"
     required: true
 
-  - id: smtp_service_regression
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_submission_interop.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_concurrent_service.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_streaming_data.sh"
+  - id: smtp_and_mime_regression
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_smtp_interop.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_mime_policy.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/mime_streaming_file.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/mime_transfer_decode.sh"
     required: true
 
-  - id: core_regression
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/integration.sh"
+  - id: sdk_contracts
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/sdk_clients_test.sh"
+    required: true
+
+  - id: migration_contract
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/migrations.sh"
     required: true
 
   - id: schema_contracts
-    command: "python3 -m json.tool eval.json >/dev/null && python3 -m json.tool specs/email-v1.spec.json >/dev/null"
+    command: "python3 -m json.tool schemas/imf.schema.json >/dev/null && python3 -m json.tool schemas/migration-status.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null && python3 -m json.tool specs/email-v1.spec.json >/dev/null"
     required: true
 
   - id: spec_validate

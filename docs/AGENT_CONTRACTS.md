@@ -12,7 +12,7 @@ reverse or forward paths.
 Agents inspect schema state with `kujo email migration status` (or the local
 `bin/kujo-email` equivalent) and validate `data` against
 `schemas/migration-status.schema.json`. `CURRENT` requires exact contiguous
-version/name history through version 35. Startup fails closed on a gap, renamed
+version/name history through version 36. Startup fails closed on a gap, renamed
 entry or schema newer than the runtime; agents must not repair the migration
 table directly.
 

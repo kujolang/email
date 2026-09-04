@@ -26,7 +26,7 @@ message = module.Message("Billing@Example.com", "Customer@Example.net", "transac
 assert client.send(message, "order-123")["ok"] is True
 assert calls[0][0] == "https://email.example.test/v1/messages"
 assert calls[0][1] == "POST" and calls[0][2]["Idempotency-Key"] == "order-123"
-assert b'"from":"billing@example.com"' in calls[0][3]
+assert b'"from":"Billing@example.com"' in calls[0][3]
 full = module.Message(
     "billing@example.com", "ignored@example.net", "transactional", "Complete", "plain",
     html="<p>html</p>", to=["to@example.net"], cc=["cc@example.org"], bcc=["bcc@example.edu"],

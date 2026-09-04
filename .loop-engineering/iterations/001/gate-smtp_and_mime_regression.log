@@ -1,0 +1,4 @@
+inbound SMTP interoperability tests: 31 passed
+inbound MIME policy tests: 18 passed
+streaming MIME file tests: 13 passed
+MIME transfer decode and inspection tests: 38 passed

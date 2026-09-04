@@ -1,30 +1,52 @@
 # Context
 
-- objective: Implement and evidence an explicit fail-closed SMTPUTF8 boundary across machine submission, SMTP state, real wire behavior and outbound serialization without advertising unsupported RFC 6531 capability.
-- git_head: 5c9ec82
+- objective: Implement and evidence bounded RFC 5322 mailbox, address-list, date, message-identifier and RFC 2047 header handling, preserving local-part case and failing closed while SMTPUTF8 remains unsupported.
+- git_head: 8a5efb3
 - changed_files:
-  - .loop-engineering/iterations/001/context.md
-  - .loop-engineering/iterations/001/diff.patch
-  - .loop-engineering/iterations/001/eval.log
-  - .loop-engineering/iterations/001/gate-compile_and_unit.log
-  - .loop-engineering/iterations/001/gate-core_regression.log
   - .loop-engineering/loop.yml
+  - Makefile
+  - README.md
   - docs/AGENT_CONTRACTS.md
   - docs/ARCHITECTURE.md
   - docs/IMPLEMENTATION_REPORT.md
+  - docs/MIGRATIONS.md
   - docs/PRODUCTION_READINESS.md
   - docs/RFC_MATRIX.md
   - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - eval.json
   - evidence/INDEX.md
+  - schemas/migration-status.schema.json
+  - sdk/python/kujo_email.py
+  - sdk/typescript/index.ts
   - specs/email-v1.spec.json
-  - src/inbound_smtp.kujo
+  - src/core.kujo
+  - src/dmarc.kujo
+  - src/main.kujo
   - src/message.kujo
+  - src/mime.kujo
   - src/smtp.kujo
-  - src/smtp_server.kujo
+  - tests/api_integration.sh
+  - tests/inbound_mime_policy.sh
   - tests/inbound_smtp_interop.sh
-  - tests/inbound_smtp_test.kujo
+  - tests/inbound_spf_preaccept.sh
+  - tests/malware_scanner.sh
   - tests/message_test.kujo
+  - tests/migrations.sh
+  - tests/mime_interop.py
+  - tests/mime_streaming_file.sh
+  - tests/mime_test.kujo
+  - tests/mime_transfer_decode.sh
+  - tests/mta_sts_integration.sh
+  - tests/sdk_kujo_test.kujo
+  - tests/sdk_python_test.py
+  - tests/sdk_typescript_test.ts
+  - tests/smtp_concurrent_service.sh
+  - tests/smtp_interop.sh
+  - tests/smtp_streaming_data.sh
+  - tests/smtp_submission_interop.sh
   - tests/smtp_test.kujo
+  - tests/unsubscribe_test.kujo
+  - tests/webhook_integration.sh
+  - tests/webhook_service.sh
 - checklist_classification: checklist.tsv

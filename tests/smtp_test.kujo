@@ -1,4 +1,4 @@
-from src.smtp import smtp_parse_reply, smtp_classify_reply, smtp_header_safe, smtp_dot_stuff, smtp_serialize_message, smtp_stream_message_headers, smtp_delivery_plan, smtp_client_deliver_bound, smtp_client_deliver_relay
+from src.smtp import smtp_parse_reply, smtp_classify_reply, smtp_header_safe, smtp_byte_length, smtp_dot_stuff, smtp_fold_header, smtp_serialize_message, smtp_stream_message_headers, smtp_delivery_plan, smtp_client_deliver_bound, smtp_client_deliver_relay
 
 let multiline := smtp_parse_reply("250-mail.example Hello\r\n250-PIPELINING\r\n250 STARTTLS\r\n")
 assert(multiline["valid"] && multiline["complete"], "multiline reply complete")
@@ -40,6 +40,11 @@ assert(serialized["requires_8bitmime"] == false && contains(serialized["wire"],"
 let eight_bit := smtp_serialize_message({"from":"billing@example.com","to":"customer@example.net","subject":"Receipt","text":"paid — thanks","date":"Mon, 31 Aug 2026 00:00:00 +0000","id_seed":"tenant:order-8bit"})
 assert(eight_bit["requires_8bitmime"] && contains(eight_bit["wire"],"Content-Transfer-Encoding: 8bit"), "non-ASCII body requires 8BITMIME")
 assert(serialized["wire"] != eight_bit["wire"], "transfer capability changes canonical wire")
+let long_unicode := smtp_serialize_message({"from":"billing@example.com","to":"customer@example.net","subject":repeat("café ",40),"text":"body","date":"Mon, 31 Aug 2026 00:00:00 +0000","id_seed":"tenant:long-unicode"})
+assert(long_unicode["ok"] && contains(long_unicode["wire"],"\r\n =?UTF-8?B?"), "long Unicode subject emits bounded folded encoded-words")
+for line in split(long_unicode["wire"],"\r\n") { assert(smtp_byte_length(line) <= 998, "generated IMF lines respect hard bound") }
+let folded_header := smtp_fold_header("Subject",join(["one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen","fourteen"]," "))
+assert(folded_header["ok"] && contains(folded_header["wire"],"\r\n "), "long ASCII header folds at whitespace")
 
 let injection := smtp_serialize_message({
     "from":"billing@example.com",
@@ -50,6 +55,10 @@ let injection := smtp_serialize_message({
     "id_seed":"tenant:order-124"
 })
 assert(injection["code"] == "SMTP_MESSAGE_HEADER_INJECTION", "serializer injection blocked")
+let invalid_date := smtp_serialize_message({"from":"billing@example.com","to":"customer@example.net","subject":"Receipt","text":"body","date":"Fri, 31 Feb 2026 24:00:00 +2500","id_seed":"tenant:invalid-date"})
+assert(invalid_date["code"] == "SMTP_MESSAGE_DATE_INVALID", "serializer rejects invalid IMF date")
+let invalid_sender_syntax := smtp_serialize_message({"from":"a..b@example.com","to":"customer@example.net","subject":"Receipt","text":"body","date":"Fri, 21 Nov 1997 09:55:06 -0600","id_seed":"tenant:invalid-sender"})
+assert(invalid_sender_syntax["code"] == "SMTP_MESSAGE_ADDRESS_INVALID", "serializer rejects invalid IMF sender syntax")
 let utf8_sender := smtp_serialize_message({"from":"séndér@example.com","to":"customer@example.net","subject":"Receipt","text":"body","date":"Mon, 31 Aug 2026 00:00:00 +0000","id_seed":"tenant:utf8-sender"})
 assert(utf8_sender["code"] == "SMTP_SMTPUTF8_UNSUPPORTED", "serializer rejects internationalized sender explicitly")
 let utf8_recipient := smtp_serialize_message({"from":"billing@example.com","to":"réceiver@example.net","subject":"Receipt","text":"body","date":"Mon, 31 Aug 2026 00:00:00 +0000","id_seed":"tenant:utf8-recipient"})
@@ -79,4 +88,4 @@ assert(smtp_client_deliver_bound("127.0.0.1",25,"localhost",{},true,"","")["reas
 assert(smtp_client_deliver_relay("127.0.0.1",587,"localhost",{},"","","","secret")["reason_code"] == "SMTP_RELAY_CREDENTIAL_INVALID", "relay username required")
 assert(smtp_client_deliver_relay("127.0.0.1",587,"localhost",{},"","","user\nname","secret")["reason_code"] == "SMTP_RELAY_CREDENTIAL_INVALID", "relay username injection rejected")
 
-print("smtp tests: 30 passed")
+print("smtp tests: 35 passed")

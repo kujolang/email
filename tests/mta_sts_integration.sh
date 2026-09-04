@@ -25,7 +25,7 @@ export KUJO_EMAIL_STATE_DIR="${fixture_dir}/state"
 export KUJO_EMAIL_NOW="2026-08-31T00:00:00Z"
 "${repo_dir}/bin/kujo-email" init example.com >/dev/null
 dns_plan="$("${repo_dir}/bin/kujo-email" dns plan --domain example.com)"
-policy_id="$(python3 -c 'import json,sys; p=json.load(sys.stdin); print(next(r["value"].split("id=",1)[1] for r in p["data"]["records"] if r["name"]=="_mta-sts.example.com"))' <<<"${dns_plan}")"
+policy_id="$(python3 -c 'import json,sys; p=json.load(sys.stdin); print(next(r["content"].split("id=",1)[1] for r in p["data"]["changes"] if r["name"]=="_mta-sts.example.com"))' <<<"${dns_plan}")"
 
 port="$(python3 - <<'PY'
 import socket

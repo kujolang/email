@@ -1,4 +1,5 @@
 from src.core import stable_id, canonical_address, address_domain
+from src.imf import imf_addr_spec, imf_date_time
 
 const SMTP_MAX_REPLY_BYTES := 65536
 const SMTP_MAX_REPLY_LINES := 100
@@ -126,6 +127,10 @@ export func smtp_header_safe(value) {
     return contains(value, "\r") == 0 && contains(value, "\n") == 0 && smtp_byte_length(value) <= 998
 }
 
+func smtp_header_logical_safe(value) {
+    return type(value) == "string" && contains(value, "\r") == 0 && contains(value, "\n") == 0 && smtp_byte_length(value) <= 8192
+}
+
 export func smtp_dot_stuff(body) {
     let normalized := replace(replace(body, "\r\n", "\n"), "\r", "\n")
     let lines := split(normalized, "\n")
@@ -147,21 +152,26 @@ export func smtp_message_headers(message) {
     if bytes_is_ascii(decode_base64(encode_base64(sender))) == false || bytes_is_ascii(decode_base64(encode_base64(recipient))) == false {
         return {"ok":false,"code":"SMTP_SMTPUTF8_UNSUPPORTED"}
     }
-    if sender == "" || recipient == "" || address_domain(sender) == "" || address_domain(recipient) == "" || smtp_header_safe(sender) == false || smtp_header_safe(recipient) == false {
+    let parsed_sender := imf_addr_spec(sender)
+    let parsed_recipient := imf_addr_spec(recipient)
+    if parsed_sender["ok"] == false || parsed_recipient["ok"] == false || parsed_sender["domain_literal"] || parsed_recipient["domain_literal"] || sender == "" || recipient == "" || address_domain(sender) == "" || address_domain(recipient) == "" || smtp_header_safe(sender) == false || smtp_header_safe(recipient) == false {
         return {"ok":false,"code":"SMTP_MESSAGE_ADDRESS_INVALID"}
     }
     if smtp_header_safe(subject) == false || smtp_header_safe(date) == false || smtp_header_safe(seed) == false {
         return {"ok":false,"code":"SMTP_MESSAGE_HEADER_INJECTION"}
     }
+    if imf_date_time(date)["ok"] == false { return {"ok":false,"code":"SMTP_MESSAGE_DATE_INVALID"} }
     let message_id := "<" + stable_id("wire", seed) + "@" + address_domain(sender) + ">"
     let requires_8bitmime := bytes_is_ascii(decode_base64(encode_base64(body))) == false
     mut transfer_encoding := "7bit"
     if requires_8bitmime { transfer_encoding = "8bit" }
+    let encoded_subject := smtp_encoded_word(subject)
+    if encoded_subject == "" { return {"ok":false,"code":"SMTP_SUBJECT_ENCODING_FAILED"} }
     mut headers := [
         {"name":"Date","value":date},
         {"name":"From","value":"<" + sender + ">"},
         {"name":"To","value":"<" + recipient + ">"},
-        {"name":"Subject","value":subject},
+        {"name":"Subject","value":encoded_subject},
         {"name":"Message-ID","value":message_id},
         {"name":"MIME-Version","value":"1.0"},
         {"name":"Content-Type","value":"text/plain; charset=UTF-8"},
@@ -186,7 +196,44 @@ export func smtp_message_headers(message) {
 func smtp_encoded_word(value) {
     let octets := decode_base64(encode_base64(value))
     if bytes_is_ascii(octets) { return value }
-    return "=?UTF-8?B?" + encode_base64(value) + "?="
+    mut words := []
+    mut chunk := ""
+    mut i := 0
+    while i < len(value) {
+        let candidate := chunk + substring(value,i,i + 1)
+        // Thirty-nine input octets encode to at most 64 RFC 2047 characters,
+        // leaving room for "Subject: " inside RFC 2047's 76-octet line.
+        if smtp_byte_length(candidate) > 39 {
+            if chunk == "" { return "" }
+            words = push(words,"=?UTF-8?B?" + encode_base64(chunk) + "?=")
+            chunk = substring(value,i,i + 1)
+        } else { chunk = candidate }
+        i += 1
+    }
+    if chunk != "" { words = push(words,"=?UTF-8?B?" + encode_base64(chunk) + "?=") }
+    return join(words," ")
+}
+
+export func smtp_fold_header(name, value) {
+    if smtp_header_safe(name) == false || smtp_header_logical_safe(value) == false || name == "" { return {"ok":false,"code":"SMTP_HEADER_FOLD_INPUT_INVALID"} }
+    let words := split(value," ")
+    mut wire := name + ":"
+    mut line_bytes := smtp_byte_length(wire)
+    for word in words {
+        if word != "" {
+            let word_bytes := smtp_byte_length(word)
+            if word_bytes + 1 > 997 { return {"ok":false,"code":"SMTP_HEADER_WORD_TOO_LONG"} }
+            if line_bytes + 1 + word_bytes > 76 {
+                wire = wire + "\r\n " + word
+                line_bytes = 1 + word_bytes
+            } else {
+                wire = wire + " " + word
+                line_bytes += 1 + word_bytes
+            }
+        }
+    }
+    if len(words) == 0 || wire == name + ":" { wire = wire + " " }
+    return {"ok":true,"code":"SMTP_HEADER_FOLDED","wire":wire}
 }
 
 func smtp_visible_address_list(addresses) {
@@ -194,7 +241,8 @@ func smtp_visible_address_list(addresses) {
     mut values := []
     for address in addresses {
         let normalized := canonical_address(address)
-        if normalized == "" || address_domain(normalized) == "" || smtp_header_safe(normalized) == false || bytes_is_ascii(decode_base64(encode_base64(normalized))) == false { return "" }
+        let parsed := imf_addr_spec(normalized)
+        if parsed["ok"] == false || parsed["domain_literal"] || normalized == "" || address_domain(normalized) == "" || smtp_header_safe(normalized) == false || bytes_is_ascii(decode_base64(encode_base64(normalized))) == false { return "" }
         values = push(values,"<" + normalized + ">")
     }
     return join(values,", ")
@@ -218,9 +266,11 @@ export func smtp_stream_message_headers(message) {
         if type(address) == "string" && bytes_is_ascii(decode_base64(encode_base64(address))) == false { return {"ok":false,"code":"SMTP_SMTPUTF8_UNSUPPORTED"} }
     }
     if reply_to != "" && bytes_is_ascii(decode_base64(encode_base64(reply_to))) == false { return {"ok":false,"code":"SMTP_SMTPUTF8_UNSUPPORTED"} }
-    if sender == "" || address_domain(sender) == "" || smtp_header_safe(sender) == false || to_value == "" || smtp_header_safe(subject) == false || smtp_header_safe(date) == false || smtp_header_safe(seed) == false || smtp_header_safe(content_type) == false || content_type == "" {
+    let parsed_sender := imf_addr_spec(sender)
+    if parsed_sender["ok"] == false || parsed_sender["domain_literal"] || sender == "" || address_domain(sender) == "" || smtp_header_safe(sender) == false || to_value == "" || smtp_header_safe(subject) == false || smtp_header_safe(date) == false || smtp_header_safe(seed) == false || smtp_header_safe(content_type) == false || content_type == "" {
         return {"ok":false,"code":"SMTP_MESSAGE_HEADERS_INVALID"}
     }
+    if imf_date_time(date)["ok"] == false { return {"ok":false,"code":"SMTP_MESSAGE_DATE_INVALID"} }
     if len(get(message,"cc_headers",[])) > 0 && cc_value == "" { return {"ok":false,"code":"SMTP_MESSAGE_CC_INVALID"} }
     if reply_to != "" && (smtp_header_safe(reply_to) == false || bytes_is_ascii(decode_base64(encode_base64(reply_to))) == false) { return {"ok":false,"code":"SMTP_MESSAGE_REPLY_TO_INVALID"} }
     if transfer_encoding != "" && transfer_encoding != "base64" && transfer_encoding != "7bit" && transfer_encoding != "8bit" { return {"ok":false,"code":"SMTP_MESSAGE_TRANSFER_ENCODING_INVALID"} }
@@ -232,7 +282,9 @@ export func smtp_stream_message_headers(message) {
     ]
     if cc_value != "" { headers = push(headers,{"name":"Cc","value":cc_value}) }
     if reply_to != "" { headers = push(headers,{"name":"Reply-To","value":"<" + reply_to + ">"}) }
-    headers = push(headers,{"name":"Subject","value":smtp_encoded_word(subject)})
+    let encoded_subject := smtp_encoded_word(subject)
+    if encoded_subject == "" { return {"ok":false,"code":"SMTP_SUBJECT_ENCODING_FAILED"} }
+    headers = push(headers,{"name":"Subject","value":encoded_subject})
     headers = push(headers,{"name":"Message-ID","value":message_id})
     headers = push(headers,{"name":"MIME-Version","value":"1.0"})
     headers = push(headers,{"name":"Content-Type","value":content_type})
@@ -262,8 +314,10 @@ export func smtp_stream_wire(headers, dkim_header, body_path, body_size, wire_pa
     }
     mut header_lines := [dkim_header]
     for header in headers {
-        if type(header) != "dict" || type(get(header,"name",null)) != "string" || type(get(header,"value",null)) != "string" || smtp_header_safe(header["name"]) == false || smtp_header_safe(header["value"]) == false { return {"ok":false,"code":"SMTP_STREAM_HEADER_INVALID"} }
-        header_lines = push(header_lines,header["name"] + ": " + header["value"])
+        if type(header) != "dict" || type(get(header,"name",null)) != "string" || type(get(header,"value",null)) != "string" || smtp_header_safe(header["name"]) == false || smtp_header_logical_safe(header["value"]) == false { return {"ok":false,"code":"SMTP_STREAM_HEADER_INVALID"} }
+        let folded := smtp_fold_header(header["name"],header["value"])
+        if folded["ok"] == false { return {"ok":false,"code":folded["code"]} }
+        header_lines = push(header_lines,folded["wire"])
     }
     if path_exists(wire_path) {
         let existing := io_file_metadata(wire_path)
@@ -299,7 +353,11 @@ export func smtp_serialize_message(message) {
         }
         header_lines = push(header_lines,message["dkim_header"])
     }
-    for header in components["headers"] { header_lines = push(header_lines,header["name"] + ": " + header["value"]) }
+    for header in components["headers"] {
+        let folded := smtp_fold_header(header["name"],header["value"])
+        if folded["ok"] == false { return {"ok":false,"code":folded["code"]} }
+        header_lines = push(header_lines,folded["wire"])
+    }
     let wire := join(header_lines, "\r\n") + "\r\n\r\n" + smtp_dot_stuff(components["body"]) + "\r\n.\r\n"
     let wire_size := smtp_byte_length(wire)
     if wire_size > SMTP_MAX_MESSAGE_BYTES { return {"ok":false,"code":"SMTP_MESSAGE_TOO_LARGE"} }

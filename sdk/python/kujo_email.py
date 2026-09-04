@@ -18,6 +18,12 @@ class KujoEmailError(RuntimeError):
         self.response = response
 
 
+def _canonical_address(value: str) -> str:
+    cleaned = value.strip()
+    local, separator, domain = cleaned.rpartition("@")
+    return f"{local}@{domain.lower()}" if separator and local and domain else cleaned
+
+
 @dataclass(frozen=True)
 class Message:
     sender: str
@@ -49,7 +55,7 @@ class Message:
             raise KujoEmailError("EMAIL_POLICY_CONSENT_REQUIRED")
         if not self.text and not self.html:
             raise KujoEmailError("EMAIL_SDK_MESSAGE_INVALID")
-        value: Dict[str, Any] = {"kind": self.kind, "from": self.sender.lower().strip(), "to": [address.lower().strip() for address in recipients], "subject": self.subject}
+        value: Dict[str, Any] = {"kind": self.kind, "from": _canonical_address(self.sender), "to": [_canonical_address(address) for address in recipients], "subject": self.subject}
         if self.text:
             value["text"] = self.text
         if self.html:
@@ -57,11 +63,11 @@ class Message:
         for name in ("cc", "bcc"):
             addresses = getattr(self, name)
             if addresses:
-                value[name] = [address.lower().strip() for address in addresses]
+                value[name] = [_canonical_address(address) for address in addresses]
         for name in ("reply_to", "headers", "attachments", "tags", "metadata", "route", "ip_pool"):
             field = getattr(self, name)
             if field:
-                value[name] = field
+                value[name] = _canonical_address(field) if name == "reply_to" else field
         if self.scheduled_epoch:
             value["scheduled_epoch"] = self.scheduled_epoch
         if self.consent_ref:

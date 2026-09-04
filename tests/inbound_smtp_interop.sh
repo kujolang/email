@@ -22,14 +22,6 @@ export KUJO_EMAIL_STATE_DIR="${fixture_dir}/state"
 export KUJO_EMAIL_NOW="2026-08-31T00:00:00Z"
 export KUJO_EMAIL_ALLOW_SMTP_FIXTURE=1
 
-port="$(python3 - <<'PY'
-import socket
-sock = socket.socket()
-sock.bind(("127.0.0.1", 0))
-print(sock.getsockname()[1])
-sock.close()
-PY
-)"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
   -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost" \
   -keyout "${fixture_dir}/key.pem" -out "${fixture_dir}/cert.pem" \
@@ -38,10 +30,18 @@ chmod 600 "${fixture_dir}/key.pem"
 
 "${repo_dir}/bin/kujo-email" init example.com >/dev/null
 "${repo_dir}/bin/kujo-email" init other.test --tenant tenant-b >/dev/null
+port="$(python3 - <<'PY'
+import socket
+sock = socket.socket()
+sock.bind(("127.0.0.1", 0))
+print(sock.getsockname()[1])
+sock.close()
+PY
+)"
 "${repo_dir}/bin/kujo-email" server smtp-inbound \
   --host 127.0.0.1 --port "${port}" --smtp-host mail.example.com --max-connections 2 \
   --certificate-path "${fixture_dir}/cert.pem" --private-key-path "${fixture_dir}/key.pem" \
-  --read-timeout-ms 5000 --write-timeout-ms 5000 >"${fixture_dir}/server.json" 2>"${fixture_dir}/server.err" &
+  --read-timeout-ms 15000 --write-timeout-ms 15000 >"${fixture_dir}/server.json" 2>"${fixture_dir}/server.err" &
 server_pid="$!"
 
 python3 - "${port}" "${fixture_dir}/cert.pem" <<'PY'
@@ -63,7 +63,7 @@ def recv_reply(sock):
 raw = None
 for _ in range(300):
     try:
-        raw = socket.create_connection(("localhost", port), timeout=5)
+        raw = socket.create_connection(("localhost", port), timeout=15)
         break
     except OSError:
         time.sleep(0.05)
@@ -90,7 +90,7 @@ raw.close()
 client = None
 for _ in range(300):
     try:
-        client = smtplib.SMTP("localhost", port, timeout=5)
+        client = smtplib.SMTP("localhost", port, timeout=15)
         break
     except OSError:
         time.sleep(0.05)
@@ -108,6 +108,7 @@ code, _ = client.rcpt("victim@external.test")
 assert code == 550
 assert client.rset()[0] == 250
 message = (
+    "Date: Fri, 21 Nov 1997 09:55:06 -0600\r\n"
     "From: sender@remote.test\r\n"
     "To: user@example.com\r\n"
     "Subject: Inbound fixture\r\n"

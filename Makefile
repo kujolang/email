@@ -4,6 +4,7 @@ EVAL_REPO ?= /Users/robertdevore/2026/Kujolang/kujo-repos/eval
 .PHONY: check unit test smoke eval verify
 check:
 	$(KUJO) check src/core.kujo
+	$(KUJO) check src/imf.kujo
 	$(KUJO) check src/smtp.kujo
 	$(KUJO) check src/inbound_smtp.kujo
 	$(KUJO) check src/mime.kujo
@@ -40,6 +41,9 @@ check:
 	$(KUJO) check tests/doctor_profile_schema_fixture.kujo
 	$(KUJO) check tests/core_test.kujo
 	$(KUJO) check tests/smtp_test.kujo
+	$(KUJO) check tests/imf_test.kujo
+	$(KUJO) check tests/imf_parse_fixture.kujo
+	$(KUJO) check tests/imf_outbound_fixture.kujo
 	$(KUJO) check tests/dkim_test.kujo
 	$(KUJO) check tests/dkim_inbound_fixture.kujo
 	$(KUJO) check tests/dmarc_test.kujo
@@ -81,6 +85,7 @@ check:
 unit:
 	$(KUJO) run tests/core_test.kujo
 	$(KUJO) run tests/smtp_test.kujo
+	$(KUJO) run tests/imf_test.kujo
 	$(KUJO) run tests/inbound_smtp_test.kujo
 	$(KUJO) run tests/open_relay_test.kujo
 	$(KUJO) run tests/open_relay_receipt_test.kujo
@@ -118,6 +123,8 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/api_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/http_blob_upload_recovery.sh
 	KUJO_BIN=$(KUJO) bash tests/feedback_api_integration.sh
+	KUJO_BIN=$(KUJO) python3 tests/imf_interop.py
+	KUJO_BIN=$(KUJO) python3 tests/imf_outbound_interop.py
 	KUJO_BIN=$(KUJO) python3 tests/mime_interop.py
 	KUJO_BIN=$(KUJO) bash tests/reputation_observed_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/provider_feedback_integration.sh

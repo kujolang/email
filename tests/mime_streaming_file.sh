@@ -14,7 +14,7 @@ root = Path(sys.argv[1])
 boundary = "kujo-stream-boundary"
 large_body = b"x" * (4 * 1024 * 1024 + 37)
 wire = (
-    f"From: sender@example.net\r\nContent-Type: multipart/mixed; boundary={boundary}\r\n\r\n"
+    f"Date: Fri, 21 Nov 1997 09:55:06 -0600\r\nFrom: sender@example.net\r\nContent-Type: multipart/mixed; boundary={boundary}\r\n\r\n"
     f"--{boundary}\r\nContent-Type: text/plain\r\n\r\n"
 ).encode() + large_body + (
     f"\r\n--{boundary}\r\nContent-Type: application/octet-stream\r\n"
@@ -22,6 +22,7 @@ wire = (
 ).encode() + b"\xff\x01" + f"\r\n--{boundary}--\r\n".encode()
 (root / "large.eml").write_bytes(wire)
 (root / "binary.eml").write_bytes(
+    b"Date: Fri, 21 Nov 1997 09:55:06 -0600\r\nFrom: sender@example.net\r\n"
     b"Content-Type: application/octet-stream\r\nContent-Transfer-Encoding: 8bit\r\n\r\n\xff\x01\r\n"
 )
 PY

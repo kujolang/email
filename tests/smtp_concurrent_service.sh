@@ -82,6 +82,7 @@ def deliver(index):
         assert client.ehlo(f"client-{index}.example.net")[0] == 250
         barrier.wait(timeout=15)
         message = (
+            "Date: Fri, 21 Nov 1997 09:55:06 -0600\r\n"
             f"From: sender-{index}@remote.test\r\n"
             f"To: user{index}@example.com\r\n"
             f"Subject: Concurrent inbound {index}\r\n"
@@ -190,6 +191,7 @@ def submit(index):
         client.login(credential_id, credential_secret)
         barrier.wait(timeout=15)
         message = (
+            "Date: Fri, 21 Nov 1997 09:55:06 -0600\r\n"
             "From: billing@example.com\r\n"
             f"To: customer-{index}@external.test\r\n"
             f"Subject: Concurrent submission {index}\r\n"

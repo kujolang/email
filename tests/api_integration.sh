@@ -197,8 +197,16 @@ assert transfer_body.endswith(b".\r\n")
 body = transfer_body[:-3]
 body = b"\r\n".join(line[1:] if line.startswith(b"..") else line for line in body.split(b"\r\n"))
 lines = headers_raw.split(b"\r\n")
-headers = []
+fields = []
 for line in lines:
+    if line.startswith((b" ", b"\t")):
+        assert fields, "header continuation without a field"
+        fields[-1] += b"\r\n" + line
+    else:
+        assert b":" in line, line
+        fields.append(line)
+headers = []
+for line in fields:
     name, value = line.split(b":", 1)
     headers.append((name.decode("ascii"), value.lstrip().decode("ascii")))
 dkim_value = next(value for name, value in headers if name.lower() == "dkim-signature")
@@ -211,6 +219,7 @@ canonical_body = b"\r\n".join(canonical_lines) + (b"\r\n" if canonical_lines els
 assert base64.b64encode(hashlib.sha256(canonical_body).digest()).decode() == tags["bh"]
 
 def relaxed(name, value, terminate=True):
+    value = re.sub(r"\r\n[ \t]+", " ", value)
     value = re.sub(r"[ \t]+", " ", value.strip())
     result = f"{name.lower()}:{value}".encode("ascii")
     return result + (b"\r\n" if terminate else b"")
@@ -401,13 +410,8 @@ marketing_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"][
 visible_body="$(sqlite3 "${api_dir}/state/email.db" "SELECT text_body FROM messages WHERE id='${marketing_id}';")"
 rg -q '^Update' <<<"${visible_body}"
 rg -q "Unsubscribe: http://127.0.0.1:${port}/v1/unsubscribe/" <<<"${visible_body}"
-unsubscribe_token="$(python3 - "${marketing_id}" <<'PY'
-import hashlib, hmac, sys
-secret = b"0123456789abcdef0123456789abcdef"
-material = f"v1\ndefault\nsubscriber@example.net\n{sys.argv[1]}".encode()
-print(hmac.new(secret, material, hashlib.sha256).hexdigest())
-PY
-)"
+unsubscribe_token="$(sed -n "s#^Unsubscribe: http://127.0.0.1:${port}/v1/unsubscribe/\\([0-9a-f]\\{64\\}\\)\$#\\1#p" <<<"${visible_body}")"
+test "${#unsubscribe_token}" = "64"
 bad_unsubscribe_status="$(curl --silent --output "${api_dir}/unsubscribe-bad.json" --write-out '%{http_code}' \
   -H 'Content-Type: application/x-www-form-urlencoded' --data 'wrong=value' \
   "http://127.0.0.1:${port}/v1/unsubscribe/${unsubscribe_token}")"

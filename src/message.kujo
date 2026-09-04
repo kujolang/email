@@ -1,5 +1,6 @@
 from src.core import canonical_address, address_domain, message_policy
 from src.smtp import smtp_header_safe, smtp_byte_length
+from src.imf import imf_addr_spec
 
 const MESSAGE_MAX_RECIPIENTS := 100
 const MESSAGE_MAX_BODY_BYTES := 7340032
@@ -19,10 +20,9 @@ func message_address(value) {
     if type(value) != "string" || len(value) < 3 || len(value) > 320 || smtp_header_safe(value) == false || bytes_is_ascii(decode_base64(encode_base64(value))) == false {
         return ""
     }
-    let address := canonical_address(value)
-    let parts := split(address,"@")
-    if len(parts) != 2 || parts[0] == "" || address_domain(address) == "" { return "" }
-    return address
+    let parsed := imf_addr_spec(value)
+    if parsed["ok"] == false || parsed["domain_literal"] { return "" }
+    return canonical_address(parsed["address"])
 }
 
 func message_requires_smtputf8(value) {

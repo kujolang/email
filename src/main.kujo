@@ -91,7 +91,8 @@ func migration_contracts() {
         {"version":32,"name":"supervised-webhook-dispatcher"},
         {"version":33,"name":"ordered-restartable-migration-runner"},
         {"version":34,"name":"deterministic-dns-plan-apply-receipts"},
-        {"version":35,"name":"managed-signing-key-lifecycle"}
+        {"version":35,"name":"managed-signing-key-lifecycle"},
+        {"version":36,"name":"rfc5322-case-preserving-addresses"}
     ]
 }
 
@@ -127,9 +128,14 @@ func open_db() {
     let state_dir := env_or("KUJO_EMAIL_STATE_DIR", ".email")
     if path_exists(state_dir) == false { create_dir(state_dir) }
     let db := db_connect("sqlite", state_dir + "/email.db")
-    db_query(db, "PRAGMA journal_mode=WAL", [])
+    // Install the busy handler before any pragma or DDL that may contend with
+    // another process starting the same deterministic migration.
+    db_query(db, "PRAGMA busy_timeout=60000", [])
+    let journal_modes := db_query(db,"PRAGMA journal_mode",[])
+    if len(journal_modes) == 0 || to_lower(get(journal_modes[0],"journal_mode","")) != "wal" {
+        db_query(db, "PRAGMA journal_mode=WAL", [])
+    }
     db_execute(db, "PRAGMA foreign_keys=ON", [])
-    db_query(db, "PRAGMA busy_timeout=5000", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)", [])
     let initial_history := migration_history(db)
     if initial_history["ok"] == false { throw(initial_history["code"]) }
@@ -393,7 +399,9 @@ func open_db() {
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (34,'deterministic-dns-plan-apply-receipts','1970-01-01T00:00:00Z')",[])
     if migration_test_fault(35) { throw("EMAIL_SCHEMA_MIGRATION_FIXTURE_INTERRUPTED") }
     db_execute(db,"INSERT OR IGNORE INTO signing_keys (id,tenant_id,purpose,owner_id,state,secret_path,fingerprint,created_at,activated_at) SELECT 'em_sign_' || substr(id,7),tenant_id,'webhook',id,'ACTIVE',secret_path,fingerprint,created_at,created_at FROM webhooks",[])
-    db_execute(db,"INSERT INTO schema_migrations (version,name,applied_at) VALUES (35,'managed-signing-key-lifecycle','1970-01-01T00:00:00Z')",[])
+    db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (35,'managed-signing-key-lifecycle','1970-01-01T00:00:00Z')",[])
+    if migration_test_fault(36) { throw("EMAIL_SCHEMA_MIGRATION_FIXTURE_INTERRUPTED") }
+    db_execute(db,"INSERT INTO schema_migrations (version,name,applied_at) VALUES (36,'rfc5322-case-preserving-addresses','1970-01-01T00:00:00Z')",[])
     let completed_history := migration_history(db)
     if completed_history["ok"] == false || completed_history["current"] != completed_history["target"] { throw("EMAIL_SCHEMA_MIGRATION_HISTORY_INVALID") }
     db_execute(db,"COMMIT",[])

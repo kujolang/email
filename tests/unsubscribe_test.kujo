@@ -18,8 +18,10 @@ assert(artifact["headers"][0]["name"] == "List-Unsubscribe", "list header genera
 assert(artifact["headers"][1]["value"] == "List-Unsubscribe=One-Click", "one-click header generated")
 assert(contains(artifact["url"],"User@Example.net") == 0, "recipient absent from URL")
 assert(artifact["recipient_included"] == false && artifact["secret_included"] == false, "secrets omitted")
-let replay := unsubscribe_artifact("https://mail.example.com",signing_secret,"tenant-a","user@example.net","em_msg_1",false)
-assert(replay["token"] == artifact["token"], "deterministic canonical token")
+let replay := unsubscribe_artifact("https://mail.example.com",signing_secret,"tenant-a","User@example.NET","em_msg_1",false)
+assert(replay["token"] == artifact["token"], "deterministic domain-canonical token")
+let different_local_case := unsubscribe_artifact("https://mail.example.com",signing_secret,"tenant-a","user@example.net","em_msg_1",false)
+assert(different_local_case["token"] != artifact["token"], "recipient token preserves RFC local-part case")
 let other := unsubscribe_artifact("https://mail.example.com",signing_secret,"tenant-a","other@example.net","em_msg_1",false)
 assert(other["token"] != artifact["token"], "recipient-bound token")
 
@@ -30,4 +32,4 @@ assert(unsubscribe_request_validate(artifact["token"],"application/json","List-U
 assert(unsubscribe_request_validate(artifact["token"],"application/x-www-form-urlencoded","anything=else")["code"] == "EMAIL_UNSUBSCRIBE_BODY_INVALID", "exact body enforced")
 assert(unsubscribe_request_validate(artifact["token"],"application/x-www-form-urlencoded","xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")["code"] == "EMAIL_UNSUBSCRIBE_BODY_TOO_LARGE", "body bounded")
 
-print("unsubscribe tests: 24 passed")
+print("unsubscribe tests: 25 passed")

@@ -167,6 +167,13 @@
       }
     },
     {
+      "description": "Bounded RFC 5322 and RFC 2047 address, date, identifier, encoded-word, folding and root-message contracts pass against independent Python oracles",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "kujo run tests/imf_test.kujo && kujo run tests/mime_test.kujo && python3 tests/imf_interop.py && python3 tests/imf_outbound_interop.py"
+      }
+    },
+    {
       "description": "RFC 9989 inbound DMARC enforcement contract passes",
       "check_type": "command_succeeds",
       "params": {

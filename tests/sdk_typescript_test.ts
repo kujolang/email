@@ -20,7 +20,7 @@ async function main() {
   equal(response.ok, true);
   equal(calls[0].url, "https://email.example.test/v1/messages");
   equal((calls[0].init.headers as Record<string,string>)["Idempotency-Key"], "order-123");
-  equal(JSON.parse(calls[0].init.body as string).from, "billing@example.com");
+  equal(JSON.parse(calls[0].init.body as string).from, "Billing@example.com");
   await client.send({from:"billing@example.com",to:["to@example.net"],cc:["cc@example.org"],bcc:["bcc@example.edu"],replyTo:"help@example.com",kind:"transactional",subject:"Complete",text:"plain",html:"<p>html</p>",headers:[{name:"X-Order-ID",value:"1"}],attachments:[{filename:"receipt.txt",contentType:"text/plain",contentBase64:"cmVjZWlwdA=="}],tags:{purpose:"test"},metadata:{order:"1"},scheduledEpoch:100,ipPool:"transactional"}, "full-1");
   const completeBody = JSON.parse(calls[1].init.body as string);
   equal(completeBody.cc[0], "cc@example.org");

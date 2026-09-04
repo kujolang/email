@@ -119,7 +119,7 @@ else:
 client.ehlo("sender.example.net")
 client.starttls(context=context)
 client.ehlo("sender.example.net")
-message = "From: sender@remote.test\r\nTo: user@example.com\r\nSubject: routed inbound\r\nContent-Type: text/plain\r\n\r\nbounded body\r\n"
+message = "Date: Fri, 21 Nov 1997 09:55:06 -0600\r\nFrom: sender@remote.test\r\nTo: user@example.com\r\nSubject: routed inbound\r\nContent-Type: text/plain\r\n\r\nbounded body\r\n"
 assert client.sendmail("sender@remote.test", ["user@example.com"], message) == {}
 client.quit()
 PY

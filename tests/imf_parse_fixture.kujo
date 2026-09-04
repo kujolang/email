@@ -1,0 +1,12 @@
+from src.imf import imf_mailbox, imf_date_time, imf_unstructured_decode
+
+let argv := args()
+if len(argv) != 2 { print(to_json({"ok":false,"code":"IMF_FIXTURE_ARGUMENTS_REQUIRED"})) }
+else {
+    let value := read_file(argv[1])
+    if type(value) == "error" { print(to_json({"ok":false,"code":"IMF_FIXTURE_READ_FAILED"})) }
+    else if argv[0] == "mailbox" { print(to_json(imf_mailbox(value))) }
+    else if argv[0] == "date" { print(to_json(imf_date_time(value))) }
+    else if argv[0] == "unstructured" { print(to_json(imf_unstructured_decode(value))) }
+    else { print(to_json({"ok":false,"code":"IMF_FIXTURE_ACTION_INVALID"})) }
+}

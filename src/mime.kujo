@@ -1,4 +1,5 @@
 from src.smtp import smtp_byte_length
+from src.imf import imf_mailbox, imf_address_list, imf_message_id, imf_message_id_list, imf_date_time, imf_unstructured_decode
 
 const MIME_MAX_MESSAGE_BYTES := 26214400
 const MIME_MAX_HEADER_BYTES := 65536
@@ -56,7 +57,23 @@ func mime_parse_headers(section) {
         if mime_header_name_valid(original_name) == false { return mime_error("MIME_HEADER_NAME_INVALID") }
         let value := trim(substring(line,separator + 1,len(line)))
         if smtp_byte_length(value) > MIME_MAX_HEADER_VALUE_BYTES { return mime_error("MIME_HEADER_VALUE_TOO_LARGE") }
-        headers = push(headers,{"name":to_lower(original_name),"value":value})
+        if bytes_is_ascii(decode_base64(encode_base64(value))) == false { return mime_error("MIME_SMTPUTF8_HEADER_UNSUPPORTED") }
+        let name := to_lower(original_name)
+        mut decoded_value := value
+        mut encoded_word_count := 0
+        let decodable := name == "subject" || name == "comments" || name == "keywords" || name == "from" || name == "to" || name == "cc" || name == "reply-to"
+        if decodable && contains(value,"=?") {
+            let decoded := imf_unstructured_decode(value)
+            if decoded["ok"] == false { return mime_error("MIME_ENCODED_WORD_INVALID_" + decoded["code"]) }
+            decoded_value = decoded["value"]
+            encoded_word_count = decoded["encoded_word_count"]
+        }
+        if name == "date" && imf_date_time(value)["ok"] == false { return mime_error("MIME_DATE_INVALID") }
+        if name == "message-id" && imf_message_id(value)["ok"] == false { return mime_error("MIME_MESSAGE_ID_INVALID") }
+        if (name == "in-reply-to" || name == "references") && imf_message_id_list(value)["ok"] == false { return mime_error("MIME_MESSAGE_ID_LIST_INVALID") }
+        if name == "sender" && imf_mailbox(value)["ok"] == false { return mime_error("MIME_SENDER_INVALID") }
+        if (name == "from" || name == "reply-to" || name == "to" || name == "cc" || name == "bcc") && imf_address_list(value)["ok"] == false { return mime_error("MIME_ADDRESS_LIST_INVALID") }
+        headers = push(headers,{"name":name,"value":value,"decoded_value":decoded_value,"encoded_word_count":encoded_word_count})
     }
     return {"ok":true,"code":"MIME_HEADERS_PARSED","headers":headers}
 }
@@ -76,6 +93,21 @@ func mime_header_count(headers, name) {
         if header["name"] == expected { count += 1 }
     }
     return count
+}
+
+func mime_imf_singletons_valid(headers) {
+    let names := ["date","from","sender","reply-to","to","cc","bcc","message-id","subject"]
+    for name in names { if mime_header_count(headers,name) > 1 { return false } }
+    return true
+}
+
+func mime_root_imf_valid(headers) {
+    if mime_header_count(headers,"date") != 1 { return mime_error("MIME_DATE_REQUIRED") }
+    if mime_header_count(headers,"from") != 1 { return mime_error("MIME_FROM_REQUIRED") }
+    let authors := imf_address_list(mime_header_value(headers,"from",""))
+    if authors["ok"] == false { return mime_error("MIME_FROM_INVALID") }
+    if authors["mailbox_count"] > 1 && mime_header_count(headers,"sender") != 1 { return mime_error("MIME_SENDER_REQUIRED") }
+    return {"ok":true,"code":"MIME_ROOT_IMF_VALID"}
 }
 
 func mime_split_parameters(value) {
@@ -340,7 +372,7 @@ func mime_entity_file(path, start, end, depth) {
     let header_result := mime_parse_headers(header_text)
     if header_result["ok"] == false { return header_result }
     let headers := header_result["headers"]
-    if mime_header_count(headers,"content-type") > 1 || mime_header_count(headers,"content-transfer-encoding") > 1 || mime_header_count(headers,"content-disposition") > 1 { return mime_error("MIME_SECURITY_HEADER_DUPLICATE") }
+    if mime_header_count(headers,"content-type") > 1 || mime_header_count(headers,"content-transfer-encoding") > 1 || mime_header_count(headers,"content-disposition") > 1 || mime_imf_singletons_valid(headers) == false { return mime_error("MIME_SECURITY_HEADER_DUPLICATE") }
     let body_start := start + separator + 4
     let body_size := end - body_start
     let content_type_raw := mime_header_value(headers,"content-type","text/plain")
@@ -423,7 +455,7 @@ func mime_entity(raw, depth) {
     let header_result := mime_parse_headers(substring(raw,0,separator))
     if header_result["ok"] == false { return header_result }
     let headers := header_result["headers"]
-    if mime_header_count(headers,"content-type") > 1 || mime_header_count(headers,"content-transfer-encoding") > 1 || mime_header_count(headers,"content-disposition") > 1 {
+    if mime_header_count(headers,"content-type") > 1 || mime_header_count(headers,"content-transfer-encoding") > 1 || mime_header_count(headers,"content-disposition") > 1 || mime_imf_singletons_valid(headers) == false {
         return mime_error("MIME_SECURITY_HEADER_DUPLICATE")
     }
     let body := substring(raw,separator + 4,len(raw))
@@ -497,6 +529,8 @@ export func mime_parse_message(raw) {
     if smtp_byte_length(raw) > MIME_MAX_MESSAGE_BYTES { return mime_error("MIME_MESSAGE_TOO_LARGE") }
     let parsed := mime_entity(raw,0)
     if parsed["ok"] == false { return parsed }
+    let root_imf := mime_root_imf_valid(parsed["headers"])
+    if root_imf["ok"] == false { return root_imf }
     return {
         "ok":true,"code":"MIME_MESSAGE_PARSED","schema":"dev.kujolang.email.mime.v1",
         "message_size":smtp_byte_length(raw),"message_sha256":sha256(raw),
@@ -515,5 +549,7 @@ export func mime_parse_file(path, expected_size, expected_sha256) {
     if actual_sha256 != expected_sha256 { return mime_error("MIME_FILE_HASH_MISMATCH") }
     let parsed := mime_entity_file(path,0,expected_size,0)
     if parsed["ok"] == false { return parsed }
+    let root_imf := mime_root_imf_valid(parsed["headers"])
+    if root_imf["ok"] == false { return root_imf }
     return {"ok":true,"code":"MIME_MESSAGE_PARSED","schema":"dev.kujolang.email.mime.v1","message_size":expected_size,"message_sha256":actual_sha256,"media_type":parsed["media_type"],"headers":parsed["headers"],"parts":parsed["parts"],"part_count":parsed["part_count"],"attachment_count":parsed["attachment_count"],"body_sha256":parsed["body_sha256"],"body_size":parsed["body_size"],"body_start":parsed["body_start"],"entity_end":parsed["entity_end"],"decoded_size":parsed["decoded_size"],"decoded_sha256":get(parsed,"decoded_sha256",""),"decoded_ascii":parsed["decoded_ascii"],"decoded_utf8_valid":parsed["decoded_utf8_valid"],"content_class":get(parsed,"content_class","multipart"),"content_policy":parsed["content_policy"],"inspection_reason_codes":parsed["inspection_reason_codes"],"body_included":false,"decoded_body_included":false,"source":"file_range"}
 }

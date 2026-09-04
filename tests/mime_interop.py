@@ -36,19 +36,20 @@ def reference(raw: bytes) -> tuple[str, int, int]:
 
 
 def main() -> None:
+    root = b"Date: Fri, 21 Nov 1997 09:55:06 -0600\r\nFrom: sender@example.net\r\n"
     fixtures = [
         (
-            b"From: sender@example.net\r\nTo: inbox@example.com\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nhello",
+            root + b"To: inbox@example.com\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nhello",
             "plain",
         ),
         (
-            b"Content-Type: multipart/alternative; boundary=alt\r\n\r\n"
+            root + b"Content-Type: multipart/alternative; boundary=alt\r\n\r\n"
             b"--alt\r\nContent-Type: text/plain\r\n\r\nplain\r\n"
             b"--alt\r\nContent-Type: text/html\r\n\r\n<p>html</p>\r\n--alt--",
             "alternative",
         ),
         (
-            b"Content-Type: multipart/mixed; boundary=mix\r\n\r\n"
+            root + b"Content-Type: multipart/mixed; boundary=mix\r\n\r\n"
             b"--mix\r\nContent-Type: text/plain\r\n\r\nbody\r\n"
             b"--mix\r\nContent-Type: application/octet-stream\r\n"
             b"Content-Disposition: attachment; filename=report.txt\r\n"

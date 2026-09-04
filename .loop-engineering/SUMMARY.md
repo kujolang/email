@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: compile_and_unit, smtputf8_wire_interoperability, smtp_service_regression, core_regression, schema_contracts, spec_validate, packwrite_validate, diff_check
+- passed: compile_and_unit, imf_interoperability, smtp_and_mime_regression, sdk_contracts, migration_contract, schema_contracts, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence an explicit fail-closed SMTPUTF8 boundary across machine submission, SMTP state, real wire behavior and outbound serialization without advertising unsupported RFC 6531 capability.
+- Loop engineering: Implement and evidence bounded RFC 5322 mailbox, address-list, date, message-identifier and RFC 2047 header handling, preserving local-part case and failing closed while SMTPUTF8 remains unsupported.
 
 ## Remaining
 

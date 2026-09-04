@@ -1,7 +1,11 @@
 check passed: src/main.kujo
-inbound smtp tests: 41 passed
-inbound smtp tests: 41 passed
-message contract tests: 24 passed
+IMF address, date and encoded-word tests: 43 passed
+IMF address, date and encoded-word tests: 43 passed
+mime tests: 31 passed
+mime tests: 31 passed
+smtp tests: 35 passed
+smtp tests: 35 passed
+message contract tests: 28 passed
 Type checking warnings:
   [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
   --> 0:0
@@ -12,6 +16,4 @@ Type checking warnings:
    = note: Function must be defined before it is called
 
 
-message contract tests: 24 passed
-smtp tests: 30 passed
-smtp tests: 30 passed
+message contract tests: 28 passed

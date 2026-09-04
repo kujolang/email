@@ -15,7 +15,8 @@ import sys
 root = Path(sys.argv[1])
 
 def message(name, headers, body):
-    wire = (headers + "\r\n\r\n").encode("ascii") + body
+    root_headers = "Date: Fri, 21 Nov 1997 09:55:06 -0600\r\nFrom: sender@example.net\r\n"
+    wire = (root_headers + headers + "\r\n\r\n").encode("ascii") + body
     path = root / name
     path.write_bytes(wire)
     return path

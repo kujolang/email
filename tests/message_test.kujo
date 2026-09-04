@@ -10,6 +10,7 @@ let complete := message_normalize({
     "route":"primary","ip_pool":"marketing"
 })
 assert(complete["ok"] && complete["message"]["recipient_count"] == 3,"recipient categories normalize and deduplicate")
+assert(complete["message"]["from"] == "Sender@example.com","address canonicalization preserves the local part and lowercases only the domain")
 assert(complete["message"]["recipients"][0]["type"] == "to" && complete["message"]["recipients"][1]["type"] == "cc" && complete["message"]["recipients"][2]["type"] == "bcc","recipient precedence preserved")
 assert(complete["message"]["attachment_count"] == 1 && complete["message"]["attachments"][0]["decoded_size"] == 7,"attachment validated")
 assert(complete["message"]["attachments"][0]["sha256"] == "6f32860910ca0fb2a20c7fda143666b09dbf8db5238195c90a586fb542ff0cad","attachment digest stable")
@@ -32,6 +33,9 @@ assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b
 assert(message_normalize({"kind":"transactional","from":"séndér@example.com","to":["b@example.net"],"subject":"x","text":"x"})["code"] == "EMAIL_MESSAGE_SMTPUTF8_UNSUPPORTED","internationalized sender rejected explicitly")
 assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["réceiver@example.net"],"subject":"x","text":"x"})["code"] == "EMAIL_MESSAGE_SMTPUTF8_UNSUPPORTED","internationalized recipient rejected explicitly")
 assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"reply_to":"réply@example.com","subject":"x","text":"x"})["code"] == "EMAIL_MESSAGE_SMTPUTF8_UNSUPPORTED","internationalized reply-to rejected explicitly")
+assert(message_normalize({"kind":"transactional","from":"a..b@example.com","to":["b@example.net"],"subject":"x","text":"x"})["code"] == "EMAIL_MESSAGE_FROM_INVALID","invalid dot-atom sender denied")
+assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b@-example.net"],"subject":"x","text":"x"})["code"] == "EMAIL_MESSAGE_RECIPIENT_INVALID","invalid recipient domain denied")
+assert(message_normalize({"kind":"transactional","from":"a@[127.0.0.1]","to":["b@example.net"],"subject":"x","text":"x"})["code"] == "EMAIL_MESSAGE_FROM_INVALID","domain-literal sender denied for routed submission")
 
 let upload_message := message_normalize({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"x","text":"x","attachments":[{"upload_id":"em_upload_0123456789abcdef01234567"}]})
 assert(upload_message["ok"] && upload_message["message"]["attachments"][0]["source"] == "upload","upload reference normalizes without materializing content")
@@ -41,4 +45,4 @@ assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b
 assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"x","text":"x","attachments":[{"upload_id":"em_upload_0123456789abcdef0123456g"}]})["code"] == "EMAIL_MESSAGE_ATTACHMENT_UPLOAD_INVALID","upload identifiers match the canonical schema")
 assert(message_resolve_uploads(upload_message["message"],{})["code"] == "EMAIL_MESSAGE_ATTACHMENT_UPLOAD_UNAVAILABLE","unknown upload reference fails closed")
 
-print("message contract tests: 24 passed")
+print("message contract tests: 28 passed")

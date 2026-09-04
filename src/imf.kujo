@@ -1,0 +1,637 @@
+const IMF_MAX_ADDRESS_BYTES := 998
+const IMF_MAX_COMMENT_DEPTH := 8
+const IMF_MAX_HEADER_VALUE_BYTES := 8192
+const IMF_MAX_ENCODED_WORDS := 64
+
+func imf_error(code) {
+    return {"ok":false,"code":code,"schema":"dev.kujolang.email.imf.v1"}
+}
+
+func imf_ascii(value) {
+    if type(value) != "string" { return false }
+    return bytes_is_ascii(decode_base64(encode_base64(value)))
+}
+
+func imf_collapse_wsp(value) {
+    mut result := ""
+    mut pending := false
+    mut i := 0
+    while i < len(value) {
+        let ch := substring(value,i,i + 1)
+        if ch == " " || ch == "\t" { pending = true }
+        else {
+            if pending && result != "" { result = result + " " }
+            result = result + ch
+            pending = false
+        }
+        i += 1
+    }
+    return trim(result)
+}
+
+func imf_remove_comments(value) {
+    if type(value) != "string" || len(value) > IMF_MAX_ADDRESS_BYTES || imf_ascii(value) == false { return imf_error("IMF_VALUE_INVALID") }
+    mut result := ""
+    mut depth := 0
+    mut quoted := false
+    mut escaped := false
+    mut comment_escaped := false
+    mut i := 0
+    while i < len(value) {
+        let ch := substring(value,i,i + 1)
+        if depth > 0 {
+            if comment_escaped { comment_escaped = false }
+            else if ch == "\\" { comment_escaped = true }
+            else if ch == "(" {
+                depth += 1
+                if depth > IMF_MAX_COMMENT_DEPTH { return imf_error("IMF_COMMENT_DEPTH_EXCEEDED") }
+            }
+            else if ch == ")" { depth -= 1 }
+        } else if escaped {
+            result = result + ch
+            escaped = false
+        } else if quoted && ch == "\\" {
+            result = result + ch
+            escaped = true
+        } else if ch == "\"" {
+            quoted = quoted == false
+            result = result + ch
+        } else if quoted == false && ch == "(" {
+            depth = 1
+            if result != "" && ends_with(result," ") == false { result = result + " " }
+        } else if quoted == false && ch == ")" { return imf_error("IMF_COMMENT_UNBALANCED") }
+        else { result = result + ch }
+        i += 1
+    }
+    if depth != 0 || quoted || escaped || comment_escaped { return imf_error("IMF_LEXICAL_UNTERMINATED") }
+    return {"ok":true,"code":"IMF_CFWS_REMOVED","schema":"dev.kujolang.email.imf.v1","value":imf_collapse_wsp(result)}
+}
+
+func imf_atext(ch) {
+    return index_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&'*+-/=?^_`{|}~",ch) >= 0
+}
+
+func imf_dot_atom(value) {
+    if value == "" || starts_with(value,".") || ends_with(value,".") || contains(value,"..") { return false }
+    mut i := 0
+    while i < len(value) {
+        let ch := substring(value,i,i + 1)
+        if ch != "." && imf_atext(ch) == false { return false }
+        i += 1
+    }
+    return true
+}
+
+func imf_quoted_local(value) {
+    if len(value) < 2 || starts_with(value,"\"") == false || ends_with(value,"\"") == false { return false }
+    mut escaped := false
+    mut i := 1
+    while i < len(value) - 1 {
+        let ch := substring(value,i,i + 1)
+        if escaped { escaped = false }
+        else if ch == "\\" { escaped = true }
+        else if ch == "\"" || ch == "\r" || ch == "\n" { return false }
+        i += 1
+    }
+    return escaped == false
+}
+
+func imf_display_name_valid(value) {
+    if value == "" || len(value) > IMF_MAX_ADDRESS_BYTES || imf_ascii(value) == false { return false }
+    if starts_with(value,"\"") || ends_with(value,"\"") {
+        if starts_with(value,"\"") == false || ends_with(value,"\"") == false || contains(value,"=?") { return false }
+        mut escaped := false
+        mut i := 1
+        while i < len(value) - 1 {
+            let ch := substring(value,i,i + 1)
+            if escaped { escaped = false }
+            else if ch == "\\" { escaped = true }
+            else if ch == "\"" || ch == "\r" || ch == "\n" { return false }
+            i += 1
+        }
+        return escaped == false
+    }
+    let words := split(value," ")
+    for word in words {
+        if word == "" { return false }
+        if starts_with(word,"=?") || ends_with(word,"?=") {
+            if imf_encoded_word_decode(word)["ok"] == false { return false }
+        } else {
+            mut i := 0
+            while i < len(word) {
+                let ch := substring(word,i,i + 1)
+                // A period is accepted only as the explicitly obsolete phrase form.
+                if ch != "." && imf_atext(ch) == false { return false }
+                i += 1
+            }
+        }
+    }
+    return true
+}
+
+func imf_domain_name(value) {
+    if value == "" || len(value) > 255 || starts_with(value,".") || ends_with(value,".") || contains(value,"..") { return false }
+    let labels := split(value,".")
+    for label in labels {
+        if label == "" || len(label) > 63 || starts_with(label,"-") || ends_with(label,"-") { return false }
+        mut i := 0
+        while i < len(label) {
+            if index_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-",substring(label,i,i + 1)) < 0 { return false }
+            i += 1
+        }
+    }
+    return true
+}
+
+func imf_domain_literal(value) {
+    if len(value) < 3 || starts_with(value,"[") == false || ends_with(value,"]") == false { return false }
+    mut escaped := false
+    mut i := 1
+    while i < len(value) - 1 {
+        let ch := substring(value,i,i + 1)
+        if escaped { escaped = false }
+        else if ch == "\\" { escaped = true }
+        else if ch == "[" || ch == "]" || ch == "\r" || ch == "\n" { return false }
+        i += 1
+    }
+    return escaped == false
+}
+
+func imf_at_index(value) {
+    mut quoted := false
+    mut escaped := false
+    mut found := -1
+    mut i := 0
+    while i < len(value) {
+        let ch := substring(value,i,i + 1)
+        if escaped { escaped = false }
+        else if quoted && ch == "\\" { escaped = true }
+        else if ch == "\"" { quoted = quoted == false }
+        else if quoted == false && ch == "@" {
+            if found >= 0 { return -2 }
+            found = i
+        }
+        i += 1
+    }
+    if quoted || escaped { return -2 }
+    return found
+}
+
+func imf_remove_addr_wsp(value) {
+    mut result := ""
+    mut quoted := false
+    mut escaped := false
+    mut i := 0
+    while i < len(value) {
+        let ch := substring(value,i,i + 1)
+        if escaped { result = result + ch; escaped = false }
+        else if quoted && ch == "\\" { result = result + ch; escaped = true }
+        else if ch == "\"" { result = result + ch; quoted = quoted == false }
+        else if quoted == false && (ch == " " || ch == "\t") {}
+        else { result = result + ch }
+        i += 1
+    }
+    return result
+}
+
+export func imf_addr_spec(value) {
+    let cleaned := imf_remove_comments(value)
+    if cleaned["ok"] == false { return cleaned }
+    let raw := imf_remove_addr_wsp(cleaned["value"])
+    let at := imf_at_index(raw)
+    if at <= 0 || at >= len(raw) - 1 { return imf_error("IMF_ADDR_SPEC_INVALID") }
+    let local := substring(raw,0,at)
+    let domain_raw := substring(raw,at + 1,len(raw))
+    if contains(local,"=?") || contains(domain_raw,"=?") { return imf_error("IMF_ENCODED_WORD_CONTEXT_INVALID") }
+    if len(local) > 64 || (imf_dot_atom(local) == false && imf_quoted_local(local) == false) { return imf_error("IMF_LOCAL_PART_INVALID") }
+    let literal := imf_domain_literal(domain_raw)
+    if literal == false && imf_domain_name(domain_raw) == false { return imf_error("IMF_DOMAIN_INVALID") }
+    let domain := to_lower(domain_raw)
+    return {"ok":true,"code":"IMF_ADDR_SPEC_VALID","schema":"dev.kujolang.email.imf.v1","address":local + "@" + domain,"local_part":local,"domain":domain,"domain_literal":literal,"obsolete_syntax":false}
+}
+
+func imf_angle_bounds(value) {
+    mut quoted := false
+    mut escaped := false
+    mut left := -1
+    mut right := -1
+    mut i := 0
+    while i < len(value) {
+        let ch := substring(value,i,i + 1)
+        if escaped { escaped = false }
+        else if quoted && ch == "\\" { escaped = true }
+        else if ch == "\"" { quoted = quoted == false }
+        else if quoted == false && ch == "<" {
+            if left >= 0 { return {"ok":false} }
+            left = i
+        } else if quoted == false && ch == ">" {
+            if left < 0 || right >= 0 { return {"ok":false} }
+            right = i
+        }
+        i += 1
+    }
+    let valid := quoted == false && escaped == false
+    return {"ok":valid,"left":left,"right":right}
+}
+
+func imf_has_top_level_list_or_group(value) {
+    mut quoted := false
+    mut escaped := false
+    mut angle := 0
+    mut literal := 0
+    mut i := 0
+    while i < len(value) {
+        let ch := substring(value,i,i + 1)
+        if escaped { escaped = false }
+        else if quoted && ch == "\\" { escaped = true }
+        else if ch == "\"" { quoted = quoted == false }
+        else if quoted == false && ch == "<" { angle += 1 }
+        else if quoted == false && ch == ">" { angle -= 1 }
+        else if quoted == false && angle == 0 && ch == "[" { literal += 1 }
+        else if quoted == false && angle == 0 && ch == "]" { literal -= 1 }
+        else if quoted == false && angle == 0 && literal == 0 && (ch == "," || ch == ";" || ch == ":") { return true }
+        if literal < 0 || literal > 1 { return true }
+        i += 1
+    }
+    return literal != 0
+}
+
+export func imf_mailbox(value) {
+    let cleaned := imf_remove_comments(value)
+    if cleaned["ok"] == false { return cleaned }
+    let raw := cleaned["value"]
+    if imf_has_top_level_list_or_group(raw) { return imf_error("IMF_MAILBOX_LIST_OR_GROUP_UNSUPPORTED") }
+    let bounds := imf_angle_bounds(raw)
+    if bounds["ok"] == false { return imf_error("IMF_MAILBOX_INVALID") }
+    mut display := ""
+    mut addr_value := raw
+    if bounds["left"] >= 0 || bounds["right"] >= 0 {
+        if bounds["left"] < 0 || bounds["right"] <= bounds["left"] || trim(substring(raw,bounds["right"] + 1,len(raw))) != "" { return imf_error("IMF_MAILBOX_INVALID") }
+        display = trim(substring(raw,0,bounds["left"]))
+        if imf_display_name_valid(display) == false { return imf_error("IMF_DISPLAY_NAME_INVALID") }
+        addr_value = substring(raw,bounds["left"] + 1,bounds["right"])
+    }
+    let parsed := imf_addr_spec(addr_value)
+    if parsed["ok"] == false { return parsed }
+    let obsolete_phrase := display != "" && starts_with(display,"\"") == false && contains(display,".")
+    return {"ok":true,"code":"IMF_MAILBOX_VALID","schema":"dev.kujolang.email.imf.v1","address":parsed["address"],"local_part":parsed["local_part"],"domain":parsed["domain"],"domain_literal":parsed["domain_literal"],"display_name":display,"obsolete_syntax":obsolete_phrase}
+}
+
+func imf_mailbox_list(value) {
+    mut parts := []
+    mut current := ""
+    mut quoted := false
+    mut escaped := false
+    mut angle := 0
+    mut i := 0
+    while i < len(value) {
+        let ch := substring(value,i,i + 1)
+        if escaped { current = current + ch; escaped = false }
+        else if quoted && ch == "\\" { current = current + ch; escaped = true }
+        else if ch == "\"" { current = current + ch; quoted = quoted == false }
+        else if quoted == false && ch == "<" { current = current + ch; angle += 1 }
+        else if quoted == false && ch == ">" { current = current + ch; angle -= 1 }
+        else if quoted == false && angle == 0 && ch == "," {
+            if trim(current) == "" { return imf_error("IMF_ADDRESS_LIST_INVALID") }
+            parts = push(parts,trim(current)); current = ""
+        } else { current = current + ch }
+        if angle < 0 || angle > 1 { return imf_error("IMF_ADDRESS_LIST_INVALID") }
+        i += 1
+    }
+    if quoted || escaped || angle != 0 || trim(current) == "" { return imf_error("IMF_ADDRESS_LIST_INVALID") }
+    parts = push(parts,trim(current))
+    if len(parts) > 100 { return imf_error("IMF_ADDRESS_LIST_LIMIT") }
+    mut mailboxes := []
+    for part in parts {
+        let mailbox := imf_mailbox(part)
+        if mailbox["ok"] == false { return mailbox }
+        mailboxes = push(mailboxes,mailbox)
+    }
+    return {"ok":true,"mailboxes":mailboxes}
+}
+
+export func imf_address_list(value) {
+    let cleaned := imf_remove_comments(value)
+    if cleaned["ok"] == false { return cleaned }
+    let raw := cleaned["value"]
+    if raw == "" { return imf_error("IMF_ADDRESS_LIST_INVALID") }
+    mut tokens := []
+    mut item_start := 0
+    mut group_colon := -1
+    mut after_group := false
+    mut quoted := false
+    mut escaped := false
+    mut angle := 0
+    mut literal := 0
+    mut i := 0
+    while i < len(raw) {
+        let ch := substring(raw,i,i + 1)
+        if escaped { escaped = false }
+        else if quoted && ch == "\\" { escaped = true }
+        else if ch == "\"" { quoted = quoted == false }
+        else if quoted == false && ch == "<" { angle += 1 }
+        else if quoted == false && ch == ">" { angle -= 1 }
+        else if quoted == false && angle == 0 && ch == "[" { literal += 1 }
+        else if quoted == false && angle == 0 && ch == "]" { literal -= 1 }
+        else if quoted == false && angle == 0 && literal == 0 && ch == ":" {
+            if group_colon >= 0 || after_group { return imf_error("IMF_ADDRESS_GROUP_INVALID") }
+            group_colon = i
+        }
+        else if quoted == false && angle == 0 && literal == 0 && ch == ";" {
+            if group_colon < 0 || after_group { return imf_error("IMF_ADDRESS_GROUP_INVALID") }
+            let name := trim(substring(raw,item_start,group_colon))
+            if imf_display_name_valid(name) == false { return imf_error("IMF_ADDRESS_GROUP_INVALID") }
+            tokens = push(tokens,{"kind":"group","name":name,"value":trim(substring(raw,group_colon + 1,i))})
+            if len(tokens) > 100 { return imf_error("IMF_ADDRESS_LIST_LIMIT") }
+            item_start = i + 1
+            group_colon = -1
+            after_group = true
+        }
+        else if quoted == false && angle == 0 && literal == 0 && ch == "," {
+            if group_colon >= 0 {
+                // A comma inside a group separates group members.
+            } else if after_group {
+                if trim(substring(raw,item_start,i)) != "" { return imf_error("IMF_ADDRESS_LIST_INVALID") }
+                item_start = i + 1
+                after_group = false
+            } else {
+                let mailbox_value := trim(substring(raw,item_start,i))
+                if mailbox_value == "" { return imf_error("IMF_ADDRESS_LIST_INVALID") }
+                tokens = push(tokens,{"kind":"mailbox","value":mailbox_value})
+                if len(tokens) > 100 { return imf_error("IMF_ADDRESS_LIST_LIMIT") }
+                item_start = i + 1
+            }
+        }
+        if angle < 0 || angle > 1 || literal < 0 || literal > 1 { return imf_error("IMF_ADDRESS_LIST_INVALID") }
+        i += 1
+    }
+    if quoted || escaped || angle != 0 || literal != 0 || group_colon >= 0 { return imf_error("IMF_ADDRESS_LIST_INVALID") }
+    let tail := trim(substring(raw,item_start,len(raw)))
+    if after_group {
+        if tail != "" { return imf_error("IMF_ADDRESS_LIST_INVALID") }
+    } else {
+        if tail == "" { return imf_error("IMF_ADDRESS_LIST_INVALID") }
+        tokens = push(tokens,{"kind":"mailbox","value":tail})
+    }
+    if len(tokens) == 0 || len(tokens) > 100 { return imf_error("IMF_ADDRESS_LIST_LIMIT") }
+    mut mailboxes := []
+    mut groups := []
+    for token in tokens {
+        if token["kind"] == "mailbox" {
+            let mailbox := imf_mailbox(token["value"])
+            if mailbox["ok"] == false { return mailbox }
+            mailboxes = push(mailboxes,mailbox)
+        } else {
+            mut members := []
+            if token["value"] != "" {
+                let list := imf_mailbox_list(token["value"])
+                if list["ok"] == false { return list }
+                members = list["mailboxes"]
+                for mailbox in members { mailboxes = push(mailboxes,mailbox) }
+            }
+            groups = push(groups,{"name":token["name"],"mailboxes":members})
+        }
+        if len(mailboxes) > 100 { return imf_error("IMF_ADDRESS_LIST_LIMIT") }
+    }
+    return {"ok":true,"code":"IMF_ADDRESS_LIST_VALID","schema":"dev.kujolang.email.imf.v1","mailboxes":mailboxes,"groups":groups,"mailbox_count":len(mailboxes),"group_count":len(groups)}
+}
+
+export func imf_message_id(value) {
+    let cleaned := imf_remove_comments(value)
+    if cleaned["ok"] == false { return cleaned }
+    let raw := trim(cleaned["value"])
+    if len(raw) < 5 || starts_with(raw,"<") == false || ends_with(raw,">") == false || contains(raw," ") || contains(raw,"\t") { return imf_error("IMF_MESSAGE_ID_INVALID") }
+    let parsed := imf_addr_spec(substring(raw,1,len(raw) - 1))
+    if parsed["ok"] == false { return imf_error("IMF_MESSAGE_ID_INVALID") }
+    return {"ok":true,"code":"IMF_MESSAGE_ID_VALID","schema":"dev.kujolang.email.imf.v1","value":"<" + parsed["address"] + ">","domain":parsed["domain"],"domain_literal":parsed["domain_literal"]}
+}
+
+export func imf_message_id_list(value) {
+    let cleaned := imf_remove_comments(value)
+    if cleaned["ok"] == false { return cleaned }
+    let raw := trim(cleaned["value"])
+    if raw == "" { return imf_error("IMF_MESSAGE_ID_LIST_INVALID") }
+    mut values := []
+    mut cursor := 0
+    while cursor < len(raw) {
+        while cursor < len(raw) && (substring(raw,cursor,cursor + 1) == " " || substring(raw,cursor,cursor + 1) == "\t") { cursor += 1 }
+        if cursor >= len(raw) { break }
+        if substring(raw,cursor,cursor + 1) != "<" { return imf_error("IMF_MESSAGE_ID_LIST_INVALID") }
+        let relative_end := index_of(substring(raw,cursor,len(raw)),">")
+        if relative_end < 0 { return imf_error("IMF_MESSAGE_ID_LIST_INVALID") }
+        let end := cursor + relative_end + 1
+        let parsed := imf_message_id(substring(raw,cursor,end))
+        if parsed["ok"] == false { return imf_error("IMF_MESSAGE_ID_LIST_INVALID") }
+        values = push(values,parsed["value"])
+        if len(values) > 100 { return imf_error("IMF_MESSAGE_ID_LIST_LIMIT") }
+        cursor = end
+        if cursor < len(raw) && substring(raw,cursor,cursor + 1) != " " && substring(raw,cursor,cursor + 1) != "\t" { return imf_error("IMF_MESSAGE_ID_LIST_INVALID") }
+    }
+    if len(values) == 0 { return imf_error("IMF_MESSAGE_ID_LIST_INVALID") }
+    return {"ok":true,"code":"IMF_MESSAGE_ID_LIST_VALID","schema":"dev.kujolang.email.imf.v1","values":values,"count":len(values)}
+}
+
+func imf_digits(value) {
+    if value == "" { return false }
+    mut i := 0
+    while i < len(value) {
+        if index_of("0123456789",substring(value,i,i + 1)) < 0 { return false }
+        i += 1
+    }
+    return true
+}
+
+func imf_month(value) {
+    let names := ["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"]
+    mut i := 0
+    while i < len(names) {
+        if to_lower(value) == names[i] { return i + 1 }
+        i += 1
+    }
+    return 0
+}
+
+func imf_leap(year) { return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) }
+
+func imf_month_days(month, year) {
+    if month == 2 { if imf_leap(year) { return 29 }; return 28 }
+    if month == 4 || month == 6 || month == 9 || month == 11 { return 30 }
+    return 31
+}
+
+func imf_time(value) {
+    let parts := split(value,":")
+    if (len(parts) != 2 && len(parts) != 3) || imf_digits(parts[0]) == false || imf_digits(parts[1]) == false { return imf_error("IMF_DATE_TIME_INVALID") }
+    if len(parts[0]) != 2 || len(parts[1]) != 2 { return imf_error("IMF_DATE_TIME_INVALID") }
+    mut second := 0
+    if len(parts) == 3 {
+        if len(parts[2]) != 2 || imf_digits(parts[2]) == false { return imf_error("IMF_DATE_TIME_INVALID") }
+        second = parse_int(parts[2])
+    }
+    let hour := parse_int(parts[0])
+    let minute := parse_int(parts[1])
+    if hour > 23 || minute > 59 || second > 60 { return imf_error("IMF_DATE_TIME_INVALID") }
+    return {"ok":true,"hour":hour,"minute":minute,"second":second}
+}
+
+func imf_zone(value) {
+    let upper := to_upper(value)
+    let obsolete := {"UT":0,"GMT":0,"EST":-300,"EDT":-240,"CST":-360,"CDT":-300,"MST":-420,"MDT":-360,"PST":-480,"PDT":-420}
+    if has_key(obsolete,upper) { return {"ok":true,"offset_minutes":obsolete[upper],"obsolete":true} }
+    if len(value) != 5 || (starts_with(value,"+") == false && starts_with(value,"-") == false) || imf_digits(substring(value,1,5)) == false { return imf_error("IMF_DATE_ZONE_INVALID") }
+    let hour := parse_int(substring(value,1,3))
+    let minute := parse_int(substring(value,3,5))
+    if hour > 23 || minute > 59 { return imf_error("IMF_DATE_ZONE_INVALID") }
+    mut offset := hour * 60 + minute
+    if starts_with(value,"-") { offset = 0 - offset }
+    return {"ok":true,"offset_minutes":offset,"obsolete":false}
+}
+
+export func imf_date_time(value) {
+    let cleaned := imf_remove_comments(value)
+    if cleaned["ok"] == false { return cleaned }
+    mut parts := split(cleaned["value"]," ")
+    mut day_name := ""
+    if len(parts) > 0 && ends_with(parts[0],",") {
+        day_name = substring(parts[0],0,len(parts[0]) - 1)
+        if contains(["mon","tue","wed","thu","fri","sat","sun"],to_lower(day_name)) == false { return imf_error("IMF_DATE_DAY_NAME_INVALID") }
+        parts = slice(parts,1,len(parts))
+    }
+    if len(parts) != 5 || imf_digits(parts[0]) == false || imf_digits(parts[2]) == false { return imf_error("IMF_DATE_INVALID") }
+    let day := parse_int(parts[0])
+    let month := imf_month(parts[1])
+    mut year := parse_int(parts[2])
+    mut obsolete_year := false
+    if len(parts[2]) == 2 {
+        obsolete_year = true
+        if year <= 49 { year += 2000 } else { year += 1900 }
+    } else if len(parts[2]) < 4 { return imf_error("IMF_DATE_YEAR_INVALID") }
+    if year < 1900 || month == 0 || day < 1 || day > imf_month_days(month,year) { return imf_error("IMF_DATE_CALENDAR_INVALID") }
+    let time := imf_time(parts[3])
+    if time["ok"] == false { return time }
+    let zone := imf_zone(parts[4])
+    if zone["ok"] == false { return zone }
+    let obsolete := obsolete_year || zone["obsolete"]
+    return {"ok":true,"code":"IMF_DATE_VALID","schema":"dev.kujolang.email.imf.v1","day_name":day_name,"day":day,"month":month,"year":year,"hour":time["hour"],"minute":time["minute"],"second":time["second"],"zone_offset_minutes":zone["offset_minutes"],"obsolete_syntax":obsolete}
+}
+
+func imf_hex_nibble(ch) {
+    return index_of("0123456789abcdef",to_lower(ch))
+}
+
+func imf_q_decode(value) {
+    mut output := bytes([])
+    mut i := 0
+    while i < len(value) {
+        let ch := substring(value,i,i + 1)
+        if ch == "_" {
+            output = concat(output,bytes([32]))
+            i += 1
+        } else if ch == "=" {
+            if i + 2 >= len(value) { return imf_error("IMF_ENCODED_WORD_Q_INVALID") }
+            let high := imf_hex_nibble(substring(value,i + 1,i + 2))
+            let low := imf_hex_nibble(substring(value,i + 2,i + 3))
+            if high < 0 || low < 0 { return imf_error("IMF_ENCODED_WORD_Q_INVALID") }
+            output = concat(output,bytes([high * 16 + low]))
+            i += 3
+        } else {
+            if ch == "?" || imf_ascii(ch) == false { return imf_error("IMF_ENCODED_WORD_Q_INVALID") }
+            output = concat(output,decode_base64(encode_base64(ch)))
+            i += 1
+        }
+        if len(output) > IMF_MAX_HEADER_VALUE_BYTES { return imf_error("IMF_ENCODED_WORD_OUTPUT_LIMIT") }
+    }
+    return {"ok":true,"code":"IMF_ENCODED_WORD_Q_DECODED","bytes":output}
+}
+
+func imf_decode_utf8_bytes(value, charset) {
+    if charset == "us-ascii" && bytes_is_ascii(value) == false { return imf_error("IMF_ENCODED_WORD_CHARSET_INVALID") }
+    mut decoded := ""
+    try { decoded = decode_base64_utf8(encode_base64(value)) }
+    except error { return imf_error("IMF_ENCODED_WORD_TEXT_INVALID") }
+    if contains(decoded,"\r") || contains(decoded,"\n") || contains(decoded,decode_base64_utf8("AA==")) { return imf_error("IMF_ENCODED_WORD_TEXT_INVALID") }
+    return {"ok":true,"code":"IMF_ENCODED_WORD_TEXT_DECODED","value":decoded}
+}
+
+export func imf_encoded_word_decode(value) {
+    if type(value) != "string" || len(value) < 9 || len(value) > 75 || starts_with(value,"=?") == false || ends_with(value,"?=") == false || imf_ascii(value) == false {
+        return imf_error("IMF_ENCODED_WORD_INVALID")
+    }
+    let inner := substring(value,2,len(value) - 2)
+    let parts := split(inner,"?")
+    if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" { return imf_error("IMF_ENCODED_WORD_INVALID") }
+    let charset := to_lower(parts[0])
+    if charset != "utf-8" && charset != "us-ascii" { return imf_error("IMF_ENCODED_WORD_CHARSET_UNSUPPORTED") }
+    let encoding := to_lower(parts[1])
+    mut decoded_bytes := bytes([])
+    if encoding == "b" {
+        try { decoded_bytes = decode_base64(parts[2]) }
+        except error { return imf_error("IMF_ENCODED_WORD_BASE64_INVALID") }
+    } else if encoding == "q" {
+        let decoded := imf_q_decode(parts[2])
+        if decoded["ok"] == false { return decoded }
+        decoded_bytes = decoded["bytes"]
+    } else { return imf_error("IMF_ENCODED_WORD_ENCODING_UNSUPPORTED") }
+    if len(decoded_bytes) == 0 || len(decoded_bytes) > IMF_MAX_HEADER_VALUE_BYTES { return imf_error("IMF_ENCODED_WORD_OUTPUT_LIMIT") }
+    let text := imf_decode_utf8_bytes(decoded_bytes,charset)
+    if text["ok"] == false { return text }
+    return {"ok":true,"code":"IMF_ENCODED_WORD_DECODED","schema":"dev.kujolang.email.imf.v1","charset":charset,"encoding":to_upper(encoding),"value":text["value"],"encoded_word_count":1}
+}
+
+func imf_wsp_only(value) {
+    mut i := 0
+    while i < len(value) {
+        let ch := substring(value,i,i + 1)
+        if ch != " " && ch != "\t" { return false }
+        i += 1
+    }
+    return true
+}
+
+export func imf_unstructured_decode(value) {
+    if type(value) != "string" || len(value) > IMF_MAX_HEADER_VALUE_BYTES || contains(value,"\r") || contains(value,"\n") { return imf_error("IMF_UNSTRUCTURED_INVALID") }
+    mut output := ""
+    mut cursor := 0
+    mut count := 0
+    mut previous_encoded := false
+    while cursor < len(value) {
+        let relative := index_of(substring(value,cursor,len(value)),"=?")
+        if relative < 0 {
+            output = output + substring(value,cursor,len(value))
+            cursor = len(value)
+        } else {
+            let start := cursor + relative
+            if start > 0 {
+                let preceding := substring(value,start - 1,start)
+                if preceding != " " && preceding != "\t" {
+                    output = output + substring(value,cursor,start + 2)
+                    cursor = start + 2
+                    previous_encoded = false
+                    continue
+                }
+            }
+            let gap := substring(value,cursor,start)
+            let end_relative := index_of(substring(value,start + 2,len(value)),"?=")
+            if end_relative < 0 { return imf_error("IMF_ENCODED_WORD_UNTERMINATED") }
+            let end := start + 2 + end_relative + 2
+            if end < len(value) {
+                let following := substring(value,end,end + 1)
+                if following != " " && following != "\t" {
+                    output = output + substring(value,cursor,end)
+                    cursor = end
+                    previous_encoded = false
+                    continue
+                }
+            }
+            let word := imf_encoded_word_decode(substring(value,start,end))
+            if word["ok"] == false { return word }
+            if previous_encoded == false || imf_wsp_only(gap) == false { output = output + gap }
+            output = output + word["value"]
+            count += 1
+            if count > IMF_MAX_ENCODED_WORDS || len(output) > IMF_MAX_HEADER_VALUE_BYTES { return imf_error("IMF_ENCODED_WORD_LIMIT") }
+            cursor = end
+            previous_encoded = true
+        }
+    }
+    return {"ok":true,"code":"IMF_UNSTRUCTURED_DECODED","schema":"dev.kujolang.email.imf.v1","value":output,"encoded_word_count":count}
+}

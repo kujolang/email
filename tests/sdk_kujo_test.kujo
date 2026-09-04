@@ -1,7 +1,7 @@
 from sdk.kujo.email import email_message, email_message_full, email_client, email_send_request, email_send_with_transport, email_trace_with_transport, email_blob_upload_request, email_blob_upload_with_transport
 
 let transactional := email_message("Billing@Example.com","Customer@Example.net","transactional","Receipt","Thanks","")
-assert(transactional["ok"] && transactional["value"]["from"] == "billing@example.com", "message canonicalized")
+assert(transactional["ok"] && transactional["value"]["from"] == "Billing@example.com" && transactional["value"]["to"][0] == "Customer@example.net", "local part preserved and domain canonicalized")
 assert(email_message("bad","customer@example.net","transactional","Receipt","","")["code"] == "EMAIL_SDK_ADDRESS_INVALID", "address rejected")
 assert(email_message("a@example.com","b@example.net","marketing","Offer","Body","")["code"] == "EMAIL_POLICY_CONSENT_REQUIRED", "marketing consent enforced")
 let marketing := email_message("a@example.com","b@example.net","marketing","Offer","Body","list-1")
@@ -20,7 +20,7 @@ let request := email_send_request(client,transactional,"order-123")
 assert(request["url"] == "https://email.example.test/v1/messages", "send URL stable")
 assert(request["options"]["_headers"]["Idempotency-Key"] == "order-123", "idempotency header stable")
 assert(request["options"]["_headers"]["Authorization"] == "Bearer fixture-secret", "bearer applied")
-assert(parse_json(request["options"]["_body"])["to"][0] == "customer@example.net", "canonical body stable")
+assert(parse_json(request["options"]["_body"])["to"][0] == "Customer@example.net", "canonical body stable")
 let sent := email_send_with_transport(client,transactional,"order-123",send_transport)
 assert(sent["ok"] && sent["status"] == 202, "send normalized")
 let traced := email_trace_with_transport(client,"em_msg_fixture",trace_transport)

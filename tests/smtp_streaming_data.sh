@@ -75,6 +75,7 @@ def connect():
     return client
 
 header_lines = [
+    "Date: Fri, 21 Nov 1997 09:55:06 -0600",
     "From: sender@remote.test",
     "To: user@example.com",
     "Subject: Streamed inbound fixture",
@@ -127,6 +128,7 @@ assert pipelined.mail("sender@remote.test")[0] == 250
 assert pipelined.rcpt("user@example.com")[0] == 250
 assert pipelined.docmd("DATA")[0] == 354
 pipelined.sock.sendall(
+    b"Date: Fri, 21 Nov 1997 09:55:06 -0600\r\n"
     b"From: sender@remote.test\r\n"
     b"To: user@example.com\r\n"
     b"Subject: Pipelined terminator\r\n"
@@ -142,6 +144,7 @@ assert binary.mail("sender@remote.test")[0] == 250
 assert binary.rcpt("user@example.com")[0] == 250
 assert binary.docmd("DATA")[0] == 354
 binary.sock.sendall(
+    b"Date: Fri, 21 Nov 1997 09:55:06 -0600\r\n"
     b"From: sender@remote.test\r\n"
     b"To: user@example.com\r\n"
     b"Subject: Binary framing\r\n"

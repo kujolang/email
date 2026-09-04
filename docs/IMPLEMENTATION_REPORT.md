@@ -18,8 +18,18 @@ unsupported and fail-closed. EHLO never advertises it; internationalized MAIL
 and RCPT paths receive RFC 6531 `550/553 5.6.7` responses; canonical
 submission and both outbound serializers reject internationalized envelope
 addresses before persistence or delivery. The evidence comprises 41 state,
-24 message, 30 serializer and 31 independent TCP checks. Full SMTPUTF8 and RFC
+28 message, 35 serializer and 31 independent TCP checks. Full SMTPUTF8 and RFC
 6532 header transport remain explicitly deferred and are not claimed.
+
+The 2026-09-04 IMF slice adds a bounded Kujo-native RFC 5322/RFC 6854/RFC 2047
+module and integrates it into submission, MIME, DMARC and outbound SMTP.
+Modern mailbox and mixed-group lists, Date, Message-ID lists, required root
+fields, conditional Sender, encoded-word contexts, 76-octet folding and
+case-preserved local parts now have 43 IMF, 31 MIME, 35 SMTP and 12 independent
+Python checks. Migration 36 records the case-preserving contract and two real
+concurrent starters serialize under a bounded busy window. Complete obsolete
+syntax, resent/trace semantics and broad legacy charset conversion remain
+explicitly partial.
 
 ## What was built
 
@@ -78,7 +88,7 @@ SMTP sequencing, sender identity and relay authorization are explicit determinis
 
 Durable signed webhook routing now has a gated single-node supervisor: tenant events enqueue idempotent deliveries; managed mode-0600 keys produce canonical HMAC payloads; bounded grace windows dual-sign with independently identified active and previous keys; leases, deterministic retries and dead-letter state persist; DNS pinning, no redirects, private-destination denial and a 64 KiB response ceiling close the tested SSRF paths; bounded capability-restricted children deliver concurrently; and persistent health plus plan/apply pause/resume/drain control replace manual loops. Fourteen unit, 29 service integration/crash and 24 managed-key checks include simultaneous signed requests, independently verified dual signatures and a child killed after receiver observation followed by same-identity lease-expiry retry. Public provider-origin feedback adapters, live SPF authorization proof, DKIM live lifecycle proof, live delivery evidence, current-signature scanner deployment and sustained webhook load remain incomplete. Production readiness remains denied.
 
-SQLite/WAL and transactional submission are implemented. Exact contiguous migration history through version 35 is validated on startup; pending work runs under one `BEGIN IMMEDIATE` transaction, concurrent migrators serialize, and deterministic fault injection proves rollback preserves queue, suppression and reputation data before an exact restart. Migration 35 imports legacy webhook references into the managed-key model atomically and adds immutable unsubscribe key references. A stable `migration status` schema plus VM/interpreter legacy-reader parity are tested. Atomic single-node worker leases, result application, immutable execution/attempt evidence, expired-lease logical recovery and real process-kill quarantine for direct and relay delivery are tested. Interrupted executions and ambiguous DATA outcomes fail closed to quarantine. Terminal outbound blobs, MIME bodies and wires, expired available uploads, aged interrupted HTTP spools, inbound SMTP raw messages and provider/report evidence have bounded exact-hash plan/apply collection with durable content-free receipts; active queue artifacts and fresh provider observations remain retained. PostgreSQL/multi-node coordination, HA and a real multi-node rolling upgrade remain incomplete and unclaimed.
+SQLite/WAL and transactional submission are implemented. Exact contiguous migration history through version 36 is validated on startup; pending work runs under one `BEGIN IMMEDIATE` transaction, concurrent migrators serialize through a bounded busy window, and deterministic fault injection proves rollback preserves queue, suppression and reputation data before an exact restart. Migration 35 imports legacy webhook references into the managed-key model atomically and adds immutable unsubscribe key references; migration 36 records case-preserving RFC address identity without pretending historical lowercase local parts are recoverable. A stable `migration status` schema plus VM/interpreter legacy-reader parity are tested. Atomic single-node worker leases, result application, immutable execution/attempt evidence, expired-lease logical recovery and real process-kill quarantine for direct and relay delivery are tested. Interrupted executions and ambiguous DATA outcomes fail closed to quarantine. Terminal outbound blobs, MIME bodies and wires, expired available uploads, aged interrupted HTTP spools, inbound SMTP raw messages and provider/report evidence have bounded exact-hash plan/apply collection with durable content-free receipts; active queue artifacts and fresh provider observations remain retained. PostgreSQL/multi-node coordination, HA and a real multi-node rolling upgrade remain incomplete and unclaimed.
 
 The later bounded MIME slice supersedes the earlier transfer-decoding limitation in the paragraph above. Kujo core commit `dc251ac` supplies fixed-memory strict identity/Base64/quoted-printable file-range decoding with output/line/prefix bounds and body-free hashes/UTF-8 facts. Email now validates ASCII/UTF-8 claims, rejects malformed encoding, binary CTE without BINARYMIME and text NUL, classifies common executable/archive/PDF/image signatures, and quarantines unsafe or scanner-dependent content before the final SMTP reply. Thirty-eight VM/interpreter/schema checks, 13 large file-range checks and 17 TCP/TLS/persistence checks cover deterministic decoded hashes, aggregate bounds/facts, encoded-line ceilings, malformed inputs, inbound `8BITMIME`, quarantine, rejection and absence of body/prefix data. This is deterministic pre-screening, not antivirus; a mature scanner adapter remains incomplete.
 
@@ -99,7 +109,7 @@ Threat/abuse models, relay-negative logic, fail-closed policy, hashed/tenant-bou
 - SMTP wire contracts: 21 assertions pass.
 - Inbound SMTP state/security: 28 state/boundary assertions and 9 open-relay negative scenarios pass.
 - Inbound SMTP interoperability: 23 independent-client checks cover TCP/STARTTLS, MAIL SIZE/BODY, actual relay/cross-tenant denial, local acceptance, peer metadata, private raw evidence and body-free inspection.
-- MIME parser: 19 deterministic hostile-structure assertions, 38 VM/interpreter/schema transfer-inspection checks, 13 large file-range checks and 17 TCP/TLS policy/persistence checks pass.
+- IMF/MIME parser: 43 IMF and 31 MIME assertions, 12 independent Python checks, 38 VM/interpreter/schema transfer-inspection checks, 13 large file-range checks and 18 TCP/TLS policy/persistence checks pass.
 - MIME interoperability: 16 checks match Python's standard-library parser for media type, part and attachment counts across plain, alternative and attachment fixtures; unsafe filename policy is independently contrasted.
 - Feedback normalization: 23 DSN/ARF assertions pass.
 - SMTP interoperability/security: 78 loopback checks pass, including verified TLS 1.3, post-upgrade EHLO, signed-wire DKIM, independently observed one-click headers, downgrade refusal, durable direct delivery and safe authenticated-relay fallback.

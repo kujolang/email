@@ -90,6 +90,7 @@ except smtplib.SMTPAuthenticationError as error:
 client.quit()
 
 message = (
+    "Date: Fri, 21 Nov 1997 09:55:06 -0600\r\n"
     "From: billing@example.com\r\n"
     "To: customer@external.test\r\n"
     "Subject: SMTP receipt\r\n"

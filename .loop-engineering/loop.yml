@@ -1,4 +1,4 @@
-objective: "Implement and evidence bounded streaming transfer decoding plus strict registered-charset conversion for MIME text bodies with separate raw/UTF-8 identities and no persisted content."
+objective: "Implement and evidence byte-reproducible, version-aligned and independently installable Python and TypeScript SDK release packages with schema-valid content-free receipts."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -17,20 +17,16 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: compile_and_unit
-    command: "../kujo/target/debug/kujo check src/mime.kujo && ../kujo/target/debug/kujo run tests/mime_test.kujo && ../kujo/target/debug/kujo run tests/mime_test.kujo --interpreter"
+  - id: sdk_contracts
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/sdk_clients_test.sh"
     required: true
 
-  - id: charset_capability_gap
-    command: "../kujo/target/debug/kujo run evidence/capability-gaps/charset-file-range-gap.kujo -- tests/fixtures/latin1_qp_body.txt && ../kujo/target/debug/kujo run --interpreter evidence/capability-gaps/charset-file-range-gap.kujo -- tests/fixtures/latin1_qp_body.txt"
-    required: true
-
-  - id: inbound_mime_regression
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/mime_transfer_decode.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_mime_policy.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/feedback_mime_integration.sh"
+  - id: reproducible_packaging
+    command: "bash tests/sdk_packaging.sh"
     required: true
 
   - id: schema_contracts
-    command: "python3 -m json.tool schemas/mime-message.schema.json >/dev/null && python3 -m json.tool schemas/mime-inspection.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null && python3 -m json.tool specs/email-v1.spec.json >/dev/null"
+    command: "python3 -m json.tool schemas/sdk-packages.schema.json >/dev/null && python3 -m json.tool sdk/typescript/package.json >/dev/null && python3 -m json.tool sdk/typescript/tsconfig.json >/dev/null && python3 -m json.tool eval.json >/dev/null && python3 -m json.tool specs/email-v1.spec.json >/dev/null"
     required: true
 
   - id: spec_validate

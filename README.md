@@ -7,6 +7,7 @@ Kujo-native, deterministic, agent-first email infrastructure foundation. This re
 ```bash
 make check
 make test
+make sdk-packages
 export KUJO_EMAIL_STATE_DIR=.email
 export KUJO_EMAIL_NOW=2026-08-31T00:00:00Z
 ./bin/kujo-email init example.com

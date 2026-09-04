@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: compile_and_unit, charset_capability_gap, inbound_mime_regression, schema_contracts, spec_validate, packwrite_validate, diff_check
+- passed: sdk_contracts, reproducible_packaging, schema_contracts, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence bounded streaming transfer decoding plus strict registered-charset conversion for MIME text bodies with separate raw/UTF-8 identities and no persisted content.
+- Loop engineering: Implement and evidence byte-reproducible, version-aligned and independently installable Python and TypeScript SDK release packages with schema-valid content-free receipts.
 
 ## Remaining
 

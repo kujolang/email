@@ -1,5 +1,7 @@
 """Typed zero-dependency client for the Kujo Email v1 HTTP contract."""
 
+__version__ = "0.1.0"
+
 from dataclasses import dataclass
 import http.client
 import json

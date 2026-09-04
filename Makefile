@@ -1,7 +1,7 @@
 KUJO ?= kujo
 EVAL_REPO ?= /Users/robertdevore/2026/Kujolang/kujo-repos/eval
 
-.PHONY: check unit test smoke eval verify
+.PHONY: check unit test smoke eval verify sdk-packages
 check:
 	$(KUJO) check src/core.kujo
 	$(KUJO) check src/imf.kujo
@@ -133,6 +133,7 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/spf_evaluation_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/tls_report_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/sdk_clients_test.sh
+	KUJO_BIN=$(KUJO) bash tests/sdk_packaging.sh
 	KUJO_BIN=$(KUJO) bash tests/mta_sts_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/webhook_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/webhook_key_rotation.sh
@@ -170,3 +171,7 @@ eval:
 
 verify: check test eval
 	git diff --check
+
+SDK_DIST ?= dist/sdk
+sdk-packages:
+	./tools/build_sdk_packages.sh $(SDK_DIST)

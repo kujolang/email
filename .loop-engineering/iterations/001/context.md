@@ -1,23 +1,20 @@
 # Context
 
-- objective: Implement and evidence bounded streaming transfer decoding plus strict registered-charset conversion for MIME text bodies with separate raw/UTF-8 identities and no persisted content.
-- git_head: cb88d55
+- objective: Implement and evidence byte-reproducible, version-aligned and independently installable Python and TypeScript SDK release packages with schema-valid content-free receipts.
+- git_head: 46a1a5e
 - changed_files:
+  - .gitignore
   - .loop-engineering/loop.yml
+  - Makefile
+  - README.md
+  - docs/DEPENDENCIES_LICENSES.md
   - docs/IMPLEMENTATION_REPORT.md
-  - docs/KUJO_CAPABILITY_GAPS.md
-  - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
-  - docs/RFC_MATRIX.md
+  - docs/SDK.md
   - docs/TRACEABILITY.md
   - eval.json
   - evidence/INDEX.md
-  - schemas/mime-inspection.schema.json
-  - schemas/mime-message.schema.json
+  - sdk/python/kujo_email.py
+  - sdk/typescript/index.ts
   - specs/email-v1.spec.json
-  - src/mime.kujo
-  - tests/inbound_mime_policy.sh
-  - tests/mime_inspection_schema_test.kujo
-  - tests/mime_transfer_decode.sh
-  - tests/mime_transfer_decode_test.kujo
 - checklist_classification: checklist.tsv

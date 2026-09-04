@@ -1,27 +1,20 @@
 
-## gate: compile_and_unit
-$ ../kujo/target/debug/kujo check src/mime.kujo && ../kujo/target/debug/kujo run tests/mime_test.kujo && ../kujo/target/debug/kujo run tests/mime_test.kujo --interpreter
-Compiler optimization: 4 constants folded, 365 dead instructions removed, 0 peephole optimizations
-check passed: src/mime.kujo
-mime tests: 53 passed
-mime tests: 53 passed
-gate compile_and_unit: pass
+## gate: sdk_contracts
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/sdk_clients_test.sh
+Python SDK tests: 19 passed
+TypeScript SDK tests: 23 passed
+Kujo SDK tests: 21 passed
+Kujo SDK live VM tests: 10 passed
+SDK client contract tests: 73 passed
+gate sdk_contracts: pass
 
-## gate: charset_capability_gap
-$ ../kujo/target/debug/kujo run evidence/capability-gaps/charset-file-range-gap.kujo -- tests/fixtures/latin1_qp_body.txt && ../kujo/target/debug/kujo run --interpreter evidence/capability-gaps/charset-file-range-gap.kujo -- tests/fixtures/latin1_qp_body.txt
-streaming charset capability: pass
-streaming charset capability: pass
-gate charset_capability_gap: pass
-
-## gate: inbound_mime_regression
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/mime_transfer_decode.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_mime_policy.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/feedback_mime_integration.sh
-MIME transfer decode and inspection tests: 52 passed
-inbound MIME policy tests: 20 passed
-authenticated DSN/ARF MIME ingestion tests: 23 passed
-gate inbound_mime_regression: pass
+## gate: reproducible_packaging
+$ bash tests/sdk_packaging.sh
+reproducible SDK packaging tests: 25 passed
+gate reproducible_packaging: pass
 
 ## gate: schema_contracts
-$ python3 -m json.tool schemas/mime-message.schema.json >/dev/null && python3 -m json.tool schemas/mime-inspection.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null && python3 -m json.tool specs/email-v1.spec.json >/dev/null
+$ python3 -m json.tool schemas/sdk-packages.schema.json >/dev/null && python3 -m json.tool sdk/typescript/package.json >/dev/null && python3 -m json.tool sdk/typescript/tsconfig.json >/dev/null && python3 -m json.tool eval.json >/dev/null && python3 -m json.tool specs/email-v1.spec.json >/dev/null
 gate schema_contracts: pass
 
 ## gate: spec_validate

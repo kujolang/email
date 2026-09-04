@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/sdk-packages-v1.json",
+  "type": "object",
+  "required": ["schema", "artifacts"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "dev.kujolang.email.sdk-packages.v1"},
+    "artifacts": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "required": ["name", "sha256", "size"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"enum": ["kujo-email-0.1.0.tar.gz", "kujo_email-0.1.0-py3-none-any.whl", "kujolang-email-0.1.0.tgz"]},
+          "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "size": {"type": "integer", "minimum": 1, "maximum": 1048576}
+        }
+      }
+    }
+  }
+}

@@ -1,4 +1,5 @@
 export type MessageKind = "transactional" | "critical_transactional" | "notification" | "subscription" | "marketing";
+export const VERSION = "0.1.0";
 export type Transport = (url: string, init: RequestInit) => Promise<{status: number; text(): Promise<string>}>;
 
 export type InlineAttachment = {

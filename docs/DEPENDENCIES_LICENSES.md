@@ -16,6 +16,13 @@ decoder remains replaceable.
 
 PackWrite, Loop Engineering, Spec, Eval, Muzzle, RunLedger, Fence and Workcell are development/evidence tools and do not sit in mail delivery. Python 3's standard library supplies test-only SMTP and MIME interoperability oracles, and the OpenSSL CLI generates an ephemeral test certificate; neither is linked into or required by the Email runtime. The generated MCP contract targets the Kujo MCP ecosystem. Existing MTAs are not linked or embedded.
 
+The Python and TypeScript SDKs are MIT-licensed with the repository and have no
+runtime package dependencies. Release packaging uses test/build-only Python
+`build`/`setuptools` and the TypeScript compiler/npm. Artifacts are assembled in
+temporary staging directories, normalized to a fixed source epoch, installed
+into isolated consumers and compared byte-for-byte; no registry publication is
+performed by the repository build command.
+
 The Google Postmaster Tools adapter uses Google's official HTTPS API as an optional external evidence source. It stores an operator-provided OAuth access token only through a mode-0600 credential reference, bounds requests/responses/pagination, and keeps the API outside core SMTP availability. It introduces service-terms and credential-management obligations but no linked source dependency. The Cloudflare DNS adapter similarly calls only the official HTTPS API, uses an exact-zone API token from a mode-0600 file, and links no Cloudflare code. Provider failure cannot alter core SMTP availability; re-planning is the replacement/recovery path. Route53 DNS, Yahoo CFL, Microsoft SNDS/JMRP and object storage remain future adapters. Each requires separate credentials, license/terms review, least-privilege isolation, failure policy and replacement path before inclusion.
 
 ClamAV `clamd` is an optional external malware engine under GPL-2.0. Kujo Email

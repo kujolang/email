@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "declaration": true,
+    "declarationMap": false,
+    "lib": ["ES2020", "DOM"],
+    "module": "commonjs",
+    "outDir": "dist",
+    "rootDir": ".",
+    "sourceMap": false,
+    "strict": true,
+    "target": "ES2020"
+  },
+  "include": ["index.ts"]
+}

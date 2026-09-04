@@ -2,6 +2,17 @@
 
 Kujo Email ships maintained zero-dependency clients for Kujo, Python and TypeScript. They share the complete v1 HTTP message model, bearer credential contract, stable schema check, multi-recipient submission semantics and body-free trace operation.
 
+## Reproducible packages
+
+Run `make sdk-packages` to produce the Python wheel, normalized source archive
+and npm package under `dist/sdk`, or set `SDK_DIST` to an empty output
+directory. The builder stages source outside the repository, fixes timestamps
+through `SOURCE_DATE_EPOCH`, sorts and normalizes the Python sdist, and emits a
+versioned JSON receipt containing only artifact names, sizes and SHA-256
+digests. Repeated builds are required to be byte-identical. The release gate
+installs both package formats into isolated consumers and validates
+`schemas/sdk-packages.schema.json`; it does not publish to PyPI or npm.
+
 ## Kujo
 
 ```kujo
@@ -34,7 +45,8 @@ result = client.send(
 )
 ```
 
-The client supports Python 3.10+ and uses only the standard library. File
+The `kujo-email` distribution exports the `kujo_email` module. The client
+supports Python 3.10+ and uses only the standard library. File
 uploads use `O_NOFOLLOW` where available, require a regular 1..20 MiB file and
 stream the open descriptor through `http.client` with an exact Content-Length.
 
@@ -58,7 +70,12 @@ const result = await client.send({
 }, "order-123-receipt");
 ```
 
-The source compiles under strict TypeScript 4.2+ with ES2020 and DOM libraries and has no package dependency. `uploadBlob` sends the `Blob` directly through `fetch`, validates the 1..20 MiB contract and never converts it to Base64. Fetch owns the `Content-Length` header so the client remains compatible with browser forbidden-header policy.
+The `@kujolang/email` package publishes CommonJS JavaScript plus declarations,
+compiles under strict TypeScript 4.2+ with ES2020 and DOM libraries, and has no
+package dependency. `uploadBlob` sends the `Blob` directly through `fetch`,
+validates the 1..20 MiB contract and never converts it to Base64. Fetch owns the
+`Content-Length` header so the client remains compatible with browser
+forbidden-header policy.
 
 ## Failure contract
 

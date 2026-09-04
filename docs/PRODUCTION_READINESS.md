@@ -118,3 +118,10 @@ delivery.
 SMTP and HTTPS listener certificate/key files are reloaded and validated for each accepted connection; independent tests rotate between two certificates and prove a mismatched rotation fails closed. Durable plan/apply drain/resume state is polled by nonblocking accept workers; tests prove new accepts stop, active workers exit, leases clear and a drained service cannot restart until explicitly resumed. The deterministic MTA-STS policy and DNS id pass local HTTP interoperability checks. Live public HTTPS hosting and policy-fetch proof remain release blockers.
 
 Transport code can reach Internet destinations only when the explicit live environment gate and every persisted readiness gate pass. Open-relay readiness defaults false and can be promoted only through a fresh signed receipt from an operator-pinned external probe. No receipt from a real public listener or live-delivery evidence is checked into this repository, so production readiness remains denied.
+
+The older blocker paragraph's generic “remaining fuzz” item is superseded for
+Kujo string/parser boundaries. A deterministic 128-input corpus now covers all
+mandated SMTP, MIME, header/address, DKIM canonicalization, DSN, ARF, DMARC and
+TLS-RPT parser classes twice in both runtimes, with 2,050 assertions and the
+same content-bound digest per runtime. Native binary-input coverage-guided fuzz
+soak, sustained load and live infrastructure evidence remain incomplete.

@@ -30,6 +30,7 @@
     "The public HTTPS profile is disabled by default, requires TLS 1.2+, bounds headers/bodies/workers/per-IP admission, preflights upload authorization, reloads certificates per connection, supports durable drain/resume and safely expires process-kill leases",
     "Python and TypeScript SDK release packages are zero-runtime-dependency, version-aligned, byte-reproducible under a fixed source epoch, independently installable, declaration-complete and accompanied by a schema-valid content-free digest receipt",
     "The MCP adapter exposes tenant-bound domain list and health, reputation, queue status, immutable event pagination, deterministic DNS planning and a read-only Doctor projection through independent least-privilege scopes while excluding privileged mutations",
+    "A deterministic generated corpus exercises SMTP commands and replies, MIME, headers, addresses, DKIM canonicalization, DSN, ARF, DMARC aggregate, DMARC failure and TLS-RPT parsers in both Kujo runtimes with identical evidence digests and bounded results",
     "The outbound scheduler runs bounded Kujo worker processes, leases and delivers multiple messages per worker, applies provider/message-kind scoped Reputation Guard limits, records durable health and restart evidence, supports pause/resume/drain, and quarantines interrupted delivery executions rather than blindly retrying",
     "Post-receive MIME leaf content is decoded with fixed memory and explicit line/output bounds, body-free hashes and charset facts; malformed content is rejected and scanner-dependent content is quarantined before final SMTP acceptance",
     "Inbound SMTP advertises 8BITMIME only with bounded identity transfer processing and rejects binary CTE without BINARYMIME/CHUNKING",
@@ -167,6 +168,13 @@
                 "command": "bash tests/provider_reporter_integration.sh"
             }
         },
+    {
+      "description": "Deterministic cross-runtime protocol parser fuzz campaign passes with an identical corpus digest",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "kujo run tests/protocol_fuzz_test.kujo && kujo run --interpreter tests/protocol_fuzz_test.kujo"
+      }
+    },
     {
       "description": "Recursive live-capable SPF evaluation contract passes",
       "check_type": "command_succeeds",

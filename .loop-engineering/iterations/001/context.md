@@ -1,7 +1,13 @@
 # Context
 
-- objective: Implement and evidence tenant-bound read-only MCP control-plane tools for domain health, reputation, queue status, immutable events, deterministic DNS planning and Doctor readiness without adding privileged mutation surfaces.
-- git_head: 2f9cfad
+- objective: Implement and evidence a deterministic cross-runtime generated fuzz campaign for every mandated Kujo Email protocol parser class, with bounded results and reproducible corpus evidence.
+- git_head: f87362c
 - changed_files:
   - .loop-engineering/loop.yml
+  - Makefile
+  - docs/PRODUCTION_READINESS.md
+  - docs/SECURITY.md
+  - docs/TRACEABILITY.md
+  - eval.json
+  - specs/email-v1.spec.json
 - checklist_classification: checklist.tsv

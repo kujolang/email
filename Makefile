@@ -61,6 +61,7 @@ check:
 	$(KUJO) check tests/unsubscribe_test.kujo
 	$(KUJO) check tests/reputation_test.kujo
 	$(KUJO) check tests/provider_feedback_test.kujo
+	$(KUJO) check tests/protocol_fuzz_test.kujo
 	$(KUJO) check tests/tls_report_test.kujo
 	$(KUJO) check tests/sdk_kujo_test.kujo
 	$(KUJO) check tests/sdk_kujo_live.kujo
@@ -98,6 +99,7 @@ unit:
 	$(KUJO) run tests/unsubscribe_test.kujo
 	$(KUJO) run tests/reputation_test.kujo
 	$(KUJO) run tests/provider_feedback_test.kujo
+	$(KUJO) run tests/protocol_fuzz_test.kujo
 	$(KUJO) run tests/tls_report_test.kujo
 	$(KUJO) run tests/mta_sts_test.kujo
 	$(KUJO) run tests/webhook_test.kujo

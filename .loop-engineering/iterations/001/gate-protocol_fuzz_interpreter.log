@@ -1,0 +1,6 @@
+Type checking warnings:
+  [KUJORUN001] [runtime] Type Error: Function 'len' parameter 1 expects String but got Array(String)
+  --> 0:0
+
+
+protocol fuzz tests: 2050 deterministic parser assertions passed; corpus=8733e1d78309f50c017a7a56b7534ca4634f1b7bf9bcba14fa355ecf91987e93

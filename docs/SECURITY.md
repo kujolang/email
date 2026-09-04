@@ -138,3 +138,12 @@ cannot clear an independent MIME-policy reason. ClamAV TCP is unauthenticated,
 so the daemon must remain local and separately supervised. Signature freshness
 and daemon resource limits are explicit operational readiness checks rather
 than assumptions in the SMTP correctness path.
+
+### Deterministic protocol fuzz campaign
+
+`tests/protocol_fuzz_test.kujo` derives 128 bounded inputs from a versioned
+seed and exercises every mandated protocol parser class without external
+network access. It repeats the corpus in-process, bounds serialized MIME output,
+and emits a content-bound digest that must match in the VM and interpreter.
+This closes the deterministic Kujo-level campaign; native binary-input fuzzing
+and sustained coverage-guided soak remain release work.

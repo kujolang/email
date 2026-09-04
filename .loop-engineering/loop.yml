@@ -1,4 +1,4 @@
-objective: "Implement and evidence tenant-bound read-only MCP control-plane tools for domain health, reputation, queue status, immutable events, deterministic DNS planning and Doctor readiness without adding privileged mutation surfaces."
+objective: "Implement and evidence a deterministic cross-runtime generated fuzz campaign for every mandated Kujo Email protocol parser class, with bounded results and reproducible corpus evidence."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -17,16 +17,16 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: mcp_control_plane_runtime
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/mcp_server_integration.sh"
+  - id: protocol_fuzz_vm
+    command: "../kujo/target/debug/kujo run tests/protocol_fuzz_test.kujo"
     required: true
 
-  - id: mcp_control_plane_contracts
-    command: "../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo check mcp/server.kujo && python3 -m json.tool mcp/mcp.manifest.json >/dev/null && python3 -m json.tool schemas/mcp-tool-result.schema.json >/dev/null && rg -q '^openapi: 3.1.0$' openapi/email-v1.yaml"
+  - id: protocol_fuzz_interpreter
+    command: "../kujo/target/debug/kujo run --interpreter tests/protocol_fuzz_test.kujo"
     required: true
 
-  - id: mcp_eval
-    command: "KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run ../eval/main.kujo -- run eval.json --filter 'MCP control plane' --output-dir eval_results/mcp-control-plane --summary-only"
+  - id: protocol_fuzz_eval
+    command: "KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run ../eval/main.kujo -- run eval.json --filter 'protocol fuzz campaign' --output-dir eval_results/protocol-fuzz --summary-only"
     required: true
 
   - id: spec_validate

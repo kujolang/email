@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: mcp_control_plane_runtime, mcp_control_plane_contracts, mcp_eval, spec_validate, packwrite_validate, diff_check
+- passed: protocol_fuzz_vm, protocol_fuzz_interpreter, protocol_fuzz_eval, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence tenant-bound read-only MCP control-plane tools for domain health, reputation, queue status, immutable events, deterministic DNS planning and Doctor readiness without adding privileged mutation surfaces.
+- Loop engineering: Implement and evidence a deterministic cross-runtime generated fuzz campaign for every mandated Kujo Email protocol parser class, with bounded results and reproducible corpus evidence.
 
 ## Remaining
 

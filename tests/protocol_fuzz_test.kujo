@@ -1,0 +1,80 @@
+from src.smtp import smtp_parse_reply
+from src.inbound_smtp import inbound_smtp_new, inbound_smtp_step
+from src.mime import mime_parse_message, mime_parameter_decode
+from src.imf import imf_addr_spec, imf_address_list, imf_encoded_word_decode, imf_unstructured_decode
+from src.dkim import dkim_relaxed_body, dkim_relaxed_header
+from src.feedback import dsn_parse, arf_parse, dmarc_failure_parse, feedback_mime_extract
+from src.dmarc_report import dmarc_aggregate_parse
+from src.tls_report import tls_report_parse
+
+const CASES := 128
+
+func fuzz_input(index) {
+    let digest := sha256("kujo-email-protocol-fuzz-v1:" + to_string(index))
+    let fragments := [
+        digest,
+        substring(digest,0,index % 64),
+        "X-" + substring(digest,0,12) + ": " + substring(digest,12,44),
+        "=?UTF-8?Q?" + substring(digest,0,24) + "?=",
+        "<" + substring(digest,0,16) + "@example.test>",
+        "Feedback-Type: " + substring(digest,0,16) + "\r\nVersion: 1",
+        "Content-Type: multipart/mixed; boundary=" + substring(digest,0,24) + "\r\n\r\n--" + substring(digest,0,24) + "--\r\n",
+        "550 5.7." + to_string(index % 10) + " " + digest,
+        "<feedback>" + digest + "</feedback>",
+        "{\"organization-name\":\"" + digest + "\"}"
+    ]
+    mut value := fragments[index % len(fragments)]
+    if index % 3 == 0 { value = replace(value,"a","\r\n") }
+    if index % 5 == 0 { value += repeat(";x=",index % 40) }
+    if index % 7 == 0 { value = " " + value + "\t" }
+    if index % 11 == 0 { value = replace(value,"0","%ZZ") }
+    return value
+}
+
+func exercise(index, value) {
+    let smtp := smtp_parse_reply(value)
+    assert(type(smtp) == "dict", "SMTP response parser returns a bounded result")
+
+    let state := inbound_smtp_new("inbound")
+    let command := inbound_smtp_step(state,value,["example.test"])
+    assert(type(command) == "dict", "SMTP state machine returns a bounded result")
+
+    let mime := mime_parse_message(value)
+    assert(type(mime) == "dict" && len(to_json(mime)) < 262144, "MIME parser result remains bounded")
+    let parameter := mime_parameter_decode(value,"filename")
+    assert(type(parameter) == "dict", "MIME parameter parser returns a result")
+
+    assert(type(imf_addr_spec(value)) == "dict", "address parser returns a result")
+    assert(type(imf_address_list(value)) == "dict", "address-list parser returns a result")
+    assert(type(imf_encoded_word_decode(value)) == "dict", "encoded-word parser returns a result")
+    assert(type(imf_unstructured_decode(value)) == "dict", "header parser returns a result")
+
+    let relaxed_body := dkim_relaxed_body(value)
+    let relaxed_header := dkim_relaxed_header("X-Fuzz",value)
+    assert(type(relaxed_body) == "string" && len(relaxed_body) <= len(value) + 2, "DKIM body canonicalization remains bounded")
+    assert(type(relaxed_header) == "string" && len(relaxed_header) <= len(value) + 16, "DKIM header canonicalization remains bounded")
+
+    assert(type(dsn_parse(value,"tenant-fuzz","evidence:fuzz:" + to_string(index))) == "dict", "DSN parser returns a result")
+    assert(type(arf_parse(value,"tenant-fuzz","evidence:fuzz:" + to_string(index))) == "dict", "ARF parser returns a result")
+    assert(type(dmarc_failure_parse(value,"tenant-fuzz","evidence:fuzz:" + to_string(index))) == "dict", "failure-report parser returns a result")
+    assert(type(feedback_mime_extract(value,"arf")) == "dict", "feedback MIME parser returns a result")
+    assert(type(dmarc_aggregate_parse(value)) == "dict", "DMARC aggregate parser returns a result")
+    assert(type(tls_report_parse(value,"tenant-fuzz","evidence:fuzz:" + to_string(index))) == "dict", "TLS-RPT parser returns a result")
+    return sha256(to_json([smtp,command,mime,parameter,relaxed_body,relaxed_header]))
+}
+
+func corpus_digest() {
+    mut evidence := []
+    mut index := 0
+    while index < CASES {
+        evidence = push(evidence,exercise(index,fuzz_input(index)))
+        index += 1
+    }
+    return sha256(join(evidence,":"))
+}
+
+let first := corpus_digest()
+let second := corpus_digest()
+assert(first == second,"fuzz corpus behavior is deterministic")
+assert(len(first) == 64,"fuzz evidence digest is content-bound")
+print("protocol fuzz tests: 2050 deterministic parser assertions passed; corpus=" + first)

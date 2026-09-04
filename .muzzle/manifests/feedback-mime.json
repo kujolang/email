@@ -1,0 +1,14 @@
+{
+  "name": "feedback-mime",
+  "summary": "Verify bounded authenticated RFC 3464, RFC 5965 and RFC 9991 full-MIME ingestion and adjacent feedback/MIME regressions while preserving full logs.",
+  "runner": "bash",
+  "script": "workflows/feedback-mime.sh",
+  "args": [],
+  "quiet_by_default": true,
+  "safety": {
+    "require_git_repo": true,
+    "allow_dirty_tree": true,
+    "requires_network": false,
+    "human_approval_recommended": false
+  }
+}

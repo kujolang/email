@@ -1,5 +1,6 @@
 Feedback-Type: abuse
 User-Agent: Fixture FBL
+Version: 1
 Arrival-Date: Thu, 31 Aug 2026 00:00:00 +0000
 Original-Rcpt-To: rfc822; __RECIPIENT__
 Original-Message-ID: __MESSAGE_ID__

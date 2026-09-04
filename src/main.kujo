@@ -4,7 +4,7 @@ from src.dkim import dkim_identifier_safe, dkim_domain_safe, dkim_public_key_val
 from src.unsubscribe import unsubscribe_config, unsubscribe_artifact, unsubscribe_request_validate
 from src.smtp_server import smtp_server_run, smtp_server_run_service, smtp_server_spool_recovery
 from src.reputation import reputation_evaluate, warmup_evaluate, ip_pool_definition, ip_pool_select
-from src.feedback import dsn_parse, arf_parse, dmarc_failure_parse
+from src.feedback import dsn_parse, arf_parse, dmarc_failure_parse, feedback_mime_extract, feedback_origin_authenticate
 from src.credential_auth import credential_authenticate
 from src.tls_report import tls_report_parse
 from src.mta_sts import mta_sts_policy
@@ -2141,6 +2141,34 @@ func cmd_feedback(db, argv) {
     let tenant_arg := arg_value(argv,"--tenant","default")
     let observed_epoch := parse_int(arg_value(argv,"--observed-epoch",env_or("KUJO_EMAIL_NOW_EPOCH","0")))
     if observed_epoch < 0 { emit(false,"feedback",{"code":"EMAIL_FEEDBACK_OBSERVED_EPOCH_INVALID"}); return }
+    if len(argv) >= 2 && argv[1] == "ingest-inbound" {
+        if len(argv) < 3 { emit(false,"feedback.ingest-inbound",{"code":"EMAIL_INBOUND_MESSAGE_ID_REQUIRED"}); return }
+        let kind := to_lower(arg_value(argv,"--type",""))
+        if kind != "dsn" && kind != "arf" && kind != "dmarc-failure" { emit(false,"feedback.ingest-inbound",{"code":"FEEDBACK_MIME_KIND_INVALID"}); return }
+        let rows := db_query(db,"SELECT id,mail_from,message_sha256,message_size,raw_path,authentication_json,state FROM inbound_messages WHERE id=? AND tenant_id=?",[argv[2],tenant_arg])
+        if len(rows) != 1 { emit(false,"feedback.ingest-inbound",{"code":"EMAIL_INBOUND_MESSAGE_UNKNOWN"}); return }
+        let inbound := rows[0]
+        if inbound["state"] != "RECEIVED" || inbound["raw_path"] == "" || path_exists(inbound["raw_path"]) == false || path_is_symlink(inbound["raw_path"]) { emit(false,"feedback.ingest-inbound",{"code":"EMAIL_FEEDBACK_INBOUND_SOURCE_UNSAFE"}); return }
+        let metadata := io_file_metadata(inbound["raw_path"])
+        if type(metadata) != "dict" || get(metadata,"is_file",false) == false || get(metadata,"mode",0) != 384 || metadata["size"] != inbound["message_size"] || metadata["size"] < 1 || metadata["size"] > 4194304 || sha256_file(inbound["raw_path"]) != inbound["message_sha256"] { emit(false,"feedback.ingest-inbound",{"code":"EMAIL_FEEDBACK_INBOUND_SOURCE_UNSAFE"}); return }
+        mut raw := ""
+        mut authentication := null
+        try { raw = read_file(inbound["raw_path"]); authentication = parse_json(inbound["authentication_json"]) }
+        except error { emit(false,"feedback.ingest-inbound",{"code":"EMAIL_FEEDBACK_INBOUND_SOURCE_UNREADABLE"}); return }
+        let extracted := feedback_mime_extract(raw,kind)
+        if extracted["ok"] == false { emit(false,"feedback.ingest-inbound",extracted); return }
+        let origin := feedback_origin_authenticate(kind,inbound["mail_from"],extracted["from_domain"],authentication)
+        if origin["ok"] == false { emit(false,"feedback.ingest-inbound",origin); return }
+        let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+        mut result := feedback_ingest_dsn_report(db,tenant_arg,extracted["report"],observed_epoch,at)
+        if kind == "arf" { result = feedback_ingest_arf_report(db,tenant_arg,extracted["report"],observed_epoch,at) }
+        else if kind == "dmarc-failure" { result = feedback_ingest_dmarc_failure_report(db,tenant_arg,extracted["report"],at) }
+        mut response_data := result["data"]
+        response_data["origin_authentication"] := origin
+        response_data["source_inbound_message_id"] := inbound["id"]
+        response_data["source_evidence_ref"] := "evidence:inbound:" + inbound["id"]
+        emit(result["ok"],"feedback.ingest-inbound",response_data); return
+    }
     if len(argv) >= 2 && argv[1] == "list" {
         let bounces := db_query(db,"SELECT id,message_id,recipient,action,status,category,permanent,reason_code,suppression_action,raw_evidence_ref,created_at FROM bounces WHERE tenant_id=? ORDER BY created_at,id",[tenant_arg])
         let complaints := db_query(db,"SELECT id,message_id,source,feedback_type,recipient_hash,sending_domain,sender_ip,provider,raw_evidence_ref,suppression_action,created_at FROM complaints WHERE tenant_id=? ORDER BY created_at,id",[tenant_arg])
@@ -3787,7 +3815,7 @@ func cmd_migration(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","migration status","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","unsubscribe configure|key-list|key-rotate|key-activate|key-retire","feedback list|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","artifact collect --now-epoch <epoch> [--terminal-retention-seconds seconds] [--orphan-grace-seconds seconds] [--max-delete count] [--plan-hash hash --apply]","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver|key-list|key-rotate|key-activate|key-retire","server start (loopback development API)","server https-service (explicitly enabled, bounded concurrent TLS API)","server scheduler-service --route-mode direct|relay|direct-then-relay (explicitly enabled, bounded supervised outbound workers)","server webhook-service (explicitly enabled, bounded supervised webhook dispatcher)","server control drain|pause|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission [--implicit-tls] (fixture only; implicit TLS is submission-only)","server smtp-inbound-service|smtp-submission-service [--implicit-tls] (explicitly enabled, bounded concurrent; implicit TLS is submission-only and defaults to port 465)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
+    emit(true,"help",{"commands":["init <domain>","migration status","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","unsubscribe configure|key-list|key-rotate|key-activate|key-retire","feedback list|ingest-inbound <inbound-id> --type dsn|arf|dmarc-failure|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","artifact collect --now-epoch <epoch> [--terminal-retention-seconds seconds] [--orphan-grace-seconds seconds] [--max-delete count] [--plan-hash hash --apply]","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver|key-list|key-rotate|key-activate|key-retire","server start (loopback development API)","server https-service (explicitly enabled, bounded concurrent TLS API)","server scheduler-service --route-mode direct|relay|direct-then-relay (explicitly enabled, bounded supervised outbound workers)","server webhook-service (explicitly enabled, bounded supervised webhook dispatcher)","server control drain|pause|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission [--implicit-tls] (fixture only; implicit TLS is submission-only)","server smtp-inbound-service|smtp-submission-service [--implicit-tls] (explicitly enabled, bounded concurrent; implicit TLS is submission-only and defaults to port 465)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
 }
 
 let argv := args()

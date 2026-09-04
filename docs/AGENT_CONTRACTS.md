@@ -28,6 +28,12 @@ Scopes are independent: `email:send:transactional`, `email:send:marketing`, `ema
 
 DNS mutation, key rotation, suppression removal, feedback ingestion and tenant administration are blocked by default. HTTP bearer credentials enforce the same canonical scopes and tenant boundary for submission, blob upload, trace, suppression and bounded feedback ingestion. Blob authorization completes before body intake; ordinary output exposes only upload identity, exact size/hash, state, expiry and evidence reference. Feedback callers submit canonical base64 artifact requests for DSN, ARF, TLS-RPT or DMARC; tenant identity comes only from the credential, never request data. Lifecycle commands use plan/apply and audited revocation. Current MCP is a versioned manifest, not a running server. The public-capable HTTPS profile is native, bounded and disabled by default; finite receipts use `schemas/https-service.schema.json`, while drain/resume plans use `schemas/https-service-control.schema.json`. The webhook dispatcher follows the same pattern through `schemas/webhook-service.schema.json` and `schemas/webhook-service-control.schema.json`; agents inspect health and apply pause/resume/drain through canonical `server control` commands rather than parsing logs. Provider-specific authentication adapters, broader endpoint coverage, live deployment and full cross-tenant adversarial tests remain incomplete.
 
+`feedback ingest-inbound <inbound-id> --type dsn|arf|dmarc-failure` is the
+machine contract for a report already accepted by Kujo SMTP. Tenant identity is
+explicit, the source remains an opaque evidence reference, and
+`origin_authentication` conforms to `schemas/feedback-origin.schema.json`.
+Agents cannot supply or override the trusted SPF/DKIM/DMARC observation.
+
 Webhook and unsubscribe signing-key changes are operator-only plan/apply CLI
 operations under `email:key:rotate`; list results conform to
 `schemas/signing-key.schema.json` and expose only stable IDs, states,

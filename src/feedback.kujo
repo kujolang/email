@@ -1,11 +1,14 @@
 from src.core import stable_id, canonical_address, canonical_domain
 from src.smtp import smtp_byte_length
+from src.mime import mime_parse_message
+from src.imf import imf_address_list
 
 const FEEDBACK_MAX_REPORT_BYTES := 262144
 const FEEDBACK_MAX_LINE_BYTES := 1000
 const FEEDBACK_MAX_FIELD_BYTES := 8192
 const FEEDBACK_MAX_FIELDS := 200
 const FEEDBACK_MAX_RECIPIENTS := 100
+const FEEDBACK_MAX_MIME_BYTES := 4194304
 
 func feedback_error(code) {
     return {"ok":false,"code":code,"schema":"dev.kujolang.email.feedback.v1"}
@@ -69,6 +72,126 @@ func feedback_count(fields, name) {
         if field["name"] == expected { count += 1 }
     }
     return count
+}
+
+func feedback_header_value(headers, name, fallback) {
+    let expected := to_lower(name)
+    for header in headers { if header["name"] == expected { return header["value"] } }
+    return fallback
+}
+
+func feedback_parameter(value, expected) {
+    let parts := split(value,";")
+    mut i := 1
+    mut found := false
+    mut found_value := ""
+    while i < len(parts) {
+        let part := trim(parts[i])
+        let separator := index_of(part,"=")
+        if separator > 0 && to_lower(trim(substring(part,0,separator))) == to_lower(expected) {
+            if found { return {"ok":false,"value":""} }
+            mut result := trim(substring(part,separator + 1,len(part)))
+            if len(result) >= 2 && starts_with(result,"\"") && ends_with(result,"\"") { result = substring(result,1,len(result) - 1) }
+            if result == "" || contains(result,"\r") || contains(result,"\n") { return {"ok":false,"value":""} }
+            found = true
+            found_value = result
+        }
+        i += 1
+    }
+    return {"ok":found,"value":found_value}
+}
+
+func feedback_media_type(value) {
+    let parts := split(value,";")
+    if len(parts) == 0 { return "" }
+    return to_lower(trim(parts[0]))
+}
+
+func feedback_mime_part(raw, require_7bit) {
+    let separator := index_of(raw,"\r\n\r\n")
+    if separator < 0 { return feedback_error("FEEDBACK_MIME_PART_INVALID") }
+    let parsed := feedback_parse_fields(substring(raw,0,separator),true)
+    if parsed["ok"] == false { return parsed }
+    let headers := parsed["fields"]
+    if feedback_count(headers,"content-type") != 1 || feedback_count(headers,"content-transfer-encoding") > 1 { return feedback_error("FEEDBACK_MIME_PART_HEADER_INVALID") }
+    let encoding := to_lower(feedback_value(headers,"content-transfer-encoding","7bit"))
+    if require_7bit && encoding != "7bit" { return feedback_error("FEEDBACK_MIME_MACHINE_ENCODING_INVALID") }
+    return {"ok":true,"media_type":feedback_media_type(feedback_value(headers,"content-type","")),"body":substring(raw,separator + 4,len(raw))}
+}
+
+func feedback_mime_parts(raw, boundary) {
+    if boundary == "" || len(boundary) > 70 { return feedback_error("FEEDBACK_MIME_BOUNDARY_INVALID") }
+    let separator := index_of(raw,"\r\n\r\n")
+    if separator < 0 { return feedback_error("FEEDBACK_MIME_INVALID") }
+    let delimiter := "--" + boundary
+    let closing := delimiter + "--"
+    let lines := split(substring(raw,separator + 4,len(raw)),"\r\n")
+    mut started := false
+    mut closed := false
+    mut current := []
+    mut parts := []
+    for line in lines {
+        if line == delimiter || line == closing {
+            if closed { return feedback_error("FEEDBACK_MIME_TERMINATOR_INVALID") }
+            if started {
+                parts = push(parts,join(current,"\r\n"))
+                if len(parts) > 3 { return feedback_error("FEEDBACK_MIME_PART_COUNT_INVALID") }
+            }
+            current = []
+            started = line == delimiter
+            if line == closing { closed = true }
+        } else if started { current = push(current,line) }
+    }
+    if closed == false { return feedback_error("FEEDBACK_MIME_TERMINATOR_REQUIRED") }
+    return {"ok":true,"parts":parts}
+}
+
+export func feedback_mime_extract(raw, kind) {
+    if kind != "dsn" && kind != "arf" && kind != "dmarc-failure" { return feedback_error("FEEDBACK_MIME_KIND_INVALID") }
+    if smtp_byte_length(raw) < 1 || smtp_byte_length(raw) > FEEDBACK_MAX_MIME_BYTES { return feedback_error("FEEDBACK_MIME_SIZE_INVALID") }
+    let parsed := mime_parse_message(raw)
+    if parsed["ok"] == false { return feedback_error("FEEDBACK_MIME_INVALID_" + parsed["code"]) }
+    if parsed["media_type"] != "multipart/report" { return feedback_error("FEEDBACK_MIME_TYPE_INVALID") }
+    let content_type := feedback_header_value(parsed["headers"],"content-type","")
+    let report_type := feedback_parameter(content_type,"report-type")
+    let boundary := feedback_parameter(content_type,"boundary")
+    if report_type["ok"] == false || boundary["ok"] == false { return feedback_error("FEEDBACK_MIME_PARAMETER_INVALID") }
+    mut expected_report_type := "delivery-status"
+    mut expected_machine_type := "message/delivery-status"
+    if kind == "arf" || kind == "dmarc-failure" { expected_report_type = "feedback-report"; expected_machine_type = "message/feedback-report" }
+    if to_lower(report_type["value"]) != expected_report_type { return feedback_error("FEEDBACK_MIME_REPORT_TYPE_INVALID") }
+    let extracted := feedback_mime_parts(raw,boundary["value"])
+    if extracted["ok"] == false { return extracted }
+    let parts := extracted["parts"]
+    if len(parts) < 2 || len(parts) > 3 || ((kind == "arf" || kind == "dmarc-failure") && len(parts) != 3) { return feedback_error("FEEDBACK_MIME_PART_COUNT_INVALID") }
+    let human := feedback_mime_part(parts[0],false)
+    let machine := feedback_mime_part(parts[1],true)
+    if human["ok"] == false || machine["ok"] == false { return feedback_error("FEEDBACK_MIME_PART_INVALID") }
+    if starts_with(human["media_type"],"text/") == false || machine["media_type"] != expected_machine_type { return feedback_error("FEEDBACK_MIME_PART_ORDER_INVALID") }
+    if kind == "arf" || kind == "dmarc-failure" {
+        let evidence := feedback_mime_part(parts[2],false)
+        if evidence["ok"] == false || (evidence["media_type"] != "message/rfc822" && evidence["media_type"] != "text/rfc822-headers") { return feedback_error("FEEDBACK_MIME_EVIDENCE_PART_INVALID") }
+    }
+    let from_list := imf_address_list(feedback_header_value(parsed["headers"],"from",""))
+    if from_list["ok"] == false || from_list["mailbox_count"] != 1 { return feedback_error("FEEDBACK_MIME_FROM_INVALID") }
+    return {"ok":true,"code":"FEEDBACK_MIME_EXTRACTED","schema":"dev.kujolang.email.feedback-mime.v1","kind":kind,"report_type":expected_report_type,"machine_media_type":expected_machine_type,"report":machine["body"],"from_domain":from_list["mailboxes"][0]["domain"],"part_count":len(parts),"raw_included":false,"evidence_body_included":false}
+}
+
+export func feedback_origin_authenticate(kind, envelope_sender, from_domain, authentication) {
+    if kind != "dsn" && kind != "arf" && kind != "dmarc-failure" { return feedback_error("FEEDBACK_ORIGIN_KIND_INVALID") }
+    if kind == "dsn" && envelope_sender != "" { return feedback_error("FEEDBACK_DSN_NULL_RETURN_PATH_REQUIRED") }
+    let domain := canonical_domain(from_domain)
+    if domain == "" || type(authentication) != "dict" { return feedback_error("FEEDBACK_ORIGIN_AUTHENTICATION_REQUIRED") }
+    mut methods := []
+    if get(authentication,"dmarc_evaluated",false) && type(get(authentication,"dmarc",null)) == "dict" && get(authentication["dmarc"],"result","") == "pass" { methods = push(methods,"dmarc") }
+    if get(authentication,"dkim_evaluated",false) && type(get(authentication,"dkim",null)) == "dict" {
+        for signature in get(authentication["dkim"],"signatures",[]) {
+            if get(signature,"result","") == "pass" && canonical_domain(get(signature,"domain","")) == domain && contains(methods,"dkim") == false { methods = push(methods,"dkim") }
+        }
+    }
+    if envelope_sender != "" && get(authentication,"spf_evaluated",false) && type(get(authentication,"spf",null)) == "dict" && get(authentication["spf"],"result","") == "pass" && canonical_domain(get(authentication,"identity_domain","")) == domain { methods = push(methods,"spf") }
+    if len(methods) == 0 { return feedback_error("FEEDBACK_ORIGIN_AUTHENTICATION_REQUIRED") }
+    return {"ok":true,"code":"FEEDBACK_ORIGIN_AUTHENTICATED","schema":"dev.kujolang.email.feedback-origin.v1","kind":kind,"from_domain":domain,"methods":methods,"raw_authentication_included":false}
 }
 
 func feedback_values(fields, name) {
@@ -259,6 +382,8 @@ export func arf_parse(report, tenant, evidence_ref) {
     if parsed["ok"] == false { return parsed }
     let fields := parsed["fields"]
     if feedback_count(fields,"feedback-type") != 1 { return feedback_error("ARF_FEEDBACK_TYPE_REQUIRED") }
+    if feedback_count(fields,"user-agent") != 1 || feedback_count(fields,"version") != 1 { return feedback_error("ARF_REQUIRED_FIELD_INVALID") }
+    if trim(feedback_value(fields,"user-agent","")) == "" || trim(feedback_value(fields,"version","")) != "1" { return feedback_error("ARF_REQUIRED_FIELD_INVALID") }
     let feedback_type := to_lower(feedback_value(fields,"feedback-type",""))
     let valid_type := feedback_type == "abuse" || feedback_type == "fraud" || feedback_type == "virus" || feedback_type == "other"
     if valid_type == false { return feedback_error("ARF_FEEDBACK_TYPE_INVALID") }

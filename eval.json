@@ -60,6 +60,8 @@
     {"name":"Canonical complete message and idempotency contract","check":"command_succeeds","params":{"command":"$KUJO_BIN run --interpreter tests/message_test.kujo && $KUJO_BIN run tests/message_test.kujo"},"timeout_seconds":120},
     {"name":"Bounded outbound MIME and SMTP artifact streaming","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/mime_outbound.sh"},"timeout_seconds":180},
     {"name":"Authenticated feedback API integration","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/feedback_api_integration.sh"},"timeout_seconds":180},
+    {"name":"Authenticated inbound DSN ARF and DMARC failure MIME ingestion","check":"command_succeeds","params":{"command":"$KUJO_BIN run tests/feedback_test.kujo && $KUJO_BIN run --interpreter tests/feedback_test.kujo && KUJO_BIN=$KUJO_BIN bash tests/feedback_mime_integration.sh"},"timeout_seconds":180},
+    {"name":"Feedback origin schema exists","check":"file_exists","params":{"path":"schemas/feedback-origin.schema.json"}},
     {"name":"Open relay negative matrix","check":"command_succeeds","params":{"command":"$KUJO_BIN run tests/open_relay_test.kujo"},"timeout_seconds":120},
     {"name":"Signed external open-relay readiness","check":"command_succeeds","params":{"command":"$KUJO_BIN run tests/open_relay_receipt_test.kujo && KUJO_BIN=$KUJO_BIN bash tests/open_relay_integration.sh"},"timeout_seconds":180},
     {"name":"Bounded concurrent SMTP services","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/smtp_concurrent_service.sh","command_pattern_match_mode":"token"},"timeout_seconds":300},

@@ -81,6 +81,16 @@ Outbound queue execution has an explicitly enabled supervised single-node profil
 
 `artifact collect` applies one content-free exact-hash retention contract to terminal outbound artifacts, interrupted uploads, inbound SMTP raw messages, normalized DSN/ARF and DMARC/TLS reports, and provider observations. It is read-only until the caller supplies the exact plan hash with `--apply`; active queue content and fresh provider evidence remain retained, while normalized facts and immutable receipts survive raw-content deletion.
 
+Inbound feedback can be consumed directly from a tenant-owned retained SMTP
+message with `feedback ingest-inbound <inbound-id> --type
+dsn|arf|dmarc-failure`. The command requires exact RFC 3464/RFC 5965
+`multipart/report` structure, a private mode-0600 source whose size and digest
+still match the inbound receipt, a null DSN return path, and aligned passing
+DMARC, DKIM or SPF from the persisted SMTP authentication observation. It then
+reuses the canonical idempotent feedback transaction; ordinary output contains
+only normalized facts and evidence references. Provider-specific public origin
+adapters remain incomplete.
+
 Google Postmaster Tools is an explicit Reputation Guard input. Configure its OAuth access token through an owner-only credential file, review the deterministic integration plan, and apply it before syncing. Live sync is separately gated; bounded fixture replay remains offline by default. Normalized observations are versioned and raw-free, raw provider responses are retained only as mode-0600 evidence, and BAD/LOW/MEDIUM domain reputation deterministically quarantines or constrains Google-bound delivery. Provider data never clears a stricter local quarantine. Yahoo and Microsoft feedback adapters remain incomplete.
 
 Live DNS, TLS, bounded HTTP/compression handling, socket metadata/timeouts/source binding, strict base64-to-UTF-8 credential decoding and SSRF-safe callback delivery require Kujo core commits `5d9fdc2`, `32df023`, `7e3cd9d`, `bd1fdd0`, `d7c7db2`, `64b3342`, `768e09d`, `d8882b2`, `ea4f173` and `293c65f`, or a later release containing them. The last commit exposes bounded DNS negative-response identity so RFC 9989 can distinguish NXDOMAIN from NODATA without parsing prose. DKIM rotation creates a 2048-bit RSA key in a mode-0600 private file and returns only its public DNS plan/fingerprint; verification must pass before activation, prior active selectors enter a grace state, and retirement requires an audit reason. DNS verification is read-only. Host checking performs a verified implicit-TLS handshake and records only public negotiation metadata and certificate fingerprints.

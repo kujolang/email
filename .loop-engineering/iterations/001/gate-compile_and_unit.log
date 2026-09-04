@@ -1,3 +1,15 @@
+Compiler optimization: 0 constants folded, 214 dead instructions removed, 0 peephole optimizations
+check passed: src/feedback.kujo
 check passed: src/main.kujo
-inbound smtp tests: 44 passed
-inbound smtp tests: 44 passed
+feedback tests: 54 passed
+Type checking warnings:
+  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
+  --> 0:0
+   = note: Function must be defined before it is called
+
+  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
+  --> 0:0
+   = note: Function must be defined before it is called
+
+
+feedback tests: 54 passed

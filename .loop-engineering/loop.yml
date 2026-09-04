@@ -1,4 +1,4 @@
-objective: "Implement and evidence RFC 8314 implicit-TLS SMTP submission before greeting on port 465 while preserving STARTTLS, scoped AUTH, listener containment and stable machine receipts."
+objective: "Implement and evidence bounded authenticated full-MIME ingestion for RFC 3464 DSNs, RFC 5965 ARF complaints and RFC 9991 DMARC failure reports received through Kujo inbound SMTP."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -18,19 +18,27 @@ blocked_actions:
 
 eval_gates:
   - id: compile_and_unit
-    command: "../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo run tests/inbound_smtp_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/inbound_smtp_test.kujo"
+    command: "../kujo/target/debug/kujo check src/feedback.kujo && ../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo run tests/feedback_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/feedback_test.kujo"
     required: true
 
-  - id: implicit_tls_interoperability
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_implicit_tls_submission.sh"
+  - id: authenticated_feedback_mime
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/feedback_mime_integration.sh"
     required: true
 
-  - id: smtp_regression
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_submission_interop.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_concurrent_service.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_certificate_reload.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_service_drain.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_smtp_interop.sh"
+  - id: feedback_api_regression
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/feedback_api_integration.sh"
+    required: true
+
+  - id: core_integration_regression
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/integration.sh"
+    required: true
+
+  - id: mime_regression
+    command: "../kujo/target/debug/kujo run tests/mime_test.kujo && KUJO_BIN=../kujo/target/debug/kujo python3 tests/mime_interop.py"
     required: true
 
   - id: schema_contracts
-    command: "python3 -m json.tool schemas/smtp-service.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null && python3 -m json.tool specs/email-v1.spec.json >/dev/null"
+    command: "python3 -m json.tool schemas/feedback-origin.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null && python3 -m json.tool specs/email-v1.spec.json >/dev/null"
     required: true
 
   - id: spec_validate

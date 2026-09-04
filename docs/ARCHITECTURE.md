@@ -12,7 +12,7 @@ artifacts are built with bounded native file-range transforms and reused exactly
 on retry; Python MIME parsing and OpenSSL signature verification are independent
 oracles for attachment fidelity, BCC privacy, and DKIM correctness.
 
-Normalized DSN/ARF ingestion binds each report to a tenant-owned message and recipient before transactionally persisting feedback, applying suppression/state changes and emitting immutable events. Complaint rows and machine output retain only recipient hashes. External provider/webhook authentication remains an incomplete adapter boundary.
+Normalized DSN/ARF ingestion binds each report to a tenant-owned message and recipient before transactionally persisting feedback, applying suppression/state changes and emitting immutable events. Retained inbound SMTP messages add a bounded MIME and origin-authentication boundary: RFC 3464 DSNs require `multipart/report; report-type=delivery-status` plus a null return path, while RFC 5965 ARF and RFC 9991 failure reports require `report-type=feedback-report`; each source must remain a tenant-owned mode-0600 exact-hash artifact and pass persisted aligned DMARC, DKIM or SPF authentication before canonical ingestion. Complaint rows and machine output retain only recipient hashes. Public provider-specific origin adapters remain an incomplete boundary.
 
 SMTPUTF8 is currently a deliberate protocol boundary: it is never advertised, internationalized reverse and forward paths receive RFC 6531 `X.6.7` failures, and every submission/outbound serializer rejects those envelope addresses before persistence or delivery. Ordinary UTF-8 MIME bodies remain governed by the separate `8BITMIME` contract without claiming internationalized-address support.
 

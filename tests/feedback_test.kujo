@@ -1,4 +1,4 @@
-from src.feedback import dsn_parse, arf_parse, dmarc_failure_parse
+from src.feedback import dsn_parse, arf_parse, dmarc_failure_parse, feedback_mime_extract, feedback_origin_authenticate
 
 let dsn := dsn_parse("Reporting-MTA: dns; mx.remote.test\r\nOriginal-Envelope-Id: em_msg_123\r\n\r\nFinal-Recipient: rfc822; missing@example.net\r\nAction: failed\r\nStatus: 5.1.1\r\nRemote-MTA: dns; mx.example.net\r\nDiagnostic-Code: smtp; 550 5.1.1 user unknown\r\n\r\nFinal-Recipient: rfc822; delayed@example.net\r\nAction: delayed\r\nStatus: 4.7.28\r\nDiagnostic-Code: smtp; 421 rate limited","tenant-a","evidence:dsn:1")
 assert(dsn["ok"] && dsn["recipient_count"] == 2, "multi-recipient DSN parsed")
@@ -19,7 +19,7 @@ assert(malformed_dsn["ok"] == false && malformed_dsn["code"] == "DSN_REQUIRED_FI
 let bad_status := dsn_parse("Reporting-MTA: dns; mx.remote.test\r\n\r\nFinal-Recipient: rfc822; user@example.net\r\nAction: failed\r\nStatus: invalid","tenant-a","evidence:dsn:4")
 assert(bad_status["ok"] == false, "invalid enhanced status rejected")
 
-let arf := arf_parse("Feedback-Type: abuse\r\nUser-Agent: Example FBL\r\nArrival-Date: Thu, 31 Aug 2026 00:00:00 +0000\r\nOriginal-Mail-From: sender@example.com\r\nOriginal-Rcpt-To: rfc822; customer@example.net\r\nOriginal-Message-ID: em_msg_123\r\nSource-IP: 192.0.2.10\r\nReported-Domain: example.com","tenant-a","evidence:arf:1")
+let arf := arf_parse("Feedback-Type: abuse\r\nUser-Agent: Example FBL\r\nVersion: 1\r\nArrival-Date: Thu, 31 Aug 2026 00:00:00 +0000\r\nOriginal-Mail-From: sender@example.com\r\nOriginal-Rcpt-To: rfc822; customer@example.net\r\nOriginal-Message-ID: em_msg_123\r\nSource-IP: 192.0.2.10\r\nReported-Domain: example.com","tenant-a","evidence:arf:1")
 assert(arf["ok"] && arf["complaint"]["feedback_type"] == "abuse", "ARF complaint parsed")
 assert(len(arf["complaint"]["recipient_hash"]) == 64, "recipient privacy hash emitted")
 assert(arf["recipient_address_included"] == false, "recipient address omitted")
@@ -27,16 +27,17 @@ assert(arf["complaint"]["suppression_action"] == "suppress_recipient", "complain
 assert(arf["complaint"]["provider"] == "Example FBL", "provider evidence normalized")
 assert(arf["raw_included"] == false, "ARF raw omitted")
 
-let bad_type := arf_parse("Feedback-Type: unknown","tenant-a","evidence:arf:2")
+let bad_type := arf_parse("Feedback-Type: unknown\r\nUser-Agent: test\r\nVersion: 1","tenant-a","evidence:arf:2")
 assert(bad_type["ok"] == false && bad_type["code"] == "ARF_FEEDBACK_TYPE_INVALID", "unknown ARF type rejected")
-let bad_ip := arf_parse("Feedback-Type: abuse\r\nSource-IP: not-an-ip","tenant-a","evidence:arf:3")
+let bad_ip := arf_parse("Feedback-Type: abuse\r\nUser-Agent: test\r\nVersion: 1\r\nSource-IP: not-an-ip","tenant-a","evidence:arf:3")
 assert(bad_ip["ok"] == false && bad_ip["code"] == "ARF_SOURCE_IP_INVALID", "invalid ARF source rejected")
-let punctuation_ip := arf_parse("Feedback-Type: abuse\r\nSource-IP: .","tenant-a","evidence:arf:punctuation")
+let punctuation_ip := arf_parse("Feedback-Type: abuse\r\nUser-Agent: test\r\nVersion: 1\r\nSource-IP: .","tenant-a","evidence:arf:punctuation")
 assert(punctuation_ip["ok"] == false && punctuation_ip["code"] == "ARF_SOURCE_IP_INVALID", "punctuation-only source rejected")
-let ipv6 := arf_parse("Feedback-Type: abuse\r\nSource-IP: 2001:db8::10","tenant-a","evidence:arf:ipv6")
+let ipv6 := arf_parse("Feedback-Type: abuse\r\nUser-Agent: test\r\nVersion: 1\r\nSource-IP: 2001:db8::10","tenant-a","evidence:arf:ipv6")
 assert(ipv6["ok"] && ipv6["complaint"]["sender_ip"] == "2001:db8::10", "IPv6 source accepted")
-let duplicate_type := arf_parse("Feedback-Type: abuse\r\nFeedback-Type: fraud","tenant-a","evidence:arf:4")
+let duplicate_type := arf_parse("Feedback-Type: abuse\r\nFeedback-Type: fraud\r\nUser-Agent: test\r\nVersion: 1","tenant-a","evidence:arf:4")
 assert(duplicate_type["ok"] == false && duplicate_type["code"] == "ARF_FEEDBACK_TYPE_REQUIRED", "duplicate ARF type rejected")
+assert(arf_parse("Feedback-Type: abuse\r\nUser-Agent: test\r\nVersion: 2","tenant-a","evidence:arf:version")["code"] == "ARF_REQUIRED_FIELD_INVALID", "unknown ARF version denied")
 
 let failure := dmarc_failure_parse("Feedback-Type: auth-failure\r\nVersion: 1\r\nUser-Agent: DMARC-Filter/1.2.3\r\nAuth-Failure: dmarc\r\nIdentity-Alignment: dkim, spf\r\nDelivery-Result: delivered\r\nDKIM-Domain: consumer.example\r\nDKIM-Identity: @consumer.example\r\nDKIM-Selector: epsilon\r\nSPF-DNS: txt: consumer.example. 300 IN TXT v=spf1 -all\r\nOriginal-Envelope-Id: 65E1A3F0A0\r\nOriginal-Mail-From: sender@example.net\r\nSource-IP: 192.0.2.2\r\nReported-Domain: consumer.example","tenant-a","evidence:dmarcfail:1")
 assert(failure["ok"] && failure["code"] == "DMARC_FAILURE_REPORT_PARSED" && failure["rfc"] == 9991, "RFC 9991 report parsed")
@@ -53,4 +54,34 @@ assert(dmarc_failure_parse("Feedback-Type: auth-failure\r\nVersion: 1\r\nAuth-Fa
 assert(dmarc_failure_parse("Feedback-Type: auth-failure\r\nVersion: 1\r\nAuth-Failure: dmarc\r\nIdentity-Alignment: none\r\nIdentity-Alignment: spf","tenant-a","evidence:x")["code"] == "DMARC_FAILURE_ALIGNMENT_REQUIRED", "duplicate identity alignment denied")
 assert(dmarc_failure_parse("Feedback-Type: auth-failure\r\nVersion: 2\r\nAuth-Failure: dmarc\r\nIdentity-Alignment: none","tenant-a","evidence:x")["code"] == "DMARC_FAILURE_VERSION_INVALID", "unknown failure-report version denied")
 
-print("feedback tests: 36 passed")
+let dsn_mime := "Date: Fri, 21 Nov 1997 09:55:06 -0600\r\nFrom: Mailer Daemon <postmaster@mx.remote.test>\r\nTo: bounce@example.com\r\nSubject: Delivery status\r\nMIME-Version: 1.0\r\nContent-Type: multipart/report; report-type=delivery-status; boundary=dsn-boundary\r\n\r\n--dsn-boundary\r\nContent-Type: text/plain; charset=us-ascii\r\n\r\nDelivery failed.\r\n--dsn-boundary\r\nContent-Type: message/delivery-status\r\nContent-Transfer-Encoding: 7bit\r\n\r\nReporting-MTA: dns; mx.remote.test\r\nOriginal-Envelope-Id: em_msg_123\r\n\r\nFinal-Recipient: rfc822; missing@example.net\r\nAction: failed\r\nStatus: 5.1.1\r\n--dsn-boundary--\r\n"
+let dsn_extracted := feedback_mime_extract(dsn_mime,"dsn")
+assert(dsn_extracted["ok"] && dsn_extracted["from_domain"] == "mx.remote.test" && dsn_extracted["part_count"] == 2, "RFC 3464 multipart/report DSN machine part extracted")
+assert(dsn_parse(dsn_extracted["report"],"tenant-a","evidence:dsn:mime")["bounces"][0]["status"] == "5.1.1", "extracted DSN feeds canonical parser")
+assert(feedback_mime_extract(replace(dsn_mime,"report-type=delivery-status","report-type=feedback-report"),"dsn")["code"] == "FEEDBACK_MIME_REPORT_TYPE_INVALID", "DSN report-type mismatch denied")
+assert(feedback_mime_extract(replace(dsn_mime,"message/delivery-status","text/plain"),"dsn")["code"] == "FEEDBACK_MIME_PART_ORDER_INVALID", "DSN machine part order denied")
+
+let arf_mime := "Date: Fri, 21 Nov 1997 09:55:06 -0600\r\nFrom: Abuse Desk <abuse@fbl.provider.test>\r\nTo: abuse@example.com\r\nSubject: Feedback report\r\nMIME-Version: 1.0\r\nContent-Type: multipart/report; report-type=feedback-report; boundary=arf-boundary\r\n\r\n--arf-boundary\r\nContent-Type: text/plain; charset=us-ascii\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nComplaint=20report.\r\n--arf-boundary\r\nContent-Type: message/feedback-report\r\n\r\nFeedback-Type: abuse\r\nUser-Agent: Provider FBL\r\nVersion: 1\r\nOriginal-Rcpt-To: rfc822; customer@example.net\r\nOriginal-Message-ID: em_msg_123\r\nSource-IP: 192.0.2.10\r\n--arf-boundary\r\nContent-Type: text/rfc822-headers\r\n\r\nFrom: sender@example.com\r\nTo: customer@example.net\r\nMessage-ID: em_msg_123\r\n--arf-boundary--\r\n"
+let arf_extracted := feedback_mime_extract(arf_mime,"arf")
+assert(arf_extracted["ok"] && arf_extracted["from_domain"] == "fbl.provider.test" && arf_extracted["part_count"] == 3, "RFC 5965 multipart/report ARF machine and evidence parts validated")
+assert(arf_parse(arf_extracted["report"],"tenant-a","evidence:arf:mime")["complaint"]["feedback_type"] == "abuse", "extracted ARF feeds canonical parser")
+assert(feedback_mime_extract(replace(arf_mime,"Content-Type: text/rfc822-headers","Content-Type: text/plain"),"arf")["code"] == "FEEDBACK_MIME_EVIDENCE_PART_INVALID", "ARF evidence part required")
+assert(feedback_mime_extract(replace(arf_mime,"Content-Type: message/feedback-report","Content-Type: message/feedback-report\r\nContent-Transfer-Encoding: base64"),"arf")["code"] == "FEEDBACK_MIME_PART_INVALID", "machine report transfer encoding fails closed")
+assert(feedback_mime_extract(replace(arf_mime,"report-type=feedback-report","report-type=feedback-report; report-type=feedback-report"),"arf")["code"] == "FEEDBACK_MIME_PARAMETER_INVALID", "duplicate report-type parameter denied")
+assert(feedback_mime_extract(replace(arf_mime,"--arf-boundary--\r\n","--arf-boundary--\r\n--arf-boundary\r\n"),"arf")["code"] == "FEEDBACK_MIME_TERMINATOR_INVALID", "boundary after closing terminator denied")
+
+let dmarc_failure_mime := "Date: Fri, 21 Nov 1997 09:55:06 -0600\r\nFrom: DMARC Reporter <reports@fbl.provider.test>\r\nTo: dmarc@example.com\r\nSubject: Authentication failure report\r\nMIME-Version: 1.0\r\nContent-Type: multipart/report; report-type=feedback-report; boundary=failure-boundary\r\n\r\n--failure-boundary\r\nContent-Type: text/plain\r\n\r\nAuthentication failure.\r\n--failure-boundary\r\nContent-Type: message/feedback-report\r\n\r\nFeedback-Type: auth-failure\r\nVersion: 1\r\nUser-Agent: DMARC Reporter\r\nAuth-Failure: dmarc\r\nIdentity-Alignment: none\r\nDelivery-Result: delivered\r\nOriginal-Mail-From: sender@example.net\r\nSource-IP: 192.0.2.2\r\nReported-Domain: consumer.example\r\n--failure-boundary\r\nContent-Type: text/rfc822-headers\r\n\r\nFrom: sender@consumer.example\r\nTo: recipient@example.net\r\n--failure-boundary--\r\n"
+let dmarc_failure_extracted := feedback_mime_extract(dmarc_failure_mime,"dmarc-failure")
+assert(dmarc_failure_extracted["ok"] && dmarc_failure_extracted["machine_media_type"] == "message/feedback-report", "RFC 9991 full MIME failure report extracted")
+assert(dmarc_failure_parse(dmarc_failure_extracted["report"],"tenant-a","evidence:dmarcfail:mime")["ok"], "extracted failure report feeds canonical parser")
+
+let dmarc_pass := {"dmarc_evaluated":true,"dmarc":{"result":"pass"},"dkim_evaluated":false,"spf_evaluated":false}
+assert(feedback_origin_authenticate("dsn","","mx.remote.test",dmarc_pass)["methods"] == ["dmarc"], "DMARC-authenticated null-sender DSN accepted")
+assert(json_schema_validate(feedback_origin_authenticate("dsn","","mx.remote.test",dmarc_pass),parse_json(read_file("schemas/feedback-origin.schema.json")))["valid"], "feedback origin result satisfies schema")
+assert(feedback_origin_authenticate("dsn","bounce@mx.remote.test","mx.remote.test",dmarc_pass)["code"] == "FEEDBACK_DSN_NULL_RETURN_PATH_REQUIRED", "DSN non-null return path denied")
+let dkim_pass := {"dmarc_evaluated":false,"dkim_evaluated":true,"dkim":{"signatures":[{"result":"pass","domain":"fbl.provider.test"}]},"spf_evaluated":false}
+assert(feedback_origin_authenticate("arf","reports@fbl.provider.test","fbl.provider.test",dkim_pass)["methods"] == ["dkim"], "aligned DKIM-authenticated ARF accepted")
+let unaligned := {"dmarc_evaluated":false,"dkim_evaluated":true,"dkim":{"signatures":[{"result":"pass","domain":"attacker.test"}]},"spf_evaluated":true,"spf":{"result":"pass"},"identity_domain":"attacker.test"}
+assert(feedback_origin_authenticate("arf","reports@attacker.test","fbl.provider.test",unaligned)["code"] == "FEEDBACK_ORIGIN_AUTHENTICATION_REQUIRED", "unaligned authentication denied")
+
+print("feedback tests: 54 passed")

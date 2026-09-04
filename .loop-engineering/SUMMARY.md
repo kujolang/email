@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: compile_and_unit, implicit_tls_interoperability, smtp_regression, schema_contracts, spec_validate, packwrite_validate, diff_check
+- passed: compile_and_unit, authenticated_feedback_mime, feedback_api_regression, core_integration_regression, mime_regression, schema_contracts, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence RFC 8314 implicit-TLS SMTP submission before greeting on port 465 while preserving STARTTLS, scoped AUTH, listener containment and stable machine receipts.
+- Loop engineering: Implement and evidence bounded authenticated full-MIME ingestion for RFC 3464 DSNs, RFC 5965 ARF complaints and RFC 9991 DMARC failure reports received through Kujo inbound SMTP.
 
 ## Remaining
 

@@ -1,24 +1,28 @@
 # Context
 
-- objective: Implement and evidence RFC 8314 implicit-TLS SMTP submission before greeting on port 465 while preserving STARTTLS, scoped AUTH, listener containment and stable machine receipts.
-- git_head: 0abb9ae
+- objective: Implement and evidence bounded authenticated full-MIME ingestion for RFC 3464 DSNs, RFC 5965 ARF complaints and RFC 9991 DMARC failure reports received through Kujo inbound SMTP.
+- git_head: df02daf
 - changed_files:
+  - .loop-engineering/iterations/001/context.md
+  - .loop-engineering/iterations/001/diff.patch
+  - .loop-engineering/iterations/001/eval.log
+  - .loop-engineering/iterations/001/gate-compile_and_unit.log
   - .loop-engineering/loop.yml
   - Makefile
   - README.md
   - docs/AGENT_CONTRACTS.md
   - docs/ARCHITECTURE.md
   - docs/IMPLEMENTATION_REPORT.md
+  - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
   - docs/RFC_MATRIX.md
   - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - eval.json
   - evidence/INDEX.md
-  - schemas/smtp-service.schema.json
   - specs/email-v1.spec.json
-  - src/inbound_smtp.kujo
+  - src/feedback.kujo
   - src/main.kujo
-  - src/smtp_server.kujo
-  - tests/inbound_smtp_test.kujo
+  - tests/arf_complaint.fixture
+  - tests/feedback_test.kujo
 - checklist_classification: checklist.tsv

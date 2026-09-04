@@ -124,6 +124,7 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/api_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/http_blob_upload_recovery.sh
 	KUJO_BIN=$(KUJO) bash tests/feedback_api_integration.sh
+	KUJO_BIN=$(KUJO) bash tests/feedback_mime_integration.sh
 	KUJO_BIN=$(KUJO) python3 tests/imf_interop.py
 	KUJO_BIN=$(KUJO) python3 tests/imf_outbound_interop.py
 	KUJO_BIN=$(KUJO) python3 tests/mime_interop.py

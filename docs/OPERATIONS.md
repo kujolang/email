@@ -351,6 +351,21 @@ mode-0600 evidence file while ordinary machine output exposes only hashes,
 format and a safe ZIP entry name. Authenticated mailbox/provider ingestion
 remains adapter work.
 
+For a report already retained by Kujo inbound SMTP, ingest the authenticated
+full MIME message instead of extracting its machine part by hand:
+
+```bash
+./bin/kujo-email feedback ingest-inbound <inbound-id> --tenant default --type dsn
+./bin/kujo-email feedback ingest-inbound <inbound-id> --tenant default --type arf
+./bin/kujo-email feedback ingest-inbound <inbound-id> --tenant default --type dmarc-failure
+```
+
+The source must still be `RECEIVED`, mode 0600, non-symlinked and match its
+stored size and SHA-256. DSNs require a null SMTP return path. The persisted
+inbound authentication observation must contain aligned passing DMARC, DKIM or
+SPF; an operator cannot inject an authentication result on this command.
+Structure or authentication failure performs no feedback mutation.
+
 Applications can submit DSN, ARF, TLS-RPT and DMARC artifacts through the same
 canonical transaction at `POST /v1/feedback/{dsn|arf|tls-rpt|dmarc}`. Create a
 credential containing only `email:feedback:ingest`; do not reuse ordinary send

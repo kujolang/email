@@ -1,12 +1,11 @@
 # Context
 
-- objective: Implement and evidence a complete bounded cross-tenant API authorization campaign covering reads, mutation boundaries, sender identities and uploaded blobs without existence disclosure.
-- git_head: 3ab2145
+- objective: Add machine-discoverable, fail-closed offline runnable examples for all ten mandated Kujo Email product scenarios by reusing independently asserted acceptance fixtures.
+- git_head: 6605b5a
 - changed_files:
   - .loop-engineering/loop.yml
   - Makefile
-  - docs/PRODUCTION_READINESS.md
-  - docs/SECURITY.md
+  - README.md
   - docs/TRACEABILITY.md
   - eval.json
   - specs/email-v1.spec.json

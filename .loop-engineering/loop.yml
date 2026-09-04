@@ -1,4 +1,4 @@
-objective: "Implement and evidence a complete bounded cross-tenant API authorization campaign covering reads, mutation boundaries, sender identities and uploaded blobs without existence disclosure."
+objective: "Add machine-discoverable, fail-closed offline runnable examples for all ten mandated Kujo Email product scenarios by reusing independently asserted acceptance fixtures."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -17,12 +17,12 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: tenant_isolation_runtime
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/tenant_isolation_integration.sh"
+  - id: examples_contract
+    command: "bash tests/examples_test.sh"
     required: true
 
-  - id: tenant_isolation_eval
-    command: "KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run ../eval/main.kujo -- run eval.json --filter 'Cross-tenant API authorization campaign' --output-dir eval_results/tenant-isolation --summary-only"
+  - id: examples_eval
+    command: "KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run ../eval/main.kujo -- run eval.json --filter 'Runnable offline product examples' --output-dir eval_results/examples --summary-only"
     required: true
 
   - id: spec_validate

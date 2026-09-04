@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: tenant_isolation_runtime, tenant_isolation_eval, spec_validate, packwrite_validate, diff_check
+- passed: examples_contract, examples_eval, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence a complete bounded cross-tenant API authorization campaign covering reads, mutation boundaries, sender identities and uploaded blobs without existence disclosure.
+- Loop engineering: Add machine-discoverable, fail-closed offline runnable examples for all ten mandated Kujo Email product scenarios by reusing independently asserted acceptance fixtures.
 
 ## Remaining
 

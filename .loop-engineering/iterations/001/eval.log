@@ -1,16 +1,16 @@
 
-## gate: tenant_isolation_runtime
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/tenant_isolation_integration.sh
-tenant isolation integration tests: 26 passed
-gate tenant_isolation_runtime: pass
+## gate: examples_contract
+$ bash tests/examples_test.sh
+runnable example contract tests: 25 passed
+gate examples_contract: pass
 
-## gate: tenant_isolation_eval
-$ KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run ../eval/main.kujo -- run eval.json --filter 'Cross-tenant API authorization campaign' --output-dir eval_results/tenant-isolation --summary-only
+## gate: examples_eval
+$ KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run ../eval/main.kujo -- run eval.json --filter 'Runnable offline product examples' --output-dir eval_results/examples --summary-only
 Compiler optimization: 2 constants folded, 81 dead instructions removed, 0 peephole optimizations
 Running eval suite: eval.json
 
-Summary: PASS | suite=kujo-email-v1-foundation | passed=1 | failed=0 | skipped=120 | total=121 | pass_rate=0% | duration_ms=63880
-gate tenant_isolation_eval: pass
+Summary: PASS | suite=kujo-email-v1-foundation | passed=1 | failed=0 | skipped=121 | total=122 | pass_rate=0% | duration_ms=8716
+gate examples_eval: pass
 
 ## gate: spec_validate
 $ KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/send-limits.v1.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "tenant_id", "policies", "secret_material_included"],
+  "properties": {
+    "schema": {"const": "dev.kujolang.email.send-limits.v1"},
+    "tenant_id": {"type": "string", "minLength": 1},
+    "policies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "scope_type", "scope_key", "window_seconds", "max_recipients", "state", "reason", "created_at", "updated_at"],
+        "properties": {
+          "id": {"type": "string"},
+          "scope_type": {"enum": ["tenant", "credential", "domain", "destination"]},
+          "scope_key": {"type": "string"},
+          "window_seconds": {"type": "integer", "minimum": 60, "maximum": 86400},
+          "max_recipients": {"type": "integer", "minimum": 1, "maximum": 10000000},
+          "state": {"enum": ["ACTIVE", "DISABLED"]},
+          "reason": {"type": "string"},
+          "created_at": {"type": "string"},
+          "updated_at": {"type": "string"}
+        }
+      }
+    },
+    "secret_material_included": {"const": false}
+  }
+}

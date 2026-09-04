@@ -23,6 +23,7 @@ from src.https_service import https_read_head, https_read_body, https_spool_uplo
 from src.scheduler import scheduler_service_run, scheduler_delivery_guard
 from src.webhook_service import webhook_service_run
 from src.dns_provider import dns_desired_records, dns_plan_build, cloudflare_credentials_load, cloudflare_change_request
+from src.abuse_limits import send_limit_seed_tenant, send_limit_seed_domain, send_limit_seed_credential, send_limit_policy_validate, send_limit_reserve
 
 mut emit_capture_enabled := false
 mut emit_capture_value := null
@@ -93,7 +94,8 @@ func migration_contracts() {
         {"version":34,"name":"deterministic-dns-plan-apply-receipts"},
         {"version":35,"name":"managed-signing-key-lifecycle"},
         {"version":36,"name":"rfc5322-case-preserving-addresses"},
-        {"version":37,"name":"provider-feedback-origin-policies"}
+        {"version":37,"name":"provider-feedback-origin-policies"},
+        {"version":38,"name":"deterministic-abuse-send-limits"}
     ]
 }
 
@@ -178,6 +180,11 @@ func open_db() {
     db_execute(db, "CREATE TABLE IF NOT EXISTS dmarc_reports (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, external_report_id TEXT NOT NULL, organization_name TEXT NOT NULL, contact_email TEXT NOT NULL, domain TEXT NOT NULL, begin_at INTEGER NOT NULL, end_at INTEGER NOT NULL, policy_json TEXT NOT NULL, summary_json TEXT NOT NULL, raw_sha256 TEXT NOT NULL, artifact_sha256 TEXT NOT NULL DEFAULT '', input_format TEXT NOT NULL DEFAULT 'xml', archive_entry TEXT NOT NULL DEFAULT '', raw_evidence_ref TEXT NOT NULL, raw_path TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,external_report_id,domain,begin_at,end_at))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS dmarc_report_records (id TEXT PRIMARY KEY, report_id TEXT NOT NULL, record_index INTEGER NOT NULL, source_ip TEXT NOT NULL, source_scope TEXT NOT NULL, message_count INTEGER NOT NULL, header_from TEXT NOT NULL, disposition TEXT NOT NULL, dkim_result TEXT NOT NULL, spf_result TEXT NOT NULL, normalized_json TEXT NOT NULL, raw_evidence_ref TEXT NOT NULL, UNIQUE(report_id,record_index), FOREIGN KEY(report_id) REFERENCES dmarc_reports(id))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS audit_records (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, actor_credential_id TEXT NOT NULL, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, reason TEXT NOT NULL, evidence_ref TEXT NOT NULL, occurred_at TEXT NOT NULL, FOREIGN KEY(actor_credential_id) REFERENCES api_credentials(id))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS send_limit_lock (id INTEGER PRIMARY KEY CHECK(id=1), generation INTEGER NOT NULL)", [])
+    db_execute(db, "INSERT OR IGNORE INTO send_limit_lock (id,generation) VALUES (1,0)", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS send_limit_policies (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, scope_type TEXT NOT NULL, scope_key TEXT NOT NULL, window_seconds INTEGER NOT NULL, max_recipients INTEGER NOT NULL, state TEXT NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(tenant_id,scope_type,scope_key,window_seconds))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS send_limit_buckets (policy_id TEXT NOT NULL, subject_key TEXT NOT NULL, window_start INTEGER NOT NULL, accepted_recipients INTEGER NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(policy_id,subject_key,window_start), FOREIGN KEY(policy_id) REFERENCES send_limit_policies(id))", [])
+    db_execute(db, "CREATE TABLE IF NOT EXISTS send_limit_decisions (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, credential_id TEXT NOT NULL, idempotency_key_hash TEXT NOT NULL, request_hash TEXT NOT NULL, sender_domain TEXT NOT NULL, destinations_json TEXT NOT NULL, recipient_count INTEGER NOT NULL, outcome TEXT NOT NULL, reason_code TEXT NOT NULL, policy_id TEXT NOT NULL, subject_key TEXT NOT NULL, window_start INTEGER NOT NULL, observed_epoch INTEGER NOT NULL, evidence_ref TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS webhooks (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, url TEXT NOT NULL, event_types_json TEXT NOT NULL, secret_path TEXT NOT NULL, fingerprint TEXT NOT NULL, state TEXT NOT NULL, fixture_loopback INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(tenant_id,name))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS signing_keys (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, purpose TEXT NOT NULL, owner_id TEXT NOT NULL, state TEXT NOT NULL, secret_path TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at TEXT NOT NULL, activated_at TEXT, grace_until INTEGER NOT NULL DEFAULT 0, retired_at TEXT, audit_reason TEXT, UNIQUE(purpose,owner_id,fingerprint))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS unsubscribe_configs (tenant_id TEXT PRIMARY KEY, base_url TEXT NOT NULL, fixture_loopback INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)", [])
@@ -405,7 +412,17 @@ func open_db() {
     if migration_test_fault(36) { throw("EMAIL_SCHEMA_MIGRATION_FIXTURE_INTERRUPTED") }
     db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (36,'rfc5322-case-preserving-addresses','1970-01-01T00:00:00Z')",[])
     if migration_test_fault(37) { throw("EMAIL_SCHEMA_MIGRATION_FIXTURE_INTERRUPTED") }
-    db_execute(db,"INSERT INTO schema_migrations (version,name,applied_at) VALUES (37,'provider-feedback-origin-policies','1970-01-01T00:00:00Z')",[])
+    db_execute(db,"INSERT OR IGNORE INTO schema_migrations (version,name,applied_at) VALUES (37,'provider-feedback-origin-policies','1970-01-01T00:00:00Z')",[])
+    if migration_test_fault(38) { throw("EMAIL_SCHEMA_MIGRATION_FIXTURE_INTERRUPTED") }
+    let limit_tenants := db_query(db,"SELECT DISTINCT tenant_id FROM domains UNION SELECT DISTINCT tenant_id FROM api_credentials ORDER BY tenant_id",[])
+    for row in limit_tenants { send_limit_seed_tenant(db,row["tenant_id"],"1970-01-01T00:00:00Z") }
+    let limit_domains := db_query(db,"SELECT tenant_id,domain FROM domains ORDER BY tenant_id,domain",[])
+    for row in limit_domains { send_limit_seed_domain(db,row["tenant_id"],row["domain"],"1970-01-01T00:00:00Z") }
+    let limit_credentials := db_query(db,"SELECT tenant_id,id FROM api_credentials ORDER BY tenant_id,id",[])
+    for row in limit_credentials { send_limit_seed_credential(db,row["tenant_id"],row["id"],"1970-01-01T00:00:00Z") }
+    db_execute(db,"CREATE INDEX IF NOT EXISTS send_limit_policy_lookup_idx ON send_limit_policies(tenant_id,state,scope_type,scope_key,window_seconds)",[])
+    db_execute(db,"CREATE INDEX IF NOT EXISTS send_limit_decision_tenant_idx ON send_limit_decisions(tenant_id,observed_epoch,id)",[])
+    db_execute(db,"INSERT INTO schema_migrations (version,name,applied_at) VALUES (38,'deterministic-abuse-send-limits','1970-01-01T00:00:00Z')",[])
     let completed_history := migration_history(db)
     if completed_history["ok"] == false || completed_history["current"] != completed_history["target"] { throw("EMAIL_SCHEMA_MIGRATION_HISTORY_INVALID") }
     db_execute(db,"COMMIT",[])
@@ -447,6 +464,8 @@ func cmd_init(db, argv) {
     let host := arg_value(argv, "--host", "mail." + domain)
     let at := env_or("KUJO_EMAIL_NOW", "1970-01-01T00:00:00Z")
     db_execute(db, "INSERT OR IGNORE INTO domains (tenant_id,domain,host,created_at) VALUES (?,?,?,?)", [tenant,domain,host,at])
+    send_limit_seed_tenant(db,tenant,at)
+    send_limit_seed_domain(db,tenant,domain,at)
     emit(true, "init", {"tenant_id": tenant, "domain": domain, "host": host, "delivery_mode": "local", "readiness": "DNS_PENDING", "live_delivery": false})
 }
 
@@ -899,7 +918,13 @@ func unsubscribe_link_artifact(db, row, tenant, recipient, message_id) {
     return {"ok":false,"code":"EMAIL_UNSUBSCRIBE_LINK_KEY_UNAVAILABLE"}
 }
 
-func submit_normalized_message(db, tenant, normalized, idem, at) {
+func submission_observed_epoch() {
+    let fixture := parse_int(env_or("KUJO_EMAIL_NOW_EPOCH","-1"))
+    if fixture >= 0 { return fixture }
+    return to_int(now())
+}
+
+func submit_normalized_message(db, tenant, credential_id, normalized, idem, at) {
     if normalized["ok"] == false { return {"ok":false,"status":422,"data":{"code":normalized["code"]}} }
     if idem == "" || len(idem) > 200 || smtp_header_safe(idem) == false { return {"ok":false,"status":422,"data":{"code":"EMAIL_SUBMISSION_LIMIT_INVALID"}} }
     let submission_id := stable_id("msg",tenant + ":" + idem)
@@ -938,7 +963,7 @@ func submit_normalized_message(db, tenant, normalized, idem, at) {
         let routes := db_query(db,"SELECT id,state FROM relays WHERE tenant_id=? AND name=?",[tenant,message["route"]])
         if len(routes) != 1 || routes[0]["state"] != "ACTIVE" { return {"ok":false,"status":403,"data":{"code":"EMAIL_ROUTE_OVERRIDE_UNAUTHORIZED"}} }
     }
-    db_begin(db)
+    db_begin_immediate(db)
     let concurrent_existing := db_query(db,"SELECT id,request_hash FROM message_submissions WHERE tenant_id=? AND idempotency_key=?",[tenant,idem])
     if len(concurrent_existing) == 1 {
         db_rollback(db)
@@ -947,6 +972,11 @@ func submit_normalized_message(db, tenant, normalized, idem, at) {
         }
         let concurrent_messages := db_query(db,"SELECT id,recipient,state FROM messages WHERE tenant_id=? AND submission_id=? ORDER BY recipient_ordinal,id",[tenant,concurrent_existing[0]["id"]])
         return {"ok":true,"status":200,"data":{"message_id":concurrent_existing[0]["id"],"recipient_messages":concurrent_messages,"state":"ACCEPTED","idempotent_replay":true}}
+    }
+    let limit_decision := send_limit_reserve(db,tenant,credential_id,sender_domain,message["recipients"],idem,request_hash,submission_observed_epoch(),at)
+    if limit_decision["ok"] == false {
+        db_commit(db)
+        return {"ok":false,"status":limit_decision["status"],"data":limit_decision}
     }
     for upload_id in resolved["upload_ids"] {
         db_execute(db,"UPDATE uploaded_blobs SET state='CONSUMED',submission_id=?,consumed_at=? WHERE id=? AND tenant_id=? AND state='AVAILABLE'",[submission_id,at,upload_id,tenant])
@@ -1004,6 +1034,7 @@ func submit_normalized_message(db, tenant, normalized, idem, at) {
         if message["bulk"] { db_execute(db,"INSERT INTO unsubscribe_links (message_id,tenant_id,recipient,token_hash,base_url,created_at,signing_key_id) VALUES (?,?,?,?,?,?,?)",[child_id,tenant,recipient["address"],unsubscribe_data["token_hash"],unsubscribe_data["base_url"],at,unsubscribe_key_id]) }
         add_event(db,child_id,tenant,"email.accepted","EMAIL_ACCEPTED",at)
         add_event(db,child_id,tenant,"email.policy_passed","EMAIL_POLICY_ALLOWED",at)
+        add_event(db,child_id,tenant,"email.abuse_checked","EMAIL_SEND_LIMIT_ALLOWED",at)
         if ip_pool_id != null { add_event(db,child_id,tenant,"email.route_changed","IP_POOL_SELECTED",at) }
         mut evidence := add_event(db,child_id,tenant,"email.queued","EMAIL_QUEUED_LOCAL_ONLY",at)
         if first_evidence == "" { first_evidence = evidence }
@@ -1016,7 +1047,7 @@ func submit_normalized_message(db, tenant, normalized, idem, at) {
 func submit_message(db, tenant, sender_input, recipient_input, kind, subject, text_body, idem, consent, unsubscribe, at) {
     mut input := {"kind":kind,"from":sender_input,"to":[recipient_input],"subject":subject,"text":text_body}
     if consent { input["consent_ref"] := "cli-confirmed" }
-    return submit_normalized_message(db,tenant,message_normalize(input),idem,at)
+    return submit_normalized_message(db,tenant,"",message_normalize(input),idem,at)
 }
 
 func cmd_send(db, argv) {
@@ -2605,8 +2636,12 @@ func cmd_credential(db, argv) {
         let receipt := io_write_private_file(secret_path,secret + "\n",384)
         if type(receipt) == "error" { emit(false,"credential.create",{"code":"EMAIL_CREDENTIAL_PRIVATE_OUTPUT_FAILED"}); return }
         let fingerprint := sha256(secret)
+        db_begin(db)
         db_execute(db,"INSERT INTO api_credentials (id,tenant_id,name,secret_hash,scopes_json,fingerprint,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?)",[credential_id,tenant,name,secret_hash,to_json(parsed_scopes["scopes"]),fingerprint,at,expires_at])
+        send_limit_seed_tenant(db,tenant,at)
+        send_limit_seed_credential(db,tenant,credential_id,at)
         add_event(db,credential_id,tenant,"email.credential_created","EMAIL_CREDENTIAL_CREATED",at)
+        db_commit(db)
         emit(true,"credential.create",{"credential_id":credential_id,"tenant_id":tenant,"name":name,"scopes":parsed_scopes["scopes"],"fingerprint":fingerprint,"expires_at":expires_at,"secret_written":true,"secret_material_included":false}); return
     }
     if action == "revoke" {
@@ -2621,6 +2656,68 @@ func cmd_credential(db, argv) {
         emit(true,"credential.revoke",{"credential_id":credential_id,"revoked":true,"audit_reason_recorded":true,"secret_material_included":false}); return
     }
     emit(false,"credential",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND"})
+}
+
+func cmd_limit(db, argv) {
+    if len(argv) < 2 { emit(false,"limit",{"code":"EMAIL_USAGE_SEND_LIMIT_ACTION_REQUIRED"}); return }
+    let action := argv[1]
+    let tenant := arg_value(argv,"--tenant","default")
+    let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
+    if action == "list" {
+        let policies := db_query(db,"SELECT id,scope_type,scope_key,window_seconds,max_recipients,state,reason,created_at,updated_at FROM send_limit_policies WHERE tenant_id=? ORDER BY scope_type,scope_key,window_seconds,id",[tenant])
+        emit(true,"limit.list",{"schema":"dev.kujolang.email.send-limits.v1","tenant_id":tenant,"policies":policies,"secret_material_included":false}); return
+    }
+    if action == "decisions" {
+        let limit := parse_int(arg_value(argv,"--limit","100"))
+        if limit < 1 || limit > 1000 { emit(false,"limit.decisions",{"code":"EMAIL_SEND_LIMIT_QUERY_INVALID"}); return }
+        let rows := db_query(db,"SELECT id,credential_id,idempotency_key_hash,request_hash,sender_domain,destinations_json,recipient_count,outcome,reason_code,policy_id,subject_key,window_start,observed_epoch,evidence_ref,created_at FROM send_limit_decisions WHERE tenant_id=? ORDER BY observed_epoch DESC,id DESC LIMIT ?",[tenant,limit])
+        mut decisions := []
+        for row in rows {
+            decisions = push(decisions,{"id":row["id"],"credential_id":row["credential_id"],"idempotency_key_hash":row["idempotency_key_hash"],"request_hash":row["request_hash"],"sender_domain":row["sender_domain"],"destinations":parse_json(row["destinations_json"]),"recipient_count":row["recipient_count"],"outcome":row["outcome"],"reason_code":row["reason_code"],"policy_id":row["policy_id"],"subject_key":row["subject_key"],"window_start":row["window_start"],"observed_epoch":row["observed_epoch"],"evidence_ref":row["evidence_ref"],"created_at":row["created_at"]})
+        }
+        emit(true,"limit.decisions",{"schema":"dev.kujolang.email.send-limit-decisions.v1","tenant_id":tenant,"decisions":decisions,"message_content_included":false,"secret_material_included":false}); return
+    }
+    let scope_type := to_lower(trim(arg_value(argv,"--scope","")))
+    mut requested_max := parse_int(arg_value(argv,"--max-recipients","0"))
+    if action == "remove" { requested_max = 1 }
+    let validated := send_limit_policy_validate(scope_type,arg_value(argv,"--key","*"),parse_int(arg_value(argv,"--window-seconds","0")),requested_max)
+    if validated["ok"] == false { emit(false,"limit." + action,validated); return }
+    let scope_key := validated["scope_key"]
+    if scope_type == "credential" {
+        let credentials := db_query(db,"SELECT id FROM api_credentials WHERE tenant_id=? AND id=?",[tenant,scope_key])
+        if len(credentials) != 1 { emit(false,"limit." + action,{"code":"EMAIL_CREDENTIAL_UNKNOWN"}); return }
+    }
+    if scope_type == "domain" && scope_key != "*" {
+        let domains := db_query(db,"SELECT domain FROM domains WHERE tenant_id=? AND domain=?",[tenant,scope_key])
+        if len(domains) != 1 { emit(false,"limit." + action,{"code":"EMAIL_DOMAIN_UNKNOWN"}); return }
+    }
+    let reason := trim(arg_value(argv,"--audit-reason",""))
+    if len(reason) < 8 || len(reason) > 500 || contains(reason,"\r") || contains(reason,"\n") { emit(false,"limit." + action,{"code":"EMAIL_SEND_LIMIT_AUDIT_REASON_REQUIRED"}); return }
+    let policy_id := stable_id("limit",tenant + ":" + scope_type + ":" + scope_key + ":" + to_string(validated["window_seconds"]))
+    mut plan_max := validated["max_recipients"]
+    if action == "remove" {
+        let existing := db_query(db,"SELECT max_recipients FROM send_limit_policies WHERE id=? AND tenant_id=? AND state='ACTIVE'",[policy_id,tenant])
+        if len(existing) != 1 { emit(false,"limit.remove",{"code":"EMAIL_SEND_LIMIT_POLICY_UNKNOWN"}); return }
+        plan_max = existing[0]["max_recipients"]
+    }
+    mut plan := {"schema":"dev.kujolang.email.send-limit-plan.v1","action":action,"tenant_id":tenant,"policy_id":policy_id,"scope_type":scope_type,"scope_key":scope_key,"window_seconds":validated["window_seconds"],"max_recipients":plan_max,"audit_reason":reason,"secret_material_included":false}
+    let plan_hash := sha256(to_json(plan))
+    plan["plan_hash"] := plan_hash
+    if action != "set" && action != "remove" { emit(false,"limit",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND"}); return }
+    if has_arg(argv,"--apply") == false { emit(true,"limit." + action + ".plan",plan); return }
+    if arg_value(argv,"--plan-hash","") != plan_hash { emit(false,"limit." + action,{"code":"EMAIL_SEND_LIMIT_PLAN_HASH_REQUIRED","expected_plan_hash":plan_hash,"mutation_applied":false}); return }
+    db_begin(db)
+    if action == "set" {
+        db_execute(db,"INSERT INTO send_limit_policies (id,tenant_id,scope_type,scope_key,window_seconds,max_recipients,state,reason,created_at,updated_at) VALUES (?,?,?,?,?,?,'ACTIVE',?,?,?) ON CONFLICT(tenant_id,scope_type,scope_key,window_seconds) DO UPDATE SET max_recipients=excluded.max_recipients,state='ACTIVE',reason=excluded.reason,updated_at=excluded.updated_at",[policy_id,tenant,scope_type,scope_key,validated["window_seconds"],validated["max_recipients"],reason,at,at])
+        add_event(db,policy_id,tenant,"email.send_limit_changed","EMAIL_SEND_LIMIT_POLICY_APPLIED",at)
+    } else {
+        db_execute(db,"UPDATE send_limit_policies SET state='DISABLED',reason=?,updated_at=? WHERE id=? AND tenant_id=?",[reason,at,policy_id,tenant])
+        add_event(db,policy_id,tenant,"email.send_limit_changed","EMAIL_SEND_LIMIT_POLICY_DISABLED",at)
+    }
+    db_commit(db)
+    mut receipt_state := "DISABLED"
+    if action == "set" { receipt_state = "ACTIVE" }
+    emit(true,"limit." + action,{"schema":"dev.kujolang.email.send-limit-receipt.v1","policy_id":policy_id,"state":receipt_state,"plan_hash":plan_hash,"audit_reason_recorded":true,"mutation_applied":true,"secret_material_included":false})
 }
 
 func cmd_webhook(db, argv) {
@@ -3389,7 +3486,7 @@ func api_dispatch_result(db, req, mta_sts) {
             let pool_auth := api_authenticate(db,req,"email:ip-pool:override",to_int(now()))
             if pool_auth["ok"] == false { return api_json_result(pool_auth["status"],"api.messages.submit",false,pool_auth,request_id) }
         }
-        let result := submit_normalized_message(db,auth["tenant_id"],message_normalize(payload),api_request_header(req,"Idempotency-Key"),env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
+        let result := submit_normalized_message(db,auth["tenant_id"],auth["credential_id"],message_normalize(payload),api_request_header(req,"Idempotency-Key"),env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
         return api_json_result(result["status"],"api.messages.submit",result["ok"],result["data"],request_id)
     }
     if method == "GET" && starts_with(path,"/v1/messages/") && has_key(req["params"],"message_id") {
@@ -3933,7 +4030,7 @@ func cmd_server(db, argv) {
         }
         let idem := api_request_header(req,"Idempotency-Key")
         let normalized := message_normalize(payload)
-        let result := submit_normalized_message(db,auth["tenant_id"],normalized,idem,env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
+        let result := submit_normalized_message(db,auth["tenant_id"],auth["credential_id"],normalized,idem,env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
         return api_json_response(result["status"],"api.messages.submit",result["ok"],result["data"],request_id)
     })
     server = server.route("GET","/v1/messages/:message_id/trace",func(req) {
@@ -4046,7 +4143,7 @@ func cmd_migration(db, argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","migration status","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","unsubscribe configure|key-list|key-rotate|key-activate|key-retire","feedback list|ingest-inbound <inbound-id> --type dsn|arf|dmarc-failure|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","artifact collect --now-epoch <epoch> [--terminal-retention-seconds seconds] [--orphan-grace-seconds seconds] [--max-delete count] [--plan-hash hash --apply]","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver|key-list|key-rotate|key-activate|key-retire","server start (loopback development API)","server https-service (explicitly enabled, bounded concurrent TLS API)","server scheduler-service --route-mode direct|relay|direct-then-relay (explicitly enabled, bounded supervised outbound workers)","server webhook-service (explicitly enabled, bounded supervised webhook dispatcher)","server control drain|pause|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission [--implicit-tls] (fixture only; implicit TLS is submission-only)","server smtp-inbound-service|smtp-submission-service [--implicit-tls] (explicitly enabled, bounded concurrent; implicit TLS is submission-only and defaults to port 465)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
+    emit(true,"help",{"commands":["init <domain>","migration status","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","unsubscribe configure|key-list|key-rotate|key-activate|key-retire","feedback list|ingest-inbound <inbound-id> --type dsn|arf|dmarc-failure|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","limit list|decisions|set|remove","artifact collect --now-epoch <epoch> [--terminal-retention-seconds seconds] [--orphan-grace-seconds seconds] [--max-delete count] [--plan-hash hash --apply]","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver|key-list|key-rotate|key-activate|key-retire","server start (loopback development API)","server https-service (explicitly enabled, bounded concurrent TLS API)","server scheduler-service --route-mode direct|relay|direct-then-relay (explicitly enabled, bounded supervised outbound workers)","server webhook-service (explicitly enabled, bounded supervised webhook dispatcher)","server control drain|pause|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission [--implicit-tls] (fixture only; implicit TLS is submission-only)","server smtp-inbound-service|smtp-submission-service [--implicit-tls] (explicitly enabled, bounded concurrent; implicit TLS is submission-only and defaults to port 465)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
 }
 
 let argv := args()
@@ -4075,6 +4172,7 @@ if len(argv) == 0 { print_help() } else {
     else if command == "ip-pool" { cmd_ip_pool(db,argv) }
     else if command == "key" { cmd_key(db,argv) }
     else if command == "credential" { cmd_credential(db,argv) }
+    else if command == "limit" { cmd_limit(db,argv) }
     else if command == "webhook" { cmd_webhook(db,argv) }
     else if command == "relay" { cmd_relay(db,argv) }
     else if command == "route" { cmd_route(db,argv) }

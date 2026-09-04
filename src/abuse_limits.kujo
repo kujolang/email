@@ -1,0 +1,118 @@
+from src.core import stable_id, canonical_domain, address_domain
+
+func limit_policy_id(tenant, scope_type, scope_key, window_seconds) {
+    return stable_id("limit",tenant + ":" + scope_type + ":" + scope_key + ":" + to_string(window_seconds))
+}
+
+func limit_policy_insert(db, tenant, scope_type, scope_key, window_seconds, max_recipients, reason, at) {
+    let id := limit_policy_id(tenant,scope_type,scope_key,window_seconds)
+    db_execute(db,"INSERT OR IGNORE INTO send_limit_policies (id,tenant_id,scope_type,scope_key,window_seconds,max_recipients,state,reason,created_at,updated_at) VALUES (?,?,?,?,?,?,'ACTIVE',?,?,?)",[id,tenant,scope_type,scope_key,window_seconds,max_recipients,reason,at,at])
+    return id
+}
+
+export func send_limit_seed_tenant(db, tenant, at) {
+    // The named baseline is deliberately conservative and versioned. Operators
+    // may replace it through plan/apply; it is not mailbox-provider folklore.
+    limit_policy_insert(db,tenant,"tenant","*",300,100,"baseline-v1",at)
+    limit_policy_insert(db,tenant,"tenant","*",3600,1000,"baseline-v1",at)
+    limit_policy_insert(db,tenant,"destination","*",300,25,"baseline-v1",at)
+    limit_policy_insert(db,tenant,"destination","*",3600,250,"baseline-v1",at)
+}
+
+export func send_limit_seed_domain(db, tenant, domain_input, at) {
+    let domain := canonical_domain(domain_input)
+    limit_policy_insert(db,tenant,"domain",domain,300,50,"baseline-v1",at)
+    limit_policy_insert(db,tenant,"domain",domain,3600,500,"baseline-v1",at)
+}
+
+export func send_limit_seed_credential(db, tenant, credential_id, at) {
+    limit_policy_insert(db,tenant,"credential",credential_id,300,20,"new-credential-baseline-v1",at)
+    limit_policy_insert(db,tenant,"credential",credential_id,3600,100,"new-credential-baseline-v1",at)
+}
+
+export func send_limit_policy_validate(scope_type, scope_key_input, window_seconds, max_recipients) {
+    if contains(["tenant","credential","domain","destination"],scope_type) == false { return {"ok":false,"code":"EMAIL_SEND_LIMIT_SCOPE_INVALID"} }
+    mut scope_key := trim(scope_key_input)
+    if scope_type == "tenant" { scope_key = "*" }
+    if scope_type == "domain" || scope_type == "destination" {
+        if scope_key != "*" { scope_key = canonical_domain(scope_key) }
+        if scope_key == "" { return {"ok":false,"code":"EMAIL_SEND_LIMIT_SCOPE_KEY_INVALID"} }
+    }
+    if scope_type == "credential" && (starts_with(scope_key,"em_cred_") == false || len(scope_key) > 128) { return {"ok":false,"code":"EMAIL_SEND_LIMIT_SCOPE_KEY_INVALID"} }
+    if window_seconds < 60 || window_seconds > 86400 || max_recipients < 1 || max_recipients > 10000000 { return {"ok":false,"code":"EMAIL_SEND_LIMIT_VALUE_INVALID"} }
+    return {"ok":true,"code":"EMAIL_SEND_LIMIT_POLICY_VALID","scope_type":scope_type,"scope_key":scope_key,"window_seconds":window_seconds,"max_recipients":max_recipients}
+}
+
+func destination_counts(recipients) {
+    mut counts := {}
+    for recipient in recipients {
+        mut address := recipient
+        if type(recipient) == "dict" { address = get(recipient,"address","") }
+        let domain := canonical_domain(address_domain(address))
+        if domain != "" {
+            if has_key(counts,domain) { counts[domain] := counts[domain] + 1 }
+            else { counts[domain] := 1 }
+        }
+    }
+    return counts
+}
+
+func policy_charges(policy, tenant, credential_id, sender_domain, destinations, recipient_count) {
+    mut charges := []
+    if policy["scope_type"] == "tenant" && policy["scope_key"] == "*" {
+        charges = push(charges,{"subject_key":tenant,"count":recipient_count})
+    }
+    if policy["scope_type"] == "credential" && credential_id != "" && policy["scope_key"] == credential_id {
+        charges = push(charges,{"subject_key":credential_id,"count":recipient_count})
+    }
+    if policy["scope_type"] == "domain" && (policy["scope_key"] == "*" || policy["scope_key"] == sender_domain) {
+        charges = push(charges,{"subject_key":sender_domain,"count":recipient_count})
+    }
+    if policy["scope_type"] == "destination" {
+        for destination in keys(destinations) {
+            if policy["scope_key"] == "*" || policy["scope_key"] == destination {
+                charges = push(charges,{"subject_key":destination,"count":destinations[destination]})
+            }
+        }
+    }
+    return charges
+}
+
+// Caller owns the surrounding transaction. The singleton write makes all
+// checks and reservations serializable across concurrent SQLite workers.
+export func send_limit_reserve(db, tenant, credential_id, sender_domain_input, recipients, idempotency_key, request_hash, observed_epoch, at) {
+    let sender_domain := canonical_domain(sender_domain_input)
+    if tenant == "" || sender_domain == "" || type(recipients) != "array" || len(recipients) < 1 || len(recipients) > 1000 || observed_epoch < 0 {
+        return {"ok":false,"code":"EMAIL_SEND_LIMIT_INPUT_INVALID","status":422}
+    }
+    let destinations := destination_counts(recipients)
+    if len(keys(destinations)) == 0 { return {"ok":false,"code":"EMAIL_SEND_LIMIT_INPUT_INVALID","status":422} }
+    db_execute(db,"UPDATE send_limit_lock SET generation=generation+1 WHERE id=1",[])
+    db_execute(db,"DELETE FROM send_limit_buckets WHERE window_start<?",[max(0,observed_epoch - 172800)])
+    db_execute(db,"DELETE FROM send_limit_decisions WHERE observed_epoch<?",[max(0,observed_epoch - 7776000)])
+    let policies := db_query(db,"SELECT id,scope_type,scope_key,window_seconds,max_recipients,reason FROM send_limit_policies WHERE tenant_id=? AND state='ACTIVE' ORDER BY scope_type,scope_key,window_seconds,id",[tenant])
+    mut planned := []
+    for policy in policies {
+        let window_start := to_int(observed_epoch / policy["window_seconds"]) * policy["window_seconds"]
+        let charges := policy_charges(policy,tenant,credential_id,sender_domain,destinations,len(recipients))
+        for charge in charges {
+            let rows := db_query(db,"SELECT accepted_recipients FROM send_limit_buckets WHERE policy_id=? AND subject_key=? AND window_start=?",[policy["id"],charge["subject_key"],window_start])
+            mut used := 0
+            if len(rows) == 1 { used = rows[0]["accepted_recipients"] }
+            if used + charge["count"] > policy["max_recipients"] {
+                let decision_id := stable_id("limit-decision",tenant + ":" + credential_id + ":" + sha256(idempotency_key) + ":" + request_hash + ":" + policy["id"] + ":" + charge["subject_key"] + ":" + to_string(window_start))
+                let evidence := "evidence:send-limit:" + decision_id
+                db_execute(db,"INSERT OR IGNORE INTO send_limit_decisions (id,tenant_id,credential_id,idempotency_key_hash,request_hash,sender_domain,destinations_json,recipient_count,outcome,reason_code,policy_id,subject_key,window_start,observed_epoch,evidence_ref,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",[decision_id,tenant,credential_id,sha256(idempotency_key),request_hash,sender_domain,to_json(destinations),len(recipients),"DENIED","EMAIL_SEND_LIMIT_EXCEEDED",policy["id"],charge["subject_key"],window_start,observed_epoch,evidence,at])
+                return {"ok":false,"code":"EMAIL_SEND_LIMIT_EXCEEDED","status":429,"scope_type":policy["scope_type"],"scope_key":policy["scope_key"],"subject_key":charge["subject_key"],"window_seconds":policy["window_seconds"],"window_start":window_start,"limit":policy["max_recipients"],"used":used,"requested":charge["count"],"retry_after_seconds":window_start + policy["window_seconds"] - observed_epoch,"evidence_ref":evidence,"secret_material_included":false}
+            }
+            planned = push(planned,{"policy":policy,"charge":charge,"window_start":window_start,"used":used})
+        }
+    }
+    for item in planned {
+        db_execute(db,"INSERT INTO send_limit_buckets (policy_id,subject_key,window_start,accepted_recipients,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(policy_id,subject_key,window_start) DO UPDATE SET accepted_recipients=accepted_recipients+excluded.accepted_recipients,updated_at=excluded.updated_at",[item["policy"]["id"],item["charge"]["subject_key"],item["window_start"],item["charge"]["count"],at])
+    }
+    let decision_id := stable_id("limit-decision",tenant + ":" + credential_id + ":" + sha256(idempotency_key) + ":" + request_hash + ":accepted:" + to_string(observed_epoch))
+    let evidence := "evidence:send-limit:" + decision_id
+    db_execute(db,"INSERT OR IGNORE INTO send_limit_decisions (id,tenant_id,credential_id,idempotency_key_hash,request_hash,sender_domain,destinations_json,recipient_count,outcome,reason_code,policy_id,subject_key,window_start,observed_epoch,evidence_ref,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",[decision_id,tenant,credential_id,sha256(idempotency_key),request_hash,sender_domain,to_json(destinations),len(recipients),"ALLOWED","EMAIL_SEND_LIMIT_ALLOWED","","",0,observed_epoch,evidence,at])
+    return {"ok":true,"code":"EMAIL_SEND_LIMIT_ALLOWED","status":200,"policies_applied":len(planned),"evidence_ref":evidence,"secret_material_included":false}
+}

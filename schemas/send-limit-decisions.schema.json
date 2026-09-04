@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/send-limit-decisions.v1.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "tenant_id", "decisions", "message_content_included", "secret_material_included"],
+  "properties": {
+    "schema": {"const": "dev.kujolang.email.send-limit-decisions.v1"},
+    "tenant_id": {"type": "string", "minLength": 1},
+    "decisions": {
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "credential_id", "idempotency_key_hash", "request_hash", "sender_domain", "destinations", "recipient_count", "outcome", "reason_code", "policy_id", "subject_key", "window_start", "observed_epoch", "evidence_ref", "created_at"],
+        "properties": {
+          "id": {"type": "string"},
+          "credential_id": {"type": "string"},
+          "idempotency_key_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "request_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "sender_domain": {"type": "string"},
+          "destinations": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}},
+          "recipient_count": {"type": "integer", "minimum": 1},
+          "outcome": {"enum": ["ALLOWED", "DENIED"]},
+          "reason_code": {"enum": ["EMAIL_SEND_LIMIT_ALLOWED", "EMAIL_SEND_LIMIT_EXCEEDED"]},
+          "policy_id": {"type": "string"},
+          "subject_key": {"type": "string"},
+          "window_start": {"type": "integer", "minimum": 0},
+          "observed_epoch": {"type": "integer", "minimum": 0},
+          "evidence_ref": {"type": "string"},
+          "created_at": {"type": "string"}
+        }
+      }
+    },
+    "message_content_included": {"const": false},
+    "secret_material_included": {"const": false}
+  }
+}

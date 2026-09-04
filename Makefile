@@ -35,6 +35,7 @@ check:
 	$(KUJO) check src/https_service.kujo
 	$(KUJO) check src/scheduler.kujo
 	$(KUJO) check src/dns_provider.kujo
+	$(KUJO) check src/abuse_limits.kujo
 	$(KUJO) check src/main.kujo
 	$(KUJO) check .kujo/packs/email/commands/doctor-email.kujo
 	$(KUJO) check sdk/kujo/email.kujo
@@ -140,6 +141,7 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/sdk_packaging.sh
 	KUJO_BIN=$(KUJO) bash tests/mcp_server_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/tenant_isolation_integration.sh
+	KUJO_BIN=$(KUJO) bash tests/abuse_limits_integration.sh
 	bash tests/examples_test.sh
 	KUJO_BIN=$(KUJO) bash tests/mta_sts_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/webhook_integration.sh

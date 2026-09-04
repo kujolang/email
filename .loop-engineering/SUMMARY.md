@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: examples_contract, examples_eval, spec_validate, packwrite_validate, diff_check
+- passed: abuse_limits_contract, migration_contract, abuse_limits_eval, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Add machine-discoverable, fail-closed offline runnable examples for all ten mandated Kujo Email product scenarios by reusing independently asserted acceptance fixtures.
+- Loop engineering: Implement and evidence deterministic pre-queue abuse limits for credentials, tenants, sending domains and destination domains across CLI, HTTP and SMTP submission.
 
 ## Remaining
 

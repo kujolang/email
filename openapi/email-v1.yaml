@@ -197,6 +197,7 @@ paths:
         "413": {description: Buffered JSON request exceeds 8 MiB; use PUT /blobs for large attachments}
         "415": {description: Content-Type is not application/json}
         "422": {description: Deterministic validation or policy rejection}
+        "429": {description: Atomic credential, tenant, sending-domain, or destination recipient limit exceeded; response includes stable scope, window, retry and evidence fields}
         "503": {description: Fail-closed production dependency or unsubscribe configuration gate}
   /messages/{message_id}/trace:
     get:

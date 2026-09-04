@@ -1,16 +1,21 @@
 
-## gate: examples_contract
-$ bash tests/examples_test.sh
-runnable example contract tests: 25 passed
-gate examples_contract: pass
+## gate: abuse_limits_contract
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/abuse_limits_integration.sh
+abuse send-limit integration tests: 46 passed
+gate abuse_limits_contract: pass
 
-## gate: examples_eval
-$ KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run ../eval/main.kujo -- run eval.json --filter 'Runnable offline product examples' --output-dir eval_results/examples --summary-only
+## gate: migration_contract
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/migrations.sh
+ordered migration tests: 32 passed
+gate migration_contract: pass
+
+## gate: abuse_limits_eval
+$ KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run ../eval/main.kujo -- run eval.json --filter 'Atomic credential tenant domain and destination send limits' --output-dir eval_results/abuse-limits --summary-only
 Compiler optimization: 2 constants folded, 81 dead instructions removed, 0 peephole optimizations
 Running eval suite: eval.json
 
-Summary: PASS | suite=kujo-email-v1-foundation | passed=1 | failed=0 | skipped=121 | total=122 | pass_rate=0% | duration_ms=8716
-gate examples_eval: pass
+Summary: PASS | suite=kujo-email-v1-foundation | passed=1 | failed=0 | skipped=123 | total=124 | pass_rate=0% | duration_ms=173694
+gate abuse_limits_eval: pass
 
 ## gate: spec_validate
 $ KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json

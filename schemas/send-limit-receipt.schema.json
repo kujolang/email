@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/send-limit-receipt.v1.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "policy_id", "state", "plan_hash", "audit_reason_recorded", "mutation_applied", "secret_material_included"],
+  "properties": {
+    "schema": {"const": "dev.kujolang.email.send-limit-receipt.v1"},
+    "policy_id": {"type": "string"},
+    "state": {"enum": ["ACTIVE", "DISABLED"]},
+    "plan_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "audit_reason_recorded": {"const": true},
+    "mutation_applied": {"const": true},
+    "secret_material_included": {"const": false}
+  }
+}

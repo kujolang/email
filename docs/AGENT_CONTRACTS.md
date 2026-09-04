@@ -18,11 +18,21 @@ Inbound profiles reject `--implicit-tls` rather than changing semantics.
 Agents inspect schema state with `kujo email migration status` (or the local
 `bin/kujo-email` equivalent) and validate `data` against
 `schemas/migration-status.schema.json`. `CURRENT` requires exact contiguous
-version/name history through version 37. Startup fails closed on a gap, renamed
+version/name history through version 38. Startup fails closed on a gap, renamed
 entry or schema newer than the runtime; agents must not repair the migration
 table directly.
 
 Diagnostics use only `kujo doctor email --json` and the versioned `schemas/doctor-profile.schema.json` contract. Top-level `readiness` is one of `NOT_CONFIGURED`, `DNS_PENDING`, `NETWORK_BLOCKED`, `AUTH_INCOMPLETE`, `SECURITY_FAILED`, `REPUTATION_RISK`, `WARMING`, `READY`, `DEGRADED`, or `QUARANTINED`; `production_send_enabled` remains independently explicit. The profile opens existing state through Kujo's immutable read-only SQLite primitive, never initializes or migrates state, and forwards `--deep` without authorizing mutation or delivery. Agents must use check IDs and reason codes rather than rendered prose.
+
+Send capacity is never inferred from a successful authentication. Every
+submission is charged atomically against active credential, tenant,
+sending-domain and per-destination recipient windows before queue insertion.
+Agents handle HTTP `429` or SMTP `452 4.7.0` by reading
+`EMAIL_SEND_LIMIT_EXCEEDED`, `scope_type`, `window_seconds`,
+`retry_after_seconds` and `evidence_ref`; they must not parse prose or retry
+earlier. Exact accepted idempotency replay is not charged. Local operators use
+`limit list` and `limit decisions`; `limit set|remove` require a reviewed
+`plan_hash`, `--apply` and a bounded audit reason.
 
 Scopes are independent: `email:send:transactional`, `email:send:marketing`, `email:blob:write`, `email:message:read-own`, `email:domain:read`, `email:reputation:read`, `email:ip-pool:read`, `email:ip-pool:write`, `email:queue:read`, `email:events:read`, `email:suppression:check`, `email:suppression:remove`, `email:dns:read`, `email:dns:write`, `email:key:read`, `email:key:rotate`, `email:doctor:read`, `email:feedback:ingest`, `email:tenant:admin`.
 

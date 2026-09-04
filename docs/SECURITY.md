@@ -126,7 +126,19 @@ Inbound DKIM runs only after the DATA spool is atomically published and bounded 
 
 Inbound DMARC runs after bounded MIME header parsing and DKIM verification but before the final SMTP reply. It requires exactly one syntactically safe RFC5322.From domain, performs RFC 9989 policy discovery through at most eight DNS Tree Walk queries, distinguishes NXDOMAIN from NODATA for `np` versus `sp`, and caps the global cache, per-answer record count and trace facts. SPF alignment uses the authenticated RFC5321 identity; DKIM alignment considers each valid signature independently. `psd` and `t=y` semantics are explicit, obsolete `pct` is ignored, and malformed or temporary DNS policy states fail closed. Reject returns `550 5.7.1`; DNS temporary failure returns `451 4.7.1`; quarantine retains the private spool and emits `email.quarantined`. Reject/defer persist only body-free metadata/authentication evidence and remove the raw spool. Policy TXT values and key material never enter normal output. Live public interoperability and real current-signature ClamAV deployment evidence remain production blockers.
 
-Authentication alone does not make an authorized sender safe. The design requires per-key/tenant/domain/destination quotas, new-credential ceilings, velocity anomaly checks, complaint/bounce-triggered throttling, From-domain enforcement, pool isolation and auditable revocation. Deterministic Guard transitions plus domain-hour rate, concurrency, warmup and quarantine enforcement are implemented in queue leasing; per-key/tenant/destination counters, production source-IP binding and operator workflow remain incomplete.
+Authentication alone does not make an authorized sender safe. Every tenant,
+sending domain and API/SMTP credential now receives versioned conservative
+5-minute and hourly recipient ceilings. The exact authenticated credential,
+tenant, sender domain and each destination domain are checked and reserved in
+one immediate SQLite transaction before queue insertion; concurrent workers
+cannot oversubscribe a bucket, idempotent replay is free, and denial persists a
+body-free evidence fact with `EMAIL_SEND_LIMIT_EXCEEDED`. Plan-hash-bound
+operator changes require explicit apply and an audit reason. Reputation Guard
+still independently enforces domain-hour delivery rate, concurrency, warmup
+and quarantine. Complaint/bounce-triggered Guard transitions, From-domain
+enforcement, pool isolation and revocation are implemented. Production
+source-IP operational proof, broader velocity-anomaly models and sustained
+multi-node abuse-control load remain incomplete.
 
 ### Malware-scanner trust boundary
 

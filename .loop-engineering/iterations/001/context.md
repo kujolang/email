@@ -1,12 +1,27 @@
 # Context
 
-- objective: Add machine-discoverable, fail-closed offline runnable examples for all ten mandated Kujo Email product scenarios by reusing independently asserted acceptance fixtures.
-- git_head: 6605b5a
+- objective: Implement and evidence deterministic pre-queue abuse limits for credentials, tenants, sending domains and destination domains across CLI, HTTP and SMTP submission.
+- git_head: 9517189
 - changed_files:
   - .loop-engineering/loop.yml
   - Makefile
   - README.md
+  - docs/AGENT_CONTRACTS.md
+  - docs/ARCHITECTURE.md
+  - docs/DATA_MODEL.md
+  - docs/IMPLEMENTATION_REPORT.md
+  - docs/KUJO_CAPABILITY_GAPS.md
+  - docs/MIGRATIONS.md
+  - docs/PRODUCTION_READINESS.md
+  - docs/SECURITY.md
   - docs/TRACEABILITY.md
+  - docs/TRIPLE_WIN.md
   - eval.json
+  - openapi/email-v1.yaml
+  - schemas/event.schema.json
+  - schemas/migration-status.schema.json
   - specs/email-v1.spec.json
+  - src/main.kujo
+  - src/smtp_server.kujo
+  - tests/migrations.sh
 - checklist_classification: checklist.tsv

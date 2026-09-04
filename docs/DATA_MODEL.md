@@ -35,3 +35,13 @@ it explicitly excludes message content and the private spool path. Immutable
 `email.malware_scanned` and quarantine events retain the decision trail.
 
 State changes must be transactional. Message submission identity is the stable hash of tenant plus idempotency key and is payload-bound by the canonical request digest. Queue state is separate from immutable events. PostgreSQL and blob backends must preserve these contracts.
+
+`SendLimitPolicy` is tenant-bound and selects tenant, credential, sending
+domain or destination scope plus a bounded time window and recipient ceiling.
+`SendLimitBucket` stores only the atomic window count and subject key.
+`SendLimitDecision` is a body-free immutable allow/deny fact containing hashes
+of the idempotency key and canonical request, destination-domain counts, stable
+reason/evidence identifiers and no recipient local parts. SQLite reservations
+start with an immediate write transaction so concurrent workers cannot both
+pass the same remaining capacity. Buckets retain 48 hours and decisions retain
+90 days through deterministic submission-time collection.

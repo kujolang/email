@@ -122,3 +122,10 @@ Yahoo CFL and Microsoft JMRP reporter policies. Policies contain exact public
 or operator-pinned envelope, From, DKIM and recipient identities and no secret
 material. The table and version stamp share the locked migration transaction,
 so interruption cannot expose an unstamped trust policy.
+
+Migration 38, `deterministic-abuse-send-limits`, adds the singleton SQLite
+reservation lock, tenant-scoped policies, per-subject/window buckets and
+body-free immutable decisions. Existing tenants, domains and credentials are
+seeded with the versioned conservative baseline in the same immediate
+transaction as the version stamp. Interrupted migration therefore exposes
+neither a partially seeded policy set nor a false current schema version.

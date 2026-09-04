@@ -1,4 +1,4 @@
-objective: "Add machine-discoverable, fail-closed offline runnable examples for all ten mandated Kujo Email product scenarios by reusing independently asserted acceptance fixtures."
+objective: "Implement and evidence deterministic pre-queue abuse limits for credentials, tenants, sending domains and destination domains across CLI, HTTP and SMTP submission."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -17,12 +17,16 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: examples_contract
-    command: "bash tests/examples_test.sh"
+  - id: abuse_limits_contract
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/abuse_limits_integration.sh"
     required: true
 
-  - id: examples_eval
-    command: "KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run ../eval/main.kujo -- run eval.json --filter 'Runnable offline product examples' --output-dir eval_results/examples --summary-only"
+  - id: migration_contract
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/migrations.sh"
+    required: true
+
+  - id: abuse_limits_eval
+    command: "KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run ../eval/main.kujo -- run eval.json --filter 'Atomic credential tenant domain and destination send limits' --output-dir eval_results/abuse-limits --summary-only"
     required: true
 
   - id: spec_validate

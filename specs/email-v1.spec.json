@@ -323,6 +323,13 @@
       "params": {
         "path": "docs/PRODUCTION_READINESS.md"
       }
+    },
+    {
+      "description": "Credential, tenant, sending-domain and per-destination recipient limits are atomically enforced across concurrent CLI, HTTP and SMTP submission with idempotent replay and body-free evidence",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "kujo run evidence/capability-gaps/sqlite-immediate-transaction-gap.kujo && kujo run --interpreter evidence/capability-gaps/sqlite-immediate-transaction-gap.kujo && bash tests/abuse_limits_integration.sh"
+      }
     }
   ],
   "risks": [

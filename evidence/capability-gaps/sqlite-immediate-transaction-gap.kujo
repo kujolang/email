@@ -1,0 +1,13 @@
+# Minimal generic capability reproducer. Before Kujo's reusable
+# db_begin_immediate primitive this failed at type checking as undefined; raw
+# SQL BEGIN IMMEDIATE did not update Kujo's transaction state, so db_commit
+# deterministically failed.
+let db := db_connect("sqlite",":memory:")
+db_execute(db,"CREATE TABLE reservations (id TEXT PRIMARY KEY)",[])
+assert(db_begin_immediate(db) == true,"immediate transaction begins")
+db_execute(db,"INSERT INTO reservations VALUES ('one')",[])
+assert(db_commit(db) == true,"ordinary tracked commit completes")
+let rows := db_query(db,"SELECT id FROM reservations",[])
+assert(len(rows) == 1 && rows[0]["id"] == "one","committed reservation visible")
+db_close(db)
+print("sqlite immediate transaction gap: resolved")

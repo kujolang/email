@@ -7,6 +7,7 @@ from src.spf import spf_evaluate_fixture_context, spf_evaluate_live_context
 from src.dkim_verify import dkim_verify_message_file
 from src.dmarc import dmarc_evaluate_message
 from src.malware import malware_scan_message, malware_config_valid
+from src.abuse_limits import send_limit_reserve
 
 const SMTP_SERVER_READ_CHUNK := 4096
 const SMTP_SERVER_MAX_BUFFER := 26214400
@@ -447,13 +448,22 @@ func smtp_server_persist_submission(db, state, parsed, raw_path, message_hash, m
     }
     let message_id := stable_id("msg",tenant + ":" + idem)
     let provider := provider_group(address_domain(recipient))
-    db_begin(db)
+    db_begin_immediate(db)
+    mut observed_epoch := to_int(now())
+    let fixture_epoch := parse_int(env_or("KUJO_EMAIL_NOW_EPOCH","-1"))
+    if fixture_epoch >= 0 { observed_epoch = fixture_epoch }
+    let limit_decision := send_limit_reserve(db,tenant,credential_id,address_domain(state["mail_from"]),state["recipients"],idem,message_hash,observed_epoch,at)
+    if limit_decision["ok"] == false {
+        db_commit(db)
+        return {"ok":false,"code":limit_decision["code"],"smtp_reply":"452 4.7.0 " + limit_decision["code"],"evidence_ref":get(limit_decision,"evidence_ref","")}
+    }
     db_execute(db,"INSERT INTO messages (id,tenant_id,idempotency_key,kind,sender,recipient,subject,text_body,state,provider,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",[message_id,tenant,idem,"transactional",state["mail_from"],recipient,subject,text_body,"QUEUED",provider,at])
     db_execute(db,"INSERT INTO queue (message_id,state,next_attempt_at) VALUES (?,?,?)",[message_id,"QUEUED",0])
     db_execute(db,"INSERT INTO smtp_submissions (message_id,tenant_id,credential_id,peer_address,message_sha256,message_size,raw_path,received_at) VALUES (?,?,?,?,?,?,?,?)",[message_id,tenant,credential_id,peer_address,message_hash,message_size,raw_path,at])
     smtp_server_add_event(db,message_id,tenant,1,"email.accepted","EMAIL_SMTP_SUBMISSION_ACCEPTED",at)
     smtp_server_add_event(db,message_id,tenant,2,"email.policy_passed","EMAIL_POLICY_ALLOWED",at)
-    let evidence := smtp_server_add_event(db,message_id,tenant,3,"email.queued","EMAIL_QUEUED_LOCAL_ONLY",at)
+    smtp_server_add_event(db,message_id,tenant,3,"email.abuse_checked","EMAIL_SEND_LIMIT_ALLOWED",at)
+    let evidence := smtp_server_add_event(db,message_id,tenant,4,"email.queued","EMAIL_QUEUED_LOCAL_ONLY",at)
     db_commit(db)
     return {"ok":true,"code":"SMTP_MESSAGE_ACCEPTED","message_id":message_id,"evidence_ref":evidence,"idempotent_replay":false}
 }

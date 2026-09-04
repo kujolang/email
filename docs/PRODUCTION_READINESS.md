@@ -2,6 +2,19 @@
 
 Verdict: **NOT READY FOR PRODUCTION OR INTERNET EXPOSURE**.
 
+The 2026-09-04 abuse-limit slice closes the previously listed local
+per-key/tenant/destination counter gap. Versioned conservative 5-minute and
+hourly policies now cover every tenant, sending domain and API/SMTP credential;
+wildcard destination policies maintain independent domain buckets. An exact
+SQLite immediate transaction serializes concurrent check-and-reserve before
+queue insertion, exact idempotent replay is not charged, and HTTP 429/SMTP 452
+denials retain stable body-free evidence. Plan-hash-bound operator mutation,
+schema migration 38 and 46 integration assertions pass. Kujo core supplies the
+new generic capability-gated `db_begin_immediate` primitive at commit
+`a3be841`, with Rust and
+VM/interpreter evidence. Sustained multi-node abuse-control load and broader
+behavioral anomaly models remain incomplete.
+
 The 2026-09-04 RFC 2231 slice closes legacy charset conversion for RFC 2047
 encoded words and MIME parameters. Kujo core commit `9c59c84` provides strict,
 bounded, no-replacement decoding after the committed capability probe proved
@@ -62,7 +75,7 @@ HTTPS profile now adds bounded concurrent workers, strict HTTP/1.1 framing, TLS
 process-kill lease recovery. Its local evidence does not replace live public
 deployment and policy-fetch proof.
 
-SQLite schema migration is now ordered through version 36. Exact version/name
+SQLite schema migration is now ordered through version 38. Exact version/name
 history validation, one `BEGIN IMMEDIATE` upgrade transaction, post-lock
 revalidation, interruption rollback, exact restart, concurrent starter
 serialization, deterministic status output and VM/interpreter legacy-reader

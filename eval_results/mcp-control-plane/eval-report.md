@@ -10,7 +10,7 @@
 | Passed | 1 |
 | Failed | 0 |
 | Skipped | 118 |
-| Duration | 80866ms |
+| Duration | 80839ms |
 | Parallel Requested | false |
 | Parallel Used | false |
 | Parallel Mode | serial |

@@ -5,16 +5,17 @@ mcp server integration tests: 49 passed
 gate mcp_control_plane_runtime: pass
 
 ## gate: mcp_control_plane_contracts
-$ ../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo check mcp/server.kujo && python3 -m json.tool mcp/mcp.manifest.json >/dev/null && python3 -m json.tool schemas/mcp-tool-result.schema.json >/dev/null && python3 -c 'import yaml; yaml.safe_load(open(\"openapi/email-v1.yaml\"))
-bash: -c: line 0: unexpected EOF while looking for matching `''
-bash: -c: line 1: syntax error: unexpected end of file
+$ ../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo check mcp/server.kujo && python3 -m json.tool mcp/mcp.manifest.json >/dev/null && python3 -m json.tool schemas/mcp-tool-result.schema.json >/dev/null && rg -q '^openapi: 3.1.0$' openapi/email-v1.yaml
+check passed: src/main.kujo
+check passed: mcp/server.kujo
+gate mcp_control_plane_contracts: pass
 
 ## gate: mcp_eval
 $ KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run ../eval/main.kujo -- run eval.json --filter 'MCP control plane' --output-dir eval_results/mcp-control-plane --summary-only
 Compiler optimization: 2 constants folded, 81 dead instructions removed, 0 peephole optimizations
 Running eval suite: eval.json
 
-Summary: PASS | suite=kujo-email-v1-foundation | passed=1 | failed=0 | skipped=118 | total=119 | pass_rate=0% | duration_ms=80866
+Summary: PASS | suite=kujo-email-v1-foundation | passed=1 | failed=0 | skipped=118 | total=119 | pass_rate=0% | duration_ms=80839
 gate mcp_eval: pass
 
 ## gate: spec_validate

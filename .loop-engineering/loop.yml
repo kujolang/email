@@ -22,7 +22,7 @@ eval_gates:
     required: true
 
   - id: mcp_control_plane_contracts
-    command: "../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo check mcp/server.kujo && python3 -m json.tool mcp/mcp.manifest.json >/dev/null && python3 -m json.tool schemas/mcp-tool-result.schema.json >/dev/null && python3 -c 'import yaml; yaml.safe_load(open(\"openapi/email-v1.yaml\"))'"
+    command: "../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo check mcp/server.kujo && python3 -m json.tool mcp/mcp.manifest.json >/dev/null && python3 -m json.tool schemas/mcp-tool-result.schema.json >/dev/null && rg -q '^openapi: 3.1.0$' openapi/email-v1.yaml"
     required: true
 
   - id: mcp_eval

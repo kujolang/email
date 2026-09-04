@@ -109,6 +109,18 @@ export func inbound_smtp_tls_result(state, success) {
     return inbound_smtp_result(reset,220,"2.0.0","SMTP_TLS_ESTABLISHED","await_greeting")
 }
 
+export func inbound_smtp_implicit_tls_result(state, success) {
+    if state["mode"] != "submission" || state["phase"] != "CONNECTED" || state["tls"] {
+        return inbound_smtp_result(state,503,"5.5.1","SMTP_IMPLICIT_TLS_BAD_SEQUENCE","none")
+    }
+    if success == false {
+        let closed := inbound_smtp_state(state,"CLOSED",false,false,"",[],state["command_count"],true)
+        return inbound_smtp_result(closed,454,"4.7.0","SMTP_IMPLICIT_TLS_NEGOTIATION_FAILED","close")
+    }
+    let secured := inbound_smtp_state(state,"CONNECTED",true,false,"",[],state["command_count"],false)
+    return inbound_smtp_result(secured,220,"2.0.0","SMTP_IMPLICIT_TLS_ESTABLISHED","await_greeting")
+}
+
 export func inbound_smtp_auth_result(state, success) {
     if state["phase"] != "AUTH_PENDING" {
         return inbound_smtp_result(state,503,"5.5.1","SMTP_AUTH_BAD_SEQUENCE","none")

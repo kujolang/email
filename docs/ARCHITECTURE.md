@@ -16,6 +16,11 @@ Normalized DSN/ARF ingestion binds each report to a tenant-owned message and rec
 
 SMTPUTF8 is currently a deliberate protocol boundary: it is never advertised, internationalized reverse and forward paths receive RFC 6531 `X.6.7` failures, and every submission/outbound serializer rejects those envelope addresses before persistence or delivery. Ordinary UTF-8 MIME bodies remain governed by the separate `8BITMIME` contract without claiming internationalized-address support.
 
+SMTP submission supports both RFC 3207 STARTTLS and RFC 8314 implicit TLS. In
+implicit mode the TLS handshake completes before any SMTP greeting, port 465
+is the default when no port is specified, inbound profiles reject the mode,
+and clients must still issue EHLO and scoped AUTH after the handshake.
+
 Kujo Email separates a versioned control plane from a bounded data plane. Both consume the same canonical models and emit immutable events.
 
 ```text

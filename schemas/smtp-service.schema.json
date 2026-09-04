@@ -4,11 +4,12 @@
   "title": "Kujo Email bounded concurrent SMTP service result",
   "type": "object",
   "additionalProperties": false,
-  "required": ["ok", "code", "mode", "service_id", "handled_connections", "accepted_messages", "rejected_connections", "drained", "drained_workers", "max_concurrency", "limits", "workers", "connections", "production_ready"],
+  "required": ["ok", "code", "mode", "transport", "service_id", "handled_connections", "accepted_messages", "rejected_connections", "drained", "drained_workers", "max_concurrency", "limits", "workers", "connections", "production_ready"],
   "properties": {
     "ok": { "type": "boolean" },
     "code": { "const": "SMTP_SERVICE_COMPLETE" },
     "mode": { "enum": ["inbound", "submission"] },
+    "transport": { "enum": ["starttls", "implicit_tls"] },
     "service_id": { "type": "string", "pattern": "^(inbound|submission):[^:]+:[0-9]{1,5}$", "maxLength": 512 },
     "handled_connections": { "type": "integer", "minimum": 0, "maximum": 1000000 },
     "accepted_messages": { "type": "integer", "minimum": 0 },

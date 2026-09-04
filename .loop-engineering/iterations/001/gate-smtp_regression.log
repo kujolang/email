@@ -1,0 +1,5 @@
+SMTP submission interoperability tests: 35 passed
+bounded concurrent SMTP service tests: 27 passed
+smtp certificate reload tests: 9 passed
+smtp service drain tests: 14 passed
+inbound SMTP interoperability tests: 31 passed

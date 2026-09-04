@@ -1,7 +1,7 @@
 # Context
 
-- objective: Implement and evidence bounded RFC 5322 mailbox, address-list, date, message-identifier and RFC 2047 header handling, preserving local-part case and failing closed while SMTPUTF8 remains unsupported.
-- git_head: 8a5efb3
+- objective: Implement and evidence RFC 8314 implicit-TLS SMTP submission before greeting on port 465 while preserving STARTTLS, scoped AUTH, listener containment and stable machine receipts.
+- git_head: 0abb9ae
 - changed_files:
   - .loop-engineering/loop.yml
   - Makefile
@@ -9,44 +9,16 @@
   - docs/AGENT_CONTRACTS.md
   - docs/ARCHITECTURE.md
   - docs/IMPLEMENTATION_REPORT.md
-  - docs/MIGRATIONS.md
   - docs/PRODUCTION_READINESS.md
   - docs/RFC_MATRIX.md
   - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - eval.json
   - evidence/INDEX.md
-  - schemas/migration-status.schema.json
-  - sdk/python/kujo_email.py
-  - sdk/typescript/index.ts
+  - schemas/smtp-service.schema.json
   - specs/email-v1.spec.json
-  - src/core.kujo
-  - src/dmarc.kujo
+  - src/inbound_smtp.kujo
   - src/main.kujo
-  - src/message.kujo
-  - src/mime.kujo
-  - src/smtp.kujo
-  - tests/api_integration.sh
-  - tests/inbound_mime_policy.sh
-  - tests/inbound_smtp_interop.sh
-  - tests/inbound_spf_preaccept.sh
-  - tests/malware_scanner.sh
-  - tests/message_test.kujo
-  - tests/migrations.sh
-  - tests/mime_interop.py
-  - tests/mime_streaming_file.sh
-  - tests/mime_test.kujo
-  - tests/mime_transfer_decode.sh
-  - tests/mta_sts_integration.sh
-  - tests/sdk_kujo_test.kujo
-  - tests/sdk_python_test.py
-  - tests/sdk_typescript_test.ts
-  - tests/smtp_concurrent_service.sh
-  - tests/smtp_interop.sh
-  - tests/smtp_streaming_data.sh
-  - tests/smtp_submission_interop.sh
-  - tests/smtp_test.kujo
-  - tests/unsubscribe_test.kujo
-  - tests/webhook_integration.sh
-  - tests/webhook_service.sh
+  - src/smtp_server.kujo
+  - tests/inbound_smtp_test.kujo
 - checklist_classification: checklist.tsv

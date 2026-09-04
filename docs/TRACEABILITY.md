@@ -53,6 +53,14 @@ outbound serializers fail before persistence or network execution. Evidence is
 assertions and 31 independent TCP interoperability checks. Full SMTPUTF8 and
 RFC 6532 support remain optional and explicitly deferred.
 
+The 2026-09-04 RFC 8314 update closes the local implicit-TLS submission gap in
+R22-R26. Both serial and bounded service profiles complete TLS before the SMTP
+greeting, default to port 465, expose a stable transport discriminator, require
+the same scoped AUTH contract, reject the mode for inbound service, and contain
+malformed handshakes. Evidence is 44 state-machine assertions and 27 independent
+configuration, `SMTP_SSL`, TLS-version, capability, persistence, schema and
+secrecy checks. Live public-listener evidence remains incomplete.
+
 | Requirements | Disposition | Implementation | Verification/evidence |
 |---|---|---|---|
 | R01–R06 principles | partial | `src/core.kujo`, machine envelopes, local-only fail-closed defaults | `tests/core_test.kujo` |

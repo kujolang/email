@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: compile_and_unit, imf_interoperability, smtp_and_mime_regression, sdk_contracts, migration_contract, schema_contracts, spec_validate, packwrite_validate, diff_check
+- passed: compile_and_unit, implicit_tls_interoperability, smtp_regression, schema_contracts, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence bounded RFC 5322 mailbox, address-list, date, message-identifier and RFC 2047 header handling, preserving local-part case and failing closed while SMTPUTF8 remains unsupported.
+- Loop engineering: Implement and evidence RFC 8314 implicit-TLS SMTP submission before greeting on port 465 while preserving STARTTLS, scoped AUTH, listener containment and stable machine receipts.
 
 ## Remaining
 

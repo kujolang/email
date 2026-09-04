@@ -1,4 +1,4 @@
-from src.inbound_smtp import inbound_smtp_new, inbound_smtp_step, inbound_smtp_tls_result, inbound_smtp_auth_result, inbound_smtp_sender_result, inbound_smtp_spf_result, inbound_smtp_accept_data, inbound_smtp_accept_streamed_data
+from src.inbound_smtp import inbound_smtp_new, inbound_smtp_step, inbound_smtp_tls_result, inbound_smtp_implicit_tls_result, inbound_smtp_auth_result, inbound_smtp_sender_result, inbound_smtp_spf_result, inbound_smtp_accept_data, inbound_smtp_accept_streamed_data
 
 let local_domains := ["example.com"]
 
@@ -48,6 +48,13 @@ let authorized_relay := inbound_smtp_step(submission,"RCPT TO:<customer@outside.
 assert(authorized_relay["reply"] == 250, "authenticated submission relay accepted")
 let sender_denied := inbound_smtp_sender_result(submission,false)
 assert(sender_denied["reply"] == 553 && sender_denied["state"]["phase"] == "GREETED" && sender_denied["state"]["authenticated"], "unauthorized sender resets transaction but preserves authentication")
+
+let implicit_tls := inbound_smtp_implicit_tls_result(inbound_smtp_new("submission"),true)
+assert(implicit_tls["reason_code"] == "SMTP_IMPLICIT_TLS_ESTABLISHED" && implicit_tls["state"]["tls"] && implicit_tls["state"]["phase"] == "CONNECTED", "implicit TLS secures submission before the SMTP greeting")
+let implicit_inbound_denied := inbound_smtp_implicit_tls_result(inbound_smtp_new("inbound"),true)
+assert(implicit_inbound_denied["reply"] == 503 && implicit_inbound_denied["reason_code"] == "SMTP_IMPLICIT_TLS_BAD_SEQUENCE", "implicit TLS profile is submission-only")
+let implicit_failed := inbound_smtp_implicit_tls_result(inbound_smtp_new("submission"),false)
+assert(implicit_failed["state"]["closed"] && implicit_failed["reason_code"] == "SMTP_IMPLICIT_TLS_NEGOTIATION_FAILED", "failed implicit TLS closes before greeting")
 
 let malformed := inbound_smtp_step(inbound_smtp_new("inbound"),"EHLO no-crlf",local_domains)
 assert(malformed["reply"] == 500 && malformed["state"]["closed"], "unterminated command closes")
@@ -102,4 +109,4 @@ let command_limited := inbound_smtp_step({
 },"NOOP\r\n",local_domains)
 assert(command_limited["reply"] == 421 && command_limited["state"]["closed"], "command count bound closes")
 
-print("inbound smtp tests: 41 passed")
+print("inbound smtp tests: 44 passed")

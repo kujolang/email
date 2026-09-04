@@ -9,6 +9,12 @@ SMTP listeners never advertise `SMTPUTF8` and return
 `SMTP_SMTPUTF8_UNSUPPORTED` with RFC 6531 `5.6.7` responses for internationalized
 reverse or forward paths.
 
+For authenticated submission, agents select STARTTLS explicitly or pass
+`--implicit-tls`. The implicit profile defaults to port 465, performs TLS
+before any SMTP greeting, and reports `transport: "implicit_tls"`; the
+STARTTLS profile reports `transport: "starttls"`. Both require scoped AUTH.
+Inbound profiles reject `--implicit-tls` rather than changing semantics.
+
 Agents inspect schema state with `kujo email migration status` (or the local
 `bin/kujo-email` equivalent) and validate `data` against
 `schemas/migration-status.schema.json`. `CURRENT` requires exact contiguous

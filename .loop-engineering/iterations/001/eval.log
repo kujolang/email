@@ -1,58 +1,27 @@
 
 ## gate: compile_and_unit
-$ ../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo run tests/imf_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/imf_test.kujo && ../kujo/target/debug/kujo run tests/mime_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/mime_test.kujo && ../kujo/target/debug/kujo run tests/smtp_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/smtp_test.kujo && ../kujo/target/debug/kujo run tests/message_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/message_test.kujo
+$ ../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo run tests/inbound_smtp_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/inbound_smtp_test.kujo
 check passed: src/main.kujo
-IMF address, date and encoded-word tests: 43 passed
-IMF address, date and encoded-word tests: 43 passed
-mime tests: 31 passed
-mime tests: 31 passed
-smtp tests: 35 passed
-smtp tests: 35 passed
-message contract tests: 28 passed
-Type checking warnings:
-  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
-  --> 0:0
-   = note: Function must be defined before it is called
-
-  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
-  --> 0:0
-   = note: Function must be defined before it is called
-
-
-message contract tests: 28 passed
+inbound smtp tests: 44 passed
+inbound smtp tests: 44 passed
 gate compile_and_unit: pass
 
-## gate: imf_interoperability
-$ KUJO_BIN=../kujo/target/debug/kujo python3 tests/imf_interop.py && KUJO_BIN=../kujo/target/debug/kujo python3 tests/imf_outbound_interop.py && KUJO_BIN=../kujo/target/debug/kujo python3 tests/mime_interop.py
-IMF interoperability tests: 7 passed
-outbound IMF interoperability tests: 5 passed
-mime interoperability tests: 16 passed
-gate imf_interoperability: pass
+## gate: implicit_tls_interoperability
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_implicit_tls_submission.sh
+implicit TLS SMTP submission tests: 27 passed
+gate implicit_tls_interoperability: pass
 
-## gate: smtp_and_mime_regression
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_smtp_interop.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_mime_policy.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/mime_streaming_file.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/mime_transfer_decode.sh
+## gate: smtp_regression
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_submission_interop.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_concurrent_service.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_certificate_reload.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_service_drain.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_smtp_interop.sh
+SMTP submission interoperability tests: 35 passed
+bounded concurrent SMTP service tests: 27 passed
+smtp certificate reload tests: 9 passed
+smtp service drain tests: 14 passed
 inbound SMTP interoperability tests: 31 passed
-inbound MIME policy tests: 18 passed
-streaming MIME file tests: 13 passed
-MIME transfer decode and inspection tests: 38 passed
-gate smtp_and_mime_regression: pass
-
-## gate: sdk_contracts
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/sdk_clients_test.sh
-Python SDK tests: 19 passed
-TypeScript SDK tests: 23 passed
-Kujo SDK tests: 21 passed
-Kujo SDK live VM tests: 10 passed
-SDK client contract tests: 73 passed
-gate sdk_contracts: pass
-
-## gate: migration_contract
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/migrations.sh
-ordered migration tests: 32 passed
-gate migration_contract: pass
+gate smtp_regression: pass
 
 ## gate: schema_contracts
-$ python3 -m json.tool schemas/imf.schema.json >/dev/null && python3 -m json.tool schemas/migration-status.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null && python3 -m json.tool specs/email-v1.spec.json >/dev/null
+$ python3 -m json.tool schemas/smtp-service.schema.json >/dev/null && python3 -m json.tool eval.json >/dev/null && python3 -m json.tool specs/email-v1.spec.json >/dev/null
 gate schema_contracts: pass
 
 ## gate: spec_validate

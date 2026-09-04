@@ -2,6 +2,14 @@
 
 Verdict: **NOT READY FOR PRODUCTION OR INTERNET EXPOSURE**.
 
+The 2026-09-04 RFC 8314 slice adds submission-only implicit TLS to both serial
+and bounded concurrent service profiles. The TLS handshake happens before the
+SMTP greeting, port 465 is the default when no port is supplied, scoped AUTH is
+still mandatory, inbound profiles reject the mode, and malformed handshakes
+are contained without killing the listener or leaking plaintext SMTP. Local
+independent interoperability is proven; live public-listener evidence remains
+a release blocker.
+
 The 2026-09-04 SMTPUTF8 boundary slice makes the optional extension explicitly
 unsupported rather than accidentally permissive: EHLO never advertises it,
 MAIL/RCPT return RFC 6531 `X.6.7` failures for internationalized paths, and

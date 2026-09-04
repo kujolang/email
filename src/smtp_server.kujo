@@ -1,5 +1,5 @@
 from src.core import stable_id, address_domain, canonical_domain, canonical_address, provider_group, suppression_decision
-from src.inbound_smtp import inbound_smtp_new, inbound_smtp_step, inbound_smtp_tls_result, inbound_smtp_auth_result, inbound_smtp_sender_result, inbound_smtp_spf_result, inbound_smtp_accept_streamed_data
+from src.inbound_smtp import inbound_smtp_new, inbound_smtp_step, inbound_smtp_tls_result, inbound_smtp_implicit_tls_result, inbound_smtp_auth_result, inbound_smtp_sender_result, inbound_smtp_spf_result, inbound_smtp_accept_streamed_data
 from src.mime import mime_parse_file
 from src.smtp import smtp_byte_length, smtp_header_safe
 from src.credential_auth import credential_authenticate
@@ -620,7 +620,7 @@ func smtp_server_authentication_with_dmarc(authentication, parsed, mode, fixture
     return authentication
 }
 
-func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domains, host, mode, read_timeout_ms, write_timeout_ms, at, now_epoch, connection_id, spf_mode, spf_fixture, dkim_mode, dkim_fixture, dmarc_mode, dmarc_fixture, malware_config) {
+func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domains, host, mode, implicit_tls, read_timeout_ms, write_timeout_ms, at, now_epoch, connection_id, spf_mode, spf_fixture, dkim_mode, dkim_fixture, dmarc_mode, dmarc_fixture, malware_config) {
     let info := tcp_info(client)
     if type(info) == "error" { tcp_close(client); return {"ok":false,"code":"SMTP_PEER_INFO_FAILED"} }
     if tcp_set_timeouts(client,read_timeout_ms,write_timeout_ms) != true { tcp_close(client); return {"ok":false,"code":"SMTP_TIMEOUT_POLICY_FAILED"} }
@@ -630,6 +630,7 @@ func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domain
     mut buffer := smtp_server_empty_bytes()
     mut tls_on := false
     mut secure := null
+    mut transport_tls := null
     mut accepted := 0
     mut auth_failures := 0
     mut authenticated_tenant := ""
@@ -637,6 +638,19 @@ func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domain
     mut data_sequence := 0
     mut helo_identity := ""
     mut authentication := smtp_server_authentication_disabled(peer_ip)
+    if implicit_tls {
+        mut implicit_upgrade_failed := false
+        try { secure = tls_upgrade_server(client,acceptor) }
+        except error { implicit_upgrade_failed = true }
+        if implicit_upgrade_failed || type(secure) == "error" {
+            state = inbound_smtp_implicit_tls_result(state,false)["state"]
+            tcp_close(client)
+            return {"ok":false,"code":"SMTP_IMPLICIT_TLS_NEGOTIATION_FAILED","accepted_messages":0,"authenticated":false,"peer_address":peer_address,"transport":"implicit_tls"}
+        }
+        tls_on = true
+        transport_tls = tls_info(secure)
+        state = inbound_smtp_implicit_tls_result(state,true)["state"]
+    }
     smtp_server_send(client,secure,tls_on,"220 " + host + " ESMTP Kujo Email\r\n")
     loop {
         if state["closed"] { break }
@@ -709,9 +723,12 @@ func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domain
                 } else if result["action"] == "upgrade_tls" {
                     smtp_server_send(client,secure,tls_on,smtp_server_reply(result))
                     if len(buffer) != 0 { break }
-                    secure = tls_upgrade_server(client,acceptor)
-                    if type(secure) == "error" { state = inbound_smtp_tls_result(state,false)["state"]; break }
+                    mut starttls_upgrade_failed := false
+                    try { secure = tls_upgrade_server(client,acceptor) }
+                    except error { starttls_upgrade_failed = true }
+                    if starttls_upgrade_failed || type(secure) == "error" { state = inbound_smtp_tls_result(state,false)["state"]; break }
                     tls_on = true
+                    transport_tls = tls_info(secure)
                     state = inbound_smtp_tls_result(state,true)["state"]
                 } else if result["action"] == "authenticate" {
                     let auth := smtp_server_auth_exchange(db,client,secure,tls_on,raw_line,buffer,now_epoch)
@@ -741,7 +758,9 @@ func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domain
         }
     }
     smtp_server_close(client,secure,tls_on)
-    return {"ok":true,"code":"SMTP_CONNECTION_CLOSED","accepted_messages":accepted,"authenticated":authenticated_tenant != "","peer_address":peer_address}
+    mut transport := "starttls"
+    if implicit_tls { transport = "implicit_tls" }
+    return {"ok":true,"code":"SMTP_CONNECTION_CLOSED","accepted_messages":accepted,"authenticated":authenticated_tenant != "","peer_address":peer_address,"transport":transport,"tls":transport_tls}
 }
 
 export func smtp_server_run(db, config) {
@@ -749,7 +768,7 @@ export func smtp_server_run(db, config) {
     let port := config["port"]
     let max_connections := config["max_connections"]
     let mode := config["mode"]
-    if (mode != "inbound" && mode != "submission") || (host != "127.0.0.1" && host != "localhost" && host != "::1") || port < 1 || port > 65535 || max_connections < 1 || max_connections > 1000 || config["now_epoch"] < 1 || malware_config_valid(config["malware"]) == false {
+    if (mode != "inbound" && mode != "submission") || (config["implicit_tls"] && mode != "submission") || (host != "127.0.0.1" && host != "localhost" && host != "::1") || port < 1 || port > 65535 || max_connections < 1 || max_connections > 1000 || config["now_epoch"] < 1 || malware_config_valid(config["malware"]) == false {
         return {"ok":false,"code":"SMTP_FIXTURE_SERVER_CONFIG_INVALID"}
     }
     let initial_acceptor := smtp_server_load_acceptor(config)
@@ -769,10 +788,10 @@ export func smtp_server_run(db, config) {
         let loaded_acceptor := smtp_server_load_acceptor(config)
         mut result := {"ok":false,"code":"SMTP_TLS_CERTIFICATE_RELOAD_FAILED","accepted_messages":0}
         if loaded_acceptor["ok"] == false {
-            smtp_server_send(client,null,false,"421 4.7.0 SMTP_TLS_CERTIFICATE_RELOAD_FAILED\r\n")
+            if config["implicit_tls"] == false { smtp_server_send(client,null,false,"421 4.7.0 SMTP_TLS_CERTIFICATE_RELOAD_FAILED\r\n") }
             tcp_close(client)
         } else {
-            result = smtp_server_handle_connection(db,config["state_dir"],client,loaded_acceptor["acceptor"],local_domains,config["smtp_host"],mode,config["read_timeout_ms"],config["write_timeout_ms"],config["now"],config["now_epoch"],connection_id,config["spf_mode"],config["spf_fixture"],config["dkim_mode"],config["dkim_fixture"],config["dmarc_mode"],config["dmarc_fixture"],config["malware"])
+            result = smtp_server_handle_connection(db,config["state_dir"],client,loaded_acceptor["acceptor"],local_domains,config["smtp_host"],mode,config["implicit_tls"],config["read_timeout_ms"],config["write_timeout_ms"],config["now"],config["now_epoch"],connection_id,config["spf_mode"],config["spf_fixture"],config["dkim_mode"],config["dkim_fixture"],config["dmarc_mode"],config["dmarc_fixture"],config["malware"])
         }
         connections = push(connections,result)
         i += 1
@@ -832,12 +851,13 @@ func smtp_server_service_worker(listener, config, local_domains, quota, worker_i
             if admitted {
                 let loaded_acceptor := smtp_server_load_acceptor(config)
                 if loaded_acceptor["ok"] == false {
-                    smtp_server_send(client,null,false,"421 4.7.0 SMTP_TLS_CERTIFICATE_RELOAD_FAILED\r\n")
+                    if config["implicit_tls"] == false { smtp_server_send(client,null,false,"421 4.7.0 SMTP_TLS_CERTIFICATE_RELOAD_FAILED\r\n") }
                     tcp_close(client)
                     result = {"ok":false,"code":"SMTP_TLS_CERTIFICATE_RELOAD_FAILED","accepted_messages":0,"peer_address":peer_address}
                     rejected += 1
                 } else {
-                    result = smtp_server_handle_connection(worker_db,config["state_dir"],client,loaded_acceptor["acceptor"],local_domains,config["smtp_host"],config["mode"],config["read_timeout_ms"],config["write_timeout_ms"],observed_at,now_epoch,lease_id,config["spf_mode"],config["spf_fixture"],config["dkim_mode"],config["dkim_fixture"],config["dmarc_mode"],config["dmarc_fixture"],config["malware"])
+                    result = smtp_server_handle_connection(worker_db,config["state_dir"],client,loaded_acceptor["acceptor"],local_domains,config["smtp_host"],config["mode"],config["implicit_tls"],config["read_timeout_ms"],config["write_timeout_ms"],observed_at,now_epoch,lease_id,config["spf_mode"],config["spf_fixture"],config["dkim_mode"],config["dkim_fixture"],config["dmarc_mode"],config["dmarc_fixture"],config["malware"])
+                    if result["ok"] == false { rejected += 1 }
                 }
                 db_execute(worker_db,"DELETE FROM smtp_connection_leases WHERE id=?",[lease_id])
             } else {
@@ -864,7 +884,7 @@ export func smtp_server_run_service(db, config) {
     let max_connections := config["max_connections"]
     let max_concurrency := config["max_concurrency"]
     let mode := config["mode"]
-    if (mode != "inbound" && mode != "submission") || host == "" || port < 1 || port > 65535 || max_connections < 0 || max_connections > 1000000 || max_concurrency < 1 || max_concurrency > 128 || config["max_connections_per_ip"] < 1 || config["max_connections_per_ip"] > 128 || config["max_connections_per_minute"] < 1 || config["max_connections_per_minute"] > 1000 || config["max_session_seconds"] < 1 || config["max_session_seconds"] > 3600 || config["now_epoch"] < 1 || malware_config_valid(config["malware"]) == false {
+    if (mode != "inbound" && mode != "submission") || (config["implicit_tls"] && mode != "submission") || host == "" || port < 1 || port > 65535 || max_connections < 0 || max_connections > 1000000 || max_concurrency < 1 || max_concurrency > 128 || config["max_connections_per_ip"] < 1 || config["max_connections_per_ip"] > 128 || config["max_connections_per_minute"] < 1 || config["max_connections_per_minute"] > 1000 || config["max_session_seconds"] < 1 || config["max_session_seconds"] > 3600 || config["now_epoch"] < 1 || malware_config_valid(config["malware"]) == false {
         return {"ok":false,"code":"SMTP_SERVICE_CONFIG_INVALID"}
     }
     if max_connections == 0 && config["collect_results"] {
@@ -912,6 +932,8 @@ export func smtp_server_run_service(db, config) {
         if get(summary,"drained",false) { drained_workers += 1 }
         for connection in summary["connections"] { connections = push(connections,connection) }
     }
-    if all_ok == false { return {"ok":false,"code":"SMTP_SERVICE_WORKER_FAILED","mode":mode,"handled_connections":handled,"accepted_messages":accepted,"rejected_connections":rejected,"workers":summaries,"connections":connections,"production_ready":false} }
-    return {"ok":true,"code":"SMTP_SERVICE_COMPLETE","mode":mode,"service_id":service_id,"handled_connections":handled,"accepted_messages":accepted,"rejected_connections":rejected,"drained":drained_workers == worker_count,"drained_workers":drained_workers,"max_concurrency":worker_count,"limits":{"connections_per_ip":config["max_connections_per_ip"],"connections_per_minute":config["max_connections_per_minute"],"session_seconds":config["max_session_seconds"]},"workers":summaries,"connections":connections,"production_ready":false}
+    mut transport := "starttls"
+    if config["implicit_tls"] { transport = "implicit_tls" }
+    if all_ok == false { return {"ok":false,"code":"SMTP_SERVICE_WORKER_FAILED","mode":mode,"transport":transport,"handled_connections":handled,"accepted_messages":accepted,"rejected_connections":rejected,"workers":summaries,"connections":connections,"production_ready":false} }
+    return {"ok":true,"code":"SMTP_SERVICE_COMPLETE","mode":mode,"transport":transport,"service_id":service_id,"handled_connections":handled,"accepted_messages":accepted,"rejected_connections":rejected,"drained":drained_workers == worker_count,"drained_workers":drained_workers,"max_concurrency":worker_count,"limits":{"connections_per_ip":config["max_connections_per_ip"],"connections_per_minute":config["max_connections_per_minute"],"session_seconds":config["max_session_seconds"]},"workers":summaries,"connections":connections,"production_ready":false}
 }

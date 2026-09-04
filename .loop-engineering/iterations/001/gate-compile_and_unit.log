@@ -1,3 +1,17 @@
 check passed: src/main.kujo
-unsubscribe tests: 24 passed
-webhook tests: 22 passed
+inbound smtp tests: 41 passed
+inbound smtp tests: 41 passed
+message contract tests: 24 passed
+Type checking warnings:
+  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
+  --> 0:0
+   = note: Function must be defined before it is called
+
+  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
+  --> 0:0
+   = note: Function must be defined before it is called
+
+
+message contract tests: 24 passed
+smtp tests: 30 passed
+smtp tests: 30 passed

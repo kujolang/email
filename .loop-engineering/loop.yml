@@ -1,4 +1,4 @@
-objective: "Implement and evidence tenant-bound managed webhook and RFC 8058 unsubscribe signing-key lifecycle with private storage, bounded rotation, immutable queued-message binding, dual-signature grace and audited retirement."
+objective: "Implement and evidence an explicit fail-closed SMTPUTF8 boundary across machine submission, SMTP state, real wire behavior and outbound serialization without advertising unsupported RFC 6531 capability."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -18,27 +18,23 @@ blocked_actions:
 
 eval_gates:
   - id: compile_and_unit
-    command: "../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo run tests/unsubscribe_test.kujo && ../kujo/target/debug/kujo run tests/webhook_test.kujo"
+    command: "../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo run tests/inbound_smtp_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/inbound_smtp_test.kujo && ../kujo/target/debug/kujo run tests/message_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/message_test.kujo && ../kujo/target/debug/kujo run tests/smtp_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/smtp_test.kujo"
     required: true
 
-  - id: managed_signing_key_lifecycle
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/unsubscribe_key_rotation.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/webhook_key_rotation.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/webhook_integration.sh"
+  - id: smtputf8_wire_interoperability
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_smtp_interop.sh"
     required: true
 
-  - id: migration_regression
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/migrations.sh"
+  - id: smtp_service_regression
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_submission_interop.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_concurrent_service.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_streaming_data.sh"
     required: true
 
   - id: core_regression
     command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/integration.sh"
     required: true
 
-  - id: smtp_rotation_interoperability
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_interop.sh"
-    required: true
-
   - id: schema_contracts
-    command: "python3 -m json.tool schemas/signing-key.schema.json >/dev/null && python3 -m json.tool schemas/migration-status.schema.json >/dev/null && python3 -m json.tool mcp/mcp.manifest.json >/dev/null && python3 -m json.tool eval.json >/dev/null"
+    command: "python3 -m json.tool eval.json >/dev/null && python3 -m json.tool specs/email-v1.spec.json >/dev/null"
     required: true
 
   - id: spec_validate

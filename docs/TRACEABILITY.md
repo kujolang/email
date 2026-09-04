@@ -35,6 +35,15 @@ incomplete. This update supersedes the table's older `plan-only DNS` and
 
 The full requirement text is in `MEGA_PROMPT.md`. This matrix records honest implementation disposition.
 
+The 2026-09-04 SMTPUTF8 boundary update closes the ambiguous ASCII-only state
+for R22–R26 and R49. The extension is not advertised; valid UTF-8 reverse and
+forward paths receive the RFC 6531 `550/553 5.6.7` responses, explicit
+`SMTPUTF8` MAIL parameters are rejected, and canonical submission plus both
+outbound serializers fail before persistence or network execution. Evidence is
+41 state-machine assertions, 24 message-contract assertions, 30 serializer
+assertions and 31 independent TCP interoperability checks. Full SMTPUTF8 and
+RFC 6532 support remain optional and explicitly deferred.
+
 | Requirements | Disposition | Implementation | Verification/evidence |
 |---|---|---|---|
 | R01–R06 principles | partial | `src/core.kujo`, machine envelopes, local-only fail-closed defaults | `tests/core_test.kujo` |

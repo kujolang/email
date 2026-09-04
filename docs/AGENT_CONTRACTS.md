@@ -2,6 +2,13 @@
 
 All CLI output is a `dev.kujolang.email.cli.v1` envelope. HTTP output is a `dev.kujolang.email.api.v1` envelope with a request ID. Success is determined by `ok`, never prose. Readiness uses explicit state and reason code. Trace excludes message bodies.
 
+SMTPUTF8 is not a supported capability in v1. Agents submit ASCII envelope
+addresses. Machine submission rejects internationalized From, To, Cc, Bcc and
+Reply-To values as `EMAIL_MESSAGE_SMTPUTF8_UNSUPPORTED` before persistence.
+SMTP listeners never advertise `SMTPUTF8` and return
+`SMTP_SMTPUTF8_UNSUPPORTED` with RFC 6531 `5.6.7` responses for internationalized
+reverse or forward paths.
+
 Agents inspect schema state with `kujo email migration status` (or the local
 `bin/kujo-email` equivalent) and validate `data` against
 `schemas/migration-status.schema.json`. `CURRENT` requires exact contiguous

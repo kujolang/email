@@ -39,19 +39,54 @@ chmod 600 "${fixture_dir}/key.pem"
 "${repo_dir}/bin/kujo-email" init example.com >/dev/null
 "${repo_dir}/bin/kujo-email" init other.test --tenant tenant-b >/dev/null
 "${repo_dir}/bin/kujo-email" server smtp-inbound \
-  --host 127.0.0.1 --port "${port}" --smtp-host mail.example.com --max-connections 1 \
+  --host 127.0.0.1 --port "${port}" --smtp-host mail.example.com --max-connections 2 \
   --certificate-path "${fixture_dir}/cert.pem" --private-key-path "${fixture_dir}/key.pem" \
   --read-timeout-ms 5000 --write-timeout-ms 5000 >"${fixture_dir}/server.json" 2>"${fixture_dir}/server.err" &
 server_pid="$!"
 
 python3 - "${port}" "${fixture_dir}/cert.pem" <<'PY'
 import smtplib
+import socket
 import ssl
 import sys
 import time
 
 port = int(sys.argv[1])
 context = ssl.create_default_context(cafile=sys.argv[2])
+
+def recv_reply(sock):
+    data = b""
+    while not data.endswith(b"\r\n"):
+        data += sock.recv(4096)
+    return data
+
+raw = None
+for _ in range(300):
+    try:
+        raw = socket.create_connection(("localhost", port), timeout=5)
+        break
+    except OSError:
+        time.sleep(0.05)
+if raw is None:
+    raise SystemExit("SMTP fixture did not accept the SMTPUTF8 test connection")
+assert recv_reply(raw).startswith(b"220 ")
+raw.sendall(b"EHLO client.example.net\r\n")
+capabilities = recv_reply(raw)
+while not capabilities.splitlines()[-1].startswith(b"250 "):
+    capabilities += recv_reply(raw)
+assert b"SMTPUTF8" not in capabilities
+raw.sendall("MAIL FROM:<séndér@remote.test>\r\n".encode())
+assert recv_reply(raw).startswith(b"550 5.6.7 SMTP_SMTPUTF8_UNSUPPORTED")
+raw.sendall(b"MAIL FROM:<sender@remote.test> SMTPUTF8\r\n")
+assert recv_reply(raw).startswith(b"550 5.6.7 SMTP_SMTPUTF8_UNSUPPORTED")
+raw.sendall(b"MAIL FROM:<sender@remote.test>\r\n")
+assert recv_reply(raw).startswith(b"250 ")
+raw.sendall("RCPT TO:<réceiver@example.com>\r\n".encode())
+assert recv_reply(raw).startswith(b"553 5.6.7 SMTP_SMTPUTF8_UNSUPPORTED")
+raw.sendall(b"QUIT\r\n")
+assert recv_reply(raw).startswith(b"221 ")
+raw.close()
+
 client = None
 for _ in range(300):
     try:
@@ -113,4 +148,4 @@ test "$(stat -f '%Lp' "${raw_file}")" = "600"
 test "$(stat -f '%Lp' "${fixture_dir}/state/smtp-spool")" = "700"
 test "$(find "${fixture_dir}/state/smtp-spool" -type f -name '.kujo-private-spool-*.tmp' | wc -l | tr -d ' ')" = "0"
 
-echo "inbound SMTP interoperability tests: 26 passed"
+echo "inbound SMTP interoperability tests: 31 passed"

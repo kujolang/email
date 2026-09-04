@@ -76,6 +76,7 @@
     {"name":"One-click unsubscribe contract","check":"command_succeeds","params":{"command":"$KUJO_BIN run tests/unsubscribe_test.kujo"},"timeout_seconds":120},
     {"name":"Managed unsubscribe signing-key lifecycle","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/unsubscribe_key_rotation.sh"},"timeout_seconds":180},
     {"name":"Inbound SMTP interoperability","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/inbound_smtp_interop.sh"},"timeout_seconds":120},
+    {"name":"Explicit fail-closed SMTPUTF8 boundary","check":"command_succeeds","params":{"command":"$KUJO_BIN run tests/inbound_smtp_test.kujo && $KUJO_BIN run tests/message_test.kujo && $KUJO_BIN run tests/smtp_test.kujo && KUJO_BIN=$KUJO_BIN bash tests/inbound_smtp_interop.sh"},"timeout_seconds":180},
     {"name":"Peer-bound pre-accept SPF enforcement","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/inbound_spf_preaccept.sh"},"timeout_seconds":120},
     {"name":"Inbound DKIM verification and persistence","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/inbound_dkim_verification.sh"},"timeout_seconds":180},
     {"name":"RFC 9989 inbound DMARC enforcement","check":"command_succeeds","params":{"command":"$KUJO_BIN run tests/dmarc_test.kujo && KUJO_BIN=$KUJO_BIN bash tests/inbound_dmarc_enforcement.sh"},"timeout_seconds":180},

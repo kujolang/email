@@ -2,6 +2,13 @@
 
 Verdict: **NOT READY FOR PRODUCTION OR INTERNET EXPOSURE**.
 
+The 2026-09-04 SMTPUTF8 boundary slice makes the optional extension explicitly
+unsupported rather than accidentally permissive: EHLO never advertises it,
+MAIL/RCPT return RFC 6531 `X.6.7` failures for internationalized paths, and
+API/SDK normalization plus outbound serialization reject those envelope
+addresses before persistence or network work. Full internationalized-address
+support remains an optional deferred feature and is not a production claim.
+
 The 2026-09-04 SPF slice completes deterministic RFC 7208 macro expansion,
 forward-confirmed `%{p}`, required-but-discouraged PTR evaluation, publisher
 `exp` handling and real SMTP session context with bounded fixture evidence.

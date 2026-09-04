@@ -29,6 +29,9 @@ assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b
 assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"x","text":"x","attachments":[{"filename":"../x","content_type":"text/plain","content_base64":"eA=="}]})["code"] == "EMAIL_MESSAGE_ATTACHMENT_INVALID","unsafe filename denied")
 assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"x","text":"x","attachments":[{"filename":"x.txt","content_type":"text/plain","content_base64":"%%%"}]})["code"] == "EMAIL_MESSAGE_ATTACHMENT_BASE64_INVALID","invalid base64 denied")
 assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"x","text":"x","unknown":true})["code"] == "EMAIL_MESSAGE_FIELD_UNKNOWN","unknown fields denied")
+assert(message_normalize({"kind":"transactional","from":"séndér@example.com","to":["b@example.net"],"subject":"x","text":"x"})["code"] == "EMAIL_MESSAGE_SMTPUTF8_UNSUPPORTED","internationalized sender rejected explicitly")
+assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["réceiver@example.net"],"subject":"x","text":"x"})["code"] == "EMAIL_MESSAGE_SMTPUTF8_UNSUPPORTED","internationalized recipient rejected explicitly")
+assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"reply_to":"réply@example.com","subject":"x","text":"x"})["code"] == "EMAIL_MESSAGE_SMTPUTF8_UNSUPPORTED","internationalized reply-to rejected explicitly")
 
 let upload_message := message_normalize({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"x","text":"x","attachments":[{"upload_id":"em_upload_0123456789abcdef01234567"}]})
 assert(upload_message["ok"] && upload_message["message"]["attachments"][0]["source"] == "upload","upload reference normalizes without materializing content")
@@ -38,4 +41,4 @@ assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b
 assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"x","text":"x","attachments":[{"upload_id":"em_upload_0123456789abcdef0123456g"}]})["code"] == "EMAIL_MESSAGE_ATTACHMENT_UPLOAD_INVALID","upload identifiers match the canonical schema")
 assert(message_resolve_uploads(upload_message["message"],{})["code"] == "EMAIL_MESSAGE_ATTACHMENT_UPLOAD_UNAVAILABLE","unknown upload reference fails closed")
 
-print("message contract tests: 21 passed")
+print("message contract tests: 24 passed")

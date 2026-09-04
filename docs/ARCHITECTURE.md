@@ -14,6 +14,8 @@ oracles for attachment fidelity, BCC privacy, and DKIM correctness.
 
 Normalized DSN/ARF ingestion binds each report to a tenant-owned message and recipient before transactionally persisting feedback, applying suppression/state changes and emitting immutable events. Complaint rows and machine output retain only recipient hashes. External provider/webhook authentication remains an incomplete adapter boundary.
 
+SMTPUTF8 is currently a deliberate protocol boundary: it is never advertised, internationalized reverse and forward paths receive RFC 6531 `X.6.7` failures, and every submission/outbound serializer rejects those envelope addresses before persistence or delivery. Ordinary UTF-8 MIME bodies remain governed by the separate `8BITMIME` contract without claiming internationalized-address support.
+
 Kujo Email separates a versioned control plane from a bounded data plane. Both consume the same canonical models and emit immutable events.
 
 ```text

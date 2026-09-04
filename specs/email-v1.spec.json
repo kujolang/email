@@ -29,6 +29,7 @@
     "The outbound scheduler runs bounded Kujo worker processes, leases and delivers multiple messages per worker, applies provider/message-kind scoped Reputation Guard limits, records durable health and restart evidence, supports pause/resume/drain, and quarantines interrupted delivery executions rather than blindly retrying",
     "Post-receive MIME leaf content is decoded with fixed memory and explicit line/output bounds, body-free hashes and charset facts; malformed content is rejected and scanner-dependent content is quarantined before final SMTP acceptance",
     "Inbound SMTP advertises 8BITMIME only with bounded identity transfer processing and rejects binary CTE without BINARYMIME/CHUNKING",
+    "SMTPUTF8 is explicitly unsupported: it is never advertised, internationalized reverse and forward paths receive RFC 6531 X.6.7 failures, and submission plus outbound serialization rejects internationalized envelope addresses before persistence or delivery",
     "Google Postmaster Tools v2 observations are bounded, privately evidenced, deterministically normalized and may tighten but never relax local Reputation Guard policy",
     "SQLite schema history is contiguous and name-bound through migration 35; upgrades run under an exclusive transaction, roll back interruption without losing queue, suppression or reputation state, serialize concurrent migrators, import legacy webhook keys exactly once and expose deterministic machine-readable status",
     "Webhook and unsubscribe signing keys are tenant-bound owner-only files with secret-free plan/apply output, validated fingerprints, one active key, bounded grace overlap and audited retirement; webhooks dual-sign during grace and every unsubscribe link retains its exact signing key across rotation",
@@ -156,6 +157,13 @@
       "check_type": "command_succeeds",
       "params": {
         "command": "bash tests/dkim_test.sh && bash tests/inbound_dkim_verification.sh"
+      }
+    },
+    {
+      "description": "Explicit fail-closed SMTPUTF8 boundary passes in VM, submission normalization, outbound serialization and independent SMTP interoperability",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "kujo run tests/inbound_smtp_test.kujo && kujo run tests/message_test.kujo && kujo run tests/smtp_test.kujo && bash tests/inbound_smtp_interop.sh"
       }
     },
     {

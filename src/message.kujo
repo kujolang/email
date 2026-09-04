@@ -25,6 +25,11 @@ func message_address(value) {
     return address
 }
 
+func message_requires_smtputf8(value) {
+    if type(value) != "string" { return false }
+    return bytes_is_ascii(decode_base64(encode_base64(value))) == false
+}
+
 func message_recipient_list(input, recipient_type, seen) {
     if type(input) != "array" || len(input) > MESSAGE_MAX_RECIPIENTS {
         return {"ok":false,"code":"EMAIL_MESSAGE_RECIPIENTS_INVALID","recipients":[],"seen":seen}
@@ -32,6 +37,7 @@ func message_recipient_list(input, recipient_type, seen) {
     mut recipients := []
     mut next_seen := seen
     for value in input {
+        if message_requires_smtputf8(value) { return {"ok":false,"code":"EMAIL_MESSAGE_SMTPUTF8_UNSUPPORTED","recipients":[],"seen":seen} }
         let address := message_address(value)
         if address == "" { return {"ok":false,"code":"EMAIL_MESSAGE_RECIPIENT_INVALID","recipients":[],"seen":seen} }
         if has_key(next_seen,address) == 0 {
@@ -212,7 +218,9 @@ export func message_normalize(input) {
     let allowed := ["kind","from","to","cc","bcc","reply_to","subject","text","html","headers","attachments","tags","metadata","consent_ref","scheduled_epoch","route","ip_pool"]
     for name in keys(input) { if contains(allowed,name) == false { return message_error("EMAIL_MESSAGE_FIELD_UNKNOWN") } }
     let kind := get(input,"kind","")
-    let sender := message_address(get(input,"from",""))
+    let sender_input := get(input,"from","")
+    if message_requires_smtputf8(sender_input) { return message_error("EMAIL_MESSAGE_SMTPUTF8_UNSUPPORTED") }
+    let sender := message_address(sender_input)
     let subject := get(input,"subject","")
     let text_body := get(input,"text","")
     let html_body := get(input,"html","")
@@ -233,7 +241,8 @@ export func message_normalize(input) {
     mut recipients := []
     mut seen := {}
     let to_result := message_recipient_list(get(input,"to",[]),"to",seen)
-    if to_result["ok"] == false || len(to_result["recipients"]) == 0 { return message_error("EMAIL_MESSAGE_TO_REQUIRED") }
+    if to_result["ok"] == false { return message_error(to_result["code"]) }
+    if len(to_result["recipients"]) == 0 { return message_error("EMAIL_MESSAGE_TO_REQUIRED") }
     recipients = to_result["recipients"]
     seen = to_result["seen"]
     let cc_result := message_recipient_list(get(input,"cc",[]),"cc",seen)
@@ -248,6 +257,7 @@ export func message_normalize(input) {
     let reply_to_input := get(input,"reply_to","")
     mut reply_to := ""
     if reply_to_input != "" {
+        if message_requires_smtputf8(reply_to_input) { return message_error("EMAIL_MESSAGE_SMTPUTF8_UNSUPPORTED") }
         reply_to = message_address(reply_to_input)
         if reply_to == "" { return message_error("EMAIL_MESSAGE_REPLY_TO_INVALID") }
     }

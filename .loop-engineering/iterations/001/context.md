@@ -1,7 +1,30 @@
 # Context
 
-- objective: Implement and evidence tenant-bound managed webhook and RFC 8058 unsubscribe signing-key lifecycle with private storage, bounded rotation, immutable queued-message binding, dual-signature grace and audited retirement.
-- git_head: f3a285f
+- objective: Implement and evidence an explicit fail-closed SMTPUTF8 boundary across machine submission, SMTP state, real wire behavior and outbound serialization without advertising unsupported RFC 6531 capability.
+- git_head: 5c9ec82
 - changed_files:
-  - tests/integration.sh
+  - .loop-engineering/iterations/001/context.md
+  - .loop-engineering/iterations/001/diff.patch
+  - .loop-engineering/iterations/001/eval.log
+  - .loop-engineering/iterations/001/gate-compile_and_unit.log
+  - .loop-engineering/iterations/001/gate-core_regression.log
+  - .loop-engineering/loop.yml
+  - docs/AGENT_CONTRACTS.md
+  - docs/ARCHITECTURE.md
+  - docs/IMPLEMENTATION_REPORT.md
+  - docs/PRODUCTION_READINESS.md
+  - docs/RFC_MATRIX.md
+  - docs/SECURITY.md
+  - docs/TRACEABILITY.md
+  - eval.json
+  - evidence/INDEX.md
+  - specs/email-v1.spec.json
+  - src/inbound_smtp.kujo
+  - src/message.kujo
+  - src/smtp.kujo
+  - src/smtp_server.kujo
+  - tests/inbound_smtp_interop.sh
+  - tests/inbound_smtp_test.kujo
+  - tests/message_test.kujo
+  - tests/smtp_test.kujo
 - checklist_classification: checklist.tsv

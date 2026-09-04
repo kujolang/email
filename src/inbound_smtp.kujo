@@ -72,7 +72,9 @@ func inbound_smtp_path(line, prefix, allow_empty, allow_mail_parameters) {
         let parameters := split(suffix," ")
         for parameter in parameters {
             let upper_parameter := to_upper(parameter)
-            if starts_with(upper_parameter,"SIZE=") {
+            if upper_parameter == "SMTPUTF8" || starts_with(upper_parameter,"SMTPUTF8=") {
+                return {"ok":false,"address":"","code":"SMTP_SMTPUTF8_UNSUPPORTED"}
+            } else if starts_with(upper_parameter,"SIZE=") {
                 let value := substring(parameter,5,len(parameter))
                 if inbound_smtp_digits(value) == false { return {"ok":false,"address":"","code":"SMTP_SIZE_PARAMETER_INVALID"} }
                 declared_size = parse_int(value)
@@ -82,7 +84,11 @@ func inbound_smtp_path(line, prefix, allow_empty, allow_mail_parameters) {
             }
         }
     }
-    let address := canonical_address(substring(raw,1,close))
+    let raw_address := substring(raw,1,close)
+    if bytes_is_ascii(decode_base64(encode_base64(raw_address))) == false {
+        return {"ok":false,"address":"","code":"SMTP_SMTPUTF8_UNSUPPORTED"}
+    }
+    let address := canonical_address(raw_address)
     if address == "" && allow_empty { return {"ok":true,"address":"","declared_size":declared_size,"code":"SMTP_PATH_VALID"} }
     let parts := split(address,"@")
     if len(parts) != 2 || parts[0] == "" || parts[1] == "" || len(address) > 320 {
@@ -197,6 +203,7 @@ export func inbound_smtp_step(state, raw_line, local_domains) {
         let path := inbound_smtp_path(line,"MAIL FROM:",true,true)
         if path["ok"] == false {
             if path["code"] == "SMTP_MESSAGE_TOO_LARGE" { return inbound_smtp_result(current,552,"5.3.4",path["code"],"none") }
+            if path["code"] == "SMTP_SMTPUTF8_UNSUPPORTED" { return inbound_smtp_result(current,550,"5.6.7",path["code"],"none") }
             return inbound_smtp_result(current,501,"5.1.7",path["code"],"none")
         }
         let mailed := inbound_smtp_state(state,"MAIL",state["tls"],state["authenticated"],path["address"],[],count,false)
@@ -206,7 +213,10 @@ export func inbound_smtp_step(state, raw_line, local_domains) {
         if state["phase"] != "MAIL" && state["phase"] != "RCPT" { return inbound_smtp_result(current,503,"5.5.1","SMTP_RCPT_BAD_SEQUENCE","none") }
         if len(state["recipients"]) >= INBOUND_SMTP_MAX_RECIPIENTS { return inbound_smtp_result(current,452,"4.5.3","SMTP_RECIPIENT_LIMIT_EXCEEDED","none") }
         let path := inbound_smtp_path(line,"RCPT TO:",false,false)
-        if path["ok"] == false { return inbound_smtp_result(current,501,"5.1.3",path["code"],"none") }
+        if path["ok"] == false {
+            if path["code"] == "SMTP_SMTPUTF8_UNSUPPORTED" { return inbound_smtp_result(current,553,"5.6.7",path["code"],"none") }
+            return inbound_smtp_result(current,501,"5.1.3",path["code"],"none")
+        }
         let recipient_domain := canonical_domain(address_domain(path["address"]))
         let submission_relay := state["mode"] == "submission" && state["authenticated"]
         let local_recipient := contains(local_domains,recipient_domain)

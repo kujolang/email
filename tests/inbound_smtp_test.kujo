@@ -61,7 +61,12 @@ assert(unsupported_body["reply"] == 250 && unsupported_body["reason_code"] == "S
 let oversized_mail := inbound_smtp_step(bad_path_state,"MAIL FROM:<sender@remote.test> SIZE=26214401\r\n",local_domains)
 assert(oversized_mail["reply"] == 552 && oversized_mail["reason_code"] == "SMTP_MESSAGE_TOO_LARGE", "declared oversized message rejected")
 let unknown_parameter := inbound_smtp_step(bad_path_state,"MAIL FROM:<sender@remote.test> SMTPUTF8\r\n",local_domains)
-assert(unknown_parameter["reason_code"] == "SMTP_PATH_PARAMETERS_UNSUPPORTED", "unsupported MAIL parameter rejected")
+assert(unknown_parameter["reply"] == 550 && unknown_parameter["enhanced_code"] == "5.6.7" && unknown_parameter["reason_code"] == "SMTP_SMTPUTF8_UNSUPPORTED", "SMTPUTF8 MAIL parameter rejected explicitly")
+let utf8_sender := inbound_smtp_step(bad_path_state,"MAIL FROM:<séndér@remote.test>\r\n",local_domains)
+assert(utf8_sender["reply"] == 550 && utf8_sender["enhanced_code"] == "5.6.7" && utf8_sender["reason_code"] == "SMTP_SMTPUTF8_UNSUPPORTED", "internationalized reverse path rejected explicitly")
+let ascii_mail := inbound_smtp_step(bad_path_state,"MAIL FROM:<sender@remote.test>\r\n",local_domains)["state"]
+let utf8_recipient := inbound_smtp_step(ascii_mail,"RCPT TO:<réceiver@example.com>\r\n",local_domains)
+assert(utf8_recipient["reply"] == 553 && utf8_recipient["enhanced_code"] == "5.6.7" && utf8_recipient["reason_code"] == "SMTP_SMTPUTF8_UNSUPPORTED", "internationalized forward path rejected explicitly")
 
 let spf_mail := inbound_smtp_step(bad_path_state,"MAIL FROM:<sender@remote.test>\r\n",local_domains)["state"]
 let spf_pass := inbound_smtp_spf_result(spf_mail,{"ok":true,"result":"pass"})
@@ -97,4 +102,4 @@ let command_limited := inbound_smtp_step({
 },"NOOP\r\n",local_domains)
 assert(command_limited["reply"] == 421 && command_limited["state"]["closed"], "command count bound closes")
 
-print("inbound smtp tests: 38 passed")
+print("inbound smtp tests: 41 passed")

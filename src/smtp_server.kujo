@@ -55,6 +55,28 @@ func smtp_server_ascii_line(value) {
     return {"ok":true,"code":"SMTP_COMMAND_OCTETS_VALID","value":decoded}
 }
 
+func smtp_server_smtputf8_rejection(value) {
+    mut has_non_ascii := false
+    mut index := 0
+    while index < len(value) {
+        let terminal_crlf := index + 2 == len(value) && value[index] == 13 && value[index + 1] == 10
+        if terminal_crlf { index += 2 }
+        else {
+            if value[index] < 32 || value[index] == 127 { return {"matched":false,"reply":""} }
+            if value[index] > 126 { has_non_ascii = true }
+            index += 1
+        }
+    }
+    if has_non_ascii == false { return {"matched":false,"reply":""} }
+    mut decoded := ""
+    try { decoded = decode_base64_utf8(encode_base64(value)) }
+    except error { return {"matched":false,"reply":""} }
+    let upper := to_upper(decoded)
+    if starts_with(upper,"MAIL FROM:") { return {"matched":true,"reply":"550 5.6.7 SMTP_SMTPUTF8_UNSUPPORTED\r\n"} }
+    if starts_with(upper,"RCPT TO:") { return {"matched":true,"reply":"553 5.6.7 SMTP_SMTPUTF8_UNSUPPORTED\r\n"} }
+    return {"matched":false,"reply":""}
+}
+
 func smtp_server_close(client, secure, tls_on) {
     if tls_on { return tls_close(secure) }
     return tcp_close(client)
@@ -669,7 +691,13 @@ func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domain
                 buffer = smtp_server_bytes_concat(buffer,chunk)
             } else {
                 let decoded_line := smtp_server_ascii_line(slice(buffer,0,line_end + 2))
-                if decoded_line["ok"] == false { smtp_server_send(client,secure,tls_on,"500 5.5.2 " + decoded_line["code"] + "\r\n"); break }
+                if decoded_line["ok"] == false {
+                    let smtputf8 := smtp_server_smtputf8_rejection(slice(buffer,0,line_end + 2))
+                    buffer = slice(buffer,line_end + 2,len(buffer))
+                    if smtputf8["matched"] { smtp_server_send(client,secure,tls_on,smtputf8["reply"]) }
+                    else { smtp_server_send(client,secure,tls_on,"500 5.5.2 " + decoded_line["code"] + "\r\n"); break }
+                }
+                else {
                 let raw_line := decoded_line["value"]
                 buffer = slice(buffer,line_end + 2,len(buffer))
                 let result := inbound_smtp_step(state,raw_line,local_domains)
@@ -707,6 +735,7 @@ func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domain
                     smtp_server_send(client,secure,tls_on,smtp_server_reply(checked))
                 } else {
                     smtp_server_send(client,secure,tls_on,smtp_server_reply(result))
+                }
                 }
             }
         }

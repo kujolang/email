@@ -1,35 +1,44 @@
 
 ## gate: compile_and_unit
-$ ../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo run tests/unsubscribe_test.kujo && ../kujo/target/debug/kujo run tests/webhook_test.kujo
+$ ../kujo/target/debug/kujo check src/main.kujo && ../kujo/target/debug/kujo run tests/inbound_smtp_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/inbound_smtp_test.kujo && ../kujo/target/debug/kujo run tests/message_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/message_test.kujo && ../kujo/target/debug/kujo run tests/smtp_test.kujo && ../kujo/target/debug/kujo run --interpreter tests/smtp_test.kujo
 check passed: src/main.kujo
-unsubscribe tests: 24 passed
-webhook tests: 22 passed
+inbound smtp tests: 41 passed
+inbound smtp tests: 41 passed
+message contract tests: 24 passed
+Type checking warnings:
+  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
+  --> 0:0
+   = note: Function must be defined before it is called
+
+  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
+  --> 0:0
+   = note: Function must be defined before it is called
+
+
+message contract tests: 24 passed
+smtp tests: 30 passed
+smtp tests: 30 passed
 gate compile_and_unit: pass
 
-## gate: managed_signing_key_lifecycle
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/unsubscribe_key_rotation.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/webhook_key_rotation.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/webhook_integration.sh
-managed unsubscribe signing-key tests: 40 passed
-webhook signing-key rotation tests: 34 passed
-webhook integration tests: 32 passed
-gate managed_signing_key_lifecycle: pass
+## gate: smtputf8_wire_interoperability
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_smtp_interop.sh
+inbound SMTP interoperability tests: 31 passed
+gate smtputf8_wire_interoperability: pass
 
-## gate: migration_regression
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/migrations.sh
-ordered migration tests: 32 passed
-gate migration_regression: pass
+## gate: smtp_service_regression
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_submission_interop.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_concurrent_service.sh && KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_streaming_data.sh
+SMTP submission interoperability tests: 35 passed
+bounded concurrent SMTP service tests: 27 passed
+streaming SMTP DATA tests: 26 passed
+gate smtp_service_regression: pass
 
 ## gate: core_regression
 $ KUJO_BIN=../kujo/target/debug/kujo bash tests/integration.sh
 integration tests: 108 passed
 gate core_regression: pass
 
-## gate: smtp_rotation_interoperability
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_interop.sh
-smtp interoperability tests: 78 passed
-gate smtp_rotation_interoperability: pass
-
 ## gate: schema_contracts
-$ python3 -m json.tool schemas/signing-key.schema.json >/dev/null && python3 -m json.tool schemas/migration-status.schema.json >/dev/null && python3 -m json.tool mcp/mcp.manifest.json >/dev/null && python3 -m json.tool eval.json >/dev/null
+$ python3 -m json.tool eval.json >/dev/null && python3 -m json.tool specs/email-v1.spec.json >/dev/null
 gate schema_contracts: pass
 
 ## gate: spec_validate

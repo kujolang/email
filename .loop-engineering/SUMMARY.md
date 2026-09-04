@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: compile_and_unit, managed_signing_key_lifecycle, migration_regression, core_regression, smtp_rotation_interoperability, schema_contracts, spec_validate, packwrite_validate, diff_check
+- passed: compile_and_unit, smtputf8_wire_interoperability, smtp_service_regression, core_regression, schema_contracts, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence tenant-bound managed webhook and RFC 8058 unsubscribe signing-key lifecycle with private storage, bounded rotation, immutable queued-message binding, dual-signature grace and audited retirement.
+- Loop engineering: Implement and evidence an explicit fail-closed SMTPUTF8 boundary across machine submission, SMTP state, real wire behavior and outbound serialization without advertising unsupported RFC 6531 capability.
 
 ## Remaining
 

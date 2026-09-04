@@ -1,0 +1,3 @@
+SMTP submission interoperability tests: 35 passed
+bounded concurrent SMTP service tests: 27 passed
+streaming SMTP DATA tests: 26 passed

@@ -144,6 +144,9 @@ export func smtp_message_headers(message) {
     let body := message["text"]
     let date := message["date"]
     let seed := message["id_seed"]
+    if bytes_is_ascii(decode_base64(encode_base64(sender))) == false || bytes_is_ascii(decode_base64(encode_base64(recipient))) == false {
+        return {"ok":false,"code":"SMTP_SMTPUTF8_UNSUPPORTED"}
+    }
     if sender == "" || recipient == "" || address_domain(sender) == "" || address_domain(recipient) == "" || smtp_header_safe(sender) == false || smtp_header_safe(recipient) == false {
         return {"ok":false,"code":"SMTP_MESSAGE_ADDRESS_INVALID"}
     }
@@ -207,7 +210,15 @@ export func smtp_stream_message_headers(message) {
     let reply_to := canonical_address(get(message,"reply_to",""))
     let content_type := get(message,"content_type","")
     let transfer_encoding := get(message,"content_transfer_encoding","")
-    if sender == "" || address_domain(sender) == "" || bytes_is_ascii(decode_base64(encode_base64(sender))) == false || smtp_header_safe(sender) == false || to_value == "" || smtp_header_safe(subject) == false || smtp_header_safe(date) == false || smtp_header_safe(seed) == false || smtp_header_safe(content_type) == false || content_type == "" {
+    if bytes_is_ascii(decode_base64(encode_base64(sender))) == false { return {"ok":false,"code":"SMTP_SMTPUTF8_UNSUPPORTED"} }
+    for address in get(message,"to_headers",[]) {
+        if type(address) == "string" && bytes_is_ascii(decode_base64(encode_base64(address))) == false { return {"ok":false,"code":"SMTP_SMTPUTF8_UNSUPPORTED"} }
+    }
+    for address in get(message,"cc_headers",[]) {
+        if type(address) == "string" && bytes_is_ascii(decode_base64(encode_base64(address))) == false { return {"ok":false,"code":"SMTP_SMTPUTF8_UNSUPPORTED"} }
+    }
+    if reply_to != "" && bytes_is_ascii(decode_base64(encode_base64(reply_to))) == false { return {"ok":false,"code":"SMTP_SMTPUTF8_UNSUPPORTED"} }
+    if sender == "" || address_domain(sender) == "" || smtp_header_safe(sender) == false || to_value == "" || smtp_header_safe(subject) == false || smtp_header_safe(date) == false || smtp_header_safe(seed) == false || smtp_header_safe(content_type) == false || content_type == "" {
         return {"ok":false,"code":"SMTP_MESSAGE_HEADERS_INVALID"}
     }
     if len(get(message,"cc_headers",[])) > 0 && cc_value == "" { return {"ok":false,"code":"SMTP_MESSAGE_CC_INVALID"} }

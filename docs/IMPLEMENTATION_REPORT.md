@@ -13,6 +13,14 @@ provides the reusable fully expanded IP literal needed for IPv6 nibble form.
 This paragraph supersedes older “SPF macros incomplete” wording below; only
 live public authorization evidence remains incomplete for this SPF slice.
 
+The 2026-09-04 SMTPUTF8 boundary slice makes the optional extension explicitly
+unsupported and fail-closed. EHLO never advertises it; internationalized MAIL
+and RCPT paths receive RFC 6531 `550/553 5.6.7` responses; canonical
+submission and both outbound serializers reject internationalized envelope
+addresses before persistence or delivery. The evidence comprises 41 state,
+24 message, 30 serializer and 31 independent TCP checks. Full SMTPUTF8 and RFC
+6532 header transport remain explicitly deferred and are not claimed.
+
 ## What was built
 
 - PackWrite execution package preserving R01–R76 and six bounded phases.

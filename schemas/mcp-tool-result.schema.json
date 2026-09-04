@@ -1,0 +1,15 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://email.kujo.dev/schemas/mcp-tool-result.v1.json",
+  "title":"Kujo Email MCP Tool Result v1",
+  "type":"object",
+  "additionalProperties":false,
+  "required":["schema","tool","status","response","secret_material_included"],
+  "properties":{
+    "schema":{"const":"dev.kujolang.email.mcp-tool-result.v1"},
+    "tool":{"enum":["email.send","email.message.trace","email.suppression.check"]},
+    "status":{"type":"integer","minimum":200,"maximum":299},
+    "response":{"type":"object"},
+    "secret_material_included":{"const":false}
+  }
+}

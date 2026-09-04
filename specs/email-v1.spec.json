@@ -207,6 +207,13 @@
       }
     },
     {
+      "description": "The runnable MCP adapter is loopback-only, loads an owner-only credential, delegates authorization to the canonical API, and proves scoped send, trace, suppression and tenant isolation",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "bash tests/mcp_server_integration.sh"
+      }
+    },
+    {
       "description": "Streaming MIME text conversion closes the reusable file-range charset gap and passes body-free inbound policy evidence",
       "check_type": "command_succeeds",
       "params": {

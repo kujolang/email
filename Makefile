@@ -38,6 +38,7 @@ check:
 	$(KUJO) check src/main.kujo
 	$(KUJO) check .kujo/packs/email/commands/doctor-email.kujo
 	$(KUJO) check sdk/kujo/email.kujo
+	$(KUJO) check mcp/server.kujo
 	$(KUJO) check tests/doctor_profile_schema_fixture.kujo
 	$(KUJO) check tests/core_test.kujo
 	$(KUJO) check tests/smtp_test.kujo
@@ -134,6 +135,7 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/tls_report_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/sdk_clients_test.sh
 	KUJO_BIN=$(KUJO) bash tests/sdk_packaging.sh
+	KUJO_BIN=$(KUJO) bash tests/mcp_server_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/mta_sts_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/webhook_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/webhook_key_rotation.sh

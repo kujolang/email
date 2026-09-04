@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: sdk_contracts, reproducible_packaging, schema_contracts, spec_validate, packwrite_validate, diff_check
+- passed: mcp_runtime, mcp_contracts, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement and evidence byte-reproducible, version-aligned and independently installable Python and TypeScript SDK release packages with schema-valid content-free receipts.
+- Loop engineering: Implement and evidence a runnable least-privilege Kujo-native MCP server that delegates to canonical Email API contracts without exposing secrets or crossing tenant boundaries.
 
 ## Remaining
 

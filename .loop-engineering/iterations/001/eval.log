@@ -1,21 +1,13 @@
 
-## gate: sdk_contracts
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/sdk_clients_test.sh
-Python SDK tests: 19 passed
-TypeScript SDK tests: 23 passed
-Kujo SDK tests: 21 passed
-Kujo SDK live VM tests: 10 passed
-SDK client contract tests: 73 passed
-gate sdk_contracts: pass
+## gate: mcp_runtime
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/mcp_server_integration.sh
+mcp server integration tests: 34 passed
+gate mcp_runtime: pass
 
-## gate: reproducible_packaging
-$ bash tests/sdk_packaging.sh
-reproducible SDK packaging tests: 25 passed
-gate reproducible_packaging: pass
-
-## gate: schema_contracts
-$ python3 -m json.tool schemas/sdk-packages.schema.json >/dev/null && python3 -m json.tool sdk/typescript/package.json >/dev/null && python3 -m json.tool sdk/typescript/tsconfig.json >/dev/null && python3 -m json.tool eval.json >/dev/null && python3 -m json.tool specs/email-v1.spec.json >/dev/null
-gate schema_contracts: pass
+## gate: mcp_contracts
+$ ../kujo/target/debug/kujo check mcp/server.kujo && python3 -m json.tool mcp/mcp.manifest.json >/dev/null && python3 -m json.tool schemas/mcp-tool-result.schema.json >/dev/null
+check passed: mcp/server.kujo
+gate mcp_contracts: pass
 
 ## gate: spec_validate
 $ KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json

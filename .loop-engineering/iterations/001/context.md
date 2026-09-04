@@ -1,20 +1,21 @@
 # Context
 
-- objective: Implement and evidence byte-reproducible, version-aligned and independently installable Python and TypeScript SDK release packages with schema-valid content-free receipts.
-- git_head: 46a1a5e
+- objective: Implement and evidence a runnable least-privilege Kujo-native MCP server that delegates to canonical Email API contracts without exposing secrets or crossing tenant boundaries.
+- git_head: e5f76e4
 - changed_files:
   - .gitignore
+  - .loop-engineering/iterations/001/context.md
+  - .loop-engineering/iterations/001/diff.patch
+  - .loop-engineering/iterations/001/eval.log
+  - .loop-engineering/iterations/001/gate-spec_validate.log
   - .loop-engineering/loop.yml
   - Makefile
   - README.md
-  - docs/DEPENDENCIES_LICENSES.md
+  - docs/AGENT_CONTRACTS.md
   - docs/IMPLEMENTATION_REPORT.md
   - docs/PRODUCTION_READINESS.md
-  - docs/SDK.md
   - docs/TRACEABILITY.md
   - eval.json
-  - evidence/INDEX.md
-  - sdk/python/kujo_email.py
-  - sdk/typescript/index.ts
+  - mcp/mcp.manifest.json
   - specs/email-v1.spec.json
 - checklist_classification: checklist.tsv

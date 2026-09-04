@@ -1,0 +1,245 @@
+MCP_SCHEMA := "dev.kujolang.email.mcp.v1"
+MCP_RESULT_SCHEMA := "dev.kujolang.email.mcp-tool-result.v1"
+MCP_VERSION := "0.1.0"
+MAX_REQUEST_BODY_BYTES := 262144
+MAX_UPSTREAM_RESPONSE_BYTES := 1048576
+
+TOOLS := [
+    {
+        "name":"email.send",
+        "description":"Submit one canonical Kujo Email message using the server credential's tenant and scopes.",
+        "inputSchema":{
+            "type":"object","additionalProperties":false,
+            "required":["idempotency_key","kind","from","to","subject"],
+            "properties":{
+                "idempotency_key":{"type":"string","minLength":1,"maxLength":200},
+                "kind":{"type":"string","enum":["transactional","notification","subscription","marketing","critical_transactional","security"]},
+                "from":{"type":"string"},"to":{"type":"array","minItems":1,"maxItems":100,"items":{"type":"string"}},
+                "cc":{"type":"array","maxItems":100,"items":{"type":"string"}},"bcc":{"type":"array","maxItems":100,"items":{"type":"string"}},
+                "reply_to":{"type":"string"},"subject":{"type":"string","maxLength":998},"text":{"type":"string"},"html":{"type":"string"},
+                "headers":{"type":"array"},"attachments":{"type":"array"},"tags":{"type":"object"},"metadata":{"type":"object"},
+                "consent_ref":{"type":"string"},"scheduled_epoch":{"type":"integer","minimum":0},"route":{"type":"string"},"ip_pool":{"type":"string"}
+            }
+        },
+        "annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},
+        "requiredScope":"email:send:transactional"
+    },
+    {
+        "name":"email.message.trace",
+        "description":"Read the body-free lifecycle trace for a message owned by the credential tenant.",
+        "inputSchema":{"type":"object","additionalProperties":false,"required":["message_id"],"properties":{"message_id":{"type":"string","pattern":"^em_msg_[a-z0-9]+$"}}},
+        "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},
+        "requiredScope":"email:message:read-own"
+    },
+    {
+        "name":"email.suppression.check",
+        "description":"Check tenant and global suppression before submission.",
+        "inputSchema":{"type":"object","additionalProperties":false,"required":["recipient"],"properties":{"recipient":{"type":"string"}}},
+        "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},
+        "requiredScope":"email:suppression:check"
+    }
+]
+
+func arg_value(argv, name, fallback) {
+    mut index := 0
+    while index + 1 < len(argv) {
+        if argv[index] == name { return argv[index + 1] }
+        index += 1
+    }
+    return fallback
+}
+
+func has_arg(argv, name) {
+    for value in argv { if value == name { return true } }
+    return false
+}
+
+func object_keys_allowed(value, allowed) {
+    if type(value) != "dict" { return false }
+    for key in keys(value) { if contains(allowed,key) == false { return false } }
+    return true
+}
+
+func request_header(req, name) {
+    if has_key(req,"headers") == false { return "" }
+    let headers := req["headers"]
+    if has_key(headers,name) { return headers[name] }
+    let lower := to_lower(name)
+    if has_key(headers,lower) { return headers[lower] }
+    return ""
+}
+
+func local_request_allowed(req, port) {
+    let content_type := to_lower(request_header(req,"Content-Type"))
+    let host := to_lower(request_header(req,"Host"))
+    let origin := trim(request_header(req,"Origin"))
+    let expected_port := to_string(port)
+    let valid_host := host == "127.0.0.1:" + expected_port || host == "localhost:" + expected_port || host == "[::1]:" + expected_port
+    return starts_with(content_type,"application/json") && valid_host && origin == ""
+}
+
+func mcp_error(code, message) {
+    return {"ok":false,"code":code,"message":message,"secret_material_included":false}
+}
+
+func credential_load(path) {
+    if type(path) != "string" || path == "" || path_exists(path) == false || path_is_symlink(path) { return mcp_error("EMAIL_MCP_CREDENTIAL_FILE_UNSAFE","Credential file is unavailable or unsafe") }
+    mut metadata := null
+    try { metadata = io_file_metadata(path) }
+    except error { return mcp_error("EMAIL_MCP_CREDENTIAL_FILE_UNSAFE","Credential file is unavailable or unsafe") }
+    if type(metadata) != "dict" || metadata["is_file"] == false || metadata["size"] < 20 || metadata["size"] > 4096 || get(metadata,"mode",0) != 384 { return mcp_error("EMAIL_MCP_CREDENTIAL_FILE_UNSAFE","Credential file must be a bounded owner-only regular file") }
+    let secret := trim(read_file(path))
+    if len(secret) < 20 || len(secret) > 4000 || contains(secret,"\r") || contains(secret,"\n") || starts_with(secret,"em_cred_") == false || contains(secret,".") == false { return mcp_error("EMAIL_MCP_CREDENTIAL_FILE_INVALID","Credential file does not contain a Kujo Email credential") }
+    return {"ok":true,"code":"EMAIL_MCP_CREDENTIAL_READY","secret":secret,"fingerprint":sha256(secret),"secret_material_included":true}
+}
+
+func base_url_normalize(value) {
+    let base := trim(value)
+    let loopback := starts_with(base,"http://127.0.0.1:") || starts_with(base,"http://localhost:") || starts_with(base,"http://[::1]:")
+    if loopback == false && starts_with(base,"https://") == false { return mcp_error("EMAIL_MCP_UPSTREAM_URL_INVALID","Upstream must use HTTPS or explicit loopback HTTP") }
+    if contains(base,"@") || contains(base,"#") || contains(base,"?") || contains(base,"\r") || contains(base,"\n") { return mcp_error("EMAIL_MCP_UPSTREAM_URL_INVALID","Upstream URL contains forbidden components") }
+    mut normalized := base
+    if ends_with(normalized,"/") { normalized = substring(normalized,0,len(normalized) - 1) }
+    return {"ok":true,"code":"EMAIL_MCP_UPSTREAM_READY","base_url":normalized,"loopback":loopback}
+}
+
+func request_id_for(tool_name, arguments) {
+    return "mcp_req_" + substring(sha256(tool_name + ":" + to_json(arguments)),0,24)
+}
+
+func upstream_call(config, tool_name, method, path, body, idempotency_key) {
+    mut headers := {"Authorization":"Bearer " + config["credential"],"Accept":"application/json","X-Request-Id":request_id_for(tool_name,body)}
+    mut options := {"method":method,"timeout":config["timeout_seconds"],"headers":headers,"redirects":"none","max_response_bytes":MAX_UPSTREAM_RESPONSE_BYTES}
+    if config["loopback"] { options["destination_policy"] := "inherit" }
+    else { options["destination_policy"] := "deny_private"; options["pin_dns"] := true }
+    if method == "POST" {
+        headers["Content-Type"] := "application/json"
+        options["headers"] := headers
+        options["body"] := to_json(body)
+    }
+    if idempotency_key != "" {
+        headers["Idempotency-Key"] := idempotency_key
+        options["headers"] := headers
+    }
+    mut response := null
+    mut failed := false
+    try {
+        let result := http_request(config["base_url"] + path,options)
+        match result { case Ok(value): { response = value } case Err(error): { failed = true } }
+    } except error { failed = true }
+    if failed || type(response) != "dict" { return mcp_error("EMAIL_MCP_UPSTREAM_TRANSPORT_FAILED","Kujo Email API request failed") }
+    let status := get(response,"_status",get(response,"status",0))
+    let raw := get(response,"_body",get(response,"body",""))
+    mut payload := null
+    try { payload = parse_json(raw) }
+    except error { return mcp_error("EMAIL_MCP_UPSTREAM_RESPONSE_INVALID","Kujo Email API returned invalid JSON") }
+    if type(payload) != "dict" || get(payload,"schema","") != "dev.kujolang.email.api.v1" || type(get(payload,"ok",null)) != "bool" { return mcp_error("EMAIL_MCP_UPSTREAM_RESPONSE_INVALID","Kujo Email API response contract is invalid") }
+    let successful := status >= 200 && status < 300 && payload["ok"]
+    return {"ok":successful,"code":"EMAIL_MCP_UPSTREAM_RESPONSE","status":status,"payload":payload,"secret_material_included":false}
+}
+
+func find_tool(name) {
+    for tool in TOOLS { if tool["name"] == name { return tool } }
+    return null
+}
+
+func tool_execute(config, name, arguments) {
+    if type(arguments) != "dict" { return mcp_error("EMAIL_MCP_ARGUMENTS_INVALID","Tool arguments must be an object") }
+    if name == "email.send" {
+        let allowed := ["idempotency_key","kind","from","to","cc","bcc","reply_to","subject","text","html","headers","attachments","tags","metadata","consent_ref","scheduled_epoch","route","ip_pool"]
+        if object_keys_allowed(arguments,allowed) == false || type(get(arguments,"idempotency_key",null)) != "string" || len(arguments["idempotency_key"]) < 1 || len(arguments["idempotency_key"]) > 200 || contains(arguments["idempotency_key"],"\r") || contains(arguments["idempotency_key"],"\n") { return mcp_error("EMAIL_MCP_SEND_INPUT_INVALID","Send arguments or idempotency key are invalid") }
+        mut message := {}
+        for key in keys(arguments) { if key != "idempotency_key" { message[key] := arguments[key] } }
+        return upstream_call(config,name,"POST","/v1/messages",message,arguments["idempotency_key"])
+    }
+    if name == "email.message.trace" {
+        if object_keys_allowed(arguments,["message_id"]) == false || type(get(arguments,"message_id",null)) != "string" || starts_with(arguments["message_id"],"em_msg_") == false || len(arguments["message_id"]) > 128 { return mcp_error("EMAIL_MCP_MESSAGE_ID_INVALID","Message id is invalid") }
+        return upstream_call(config,name,"GET","/v1/messages/" + encode_uri_component(arguments["message_id"]) + "/trace",{},"")
+    }
+    if name == "email.suppression.check" {
+        if object_keys_allowed(arguments,["recipient"]) == false || type(get(arguments,"recipient",null)) != "string" || len(arguments["recipient"]) < 3 || len(arguments["recipient"]) > 320 || contains(arguments["recipient"],"\r") || contains(arguments["recipient"],"\n") { return mcp_error("EMAIL_MCP_RECIPIENT_INVALID","Recipient is invalid") }
+        return upstream_call(config,name,"POST","/v1/suppressions/check",{"recipient":arguments["recipient"]},"")
+    }
+    return mcp_error("EMAIL_MCP_TOOL_NOT_IMPLEMENTED","Tool is not implemented")
+}
+
+func rpc_id(payload) {
+    if type(payload) == "dict" && has_key(payload,"id") { return payload["id"] }
+    return null
+}
+
+func rpc_error(payload, code, message, data_code) {
+    return {"jsonrpc":"2.0","id":rpc_id(payload),"error":{"code":code,"message":message,"data":{"schema":MCP_SCHEMA,"code":data_code,"secret_material_included":false}}}
+}
+
+func rpc_result(payload, result) {
+    return {"jsonrpc":"2.0","id":rpc_id(payload),"result":result}
+}
+
+func parse_rpc(req) {
+    let body := get(req,"body","")
+    if type(body) != "string" || len(body) > MAX_REQUEST_BODY_BYTES { return {"ok":false,"status":413,"response":rpc_error({},-32600,"Request body exceeds configured maximum","EMAIL_MCP_REQUEST_TOO_LARGE")} }
+    mut payload := null
+    try { payload = parse_json(body) }
+    except error { return {"ok":false,"status":200,"response":rpc_error({},-32700,"Parse error","EMAIL_MCP_JSON_INVALID")} }
+    if type(payload) != "dict" || get(payload,"jsonrpc","") != "2.0" { return {"ok":false,"status":200,"response":rpc_error(payload,-32600,"Invalid Request","EMAIL_MCP_REQUEST_INVALID")} }
+    return {"ok":true,"status":200,"payload":payload}
+}
+
+let argv := args()
+if has_arg(argv,"--self-check") {
+    print(to_json({"ok":true,"schema":MCP_SCHEMA,"server":"kujo-email","version":MCP_VERSION,"tool_count":len(TOOLS),"tools":["email.send","email.message.trace","email.suppression.check"],"network_started":false,"secret_material_included":false}))
+    exit(0)
+}
+
+let host := arg_value(argv,"--host","127.0.0.1")
+let port := parse_int(arg_value(argv,"--port","8941"))
+let timeout_seconds := parse_int(arg_value(argv,"--timeout-seconds","30"))
+if (host != "127.0.0.1" && host != "localhost" && host != "::1") || port < 1 || port > 65535 || timeout_seconds < 1 || timeout_seconds > 120 {
+    print(to_json(mcp_error("EMAIL_MCP_SERVER_CONFIG_INVALID","MCP server must use loopback and bounded timeouts")))
+    exit(2)
+}
+let upstream := base_url_normalize(arg_value(argv,"--api-base-url","http://127.0.0.1:8787"))
+if upstream["ok"] == false { print(to_json(upstream)); exit(2) }
+let credential := credential_load(arg_value(argv,"--credential-file",""))
+if credential["ok"] == false { print(to_json(credential)); exit(2) }
+let config := {"base_url":upstream["base_url"],"loopback":upstream["loopback"],"credential":credential["secret"],"timeout_seconds":timeout_seconds}
+
+mut server := http_listen(host,port)
+server = server.route("GET","/mcp/v1/health",func(req) {
+    return json_response(200,{"ok":true,"schema":MCP_SCHEMA,"status":"READY","server":"kujo-email","version":MCP_VERSION,"tool_count":len(TOOLS),"credential_fingerprint":credential["fingerprint"],"secret_material_included":false})
+})
+server = server.route("POST","/mcp/v1/tools/list",func(req) {
+    if local_request_allowed(req,port) == false { return json_response(403,rpc_error({},-32600,"Local request policy denied","EMAIL_MCP_LOCAL_REQUEST_DENIED")) }
+    let parsed := parse_rpc(req)
+    if parsed["ok"] == false { return json_response(parsed["status"],parsed["response"]) }
+    return json_response(200,rpc_result(parsed["payload"],{"schema":MCP_SCHEMA,"tools":TOOLS}))
+})
+server = server.route("POST","/mcp/v1/tools/call",func(req) {
+    if local_request_allowed(req,port) == false { return json_response(403,rpc_error({},-32600,"Local request policy denied","EMAIL_MCP_LOCAL_REQUEST_DENIED")) }
+    let parsed := parse_rpc(req)
+    if parsed["ok"] == false { return json_response(parsed["status"],parsed["response"]) }
+    let payload := parsed["payload"]
+    let params := get(payload,"params",null)
+    if type(params) != "dict" || type(get(params,"name",null)) != "string" || trim(params["name"]) == "" { return json_response(200,rpc_error(payload,-32602,"Invalid params","EMAIL_MCP_PARAMS_INVALID")) }
+    let name := trim(params["name"])
+    if find_tool(name) == null { return json_response(200,rpc_error(payload,-32601,"Method not found","EMAIL_MCP_TOOL_UNKNOWN")) }
+    let outcome := tool_execute(config,name,get(params,"arguments",{}))
+    if outcome["ok"] == false {
+        mut outcome_code := outcome["code"]
+        if outcome_code == "EMAIL_MCP_UPSTREAM_RESPONSE" {
+            let upstream_data := get(outcome["payload"],"data",{})
+            if type(upstream_data) == "dict" {
+                let upstream_result := get(upstream_data,"result",{})
+                if type(upstream_result) == "dict" { outcome_code = get(upstream_result,"code","EMAIL_MCP_UPSTREAM_REJECTED") }
+                else { outcome_code = "EMAIL_MCP_UPSTREAM_REJECTED" }
+            } else { outcome_code = "EMAIL_MCP_UPSTREAM_REJECTED" }
+            return json_response(200,rpc_error(payload,-32001,"Kujo Email API rejected the tool call",outcome_code))
+        }
+        return json_response(200,rpc_error(payload,-32602,"Tool call failed",outcome_code))
+    }
+    return json_response(200,rpc_result(payload,{"schema":MCP_RESULT_SCHEMA,"tool":name,"status":outcome["status"],"response":outcome["payload"],"secret_material_included":false}))
+})
+
+print(to_json({"ok":true,"schema":MCP_SCHEMA,"status":"LISTENING","host":host,"port":port,"tool_count":len(TOOLS),"credential_fingerprint":credential["fingerprint"],"secret_material_included":false}))
+server.listen()

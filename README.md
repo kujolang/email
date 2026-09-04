@@ -29,6 +29,9 @@ kujo doctor email --deep --json
 KUJO_EMAIL_ENABLE_LIVE_DELIVERY=1 ./bin/kujo-email queue deliver-relay --message-id em_msg_... --worker worker-1 --now-epoch 1788180000 --relay primary --apply
 ./bin/kujo-email send --from billing@example.com --to customer@example.net --kind transactional --subject Receipt --text 'Thanks for your order' --idempotency-key order-123
 ./bin/kujo-email credential create --name local-api --scopes email:send:transactional,email:message:read-own,email:blob:write --secret-output-file .email/local-api.secret --apply
+# A separate owner-only credential constrains the local MCP adapter.
+./bin/kujo-email credential create --name local-mcp --scopes email:send:transactional,email:message:read-own,email:suppression:check --secret-output-file .email/local-mcp.secret --apply
+./bin/kujo-email-mcp --api-base-url http://127.0.0.1:8080 --credential-file .email/local-mcp.secret
 ./bin/kujo-email unsubscribe configure --base-url https://mail.example.com --apply
 ./bin/kujo-email unsubscribe key-rotate --secret-output-file .email/unsubscribe-next.secret --apply
 ./bin/kujo-email unsubscribe key-activate --key-id em_sign_... --now-epoch 1788180000 --apply
@@ -102,7 +105,7 @@ Inbound DKIM requires Kujo core commit `aa73492`, which adds filesystem-read-gat
 
 Canonical Doctor integration requires Kujo core commit `12b07f2`, which forwards profile arguments and preserves bounded readiness data through Doctor composition. The same commit adds immutable, database-capability-gated read-only SQLite inspection so diagnostics cannot create, migrate, or write Email state.
 
-See [production readiness](docs/PRODUCTION_READINESS.md), [architecture](docs/ARCHITECTURE.md), [security](docs/SECURITY.md), [service supervision](docs/SERVICE_SUPERVISION.md), [HTTP API reference](docs/API.md), [SDK reference](docs/SDK.md), and [traceability](docs/TRACEABILITY.md).
+See [production readiness](docs/PRODUCTION_READINESS.md), [architecture](docs/ARCHITECTURE.md), [security](docs/SECURITY.md), [service supervision](docs/SERVICE_SUPERVISION.md), [HTTP API reference](docs/API.md), [SDK reference](docs/SDK.md), [MCP reference](docs/MCP.md), and [traceability](docs/TRACEABILITY.md).
 
 Inbound SMTP service mode performs SPF before accepting recipients or DATA. It evaluates the envelope sender domain against the IP obtained from the accepted socket, uses the EHLO/HELO identity for a null reverse path, expands RFC 7208 macros from the real sender/HELO/receiver/time context, bounds forward-confirmed `%{p}` and PTR processing, and source-labels bounded publisher explanations. It rejects `fail` and `permerror`, defers `temperror`, and retains pass/softfail/neutral/none observations for later DKIM/DMARC processing. Offline SMTP fixtures remain network-free unless an exact bounded DNS fixture is explicitly enabled with `KUJO_EMAIL_ALLOW_DNS_FIXTURE=1` and `--spf-fixture-file`; production service mode defaults to live bounded DNS and has no caller-supplied client-IP override.
 

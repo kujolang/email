@@ -1,4 +1,4 @@
-objective: "Implement and evidence byte-reproducible, version-aligned and independently installable Python and TypeScript SDK release packages with schema-valid content-free receipts."
+objective: "Implement and evidence a runnable least-privilege Kujo-native MCP server that delegates to canonical Email API contracts without exposing secrets or crossing tenant boundaries."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -17,16 +17,12 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: sdk_contracts
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/sdk_clients_test.sh"
+  - id: mcp_runtime
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/mcp_server_integration.sh"
     required: true
 
-  - id: reproducible_packaging
-    command: "bash tests/sdk_packaging.sh"
-    required: true
-
-  - id: schema_contracts
-    command: "python3 -m json.tool schemas/sdk-packages.schema.json >/dev/null && python3 -m json.tool sdk/typescript/package.json >/dev/null && python3 -m json.tool sdk/typescript/tsconfig.json >/dev/null && python3 -m json.tool eval.json >/dev/null && python3 -m json.tool specs/email-v1.spec.json >/dev/null"
+  - id: mcp_contracts
+    command: "../kujo/target/debug/kujo check mcp/server.kujo && python3 -m json.tool mcp/mcp.manifest.json >/dev/null && python3 -m json.tool schemas/mcp-tool-result.schema.json >/dev/null"
     required: true
 
   - id: spec_validate

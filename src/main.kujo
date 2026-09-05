@@ -24,6 +24,7 @@ from src.scheduler import scheduler_service_run, scheduler_delivery_guard
 from src.webhook_service import webhook_service_run
 from src.dns_provider import dns_desired_records, dns_plan_build, cloudflare_credentials_load, cloudflare_change_request
 from src.abuse_limits import send_limit_seed_tenant, send_limit_seed_domain, send_limit_seed_credential, send_limit_policy_validate, send_limit_reserve
+from src.cluster import cluster_connect, cluster_initialize, cluster_config_publish, cluster_node_register, cluster_node_heartbeat, cluster_node_drain, cluster_node_activate, cluster_queue_enqueue, cluster_queue_lease, cluster_queue_execution_start, cluster_queue_apply_result, cluster_queue_recover, cluster_status
 
 mut emit_capture_enabled := false
 mut emit_capture_value := null
@@ -4142,14 +4143,103 @@ func cmd_migration(db, argv) {
     })
 }
 
+func cluster_emit_result(command, result) {
+    mut safe := {}
+    for key in keys(result) {
+        if key != "db" && key != "database_url" { safe[key] := result[key] }
+    }
+    safe["secret_material_included"] := false
+    emit(result["ok"],command,safe)
+}
+
+func cluster_admin_plan(action, fields) {
+    let canonical := {"schema":"dev.kujolang.email.cluster-plan.v1","action":action,"fields":fields,"mutation_required":true}
+    return {"ok":true,"code":"EMAIL_CLUSTER_PLAN_READY","schema":"dev.kujolang.email.cluster.v1","plan":canonical,"plan_hash":stable_id("cluster_plan",to_json(canonical)),"mutation_applied":false}
+}
+
+func cluster_plan_authorized(argv, plan) {
+    return has_arg(argv,"--apply") && arg_value(argv,"--plan-hash","") == plan["plan_hash"]
+}
+
+func cmd_cluster(argv) {
+    let url_file := arg_value(argv,"--database-url-file","")
+    let connected := cluster_connect(url_file)
+    if connected["ok"] == false { cluster_emit_result("cluster",connected); return }
+    let cluster_db := connected["db"]
+    if len(argv) < 2 { cluster_emit_result("cluster",{"ok":false,"code":"EMAIL_USAGE_CLUSTER_ACTION_REQUIRED","schema":"dev.kujolang.email.cluster.v1"}); db_close(cluster_db); return }
+    let section := argv[1]
+    mut action := ""
+    if len(argv) > 2 { action = argv[2] }
+    let now_epoch := parse_int(arg_value(argv,"--now-epoch","0"))
+    mut result := {"ok":false,"code":"EMAIL_USAGE_CLUSTER_ACTION_REQUIRED","schema":"dev.kujolang.email.cluster.v1"}
+    mut command := "cluster." + section
+    if section == "init" {
+        command = "cluster.init"
+        let plan := cluster_admin_plan("cluster.init",{"credential_fingerprint":connected["credential_fingerprint"],"target_version":1})
+        if cluster_plan_authorized(argv,plan) { result = cluster_initialize(cluster_db,now_epoch); result["mutation_applied"] := result["ok"] }
+        else if has_arg(argv,"--apply") { result = {"ok":false,"code":"EMAIL_CLUSTER_PLAN_HASH_MISMATCH","schema":"dev.kujolang.email.cluster.v1","mutation_applied":false} }
+        else { result = plan; command = "cluster.init.plan" }
+    } else if section == "status" {
+        command = "cluster.status"
+        result = cluster_status(cluster_db)
+    } else if section == "config" && action == "publish" {
+        command = "cluster.config.publish"
+        let version := parse_int(arg_value(argv,"--version","0"))
+        let digest := to_lower(arg_value(argv,"--digest",""))
+        let plan := cluster_admin_plan("cluster.config.publish",{"version":version,"digest":digest,"published_at":now_epoch})
+        if cluster_plan_authorized(argv,plan) { result = cluster_config_publish(cluster_db,version,digest,now_epoch); result["mutation_applied"] := result["ok"] }
+        else if has_arg(argv,"--apply") { result = {"ok":false,"code":"EMAIL_CLUSTER_PLAN_HASH_MISMATCH","schema":"dev.kujolang.email.cluster.v1","mutation_applied":false} }
+        else { result = plan; command = "cluster.config.publish.plan" }
+    } else if section == "node" && action == "register" {
+        command = "cluster.node.register"
+        result = cluster_node_register(cluster_db,arg_value(argv,"--node",""),parse_int(arg_value(argv,"--config-version","0")),to_lower(arg_value(argv,"--config-digest","")),now_epoch)
+    } else if section == "node" && action == "heartbeat" {
+        command = "cluster.node.heartbeat"
+        result = cluster_node_heartbeat(cluster_db,arg_value(argv,"--node",""),parse_int(arg_value(argv,"--config-version","0")),to_lower(arg_value(argv,"--config-digest","")),now_epoch)
+    } else if section == "node" && action == "drain" {
+        command = "cluster.node.drain"
+        let node_id := arg_value(argv,"--node","")
+        let plan := cluster_admin_plan("cluster.node.drain",{"node_id":node_id,"requested_at":now_epoch})
+        if cluster_plan_authorized(argv,plan) { result = cluster_node_drain(cluster_db,node_id,now_epoch); result["mutation_applied"] := result["ok"] }
+        else if has_arg(argv,"--apply") { result = {"ok":false,"code":"EMAIL_CLUSTER_PLAN_HASH_MISMATCH","schema":"dev.kujolang.email.cluster.v1","mutation_applied":false} }
+        else { result = plan; command = "cluster.node.drain.plan" }
+    } else if section == "node" && action == "activate" {
+        command = "cluster.node.activate"
+        let node_id := arg_value(argv,"--node","")
+        let plan := cluster_admin_plan("cluster.node.activate",{"node_id":node_id,"requested_at":now_epoch})
+        if cluster_plan_authorized(argv,plan) { result = cluster_node_activate(cluster_db,node_id,now_epoch); result["mutation_applied"] := result["ok"] }
+        else if has_arg(argv,"--apply") { result = {"ok":false,"code":"EMAIL_CLUSTER_PLAN_HASH_MISMATCH","schema":"dev.kujolang.email.cluster.v1","mutation_applied":false} }
+        else { result = plan; command = "cluster.node.activate.plan" }
+    } else if section == "queue" && action == "enqueue" {
+        command = "cluster.queue.enqueue"
+        result = cluster_queue_enqueue(cluster_db,arg_value(argv,"--message-id",""),arg_value(argv,"--tenant",""),arg_value(argv,"--payload-ref",""),arg_value(argv,"--destination",""),parse_int(arg_value(argv,"--config-version","0")),now_epoch)
+    } else if section == "queue" && action == "lease" {
+        command = "cluster.queue.lease"
+        result = cluster_queue_lease(cluster_db,arg_value(argv,"--node",""),now_epoch,parse_int(arg_value(argv,"--lease-seconds","60")),parse_int(arg_value(argv,"--heartbeat-max-age","60")))
+    } else if section == "queue" && action == "execution-start" {
+        command = "cluster.queue.execution-start"
+        result = cluster_queue_execution_start(cluster_db,arg_value(argv,"--message-id",""),arg_value(argv,"--node",""),now_epoch)
+    } else if section == "queue" && action == "apply-result" {
+        command = "cluster.queue.apply-result"
+        result = cluster_queue_apply_result(cluster_db,arg_value(argv,"--message-id",""),arg_value(argv,"--node",""),to_upper(arg_value(argv,"--outcome","")),parse_int(arg_value(argv,"--next-attempt-at","0")),now_epoch)
+    } else if section == "queue" && action == "recover" {
+        command = "cluster.queue.recover"
+        result = cluster_queue_recover(cluster_db,now_epoch)
+    }
+    cluster_emit_result(command,result)
+    db_close(cluster_db)
+}
+
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","migration status","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","unsubscribe configure|key-list|key-rotate|key-activate|key-retire","feedback list|ingest-inbound <inbound-id> --type dsn|arf|dmarc-failure|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","limit list|decisions|set|remove","artifact collect --now-epoch <epoch> [--terminal-retention-seconds seconds] [--orphan-grace-seconds seconds] [--max-delete count] [--plan-hash hash --apply]","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver|key-list|key-rotate|key-activate|key-retire","server start (loopback development API)","server https-service (explicitly enabled, bounded concurrent TLS API)","server scheduler-service --route-mode direct|relay|direct-then-relay (explicitly enabled, bounded supervised outbound workers)","server webhook-service (explicitly enabled, bounded supervised webhook dispatcher)","server control drain|pause|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission [--implicit-tls] (fixture only; implicit TLS is submission-only)","server smtp-inbound-service|smtp-submission-service [--implicit-tls] (explicitly enabled, bounded concurrent; implicit TLS is submission-only and defaults to port 465)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
+    emit(true,"help",{"commands":["init <domain>","migration status","cluster init|status|config|node|queue --database-url-file <mode-0600-path>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","unsubscribe configure|key-list|key-rotate|key-activate|key-retire","feedback list|ingest-inbound <inbound-id> --type dsn|arf|dmarc-failure|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","limit list|decisions|set|remove","artifact collect --now-epoch <epoch> [--terminal-retention-seconds seconds] [--orphan-grace-seconds seconds] [--max-delete count] [--plan-hash hash --apply]","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver|key-list|key-rotate|key-activate|key-retire","server start (loopback development API)","server https-service (explicitly enabled, bounded concurrent TLS API)","server scheduler-service --route-mode direct|relay|direct-then-relay (explicitly enabled, bounded supervised outbound workers)","server webhook-service (explicitly enabled, bounded supervised webhook dispatcher)","server control drain|pause|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission [--implicit-tls] (fixture only; implicit TLS is submission-only)","server smtp-inbound-service|smtp-submission-service [--implicit-tls] (explicitly enabled, bounded concurrent; implicit TLS is submission-only and defaults to port 465)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
 }
 
 let argv := args()
 if len(argv) == 0 { print_help() } else {
-    let db := open_db()
     let command := argv[0]
+    if command == "cluster" { cmd_cluster(argv) }
+    else {
+    let db := open_db()
     if command == "init" { cmd_init(db,argv) }
     else if command == "migration" { cmd_migration(db,argv) }
     else if command == "dns" && len(argv) > 1 && argv[1] == "plan" { cmd_dns_plan(db,argv) }
@@ -4180,4 +4270,5 @@ if len(argv) == 0 { print_help() } else {
     else if command == "help" || command == "--help" { print_help() }
     else { emit(false,command,{"code":"EMAIL_COMMAND_UNKNOWN"}) }
     db_close(db)
+    }
 }

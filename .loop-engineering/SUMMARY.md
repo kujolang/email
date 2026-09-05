@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: performance_contract, performance_muzzle_evidence, performance_eval_evidence, spec_validate, packwrite_validate, diff_check
+- passed: postgres_cluster_contract, postgres_cluster_muzzle_evidence, postgres_cluster_eval_evidence, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Add evidence-backed bounded single-node SMTP, HTTPS API, durable queue, DKIM, DNS, policy and storage performance measurements without claiming production capacity.
+- Loop engineering: Add a tested PostgreSQL multi-process coordination path with locked migrations, exact config compatibility, draining, durable leases, ambiguity-safe recovery and immutable evidence without claiming complete multi-node service readiness.
 
 ## Remaining
 

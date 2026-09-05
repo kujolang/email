@@ -589,7 +589,61 @@ reputation readiness. Custom CA material is fixture-only. A 5xx reply never
 falls back, and an unknown response after message DATA is quarantined to avoid
 duplicate delivery.
 
-Back up the SQLite database with a SQLite-consistent snapshot, not a raw copy during writes. Inspect `migration status` before and after a drained upgrade; do not edit `schema_migrations`. The ordered runner fails closed on history gaps/names/newer versions and atomically rolls back a failed v33 upgrade. Body/blob restore drills and multi-node migration coordination remain incomplete.
+Back up the SQLite database with a SQLite-consistent snapshot, not a raw copy during writes. Inspect `migration status` before and after a drained upgrade; do not edit `schema_migrations`. The ordered runner fails closed on history gaps/names/newer versions and atomically rolls back a failed v33 upgrade. Body/blob restore drills remain incomplete.
+
+## PostgreSQL coordination profile
+
+Put the PostgreSQL URL in a regular, non-symlink owner-only file; never pass it
+as a command argument or store it in configuration output.
+
+```bash
+chmod 0600 /secure/kujo-email-postgres.url
+./bin/kujo-email cluster init \
+  --database-url-file /secure/kujo-email-postgres.url --now-epoch 1788566400
+./bin/kujo-email cluster init \
+  --database-url-file /secure/kujo-email-postgres.url --now-epoch 1788566400 \
+  --plan-hash <returned-plan-hash> --apply
+./bin/kujo-email cluster config publish \
+  --database-url-file /secure/kujo-email-postgres.url \
+  --version 1 --digest <64-hex-config-digest> --now-epoch 1788566401
+./bin/kujo-email cluster config publish \
+  --database-url-file /secure/kujo-email-postgres.url \
+  --version 1 --digest <64-hex-config-digest> --now-epoch 1788566401 \
+  --plan-hash <returned-plan-hash> --apply
+./bin/kujo-email cluster node register \
+  --database-url-file /secure/kujo-email-postgres.url \
+  --node outbound-a --config-version 1 \
+  --config-digest <64-hex-config-digest> --now-epoch 1788566402
+./bin/kujo-email cluster status \
+  --database-url-file /secure/kujo-email-postgres.url
+```
+
+The first `cluster init` and `cluster config publish` calls above return a
+deterministic plan without mutation. Re-run the identical command with its
+returned `--plan-hash <hash> --apply`. Node drain and activation use the same
+contract. A changed argument or epoch changes the hash; a mismatched apply
+returns `EMAIL_CLUSTER_PLAN_HASH_MISMATCH` and performs no mutation.
+
+Publish configuration versions monotonically. A retired version cannot become
+active again, and a node cannot heartbeat or claim work under a mismatched
+digest. Drain a node before replacement with `cluster node drain`; draining
+nodes cannot acquire new leases. Workers must record `queue execution-start`
+before network I/O and apply a result only while their lease is current. On
+recovery, expired work that never crossed that boundary defers, while work that
+did cross it quarantines to prevent a blind duplicate.
+
+The integration gate creates an isolated database and proves two concurrent
+migrators, eight competing Kujo worker processes, unique `SKIP LOCKED` claims,
+rolling configuration compatibility, drain behavior, event atomicity and both
+recovery paths:
+
+```bash
+make cluster KUJO=../kujo/target/debug/kujo
+```
+
+This profile currently stores queue coordination and opaque payload references.
+Do not deploy multiple SMTP/API nodes until shared body storage and end-to-end
+service wiring are complete.
 
 ## Inbound SPF pre-accept policy
 

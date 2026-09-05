@@ -66,6 +66,17 @@ worker state with `server control status --service-id scheduler:<name>` and use
 `server scheduler-worker` command rejects direct invocation unless the
 supervisor supplies its capability-scoped worker environment.
 
+Internal cluster automation uses `cluster init|status|config|node|queue` and
+validates command `data` against `schemas/cluster.schema.json`. PostgreSQL
+credentials are accepted only through `--database-url-file` pointing to an
+exact mode-0600 regular non-symlink file; URLs never appear in output. Agents
+use `code`, node `state`, `config_version`, `config_digest`, lease identity and
+event identity rather than parsing prose. A `DRAINING` or stale node cannot
+claim work, a config mismatch fails closed, and
+`EMAIL_CLUSTER_AMBIGUOUS_EXECUTION_INTERRUPTED` requires privileged review.
+This is an internal coordination surface, not tenant authority and not proof
+that the current SMTP/API services share content across nodes.
+
 `server spool-recover --now-epoch <epoch> --min-age-seconds <seconds>` is read-only and returns `schemas/smtp-spool-recovery.schema.json`: a canonical ordered action list, cutoff and plan hash. `--apply` is required to quarantine old unreferenced files. Ordinary plans do not create recovery rows or move files. Apply receipts expose identifiers, size, SHA-256 and evidence references but never message content. `BLOCKED` actions fail the entire plan; agents must not parse filenames or delete spool files directly.
 
 `artifact collect --now-epoch <epoch>` is read-only and returns

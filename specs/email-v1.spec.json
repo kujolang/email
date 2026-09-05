@@ -351,6 +351,13 @@
       "params": {
         "command": "KUJO_EMAIL_PERFORMANCE_COUNT=8 KUJO_EMAIL_PERFORMANCE_CONCURRENCY=2 bash tests/performance_load.sh"
       }
+    },
+    {
+      "description": "PostgreSQL preserves typed Kujo parameters and coordinates independent worker processes with SKIP LOCKED leases, exact config compatibility, draining, fail-closed ambiguous-execution recovery, immutable transition events and failed-migration rollback",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "bash tests/postgres_cluster.sh"
+      }
     }
   ],
   "risks": [

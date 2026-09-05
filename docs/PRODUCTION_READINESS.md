@@ -16,6 +16,18 @@ evidence: worker/authentication/runtime startup, database serialization and
 host process pressure require profiling and optimization before medium or
 high-volume readiness.
 
+The 2026-09-05 PostgreSQL slice closes the generic typed-parameter and nested
+runtime gaps and establishes a tested multi-process coordination contract.
+Two independent migrators serialize through a transaction advisory lock; eight
+independent Kujo workers uniquely claim eight rows with `FOR UPDATE SKIP
+LOCKED`; exact configuration digests gate heartbeats and claims; draining
+blocks new work; and recovery distinguishes safe pre-network deferral from
+ambiguous post-network quarantine. Transition events commit with their state
+changes, database credentials remain in a mode-0600 file, and failed migration
+DDL rolls back without a version stamp. This does not close multi-node product
+readiness: SMTP/API services still use SQLite and local private blobs, and no
+shared object-storage adapter or multi-node load campaign exists.
+
 The 2026-09-04 abuse-limit slice closes the previously listed local
 per-key/tenant/destination counter gap. Versioned conservative 5-minute and
 hourly policies now cover every tenant, sending domain and API/SMTP credential;
@@ -94,8 +106,10 @@ history validation, one `BEGIN IMMEDIATE` upgrade transaction, post-lock
 revalidation, interruption rollback, exact restart, concurrent starter
 serialization, deterministic status output and VM/interpreter legacy-reader
 parity pass 32 focused checks. Queue, suppression and reputation fixtures
-survive forced interruption. This is single-node SQLite evidence; PostgreSQL
-coordination and a real multi-node rolling upgrade remain release blockers.
+survive forced interruption. This remains the single-node service backend. A
+separate PostgreSQL profile now proves concurrent migrations, queue leases,
+node drain and rolling configuration compatibility, but shared content storage
+and end-to-end service adoption remain release blockers.
 
 DNS plan/apply now has provider-neutral desired state and an official
 Cloudflare HTTPS adapter. Deterministic diff/action ordering, unmanaged-record

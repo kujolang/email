@@ -1,24 +1,23 @@
 
-## gate: performance_contract
-$ ulimit -s 1024; KUJO_BIN=../kujo/target/release/kujo KUJO_EMAIL_PERFORMANCE_COUNT=8 KUJO_EMAIL_PERFORMANCE_CONCURRENCY=2 bash tests/performance_load.sh >/dev/null
-bounded single-node performance tests: 36 passed
-gate performance_contract: pass
+## gate: postgres_cluster_contract
+$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster.sh >/dev/null
+gate postgres_cluster_contract: pass
 
-## gate: performance_muzzle_evidence
-$ jq -e '.status == "success" and .exit_code == 0' .muzzle/reports/performance-load-1788571671068-0baeb0f4ef5143c7a232566cacec2cd9.json >/dev/null
-gate performance_muzzle_evidence: pass
+## gate: postgres_cluster_muzzle_evidence
+$ jq -e '.status == "success" and .exit_code == 0' .muzzle/reports/postgres-cluster-1788573978726-2e95da083a904d9aa07522503065a7c5.json >/dev/null
+gate postgres_cluster_muzzle_evidence: pass
 
-## gate: performance_eval_evidence
-$ jq -e '.status == "PASS" and .passed == 1' eval_results/performance-load/summary.json >/dev/null
-gate performance_eval_evidence: pass
+## gate: postgres_cluster_eval_evidence
+$ jq -e '.status == "PASS" and .passed == 3 and .failed == 0' eval_results/postgres-cluster/summary.json >/dev/null
+gate postgres_cluster_eval_evidence: pass
 
 ## gate: spec_validate
-$ KUJO_BIN=../kujo/target/release/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json
+$ KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json
 {"errors": [], "valid": true, "warnings": []}
 gate spec_validate: pass
 
 ## gate: packwrite_validate
-$ KUJO=../kujo/target/release/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/packwrite/bin/packwrite validate
+$ KUJO=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/packwrite/bin/packwrite validate
 Validation passed (0 warnings) for agent/
 gate packwrite_validate: pass
 

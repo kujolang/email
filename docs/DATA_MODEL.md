@@ -36,6 +36,16 @@ it explicitly excludes message content and the private spool path. Immutable
 
 State changes must be transactional. Message submission identity is the stable hash of tenant plus idempotency key and is payload-bound by the canonical request digest. Queue state is separate from immutable events. PostgreSQL and blob backends must preserve these contracts.
 
+The PostgreSQL coordination profile materializes `email_cluster_migrations`,
+`email_cluster_configs`, `email_cluster_nodes`, `email_cluster_queue`, and
+`email_cluster_events`. Queue entries preserve tenant ID, destination group,
+configuration version, lease ownership, attempt state and only an opaque
+payload reference. The profile intentionally does not copy raw body or
+attachment content into PostgreSQL. That reference is the stable contract for
+a future shared object store; until such a store is implemented and adopted by
+the services, PostgreSQL coordination does not make the complete product
+multi-node capable.
+
 `SendLimitPolicy` is tenant-bound and selects tenant, credential, sending
 domain or destination scope plus a bounded time window and recipient ceiling.
 `SendLimitBucket` stores only the atomic window count and subject key.

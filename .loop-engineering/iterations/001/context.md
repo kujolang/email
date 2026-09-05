@@ -1,7 +1,22 @@
 # Context
 
-- objective: Add evidence-backed bounded single-node SMTP, HTTPS API, durable queue, DKIM, DNS, policy and storage performance measurements without claiming production capacity.
-- git_head: ab4ed94
+- objective: Add a tested PostgreSQL multi-process coordination path with locked migrations, exact config compatibility, draining, durable leases, ambiguity-safe recovery and immutable evidence without claiming complete multi-node service readiness.
+- git_head: 22230e9
 - changed_files:
   - .loop-engineering/loop.yml
+  - Makefile
+  - README.md
+  - docs/AGENT_CONTRACTS.md
+  - docs/ARCHITECTURE.md
+  - docs/DATA_MODEL.md
+  - docs/IMPLEMENTATION_REPORT.md
+  - docs/KUJO_CAPABILITY_GAPS.md
+  - docs/OPERATIONS.md
+  - docs/PRODUCTION_READINESS.md
+  - docs/SECURITY.md
+  - docs/TRACEABILITY.md
+  - eval.json
+  - evidence/INDEX.md
+  - specs/email-v1.spec.json
+  - src/main.kujo
 - checklist_classification: checklist.tsv

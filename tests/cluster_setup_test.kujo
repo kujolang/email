@@ -1,0 +1,34 @@
+from src.cluster import cluster_connect, cluster_initialize, cluster_config_publish, cluster_node_register, cluster_queue_enqueue
+
+let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""))
+assert(connected["ok"],"cluster database connects")
+let db := connected["db"]
+assert(cluster_initialize(db,1000)["ok"],"cluster schema initializes")
+let digest_v1 := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+let config := cluster_config_publish(db,1,digest_v1,1001)
+assert(config["ok"] && config["idempotent_replay"] == false,"first config publishes")
+assert(cluster_config_publish(db,1,digest_v1,1002)["idempotent_replay"],"config publish is idempotent")
+assert(cluster_config_publish(db,1,"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",1002)["code"] == "EMAIL_CLUSTER_CONFIG_VERSION_CONFLICT","config versions bind immutable digest")
+assert(cluster_config_publish(db,2,"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",1002)["code"] == "EMAIL_CLUSTER_CONFIG_INVALID","config digest requires lowercase hexadecimal")
+
+mut index := 1
+mut node_id := ""
+mut registered := null
+mut message_id := ""
+mut queued := null
+while index <= 8 {
+    node_id = "node-" + to_string(index)
+    registered = cluster_node_register(db,node_id,1,digest_v1,1100)
+    assert(registered["ok"] && registered["node"]["config_version"] == 1,"worker registers against exact config")
+    message_id = "race-message-" + to_string(index)
+    queued = cluster_queue_enqueue(db,message_id,"tenant-a","blob:sha256:" + sha256(message_id),"google",1,1100)
+    assert(queued["ok"] && queued["entry"]["tenant_id"] == "tenant-a","queue entry preserves tenant and payload reference")
+    index += 1
+}
+let replay := cluster_queue_enqueue(db,"race-message-1","tenant-a","blob:sha256:" + sha256("race-message-1"),"google",1,1100)
+assert(replay["ok"] && replay["idempotent_replay"],"queue enqueue is idempotent")
+let conflict := cluster_queue_enqueue(db,"race-message-1","tenant-b","blob:sha256:" + sha256("race-message-1"),"google",1,1100)
+assert(conflict["code"] == "EMAIL_CLUSTER_QUEUE_IDEMPOTENCY_CONFLICT","message identity cannot cross tenants")
+assert(cluster_queue_enqueue(db,"bad-payload","tenant-a","file:/private/message","google",1,1100)["code"] == "EMAIL_CLUSTER_QUEUE_INPUT_INVALID","queue accepts only opaque content-addressed blob references")
+db_close(db)
+print("postgres cluster setup: passed")

@@ -1,0 +1,31 @@
+{
+  "name": "kujo-email-postgresql-cluster",
+  "description": "Real PostgreSQL multi-process coordination, migration and recovery evidence.",
+  "version": "1.0.0",
+  "stop_on_failure": true,
+  "tests": [
+    {
+      "name": "PostgreSQL cluster coordination",
+      "check": "command_succeeds",
+      "params": {
+        "command": "KUJO=$KUJO_BIN bash tests/postgres_cluster.sh"
+      },
+      "timeout_seconds": 240
+    },
+    {
+      "name": "Cluster schema exists",
+      "check": "file_exists",
+      "params": {
+        "path": "schemas/cluster.schema.json"
+      }
+    },
+    {
+      "name": "Capability gap report records PostgreSQL closure",
+      "check": "file_contains",
+      "params": {
+        "path": "docs/KUJO_CAPABILITY_GAPS.md",
+        "expected": "Typed PostgreSQL parameters"
+      }
+    }
+  ]
+}

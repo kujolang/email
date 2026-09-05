@@ -1,0 +1,13 @@
+let connection_string := env_or("KUJO_EMAIL_POSTGRES_TEST_URL", "")
+assert(connection_string != "", "PostgreSQL fixture URL required")
+let db := db_connect("postgres",connection_string)
+assert(type(db) != "error", "PostgreSQL connection succeeds")
+let table_name := "kujo_email_typed_parameter_gap"
+db_execute(db,"DROP TABLE IF EXISTS " + table_name,[])
+db_execute(db,"CREATE TABLE " + table_name + " (identity TEXT PRIMARY KEY, sequence BIGINT NOT NULL, active BOOLEAN NOT NULL)",[])
+let inserted := db_execute(db,"INSERT INTO " + table_name + " (identity,sequence,active) VALUES ($1,$2,$3)",["fixture",7,true])
+assert(type(inserted) != "error", "typed PostgreSQL parameters preserve Kujo value types")
+let rows := db_query(db,"SELECT identity,sequence,active FROM " + table_name + " WHERE sequence=$1",[7])
+assert(len(rows) == 1 && rows[0]["sequence"] == 7 && rows[0]["active"],"typed PostgreSQL query and row values round trip")
+db_execute(db,"DROP TABLE " + table_name,[])
+print("postgres typed parameter capability: available")

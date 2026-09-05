@@ -49,7 +49,16 @@ version stamp atomically, and fails closed on gaps, renamed migrations or a
 newer schema. `migration status` emits the stable
 `dev.kujolang.email.migration-status.v1` contract. An interruption fixture
 proves rollback preserves queued messages, suppressions and reputation state;
-this is single-node SQLite evidence, not PostgreSQL or multi-node HA evidence.
+this is single-node SQLite evidence for the complete service path.
+
+An additional `cluster` command family provides a tested PostgreSQL
+coordination profile. It uses a mode-0600 database-URL file, transactionally
+locked migration, monotonic configuration versions, heartbeat/drain state,
+multi-process `SKIP LOCKED` claims, immutable transition events and
+ambiguity-safe lease recovery. Queue rows contain tenant-bound opaque payload
+references. Shared object storage and adoption by the SMTP/API services remain
+incomplete, so this is a verified scale-path contract rather than a complete
+multi-node deployment. See `docs/OPERATIONS.md` and run `make cluster`.
 
 Every tenant, sending domain and API/SMTP credential receives a versioned
 conservative 5-minute and hourly recipient ceiling. Submission atomically

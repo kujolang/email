@@ -1,0 +1,8 @@
+from src.cluster import cluster_connect, cluster_initialize
+
+let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""))
+assert(connected["ok"],"cluster database connects")
+let result := cluster_initialize(connected["db"],parse_int(env_or("KUJO_EMAIL_CLUSTER_NOW","1000")))
+db_close(connected["db"])
+print(to_json(result))
+

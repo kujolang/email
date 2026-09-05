@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kujolang.dev/email/schemas/cluster.schema.json",
+  "title": "Kujo Email PostgreSQL cluster contract",
+  "type": "object",
+  "required": ["ok", "code", "schema", "secret_material_included"],
+  "properties": {
+    "ok": { "type": "boolean" },
+    "code": { "type": "string", "pattern": "^EMAIL_CLUSTER_[A-Z0-9_]+$" },
+    "schema": { "const": "dev.kujolang.email.cluster.v1" },
+    "secret_material_included": { "const": false },
+    "current_version": { "type": "integer", "minimum": 0 },
+    "target_version": { "type": "integer", "minimum": 0 },
+    "multi_node_coordination": { "type": "boolean" },
+    "storage_backend": { "enum": ["postgresql"] },
+    "body_storage_backend": { "enum": ["external-reference"] }
+  },
+  "additionalProperties": true
+}

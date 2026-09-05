@@ -1,4 +1,4 @@
-objective: "Add evidence-backed bounded single-node SMTP, HTTPS API, durable queue, DKIM, DNS, policy and storage performance measurements without claiming production capacity."
+objective: "Add a tested PostgreSQL multi-process coordination path with locked migrations, exact config compatibility, draining, durable leases, ambiguity-safe recovery and immutable evidence without claiming complete multi-node service readiness."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -17,24 +17,24 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: performance_contract
-    command: "ulimit -s 1024; KUJO_BIN=../kujo/target/release/kujo KUJO_EMAIL_PERFORMANCE_COUNT=8 KUJO_EMAIL_PERFORMANCE_CONCURRENCY=2 bash tests/performance_load.sh >/dev/null"
+  - id: postgres_cluster_contract
+    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster.sh >/dev/null"
     required: true
 
-  - id: performance_muzzle_evidence
-    command: jq -e '.status == "success" and .exit_code == 0' .muzzle/reports/performance-load-1788571671068-0baeb0f4ef5143c7a232566cacec2cd9.json >/dev/null
+  - id: postgres_cluster_muzzle_evidence
+    command: jq -e '.status == "success" and .exit_code == 0' .muzzle/reports/postgres-cluster-1788573978726-2e95da083a904d9aa07522503065a7c5.json >/dev/null
     required: true
 
-  - id: performance_eval_evidence
-    command: jq -e '.status == "PASS" and .passed == 1' eval_results/performance-load/summary.json >/dev/null
+  - id: postgres_cluster_eval_evidence
+    command: jq -e '.status == "PASS" and .passed == 3 and .failed == 0' eval_results/postgres-cluster/summary.json >/dev/null
     required: true
 
   - id: spec_validate
-    command: "KUJO_BIN=../kujo/target/release/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json"
+    command: "KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json"
     required: true
 
   - id: packwrite_validate
-    command: "KUJO=../kujo/target/release/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/packwrite/bin/packwrite validate"
+    command: "KUJO=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/packwrite/bin/packwrite validate"
     required: true
 
   - id: diff_check

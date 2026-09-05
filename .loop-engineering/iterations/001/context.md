@@ -1,27 +1,27 @@
 # Context
 
-- objective: Add a bounded tenant-partitioned shared-filesystem content-addressed blob store with atomic publication, migration-safe metadata, submission adoption, independent MIME consumption and immutable evidence without claiming complete multi-node service readiness.
-- git_head: 6ab8d2b
+- objective: Add a reusable fail-closed verified PostgreSQL TLS primitive to Kujo and require it for Email cluster coordination, with an explicit double-gated plaintext loopback fixture, machine-safe CLI contract and independent interoperability evidence.
+- git_head: 182e093
 - changed_files:
   - .loop-engineering/loop.yml
+  - .muzzle/workflows/postgres-cluster.sh
   - Makefile
   - README.md
-  - docs/AGENT_CONTRACTS.md
-  - docs/API.md
   - docs/ARCHITECTURE.md
-  - docs/DATA_MODEL.md
   - docs/DEPENDENCIES_LICENSES.md
   - docs/IMPLEMENTATION_REPORT.md
   - docs/KUJO_CAPABILITY_GAPS.md
-  - docs/MIGRATIONS.md
   - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
   - docs/SECURITY.md
   - docs/TRACEABILITY.md
-  - eval.json
   - evidence/INDEX.md
-  - schemas/migration-status.schema.json
   - specs/email-v1.spec.json
+  - src/cluster.kujo
   - src/main.kujo
-  - tests/migrations.sh
+  - tests/cluster_finalize_test.kujo
+  - tests/cluster_init_fixture.kujo
+  - tests/cluster_lease_worker.kujo
+  - tests/cluster_setup_test.kujo
+  - tests/postgres_cluster.sh
 - checklist_classification: checklist.tsv

@@ -115,6 +115,14 @@ submissions deduplicate safely and has an independent process materialize MIME.
 `schemas/blob-store.schema.json` excludes paths/content. Global CAS retention,
 PostgreSQL service metadata and multi-node load remain incomplete.
 
+The PostgreSQL coordination boundary now also requires Kujo core's reusable
+verified-TLS connector at commit `985454b`. `tests/postgres_cluster_tls.sh` and
+`../kujo/tests/postgres_tls.sh` prove both runtimes against an independent
+TLS-enabled PostgreSQL process and reject hostname mismatch, an untrusted CA,
+plaintext fallback and unsafe CA material without reflecting credentials.
+This closes database transport authentication for the separate coordination
+profile; end-to-end service adoption and multi-node load remain incomplete.
+
 The abuse-control portion of R45–R51 and R55 is now complete for the
 single-node SQLite profile. Migration 38 seeds deterministic 5-minute/hourly
 tenant, domain, destination and new-credential policies; authenticated HTTP

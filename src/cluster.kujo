@@ -49,14 +49,57 @@ export func cluster_database_url_load(path) {
     return cluster_result(true,"EMAIL_CLUSTER_DATABASE_URL_READY",{"database_url":value,"credential_fingerprint":sha256(value),"secret_material_included":true})
 }
 
-export func cluster_connect(path) {
+func cluster_ca_bundle_load(path) {
+    if type(path) != "string" || path == "" || path_exists(path) == false || path_is_symlink(path) { return cluster_result(false,"EMAIL_CLUSTER_TLS_CA_FILE_UNSAFE",{}) }
+    mut metadata := null
+    try { metadata = io_file_metadata(path) }
+    except error { return cluster_result(false,"EMAIL_CLUSTER_TLS_CA_FILE_UNSAFE",{}) }
+    if type(metadata) != "dict" || metadata["is_file"] == false || metadata["size"] < 64 || metadata["size"] > 1048576 || get(metadata,"mode",0) != 384 { return cluster_result(false,"EMAIL_CLUSTER_TLS_CA_FILE_UNSAFE",{}) }
+    mut raw := ""
+    try { raw = read_file(path) }
+    except error { return cluster_result(false,"EMAIL_CLUSTER_TLS_CA_FILE_INVALID",{}) }
+    if contains(raw,"-----BEGIN CERTIFICATE-----") == false { return cluster_result(false,"EMAIL_CLUSTER_TLS_CA_FILE_INVALID",{}) }
+    return cluster_result(true,"EMAIL_CLUSTER_TLS_CA_READY",{"ca_pem":raw,"ca_fingerprint":sha256(raw),"secret_material_included":true})
+}
+
+func cluster_plaintext_fixture_allowed(database_url) {
+    if env_or("KUJO_EMAIL_ENV","") != "test" || env_or("KUJO_EMAIL_ALLOW_INSECURE_LOCAL_POSTGRES_FIXTURE","") != "1" { return false }
+    mut prefix_bytes := 0
+    if starts_with(database_url,"postgresql://") { prefix_bytes = 13 }
+    else if starts_with(database_url,"postgres://") { prefix_bytes = 11 }
+    else { return false }
+    let remainder := substring(database_url,prefix_bytes,len(database_url))
+    let slash := index_of(remainder,"/")
+    if slash < 1 { return false }
+    let authority := substring(remainder,0,slash)
+    let authority_parts := split(authority,"@")
+    if len(authority_parts) < 1 || len(authority_parts) > 2 { return false }
+    let host := authority_parts[len(authority_parts) - 1]
+    return host == "localhost" || host == "127.0.0.1"
+}
+
+export func cluster_connect(path, ca_path) {
     let loaded := cluster_database_url_load(path)
     if loaded["ok"] == false { return loaded }
     mut db := null
-    try { db = db_connect("postgres",loaded["database_url"]) }
-    except error { return cluster_result(false,"EMAIL_CLUSTER_DATABASE_UNAVAILABLE",{}) }
-    if type(db) == "error" { return cluster_result(false,"EMAIL_CLUSTER_DATABASE_UNAVAILABLE",{}) }
-    return cluster_result(true,"EMAIL_CLUSTER_DATABASE_CONNECTED",{"db":db,"credential_fingerprint":loaded["credential_fingerprint"],"secret_material_included":true})
+    mut transport := "verified_tls"
+    mut ca_fingerprint := ""
+    if cluster_plaintext_fixture_allowed(loaded["database_url"]) {
+        transport = "fixture_plaintext_local"
+        try { db = db_connect("postgres",loaded["database_url"]) }
+        except error { return cluster_result(false,"EMAIL_CLUSTER_DATABASE_UNAVAILABLE",{}) }
+    } else {
+        let ca := cluster_ca_bundle_load(ca_path)
+        if ca["ok"] == false { return ca }
+        ca_fingerprint = ca["ca_fingerprint"]
+        try { db = db_connect_postgres_tls(loaded["database_url"],ca["ca_pem"]) }
+        except error { return cluster_result(false,"EMAIL_CLUSTER_DATABASE_TLS_FAILED",{}) }
+    }
+    if type(db) == "error" {
+        if transport == "verified_tls" { return cluster_result(false,"EMAIL_CLUSTER_DATABASE_TLS_FAILED",{}) }
+        return cluster_result(false,"EMAIL_CLUSTER_DATABASE_UNAVAILABLE",{})
+    }
+    return cluster_result(true,"EMAIL_CLUSTER_DATABASE_CONNECTED",{"db":db,"credential_fingerprint":loaded["credential_fingerprint"],"ca_fingerprint":ca_fingerprint,"transport_security":transport,"tls_minimum":"TLS1.2","secret_material_included":true})
 }
 
 func cluster_execute(db, sql, params) {

@@ -1,6 +1,6 @@
 from src.cluster import cluster_connect, cluster_initialize, cluster_config_publish, cluster_node_register, cluster_queue_enqueue
 
-let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""))
+let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
 assert(connected["ok"],"cluster database connects")
 let db := connected["db"]
 assert(cluster_initialize(db,1000)["ok"],"cluster schema initializes")

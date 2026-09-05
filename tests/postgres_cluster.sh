@@ -21,6 +21,8 @@ umask 077
 printf 'postgresql://%s@localhost/%s\n' "$(id -un)" "${DB_NAME}" >"${URL_FILE}"
 chmod 0600 "${URL_FILE}"
 export KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE="${URL_FILE}"
+export KUJO_EMAIL_ENV="test"
+export KUJO_EMAIL_ALLOW_INSECURE_LOCAL_POSTGRES_FIXTURE="1"
 
 # A failed migration must leave neither its version nor later tables behind.
 psql -d "${DB_NAME}" -v ON_ERROR_STOP=1 -c 'CREATE TABLE email_cluster_configs (broken INTEGER)' >/dev/null

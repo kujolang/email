@@ -1,0 +1,11 @@
+from src.cluster import cluster_connect
+
+let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
+if connected["ok"] == false {
+    print(to_json({"ok":false,"code":connected["code"],"schema":"dev.kujolang.email.cluster-tls-probe.v1","secret_material_included":false}))
+} else {
+    let rows := db_query(connected["db"],"SELECT 1::BIGINT AS value",[])
+    if type(rows) == "error" || len(rows) != 1 || rows[0]["value"] != 1 { throw("cluster TLS query failed") }
+    db_close(connected["db"])
+    print(to_json({"ok":true,"code":connected["code"],"schema":"dev.kujolang.email.cluster-tls-probe.v1","transport_security":connected["transport_security"],"tls_minimum":connected["tls_minimum"],"credential_fingerprint":connected["credential_fingerprint"],"ca_fingerprint":connected["ca_fingerprint"],"secret_material_included":false}))
+}

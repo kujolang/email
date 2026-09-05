@@ -1,4 +1,4 @@
-objective: "Add a bounded tenant-partitioned shared-filesystem content-addressed blob store with atomic publication, migration-safe metadata, submission adoption, independent MIME consumption and immutable evidence without claiming complete multi-node service readiness."
+objective: "Add a reusable fail-closed verified PostgreSQL TLS primitive to Kujo and require it for Email cluster coordination, with an explicit double-gated plaintext loopback fixture, machine-safe CLI contract and independent interoperability evidence."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -17,16 +17,24 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: shared_blob_contract
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/shared_blob_store.sh >/dev/null"
+  - id: kujo_postgres_tls_commit
+    command: "test \"$(git -C ../kujo rev-parse HEAD)\" = \"985454b8d1ed07dd3e1ea9983050432f8549cc21\""
     required: true
 
-  - id: shared_blob_muzzle_evidence
-    command: jq -e '.status == "success" and .exit_code == 0' .muzzle/reports/shared-blob-store-1788575616311-faa104153170498792852d1e21547adf.json >/dev/null
+  - id: verified_postgres_tls_contract
+    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_tls.sh >/dev/null"
     required: true
 
-  - id: shared_blob_eval_evidence
-    command: jq -e '.status == "PASS" and .passed == 3 and .failed == 0' eval_results/shared-blob-store/summary.json >/dev/null
+  - id: plaintext_fixture_cluster_regression
+    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster.sh >/dev/null"
+    required: true
+
+  - id: postgres_tls_muzzle_evidence
+    command: jq -e '.status == "success" and .exit_code == 0' .muzzle/reports/postgres-cluster-1788578986692-aad9e16f82c842a2bff4db5cc85bf1ab.json >/dev/null
+    required: true
+
+  - id: postgres_tls_eval_evidence
+    command: jq -e '.status == "PASS" and .passed == 3 and .failed == 0' eval_results/postgres-tls/summary.json >/dev/null
     required: true
 
   - id: spec_validate
@@ -34,7 +42,7 @@ eval_gates:
     required: true
 
   - id: packwrite_validate
-    command: "KUJO=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/packwrite/bin/packwrite validate"
+    command: "KUJO=../kujo/target/debug/kujo /Users/robertdevore/.local/bin/packwrite validate"
     required: true
 
   - id: diff_check
@@ -45,6 +53,7 @@ commit:
   enabled: true
   strategy: small_meaningful
   push: true
+  message: "Loop engineering: Require verified PostgreSQL TLS for cluster coordination with a reusable Kujo TLS 1.2+ peer/hostname-verifying connector, an exact owner-only CA boundary, a double-gated loopback fixture, deterministic secret-free failures, CLI/docs/contracts, and independent VM/interpreter/Eval evidence without claiming end-to-end multi-node service readiness."
 
 memory:
   enabled: false

@@ -1,8 +1,7 @@
 from src.cluster import cluster_connect, cluster_queue_lease
 
-let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""))
+let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
 assert(connected["ok"],"cluster database connects")
 let result := cluster_queue_lease(connected["db"],env_or("KUJO_EMAIL_CLUSTER_NODE",""),1200,60,200)
 db_close(connected["db"])
 print(to_json(result))
-

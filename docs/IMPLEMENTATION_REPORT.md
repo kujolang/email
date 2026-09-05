@@ -214,11 +214,15 @@ outside the repository build and remains an operator release action.
   the measured throughput and latency remain below production targets and do
   not close sustained-load or multi-node readiness.
 - PostgreSQL coordination: `src/cluster.kujo`,
-  `tests/postgres_cluster.sh`, `schemas/cluster.schema.json`, and Kujo commits
-  `67c0cbe`/`06f0900`. The gate uses a real isolated PostgreSQL database, two
+  `tests/postgres_cluster.sh`, `tests/postgres_cluster_tls.sh`,
+  `schemas/cluster.schema.json`, and Kujo commits
+  `67c0cbe`/`06f0900`/`985454b`. The gate uses real isolated plaintext-fixture
+  and verified-TLS PostgreSQL databases, two
   concurrent migrators and eight independent Kujo lease workers; it also tests
   rolling config compatibility, drain, event atomicity, safe/ambiguous recovery
-  and credential-file redaction. Shared body storage is implemented and
+  and credential-file redaction. The TLS gate additionally proves both runtimes,
+  forced TLS 1.2+, supplied-CA-only peer/hostname verification, unsafe trust
+  material denial and secret-free mismatch/plaintext failures. Shared body storage is implemented and
   adopted by submission; PostgreSQL service-metadata integration and global
   CAS retention remain incomplete.
 

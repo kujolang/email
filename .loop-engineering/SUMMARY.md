@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: shared_blob_contract, shared_blob_muzzle_evidence, shared_blob_eval_evidence, spec_validate, packwrite_validate, diff_check
+- passed: kujo_postgres_tls_commit, verified_postgres_tls_contract, plaintext_fixture_cluster_regression, postgres_tls_muzzle_evidence, postgres_tls_eval_evidence, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Add a bounded tenant-partitioned shared-filesystem content-addressed blob store with atomic publication, migration-safe metadata, submission adoption, independent MIME consumption and immutable evidence without claiming complete multi-node service readiness.
+- Loop engineering: Add a reusable fail-closed verified PostgreSQL TLS primitive to Kujo and require it for Email cluster coordination, with an explicit double-gated plaintext loopback fixture, machine-safe CLI contract and independent interoperability evidence.
 
 ## Remaining
 

@@ -617,29 +617,39 @@ run the local `artifact collect` command against this store.
 
 ## PostgreSQL coordination profile
 
-Put the PostgreSQL URL in a regular, non-symlink owner-only file; never pass it
-as a command argument or store it in configuration output.
+Put the PostgreSQL URL and public CA bundle in separate regular, non-symlink
+owner-only files; never pass the URL as an argument or store either file's
+contents in configuration output. The connector requires an explicit TCP host,
+forces TLS 1.2+, peer trust and hostname verification, and ignores attempts to
+weaken TLS through the URL.
 
 ```bash
 chmod 0600 /secure/kujo-email-postgres.url
+chmod 0600 /secure/kujo-email-postgres-ca.pem
 ./bin/kujo-email cluster init \
-  --database-url-file /secure/kujo-email-postgres.url --now-epoch 1788566400
+  --database-url-file /secure/kujo-email-postgres.url \
+  --database-ca-file /secure/kujo-email-postgres-ca.pem --now-epoch 1788566400
 ./bin/kujo-email cluster init \
-  --database-url-file /secure/kujo-email-postgres.url --now-epoch 1788566400 \
+  --database-url-file /secure/kujo-email-postgres.url \
+  --database-ca-file /secure/kujo-email-postgres-ca.pem --now-epoch 1788566400 \
   --plan-hash <returned-plan-hash> --apply
 ./bin/kujo-email cluster config publish \
   --database-url-file /secure/kujo-email-postgres.url \
+  --database-ca-file /secure/kujo-email-postgres-ca.pem \
   --version 1 --digest <64-hex-config-digest> --now-epoch 1788566401
 ./bin/kujo-email cluster config publish \
   --database-url-file /secure/kujo-email-postgres.url \
+  --database-ca-file /secure/kujo-email-postgres-ca.pem \
   --version 1 --digest <64-hex-config-digest> --now-epoch 1788566401 \
   --plan-hash <returned-plan-hash> --apply
 ./bin/kujo-email cluster node register \
   --database-url-file /secure/kujo-email-postgres.url \
+  --database-ca-file /secure/kujo-email-postgres-ca.pem \
   --node outbound-a --config-version 1 \
   --config-digest <64-hex-config-digest> --now-epoch 1788566402
 ./bin/kujo-email cluster status \
-  --database-url-file /secure/kujo-email-postgres.url
+  --database-url-file /secure/kujo-email-postgres.url \
+  --database-ca-file /secure/kujo-email-postgres-ca.pem
 ```
 
 The first `cluster init` and `cluster config publish` calls above return a
@@ -664,6 +674,13 @@ recovery paths:
 ```bash
 make cluster KUJO=../kujo/target/debug/kujo
 ```
+
+The test target also exercises an isolated TLS-enabled PostgreSQL process in
+both Kujo runtimes and proves rejection of hostname mismatch, an untrusted CA,
+plaintext fallback and unsafe CA-file modes. Plaintext exists only for the
+local integration fixture when both `KUJO_EMAIL_ENV=test` and
+`KUJO_EMAIL_ALLOW_INSECURE_LOCAL_POSTGRES_FIXTURE=1` are set; never set either
+gate on a deployed service.
 
 This profile currently stores queue coordination and opaque payload references.
 The shared-filesystem CAS supplies the corresponding content boundary, but do

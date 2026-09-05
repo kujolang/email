@@ -1,15 +1,23 @@
 
-## gate: shared_blob_contract
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/shared_blob_store.sh >/dev/null
-gate shared_blob_contract: pass
+## gate: kujo_postgres_tls_commit
+$ test \"$(git -C ../kujo rev-parse HEAD)\" = \"985454b8d1ed07dd3e1ea9983050432f8549cc21\"
+gate kujo_postgres_tls_commit: pass
 
-## gate: shared_blob_muzzle_evidence
-$ jq -e '.status == "success" and .exit_code == 0' .muzzle/reports/shared-blob-store-1788575616311-faa104153170498792852d1e21547adf.json >/dev/null
-gate shared_blob_muzzle_evidence: pass
+## gate: verified_postgres_tls_contract
+$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_tls.sh >/dev/null
+gate verified_postgres_tls_contract: pass
 
-## gate: shared_blob_eval_evidence
-$ jq -e '.status == "PASS" and .passed == 3 and .failed == 0' eval_results/shared-blob-store/summary.json >/dev/null
-gate shared_blob_eval_evidence: pass
+## gate: plaintext_fixture_cluster_regression
+$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster.sh >/dev/null
+gate plaintext_fixture_cluster_regression: pass
+
+## gate: postgres_tls_muzzle_evidence
+$ jq -e '.status == "success" and .exit_code == 0' .muzzle/reports/postgres-cluster-1788578986692-aad9e16f82c842a2bff4db5cc85bf1ab.json >/dev/null
+gate postgres_tls_muzzle_evidence: pass
+
+## gate: postgres_tls_eval_evidence
+$ jq -e '.status == "PASS" and .passed == 3 and .failed == 0' eval_results/postgres-tls/summary.json >/dev/null
+gate postgres_tls_eval_evidence: pass
 
 ## gate: spec_validate
 $ KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json
@@ -17,7 +25,7 @@ $ KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repo
 gate spec_validate: pass
 
 ## gate: packwrite_validate
-$ KUJO=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/packwrite/bin/packwrite validate
+$ KUJO=../kujo/target/debug/kujo /Users/robertdevore/.local/bin/packwrite validate
 Validation passed (0 warnings) for agent/
 gate packwrite_validate: pass
 

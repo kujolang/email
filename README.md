@@ -55,7 +55,12 @@ An additional `cluster` command family provides a tested PostgreSQL
 coordination profile. It uses a mode-0600 database-URL file, transactionally
 locked migration, monotonic configuration versions, heartbeat/drain state,
 multi-process `SKIP LOCKED` claims, immutable transition events and
-ambiguity-safe lease recovery. Queue rows contain tenant-bound opaque payload
+ambiguity-safe lease recovery. Remote connections also require an exact
+mode-0600 CA bundle and the Kujo `db_connect_postgres_tls` primitive, which
+forces TLS 1.2+, peer trust and hostname verification even if the URL requests
+plaintext. Plaintext is available only behind both `KUJO_EMAIL_ENV=test` and
+`KUJO_EMAIL_ALLOW_INSECURE_LOCAL_POSTGRES_FIXTURE=1` for loopback fixtures.
+Queue rows contain tenant-bound opaque payload
 references. An optional tenant-partitioned shared-filesystem CAS now stores
 bounded bodies and attachments behind opaque `blob:sha256:` references and is
 used by CLI, HTTP and SMTP submissions when explicitly configured. PostgreSQL

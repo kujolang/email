@@ -143,15 +143,20 @@ multi-node abuse-control load remain incomplete.
 ### PostgreSQL coordination trust boundary
 
 The cluster database URL is a secret accepted only through an owner-only
-regular non-symlink file. It is never emitted in CLI or event output. Nodes bind
+regular non-symlink file. A bounded CA bundle is loaded through a separate
+owner-only regular non-symlink file. Kujo forces PostgreSQL TLS 1.2+, peer-chain
+verification and hostname verification and returns connection failures without
+driver text or input material. A URL-provided `sslmode=disable` cannot weaken
+the connector. Plaintext is restricted to a double-gated test environment and
+loopback URL. Neither URL, password, CA, local path nor certificate text is
+emitted in CLI or event output. Nodes bind
 to an exact published configuration digest, require fresh heartbeats and lose
 claim authority while draining. PostgreSQL row locks prevent concurrent claims;
 lease owner and expiry predicates prevent stale result writes. A network-start
 fact is recorded before transport so crash recovery quarantines ambiguous work
 instead of risking a duplicate. Queue rows retain tenant identity and an opaque
-content reference only. Database role isolation, TLS to a remote PostgreSQL
-server and cross-node service authorization remain deployment work before this
-boundary is production-ready.
+content reference only. Database role isolation and cross-node service
+authorization remain deployment work before this boundary is production-ready.
 
 ### Shared blob-store trust boundary
 

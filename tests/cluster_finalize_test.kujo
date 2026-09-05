@@ -1,6 +1,6 @@
 from src.cluster import cluster_connect, cluster_config_publish, cluster_node_register, cluster_node_heartbeat, cluster_node_drain, cluster_node_activate, cluster_queue_enqueue, cluster_queue_lease, cluster_queue_execution_start, cluster_queue_apply_result, cluster_queue_recover, cluster_status
 
-let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""))
+let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
 assert(connected["ok"],"cluster database connects")
 let db := connected["db"]
 let leased := db_query(db,"SELECT message_id,lease_owner,state FROM email_cluster_queue WHERE message_id LIKE 'race-message-%' ORDER BY message_id",[])

@@ -29,6 +29,17 @@ readiness: SMTP/API services still use SQLite metadata, PostgreSQL coordination
 is not integrated end to end, shared CAS retention is not globally coordinated,
 and no multi-node load campaign exists.
 
+The 2026-09-05 PostgreSQL TLS slice adds a reusable Kujo database primitive and
+makes it the default cluster connection path. Independent TLS-enabled
+PostgreSQL fixtures prove VM/interpreter success, forced TLS despite an input
+`sslmode=disable`, TLS 1.2 minimum configuration, peer trust and hostname
+verification, plus rejection of hostname mismatch, an untrusted CA, a
+plaintext server, missing/unsafe CA files and secret reflection. An ordinary
+plaintext connector remains only for an explicit double-gated loopback test
+fixture. This closes transport authentication for the implemented coordination
+path; it does not close service-metadata adoption, database-role design or the
+multi-node load gate.
+
 The 2026-09-05 shared-blob slice adds a bounded tenant-partitioned
 shared-filesystem content-addressed store. Atomic no-replace publication,
 eight-process mixed VM/interpreter collision handling, exact mode/size/hash

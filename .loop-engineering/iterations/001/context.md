@@ -1,24 +1,7 @@
 # Context
 
 - objective: Wire canonical HTTP submission into PostgreSQL coordination and the shared CAS with exact configuration identity, payload-bound cross-node idempotency, shared suppression and quota gates, immutable events, body-free trace and queue projections, and bounded two-node evidence.
-- git_head: ca052a3
+- git_head: d909503
 - changed_files:
   - .loop-engineering/loop.yml
-  - Makefile
-  - README.md
-  - docs/AGENT_CONTRACTS.md
-  - docs/ARCHITECTURE.md
-  - docs/DATA_MODEL.md
-  - docs/IMPLEMENTATION_REPORT.md
-  - docs/KUJO_CAPABILITY_GAPS.md
-  - docs/OPERATIONS.md
-  - docs/PRODUCTION_READINESS.md
-  - docs/SECURITY.md
-  - docs/TRACEABILITY.md
-  - evidence/INDEX.md
-  - schemas/cluster.schema.json
-  - specs/email-v1.spec.json
-  - src/abuse_limits.kujo
-  - src/cluster.kujo
-  - src/main.kujo
 - checklist_classification: checklist.tsv

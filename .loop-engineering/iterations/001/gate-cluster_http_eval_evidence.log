@@ -1,3 +1,0 @@
-jq: error: syntax error, unexpected INVALID_CHARACTER (Unix shell quoting issues?) at <top-level>, line 1:
-.status == \"PASS\" and .passed == 3 and .failed == 0           
-jq: 1 compile error

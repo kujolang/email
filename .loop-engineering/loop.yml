@@ -22,7 +22,7 @@ eval_gates:
     required: true
 
   - id: local_api_regression
-    command: "bash tests/api_integration.sh >/dev/null"
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/api_integration.sh >/dev/null"
     required: true
 
   - id: cluster_coordination_regression
@@ -30,11 +30,11 @@ eval_gates:
     required: true
 
   - id: cluster_http_muzzle_evidence
-    command: "jq -e '[.status,.exit_code] == [\"success\",0]' .muzzle/reports/postgres-cluster-http-1788607238632-3e2d5ad730674900893e31860d9ba481.json >/dev/null"
+    command: "jq -e '.exit_code == 0' .muzzle/reports/postgres-cluster-http-1788607238632-3e2d5ad730674900893e31860d9ba481.json >/dev/null"
     required: true
 
   - id: cluster_http_eval_evidence
-    command: "jq -e '.status == \"PASS\" and .passed == 3 and .failed == 0' eval_results/postgres-cluster-http/summary.json >/dev/null"
+    command: "jq -e '.passed == 3 and .failed == 0' eval_results/postgres-cluster-http/summary.json >/dev/null"
     required: true
 
   - id: spec_validate

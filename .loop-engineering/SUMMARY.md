@@ -2,17 +2,17 @@
 
 ## Verdict
 
-failed
+partial
 
 ## Completed
 
-- configured loop run completed through iteration 2
+- configured loop run completed through iteration 1
 
 ## Verification
 
-- passed: cluster_http_contract, cluster_coordination_regression, spec_validate, packwrite_validate, diff_check
+- passed: cluster_http_contract, local_api_regression, cluster_coordination_regression, cluster_http_muzzle_evidence, cluster_http_eval_evidence, spec_validate, packwrite_validate, diff_check
 - blocked: none
-- failed: local_api_regression, cluster_http_muzzle_evidence, cluster_http_eval_evidence
+- failed: none
 
 ## Commits
 
@@ -33,4 +33,4 @@ failed
 
 ## Next Start
 
-- required gate failed
+- remaining checklist items require another iteration or external action

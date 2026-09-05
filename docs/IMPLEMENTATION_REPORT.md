@@ -206,6 +206,14 @@ outside the repository build and remains an operator release action.
 
 ## Evidence index
 
+- Bounded single-node performance: `tests/performance_load.sh`,
+  `schemas/performance-report.schema.json`, Muzzle run
+  `performance-load-1788571671068-0baeb0f4ef5143c7a232566cacec2cd9`, and
+  `eval_results/performance-load/`. The eight-message/two-worker optimized
+  profile passed with zero request errors and exact persisted cardinalities;
+  the measured throughput and latency remain below production targets and do
+  not close sustained-load or multi-node readiness.
+
 See `evidence/INDEX.md`, `.loop-engineering/`, `.eval-results/` (local generated), Muzzle reports (local generated), Workcell receipts (local generated), and RunLedger run `2026-08-31-codex-kujo-email-v1-foundation-001`.
 ## 2026-09-04 DNS plan/apply slice
 

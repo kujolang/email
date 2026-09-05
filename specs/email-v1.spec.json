@@ -344,6 +344,13 @@
       "params": {
         "command": "bash tests/inbound_process_kill.sh && bash tests/delivery_ambiguity_campaign.sh"
       }
+    },
+    {
+      "description": "The optimized single-node loopback profile records schema-validated concurrent HTTPS submission and inbound STARTTLS throughput, durable queue transition latency, RSA-SHA256 DKIM, deterministic DNS planning, policy/retry throughput, process memory and storage/event growth without errors",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "KUJO_EMAIL_PERFORMANCE_COUNT=8 KUJO_EMAIL_PERFORMANCE_CONCURRENCY=2 bash tests/performance_load.sh"
+      }
     }
   ],
   "risks": [

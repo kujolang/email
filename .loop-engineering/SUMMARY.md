@@ -2,21 +2,21 @@
 
 ## Verdict
 
-partial
+failed
 
 ## Completed
 
-- configured loop run completed through iteration 1
+- configured loop run completed through iteration 2
 
 ## Verification
 
-- passed: inbound_process_kill_contract, outbound_ambiguity_contract, process_kill_muzzle, process_kill_eval, spec_validate, packwrite_validate, diff_check
+- passed: performance_contract, spec_validate, packwrite_validate, diff_check
 - blocked: none
-- failed: none
+- failed: performance_muzzle_evidence, performance_eval_evidence
 
 ## Commits
 
-- Loop engineering: Broaden real process-kill recovery evidence across partial inbound header/body spooling and ambiguous post-DATA direct and authenticated-relay delivery.
+- Loop engineering: Add evidence-backed bounded single-node SMTP, HTTPS API, durable queue, DKIM, DNS, policy and storage performance measurements without claiming production capacity.
 
 ## Remaining
 
@@ -33,4 +33,4 @@ partial
 
 ## Next Start
 
-- remaining checklist items require another iteration or external action
+- required gate failed

@@ -1,7 +1,7 @@
 KUJO ?= kujo
 EVAL_REPO ?= /Users/robertdevore/2026/Kujolang/kujo-repos/eval
 
-.PHONY: check unit test smoke eval verify sdk-packages
+.PHONY: check unit test smoke eval verify sdk-packages performance
 check:
 	$(KUJO) check src/core.kujo
 	$(KUJO) check src/imf.kujo
@@ -82,6 +82,7 @@ check:
 	$(KUJO) check tests/scheduler_test.kujo
 	$(KUJO) check tests/migration_legacy_probe.kujo
 	$(KUJO) check tests/dns_provider_test.kujo
+	$(KUJO) check tests/performance_primitives.kujo
 	$(KUJO) check tests/mime_outbound_test.kujo
 	$(KUJO) check tools/open_relay_probe.kujo
 
@@ -172,6 +173,9 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/doctor_profile_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/scheduler_destination.sh
 	KUJO_BIN=$(KUJO) bash tests/scheduler_service.sh
+
+performance:
+	KUJO_BIN=$(KUJO) bash tests/performance_load.sh
 
 smoke:
 	KUJO_EMAIL_STATE_DIR=.email-test KUJO_EMAIL_NOW=2026-08-31T00:00:00Z $(KUJO) run src/main.kujo -- init example.com

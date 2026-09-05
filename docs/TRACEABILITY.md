@@ -120,6 +120,17 @@ assertions. `evidence/capability-gaps/sqlite-immediate-transaction-gap.kujo`
 and Kujo's Rust test prove the reusable tracked immediate-transaction primitive.
 Sustained multi-node abuse-control load remains deferred with PostgreSQL work.
 
+The single-node performance portion of R58 is now measured by
+`tests/performance_load.sh`, `tests/load_client.py` and
+`tests/performance_primitives.kujo`. The versioned report covers concurrent
+HTTPS submission, inbound STARTTLS SMTP, durable queue lease/result transitions,
+RSA-SHA256 DKIM signing, deterministic DNS planning, policy/retry decisions,
+peak server RSS, database/raw-content growth and immutable event overhead. A
+bounded eight-message/two-worker optimized-runtime profile is an executable
+Spec/Eval gate preserved through Muzzle. Higher sustained and webhook load,
+Linux/VPS profiles and PostgreSQL multi-node load remain separate incomplete
+requirements and are not implied by this evidence.
+
 ## 2026-09-02 inbound SPF evidence update
 
 R22–R26 and R32–R39 additionally include peer-bound pre-accept SPF and post-DATA RFC 9989 DMARC in `src/smtp_server.kujo`: live service DNS is bounded, offline DNS replay is double-gated, null reverse paths use HELO, SPF fail/permerror reject before RCPT, SPF temperror defers, and accepted normalized observations persist in `inbound_messages.authentication_json` plus immutable events. SPF expands the complete RFC 7208 macro vocabulary and transforms from real socket/envelope/session context, bounds forward-confirmed `%{p}`, supports required-but-discouraged PTR behavior and safely source-labels `exp` text. DMARC requires one safe From domain, performs bounded DNS Tree Walk discovery, distinguishes NXDOMAIN/NODATA, aligns SPF and every valid DKIM signature, and accepts/quarantines/rejects/defers before the final reply. Reject/defer remove the raw spool and retain body-free evidence. Evidence is `tests/auth_policy_test.kujo`, `tests/spf_evaluation_test.kujo`, `tests/spf_evaluation_integration.sh`, `tests/inbound_spf_preaccept.sh`, `tests/dmarc_test.kujo` and `tests/inbound_dmarc_enforcement.sh`.

@@ -2,6 +2,20 @@
 
 Verdict: **NOT READY FOR PRODUCTION OR INTERNET EXPOSURE**.
 
+The 2026-09-05 bounded performance slice supplies the first schema-validated
+end-to-end measurement, but it confirms rather than clears the load blocker.
+On the recorded 12-logical-CPU x86-64 macOS host, eight HTTPS submissions at
+concurrency two achieved 0.192 accepted messages/s with 10.88-second p95
+latency and 165,392 KiB peak service RSS; inbound STARTTLS SMTP achieved 0.815
+messages/s with 874 ms p95 and 115,576 KiB peak RSS. Eight durable queue
+lease/result pairs, including two fresh CLI processes per pair, achieved 0.133
+pairs/s. All operations and persisted cardinalities were correct with zero
+request errors, and Muzzle/Eval passed. An exploratory 32-message run exceeded
+the fixed 120-second scheduler bound. These results are not production-capacity
+evidence: worker/authentication/runtime startup, database serialization and
+host process pressure require profiling and optimization before medium or
+high-volume readiness.
+
 The 2026-09-04 abuse-limit slice closes the previously listed local
 per-key/tenant/destination counter gap. Versioned conservative 5-minute and
 hourly policies now cover every tenant, sending domain and API/SMTP credential;

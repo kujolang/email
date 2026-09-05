@@ -130,6 +130,7 @@
     {"name":"Send-limit plan receipt and decision schemas exist","check":"command_succeeds","params":{"command":"test -f schemas/send-limits.schema.json && test -f schemas/send-limit-plan.schema.json && test -f schemas/send-limit-receipt.schema.json && test -f schemas/send-limit-decisions.schema.json"}},
     {"name":"Native binary attachment decompression fuzz targets","check":"command_succeeds","params":{"command":"FUZZ_SECONDS=10 bash tests/native_binary_fuzz.sh"},"timeout_seconds":900},
     {"name":"Real inbound SMTP process-kill recovery campaign","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/inbound_process_kill.sh"},"timeout_seconds":180},
-    {"name":"Post-DATA direct and relay ambiguity process-kill campaign","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/delivery_ambiguity_campaign.sh"},"timeout_seconds":240}
+    {"name":"Post-DATA direct and relay ambiguity process-kill campaign","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/delivery_ambiguity_campaign.sh"},"timeout_seconds":240},
+    {"name":"Bounded single-node SMTP API queue DKIM DNS and storage performance","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN KUJO_EMAIL_PERFORMANCE_COUNT=8 KUJO_EMAIL_PERFORMANCE_CONCURRENCY=2 bash tests/performance_load.sh"},"timeout_seconds":300}
   ]
 }

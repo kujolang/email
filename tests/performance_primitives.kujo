@@ -1,0 +1,87 @@
+from src.dkim import dkim_sign
+from src.dns_provider import dns_desired_records, dns_current_normalize, dns_plan_build
+from src.core import message_policy, queue_result_decision
+
+let private_key := read_file(env_or("KUJO_EMAIL_PERFORMANCE_PRIVATE_KEY", ""))
+let output_path := env_or("KUJO_EMAIL_PERFORMANCE_OUTPUT", "")
+assert(output_path != "", "performance output path required")
+
+let headers := [
+    {"name":"Date","value":"Sat, 05 Sep 2026 00:00:00 +0000"},
+    {"name":"From","value":"<billing@example.com>"},
+    {"name":"To","value":"<customer@example.net>"},
+    {"name":"Subject","value":"Bounded performance fixture"},
+    {"name":"Message-ID","value":"<performance@example.com>"},
+    {"name":"MIME-Version","value":"1.0"},
+    {"name":"Content-Type","value":"text/plain; charset=UTF-8"}
+]
+
+let dkim_iterations := 32
+let dkim_started := performance_now()
+mut dkim_index := 0
+mut last_signature := {}
+while dkim_index < dkim_iterations {
+    last_signature = dkim_sign(headers,"bounded benchmark body\r\n","example.com","k1",1788566400 + dkim_index,private_key)
+    assert(last_signature["ok"],"DKIM benchmark signature succeeds")
+    dkim_index += 1
+}
+let dkim_duration_ms := performance_now() - dkim_started
+
+let desired := dns_desired_records("example.com","k1","mail.example.com","PUBLICKEY","192.0.2.10","")
+assert(desired["ok"],"DNS desired state succeeds")
+let current := [
+    {"id":"a1","type":"A","name":"mail.example.com","content":"192.0.2.10","ttl":3600,"proxied":false,"comment":"managed-by=kujo-email"},
+    {"id":"mx1","type":"MX","name":"example.com","content":"mail.example.com","priority":10,"ttl":3600,"comment":"managed-by=kujo-email"},
+    {"id":"spf1","type":"TXT","name":"example.com","content":"v=spf1 mx -all","ttl":3600,"comment":"managed-by=kujo-email"}
+]
+let dns_iterations := 200
+let dns_started := performance_now()
+mut dns_index := 0
+mut last_plan := {}
+mut normalized := {}
+while dns_index < dns_iterations {
+    normalized = dns_current_normalize(current)
+    last_plan = dns_plan_build("example.com","cloudflare",desired["records"],normalized["records"],false)
+    assert(last_plan["ok"],"DNS benchmark plan succeeds")
+    dns_index += 1
+}
+let dns_duration_ms := performance_now() - dns_started
+
+let policy_iterations := 1000
+let policy_started := performance_now()
+mut policy_index := 0
+mut last_policy := {}
+mut last_retry := {}
+while policy_index < policy_iterations {
+    last_policy = message_policy("transactional",false,false)
+    assert(last_policy["allowed"],"policy benchmark decision succeeds")
+    last_retry = queue_result_decision("em_performance_fixture",policy_index % 4,451,"4.7.28",1788566400)
+    assert(last_retry["state"] == "DEFERRED","retry benchmark decision succeeds")
+    policy_index += 1
+}
+let policy_duration_ms := performance_now() - policy_started
+
+let result := {
+    "schema":"dev.kujolang.email.performance-primitives.v1",
+    "dkim":{
+        "iterations":dkim_iterations,
+        "duration_ms":dkim_duration_ms,
+        "operations_per_second":dkim_iterations * 1000.0 / dkim_duration_ms,
+        "algorithm":last_signature["algorithm"]
+    },
+    "dns_plan":{
+        "iterations":dns_iterations,
+        "duration_ms":dns_duration_ms,
+        "operations_per_second":dns_iterations * 1000.0 / dns_duration_ms,
+        "plan_hash":last_plan["plan_hash"]
+    },
+    "policy_retry":{
+        "iterations":policy_iterations,
+        "duration_ms":policy_duration_ms,
+        "operations_per_second":policy_iterations * 1000.0 / policy_duration_ms,
+        "policy_code":last_policy["code"],
+        "retry_code":last_retry["code"]
+    }
+}
+write_file(output_path,to_json(result))
+print(to_json(result))

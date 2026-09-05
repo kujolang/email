@@ -1,34 +1,26 @@
 
-## gate: inbound_process_kill_contract
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_process_kill.sh
-inbound SMTP real process-kill recovery tests: 20 passed
-gate inbound_process_kill_contract: pass
+## gate: performance_contract
+$ ulimit -s 1024; KUJO_BIN=../kujo/target/release/kujo KUJO_EMAIL_PERFORMANCE_COUNT=8 KUJO_EMAIL_PERFORMANCE_CONCURRENCY=2 bash tests/performance_load.sh >/dev/null
+bounded single-node performance tests: 36 passed
+gate performance_contract: pass
 
-## gate: outbound_ambiguity_contract
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/delivery_ambiguity_campaign.sh
-post-DATA ambiguous delivery process-kill tests: 24 passed
-gate outbound_ambiguity_contract: pass
+## gate: performance_muzzle_evidence
+$ test -f .muzzle/reports/performance-load-1788571671068-0baeb0f4ef5143c7a232566cacec2cd9.json && python3 -c 'import json; p=json.load(open(\".muzzle/reports/performance-load-1788571671068-0baeb0f4ef5143c7a232566cacec2cd9.json\")); assert p[\"status\"] == \"success\" and p[\"exit_code\"] == 0
+bash: -c: line 0: unexpected EOF while looking for matching `''
+bash: -c: line 1: syntax error: unexpected end of file
 
-## gate: process_kill_muzzle
-$ KUJO_BIN=../kujo/target/debug/kujo ../muzzle/muzzle run process-kill-recovery --timeout 900000 --json
-{"cancelled":false,"command":"run","display_truncated":false,"duration_ms":160366,"error_excerpt":null,"exit_code":0,"finished_at":"2026-09-05T00:28:07Z","log_path":".muzzle/logs/process-kill-recovery-1788567927447-25b0e0d5d8ad497aaf49c63432c92a5d.log","report_path":".muzzle/reports/process-kill-recovery-1788567927447-25b0e0d5d8ad497aaf49c63432c92a5d.md","schema_version":"muzzle.run/v1","started_at":"2026-09-05T00:25:27Z","status":"success","summary":"The workflow completed successfully.","timed_out":false,"workflow":"process-kill-recovery"}
-gate process_kill_muzzle: pass
-
-## gate: process_kill_eval
-$ KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run ../eval/main.kujo -- run eval.json --filter 'process-kill' --output-dir eval_results/process-kill --summary-only
-Compiler optimization: 2 constants folded, 81 dead instructions removed, 0 peephole optimizations
-Running eval suite: eval.json
-
-Summary: PASS | suite=kujo-email-v1-foundation | passed=3 | failed=0 | skipped=124 | total=127 | pass_rate=2% | duration_ms=319851
-gate process_kill_eval: pass
+## gate: performance_eval_evidence
+$ python3 -c 'import json; p=json.load(open(\"eval_results/performance-load/summary.json\")); assert p[\"status\"] == \"PASS\" and p[\"passed\"] == 1
+bash: -c: line 0: unexpected EOF while looking for matching `''
+bash: -c: line 1: syntax error: unexpected end of file
 
 ## gate: spec_validate
-$ KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json
+$ KUJO_BIN=../kujo/target/release/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json
 {"errors": [], "valid": true, "warnings": []}
 gate spec_validate: pass
 
 ## gate: packwrite_validate
-$ KUJO=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/packwrite/bin/packwrite validate
+$ KUJO=../kujo/target/release/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/packwrite/bin/packwrite validate
 Validation passed (0 warnings) for agent/
 gate packwrite_validate: pass
 

@@ -1,4 +1,4 @@
-objective: "Broaden real process-kill recovery evidence across partial inbound header/body spooling and ambiguous post-DATA direct and authenticated-relay delivery."
+objective: "Add evidence-backed bounded single-node SMTP, HTTPS API, durable queue, DKIM, DNS, policy and storage performance measurements without claiming production capacity."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -17,28 +17,24 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: inbound_process_kill_contract
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_process_kill.sh"
+  - id: performance_contract
+    command: "ulimit -s 1024; KUJO_BIN=../kujo/target/release/kujo KUJO_EMAIL_PERFORMANCE_COUNT=8 KUJO_EMAIL_PERFORMANCE_CONCURRENCY=2 bash tests/performance_load.sh >/dev/null"
     required: true
 
-  - id: outbound_ambiguity_contract
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/delivery_ambiguity_campaign.sh"
+  - id: performance_muzzle_evidence
+    command: "test -f .muzzle/reports/performance-load-1788571671068-0baeb0f4ef5143c7a232566cacec2cd9.json && python3 -c 'import json; p=json.load(open(\".muzzle/reports/performance-load-1788571671068-0baeb0f4ef5143c7a232566cacec2cd9.json\")); assert p[\"status\"] == \"success\" and p[\"exit_code\"] == 0'"
     required: true
 
-  - id: process_kill_muzzle
-    command: "KUJO_BIN=../kujo/target/debug/kujo ../muzzle/muzzle run process-kill-recovery --timeout 900000 --json"
-    required: true
-
-  - id: process_kill_eval
-    command: "KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run ../eval/main.kujo -- run eval.json --filter 'process-kill' --output-dir eval_results/process-kill --summary-only"
+  - id: performance_eval_evidence
+    command: "python3 -c 'import json; p=json.load(open(\"eval_results/performance-load/summary.json\")); assert p[\"status\"] == \"PASS\" and p[\"passed\"] == 1'"
     required: true
 
   - id: spec_validate
-    command: "KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json"
+    command: "KUJO_BIN=../kujo/target/release/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json"
     required: true
 
   - id: packwrite_validate
-    command: "KUJO=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/packwrite/bin/packwrite validate"
+    command: "KUJO=../kujo/target/release/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/packwrite/bin/packwrite validate"
     required: true
 
   - id: diff_check

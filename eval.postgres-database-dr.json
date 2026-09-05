@@ -1,0 +1,16 @@
+{
+  "name": "kujo-email-postgresql-database-disaster-recovery",
+  "description": "Encrypted, identity-bound PostgreSQL backup, restore, interruption and reconciliation contracts.",
+  "version": "1.0.0",
+  "stop_on_failure": true,
+  "tests": [
+    {"name":"PostgreSQL database DR lifecycle","check":"command_succeeds","params":{"command":"KUJO=$KUJO_BIN bash tests/postgres_cluster_database_dr.sh"},"timeout_seconds":300},
+    {"name":"DR module compiles","check":"command_succeeds","params":{"command":"$KUJO_BIN check src/cluster_database_dr.kujo"},"timeout_seconds":60},
+    {"name":"DR CLI integration compiles","check":"command_succeeds","params":{"command":"$KUJO_BIN check src/main.kujo"},"timeout_seconds":60},
+    {"name":"Encrypted backup manifest schema exists","check":"file_exists","params":{"path":"schemas/cluster-database-backup.schema.json"}},
+    {"name":"DR result schema exists","check":"file_exists","params":{"path":"schemas/cluster-database-dr-result.schema.json"}},
+    {"name":"Private stream encryption gap is recorded","check":"file_contains","params":{"path":"docs/KUJO_CAPABILITY_GAPS.md","expected":"Owner-only streaming authenticated-encryption outputs"}},
+    {"name":"Disaster-recovery evidence boundary exists","check":"file_contains","params":{"path":"evidence/postgres-database-dr/README.md","expected":"Live production restore drills"}},
+    {"name":"Operations runbook documents PostgreSQL DR","check":"file_contains","params":{"path":"docs/OPERATIONS.md","expected":"cluster database backup"}}
+  ]
+}

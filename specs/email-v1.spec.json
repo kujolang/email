@@ -56,7 +56,8 @@
     "PostgreSQL cluster schema v5 records every shared-CAS manifest, body and attachment reference; admission is serialized against lifecycle operations, terminal retention uses bounded exact-hash collection with interrupted-delete reconciliation, and canonical content backup/restore verifies every active object without exposing paths or bodies",
     "PostgreSQL cluster schema v6 is the sole dynamic Reputation Guard and warmup authority: independent nodes atomically reserve destination/message-kind scoped rate and concurrency capacity before network execution, fresh official provider observations can only tighten policy, delivery and normalized feedback facts are immutable and idempotent, local SQLite poisoning cannot alter decisions, and machine status conforms to versioned body-free schemas",
     "PostgreSQL cluster schema v8 atomically owns normalized DSN bounces, ARF complaints, DMARC aggregate and failure reports, TLS-RPT, one-click unsubscribe actions, provider observations, shared-CAS raw evidence, suppression and Reputation Guard signals across independent nodes; every raw feedback artifact has an active lifecycle reference included in deterministic retention, backup and restore until expiry; replay, cross-tenant and poisoned-local-state cases fail deterministically",
-    "A Kujo-native S3-compatible object-store adapter uses bounded deterministic SigV4, streaming file transfers, strict public-HTTPS destination policy, private tenant-hashed cache, paginated remote inventory and PostgreSQL-coordinated orphan/registered-object lifecycle; an independent fixture proves cross-tenant denial, secret-free receipts, S3-to-filesystem backup and filesystem-to-S3 disaster recovery"
+    "A Kujo-native S3-compatible object-store adapter uses bounded deterministic SigV4, streaming file transfers, strict public-HTTPS destination policy, private tenant-hashed cache, paginated remote inventory and PostgreSQL-coordinated orphan/registered-object lifecycle; an independent fixture proves cross-tenant denial, secret-free receipts, S3-to-filesystem backup and filesystem-to-S3 disaster recovery",
+    "PostgreSQL schema-v8 metadata backup requires quiescence, binds a private libpq service to the authoritative connection and exported snapshot, encrypts the exact migration/table/count archive before atomic publication, restores only into an empty target in one transaction, verifies exact state and reconciles an interrupted post-commit receipt through deterministic plan/apply"
   ],
   "eval_requirements": [
     {
@@ -449,6 +450,13 @@
       "check_type": "command_succeeds",
       "params": {
         "command": "KUJO_BIN=../kujo/target/debug/kujo bash tests/s3_store_integration.sh && KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_s3_blob_lifecycle.sh"
+      }
+    },
+    {
+      "description": "PostgreSQL database disaster recovery passes deterministic plan/apply, quiescence, service identity, authenticated encryption, exact restore, tamper denial and real process-kill reconciliation",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_database_dr.sh"
       }
     }
   ],

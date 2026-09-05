@@ -1,0 +1,173 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kujolang.dev/email/schemas/cluster-database-dr-result.schema.json",
+  "title": "Kujo Email PostgreSQL disaster-recovery successful result",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "ok",
+        "code",
+        "schema",
+        "secret_material_included",
+        "plan",
+        "plan_hash",
+        "mutation_applied"
+      ],
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "code": {
+          "enum": [
+            "EMAIL_CLUSTER_DATABASE_BACKUP_PLAN_READY",
+            "EMAIL_CLUSTER_DATABASE_RESTORE_PLAN_READY",
+            "EMAIL_CLUSTER_DATABASE_RESTORE_RECONCILE_PLAN_READY"
+          ]
+        },
+        "schema": {
+          "const": "dev.kujolang.email.cluster-database-dr.v1"
+        },
+        "secret_material_included": {
+          "const": false
+        },
+        "plan": {
+          "type": "object",
+          "required": [
+            "schema",
+            "action",
+            "backup_id",
+            "mutation_required",
+            "secret_material_included"
+          ],
+          "properties": {
+            "schema": {
+              "type": "string",
+              "pattern": "^dev\\.kujolang\\.email\\.cluster-database-(backup|restore|restore-reconcile)-plan\\.v1$"
+            },
+            "action": {
+              "enum": [
+                "backup",
+                "restore",
+                "reconcile"
+              ]
+            },
+            "backup_id": {
+              "type": "string",
+              "pattern": "^em_cluster_database_backup_[a-f0-9]+$"
+            },
+            "mutation_required": {
+              "const": true
+            },
+            "secret_material_included": {
+              "const": false
+            }
+          },
+          "additionalProperties": true
+        },
+        "plan_hash": {
+          "type": "string",
+          "pattern": "^em_cluster_database_(backup_plan|restore_plan|restore_reconcile)_[a-f0-9]+$"
+        },
+        "mutation_applied": {
+          "const": false
+        }
+      },
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": [
+        "ok",
+        "code",
+        "schema",
+        "secret_material_included",
+        "backup_id",
+        "schema_version",
+        "table_count",
+        "table_counts_sha256",
+        "evidence_ref",
+        "mutation_applied"
+      ],
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "code": {
+          "enum": [
+            "EMAIL_CLUSTER_DATABASE_BACKUP_COMPLETE",
+            "EMAIL_CLUSTER_DATABASE_RESTORE_COMPLETE"
+          ]
+        },
+        "schema": {
+          "const": "dev.kujolang.email.cluster-database-dr.v1"
+        },
+        "secret_material_included": {
+          "const": false
+        },
+        "backup_id": {
+          "type": "string",
+          "pattern": "^em_cluster_database_backup_[a-f0-9]+$"
+        },
+        "schema_version": {
+          "const": 8
+        },
+        "table_count": {
+          "const": 38
+        },
+        "table_counts_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "archive_format": {
+          "const": "pg_dump-custom+KUJOAEAD1"
+        },
+        "archive_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "archive_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "plaintext_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "key_id": {
+          "type": "string"
+        },
+        "key_fingerprint": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "database_identity_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "service_file_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "target_database_fingerprint": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "evidence_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "recovered": {
+          "type": "boolean"
+        },
+        "reconciled": {
+          "type": "boolean"
+        },
+        "mutation_applied": {
+          "const": true
+        }
+      },
+      "additionalProperties": false
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 KUJO ?= kujo
 EVAL_REPO ?= /Users/robertdevore/2026/Kujolang/kujo-repos/eval
 
-.PHONY: check unit test smoke eval verify sdk-packages performance cluster cluster-http cluster-control cluster-blob-lifecycle cluster-reputation cluster-service cluster-feedback cluster-tls shared-blobs s3-object-store
+.PHONY: check unit test smoke eval verify sdk-packages performance cluster cluster-http cluster-control cluster-blob-lifecycle cluster-database-dr cluster-reputation cluster-service cluster-feedback cluster-tls shared-blobs s3-object-store
 check:
 	$(KUJO) check src/core.kujo
 	$(KUJO) check src/imf.kujo
@@ -44,6 +44,7 @@ check:
 	$(KUJO) check src/control_snapshot.kujo
 	$(KUJO) check src/cluster_control_runtime.kujo
 	$(KUJO) check src/cluster_blob_lifecycle.kujo
+	$(KUJO) check src/cluster_database_dr.kujo
 	$(KUJO) check src/blob_store.kujo
 	$(KUJO) check src/s3_store.kujo
 	$(KUJO) check src/main.kujo
@@ -215,6 +216,7 @@ test: unit
 	KUJO=$(KUJO) bash tests/postgres_cluster_reputation.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_service.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_feedback.sh
+	KUJO=$(KUJO) bash tests/postgres_cluster_database_dr.sh
 
 performance:
 	KUJO_BIN=$(KUJO) bash tests/performance_load.sh
@@ -233,6 +235,7 @@ cluster:
 	KUJO=$(KUJO) bash tests/postgres_cluster_reputation.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_service.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_feedback.sh
+	KUJO=$(KUJO) bash tests/postgres_cluster_database_dr.sh
 
 cluster-http:
 	KUJO=$(KUJO) bash tests/postgres_cluster_http.sh
@@ -251,6 +254,9 @@ cluster-control:
 
 cluster-blob-lifecycle:
 	KUJO=$(KUJO) bash tests/postgres_cluster_blob_lifecycle.sh
+
+cluster-database-dr:
+	KUJO=$(KUJO) bash tests/postgres_cluster_database_dr.sh
 
 cluster-tls:
 	KUJO=$(KUJO) bash tests/postgres_cluster_tls.sh

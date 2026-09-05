@@ -88,7 +88,7 @@ func cluster_ca_bundle_load(path) {
     return cluster_result(true,"EMAIL_CLUSTER_TLS_CA_READY",{"ca_pem":raw,"ca_fingerprint":sha256(raw),"secret_material_included":true})
 }
 
-func cluster_plaintext_fixture_allowed(database_url) {
+export func cluster_plaintext_fixture_allowed(database_url) {
     if env_or("KUJO_EMAIL_ENV","") != "test" || env_or("KUJO_EMAIL_ALLOW_INSECURE_LOCAL_POSTGRES_FIXTURE","") != "1" { return false }
     mut prefix_bytes := 0
     if starts_with(database_url,"postgresql://") { prefix_bytes = 13 }

@@ -1,0 +1,11 @@
+// Capability-gap reproduction and post-fix contract. Before the reusable
+// Kujo change, stream AEAD outputs inherited the process umask instead of
+// being created owner-only before encrypted or decrypted bytes were written.
+let encrypted := aes_encrypt_file_stream(env("KUJO_EMAIL_DR_PLAINTEXT"),env("KUJO_EMAIL_DR_ENCRYPTED"),env("KUJO_EMAIL_DR_KEY"),4096)
+let decrypted := aes_decrypt_file_stream(env("KUJO_EMAIL_DR_ENCRYPTED"),env("KUJO_EMAIL_DR_DECRYPTED"),env("KUJO_EMAIL_DR_KEY"))
+let encrypted_metadata := io_file_metadata(env("KUJO_EMAIL_DR_ENCRYPTED"))
+let decrypted_metadata := io_file_metadata(env("KUJO_EMAIL_DR_DECRYPTED"))
+assert(encrypted["ok"] && decrypted["ok"],"stream AEAD round trip succeeds")
+assert(encrypted_metadata["mode"] == 384 && decrypted_metadata["mode"] == 384,"stream AEAD creates mode-0600 outputs")
+assert(sha256_file(env("KUJO_EMAIL_DR_PLAINTEXT")) == sha256_file(env("KUJO_EMAIL_DR_DECRYPTED")),"decrypted bytes match the input")
+print(to_json({"ok":true,"schema":"dev.kujolang.email.capability-gap.private-stream-aead.v1","encrypted_mode":encrypted_metadata["mode"],"decrypted_mode":decrypted_metadata["mode"],"plaintext_sha256":encrypted["plaintext_sha256"],"secret_material_included":false}))

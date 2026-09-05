@@ -1,0 +1,473 @@
+from src.core import stable_id
+from src.cluster import cluster_database_url_load, cluster_plaintext_fixture_allowed
+
+const CLUSTER_DR_SCHEMA_VERSION := 8
+const CLUSTER_DR_MAX_ARCHIVE_BYTES := 1099511627776
+const CLUSTER_DR_MIN_TIMEOUT_MS := 1000
+const CLUSTER_DR_MAX_TIMEOUT_MS := 86400000
+
+func cluster_dr_result(ok, code, data) {
+    mut result := {"ok":ok,"code":code,"schema":"dev.kujolang.email.cluster-database-dr.v1","secret_material_included":false}
+    if type(data) == "dict" { for key in keys(data) { result[key] := data[key] } }
+    return result
+}
+
+func cluster_dr_tables() {
+    return [
+        "email_cluster_attempts","email_cluster_audit_records","email_cluster_blob_collection_receipts",
+        "email_cluster_blob_objects","email_cluster_blob_references","email_cluster_bounces",
+        "email_cluster_complaints","email_cluster_configs","email_cluster_control_snapshots",
+        "email_cluster_dmarc_failure_reports","email_cluster_dmarc_report_records","email_cluster_dmarc_reports",
+        "email_cluster_events","email_cluster_executions","email_cluster_feedback_artifacts",
+        "email_cluster_feedback_blob_references","email_cluster_guard_decisions","email_cluster_limit_buckets",
+        "email_cluster_limit_decisions","email_cluster_migrations","email_cluster_nodes",
+        "email_cluster_provider_observations","email_cluster_queue","email_cluster_recipients",
+        "email_cluster_reputation_signals","email_cluster_reputation_snapshots","email_cluster_service_connection_leases",
+        "email_cluster_service_controls","email_cluster_service_events","email_cluster_service_heartbeats",
+        "email_cluster_submissions","email_cluster_suppressions","email_cluster_tls_report_failures",
+        "email_cluster_tls_reports","email_cluster_unsubscribe_actions","email_cluster_unsubscribe_links",
+        "email_cluster_warmup_evaluations","email_cluster_warmup_states"
+    ]
+}
+
+func cluster_dr_exact_keys(value, allowed) {
+    if type(value) != "dict" || len(keys(value)) != len(allowed) { return false }
+    for key in keys(value) { if contains(allowed,key) == false { return false } }
+    return true
+}
+
+func cluster_dr_token(value, minimum, maximum) {
+    if type(value) != "string" || len(value) < minimum || len(value) > maximum || contains(value,"\r") || contains(value,"\n") || contains(value,decode_base64_utf8("AA==")) { return false }
+    mut index := 0
+    while index < len(value) {
+        if index_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:-.",substring(value,index,index + 1)) < 0 { return false }
+        index += 1
+    }
+    return true
+}
+
+func cluster_dr_digest(value) {
+    if type(value) != "string" || len(value) != 64 { return false }
+    mut index := 0
+    while index < 64 { if index_of("0123456789abcdef",substring(value,index,index + 1)) < 0 { return false }; index += 1 }
+    return true
+}
+
+func cluster_dr_private_file(path, minimum, maximum) {
+    if type(path) != "string" || starts_with(path,"/") == false || path_exists(path) == false || path_is_symlink(path) { return null }
+    mut metadata := null
+    try { metadata = io_file_metadata(path) } except error { return null }
+    if type(metadata) != "dict" || metadata["is_file"] == false || get(metadata,"mode",0) != 384 || metadata["size"] < minimum || metadata["size"] > maximum { return null }
+    return metadata
+}
+
+func cluster_dr_private_json(path, minimum, maximum) {
+    let metadata := cluster_dr_private_file(path,minimum,maximum)
+    if metadata == null { return null }
+    mut value := null
+    try { value = parse_json(read_file(path)) } except error { return null }
+    if type(value) != "dict" { return null }
+    return value
+}
+
+func cluster_dr_key_load(path) {
+    let value := cluster_dr_private_json(path,64,4096)
+    if value == null || cluster_dr_exact_keys(value,["schema","key_id","key_material"]) == false || get(value,"schema","") != "dev.kujolang.email.cluster-backup-key.v1" || cluster_dr_token(get(value,"key_id",""),3,128) == false || type(get(value,"key_material",null)) != "string" || len(value["key_material"]) < 32 || len(value["key_material"]) > 4096 || contains(value["key_material"],"\r") || contains(value["key_material"],"\n") { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_KEY_UNSAFE",{}) }
+    return cluster_dr_result(true,"EMAIL_CLUSTER_DATABASE_BACKUP_KEY_READY",{"key_id":value["key_id"],"key_fingerprint":sha256(value["key_material"]),"key_material":value["key_material"],"secret_material_included":true})
+}
+
+func cluster_dr_directory(path) {
+    if type(path) != "string" || starts_with(path,"/") == false || contains(path,"/../") || path_exists(path) == false || path_is_symlink(path) { return false }
+    let metadata := io_file_metadata(path)
+    return type(metadata) == "dict" && metadata["is_dir"] && get(metadata,"mode",0) == 448
+}
+
+func cluster_dr_database_directory(root, apply) {
+    if cluster_dr_directory(root) == false { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_ROOT_UNSAFE",{}) }
+    let path := root + "/database"
+    if path_exists(path) == false {
+        if apply == false { return cluster_dr_result(true,"EMAIL_CLUSTER_DATABASE_BACKUP_DIRECTORY_PLANNED",{"path":path,"create_required":true,"secret_material_included":true}) }
+        try { create_dir(path); io_set_permissions(path,448) } except error { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_DIRECTORY_FAILED",{}) }
+    }
+    if cluster_dr_directory(path) == false { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_DIRECTORY_UNSAFE",{}) }
+    return cluster_dr_result(true,"EMAIL_CLUSTER_DATABASE_BACKUP_DIRECTORY_READY",{"path":path,"create_required":false,"secret_material_included":true})
+}
+
+func cluster_dr_tool_valid(path) {
+    if type(path) != "string" || starts_with(path,"/") == false || len(path) < 2 || len(path) > 1024 || contains(path,"\r") || contains(path,"\n") || path_exists(path) == false || path_is_symlink(path) { return false }
+    let metadata := io_file_metadata(path)
+    if type(metadata) != "dict" || metadata["is_file"] == false { return false }
+    let mode := get(metadata,"mode",0)
+    return contains([320,365,448,493],mode)
+}
+
+func cluster_dr_service_file(path, service_name, fixture) {
+    let metadata := cluster_dr_private_file(path,16,65536)
+    if metadata == null || cluster_dr_token(service_name,1,64) == false { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_DR_SERVICE_FILE_UNSAFE",{}) }
+    mut raw := ""
+    try { raw = read_file(path) } except error { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_DR_SERVICE_FILE_UNSAFE",{}) }
+    if contains(raw,"\r") || contains(raw,decode_base64_utf8("AA==")) { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_DR_SERVICE_FILE_UNSAFE",{}) }
+    mut active := false
+    mut found := false
+    mut ssl_ready := false
+    mut ca_ready := false
+    mut policy_conflict := false
+    for raw_line in split(raw,"\n") {
+        let line := trim(raw_line)
+        if line == "" || starts_with(line,"#") || starts_with(line,";") { continue }
+        if starts_with(line,"[") {
+            active = line == "[" + service_name + "]"
+            if active {
+                if found { policy_conflict = true }
+                found = true
+            }
+        } else if active {
+            let lowered := to_lower(line)
+            if starts_with(lowered,"sslmode=") {
+                if ssl_ready { policy_conflict = true }
+                if fixture && lowered == "sslmode=disable" { ssl_ready = true }
+                else if fixture == false && lowered == "sslmode=verify-full" { ssl_ready = true }
+                else { policy_conflict = true }
+            }
+            if fixture == false && starts_with(lowered,"sslrootcert=") && len(line) > 12 { ca_ready = true }
+        }
+    }
+    if found == false || ssl_ready == false || policy_conflict || (fixture == false && ca_ready == false) { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_DR_SERVICE_FILE_POLICY_FAILED",{}) }
+    return cluster_dr_result(true,"EMAIL_CLUSTER_DATABASE_DR_SERVICE_FILE_READY",{"service_file_sha256":sha256(raw),"service_name":service_name})
+}
+
+func cluster_dr_actual_tables(db) {
+    let rows := db_query(db,"SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname='public' ORDER BY tablename",[])
+    if type(rows) == "error" { return null }
+    mut tables := []
+    for row in rows { tables = push(tables,row["tablename"]) }
+    return tables
+}
+
+func cluster_dr_schema_ready(db) {
+    let actual := cluster_dr_actual_tables(db)
+    if actual == null { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_SCHEMA_MISMATCH",{"expected_table_count":len(cluster_dr_tables()),"observed_table_count":0}) }
+    if to_json(actual) != to_json(cluster_dr_tables()) { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_SCHEMA_MISMATCH",{"expected_table_count":len(cluster_dr_tables()),"observed_table_count":len(actual)}) }
+    let migrations := db_query(db,"SELECT version,name FROM email_cluster_migrations ORDER BY version",[])
+    let expected := [
+        {"version":1,"name":"multi-node-queue-coordination"},
+        {"version":2,"name":"canonical-cluster-submission"},
+        {"version":3,"name":"cluster-delivery-evidence"},
+        {"version":4,"name":"canonical-control-snapshots"},
+        {"version":5,"name":"shared-blob-reference-lifecycle"},
+        {"version":6,"name":"shared-reputation-and-warmup-authority"},
+        {"version":7,"name":"shared-service-control-and-health-authority"},
+        {"version":8,"name":"canonical-cluster-feedback-mutation"}
+    ]
+    if type(migrations) == "error" || to_json(migrations) != to_json(expected) { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_MIGRATION_HISTORY_INVALID",{}) }
+    return cluster_dr_result(true,"EMAIL_CLUSTER_DATABASE_SCHEMA_READY",{"schema_version":CLUSTER_DR_SCHEMA_VERSION,"table_count":len(actual)})
+}
+
+func cluster_dr_counts(db) {
+    mut counts := {}
+    for table in cluster_dr_tables() {
+        let rows := db_query(db,"SELECT COUNT(*)::BIGINT AS count FROM " + table,[])
+        if type(rows) == "error" || len(rows) != 1 { return null }
+        counts[table] := rows[0]["count"]
+    }
+    return counts
+}
+
+func cluster_dr_quiescence(db, now_epoch) {
+    let rows := db_query(db,"SELECT (SELECT COUNT(*) FROM email_cluster_nodes WHERE state='ACTIVE' AND heartbeat_at>$1)::BIGINT AS active_nodes,(SELECT COUNT(*) FROM email_cluster_queue WHERE state='SENDING')::BIGINT AS sending_messages,(SELECT COUNT(*) FROM email_cluster_executions WHERE state='STARTED')::BIGINT AS active_executions,(SELECT COUNT(*) FROM email_cluster_service_controls WHERE state IN ('RUNNING','DRAINING'))::BIGINT AS active_services,(SELECT COUNT(*) FROM email_cluster_service_heartbeats WHERE expires_epoch>$2)::BIGINT AS live_heartbeats,(SELECT COUNT(*) FROM email_cluster_service_connection_leases WHERE expires_epoch>$2)::BIGINT AS live_connections",[now_epoch - 300,now_epoch])
+    if type(rows) == "error" || len(rows) != 1 { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_QUIESCENCE_CHECK_FAILED",{}) }
+    let state := rows[0]
+    let ready := state["active_nodes"] == 0 && state["sending_messages"] == 0 && state["active_executions"] == 0 && state["active_services"] == 0 && state["live_heartbeats"] == 0 && state["live_connections"] == 0
+    if ready == false { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_NOT_QUIESCENT",{"active_nodes":state["active_nodes"],"sending_messages":state["sending_messages"],"active_executions":state["active_executions"],"active_services":state["active_services"],"live_heartbeats":state["live_heartbeats"],"live_connections":state["live_connections"]}) }
+    return cluster_dr_result(true,"EMAIL_CLUSTER_DATABASE_QUIESCENT",state)
+}
+
+func cluster_dr_service_process(tool, arguments, service_file, service_name, timeout_ms, max_output_bytes, include_stdout) {
+    let child_env := {"PGSERVICEFILE":service_file,"PGSERVICE":service_name,"PGAPPNAME":"kujo-email-disaster-recovery","PGCONNECT_TIMEOUT":"10"}
+    mut argv := [tool]
+    for argument in arguments { argv = push(argv,argument) }
+    mut process := null
+    try { process = spawn_process(argv,{"timeout_ms":timeout_ms,"max_output_bytes":max_output_bytes,"inherit_env":false,"env":child_env,"redact_values":[service_file]}) }
+    except error { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_DR_PROCESS_FAILED",{}) }
+    if process.success == false || process.timed_out || process.cancelled || process.stdout_truncated || process.stderr_truncated {
+        let output_truncated := process.stdout_truncated || process.stderr_truncated
+        return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_DR_PROCESS_FAILED",{"exit_code":process.exitcode,"timed_out":process.timed_out,"cancelled":process.cancelled,"output_truncated":output_truncated})
+    }
+    mut result := {"exit_code":process.exitcode,"stdout_bytes":len(process.stdout),"stdout_sha256":sha256(process.stdout),"stderr_sha256":sha256(process.stderr)}
+    if include_stdout { result["stdout"] := process.stdout; result["secret_material_included"] := true }
+    return cluster_dr_result(true,"EMAIL_CLUSTER_DATABASE_DR_PROCESS_COMPLETE",result)
+}
+
+func cluster_dr_database_identity(db) {
+    let rows := db_query(db,"SELECT current_database() || '|' || current_user || '|' || COALESCE(inet_server_addr()::TEXT,'local') || '|' || COALESCE(inet_server_port()::TEXT,'local') AS identity",[])
+    if type(rows) == "error" || len(rows) != 1 || type(rows[0]["identity"]) != "string" { return null }
+    return trim(rows[0]["identity"])
+}
+
+func cluster_dr_verify_service_identity(db, psql, service_file, service_name, timeout_ms) {
+    let expected := cluster_dr_database_identity(db)
+    if expected == null { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_DR_IDENTITY_CHECK_FAILED",{}) }
+    let query := "SELECT current_database() || '|' || current_user || '|' || COALESCE(inet_server_addr()::TEXT,'local') || '|' || COALESCE(inet_server_port()::TEXT,'local')"
+    let observed := cluster_dr_service_process(psql,["--no-psqlrc","--tuples-only","--no-align","--command",query],service_file,service_name,timeout_ms,4096,true)
+    if observed["ok"] == false || trim(get(observed,"stdout","")) != expected { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_DR_IDENTITY_MISMATCH",{"expected_identity_sha256":sha256(expected),"observed_identity_sha256":sha256(trim(get(observed,"stdout","")))}) }
+    let locked := db_query(db,"SELECT pg_advisory_lock($1) AS locked",[1296387661])
+    if type(locked) == "error" { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_DR_IDENTITY_CHECK_FAILED",{}) }
+    let lock_query := "SELECT CASE WHEN pg_try_advisory_lock(1296387661) THEN 'unexpected' ELSE 'bound' END"
+    let lock_observed := cluster_dr_service_process(psql,["--no-psqlrc","--tuples-only","--no-align","--command",lock_query],service_file,service_name,timeout_ms,4096,true)
+    let unlocked := db_query(db,"SELECT pg_advisory_unlock($1) AS unlocked",[1296387661])
+    if type(unlocked) == "error" || lock_observed["ok"] == false || trim(get(lock_observed,"stdout","")) != "bound" { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_DR_IDENTITY_MISMATCH",{"expected_identity_sha256":sha256(expected),"observed_identity_sha256":sha256(trim(get(observed,"stdout","")))}) }
+    return cluster_dr_result(true,"EMAIL_CLUSTER_DATABASE_DR_IDENTITY_VERIFIED",{"database_identity_sha256":sha256(expected),"binding_proof_sha256":sha256(expected + ":advisory-lock-bound")})
+}
+
+func cluster_dr_tool_process(tool, arguments, timeout_ms, max_output_bytes) {
+    mut argv := [tool]
+    for argument in arguments { argv = push(argv,argument) }
+    mut process := null
+    try { process = spawn_process(argv,{"timeout_ms":timeout_ms,"max_output_bytes":max_output_bytes,"inherit_env":false,"env":{}}) }
+    except error { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_DR_TOOL_PROCESS_FAILED",{}) }
+    if process.success == false || process.timed_out || process.cancelled || process.stdout_truncated || process.stderr_truncated {
+        let output_truncated := process.stdout_truncated || process.stderr_truncated
+        return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_DR_TOOL_PROCESS_FAILED",{"exit_code":process.exitcode,"timed_out":process.timed_out,"cancelled":process.cancelled,"output_truncated":output_truncated})
+    }
+    return cluster_dr_result(true,"EMAIL_CLUSTER_DATABASE_DR_TOOL_PROCESS_COMPLETE",{"exit_code":process.exitcode,"stdout_bytes":len(process.stdout),"stdout_sha256":sha256(process.stdout),"stderr_sha256":sha256(process.stderr)})
+}
+
+func cluster_dr_tool_version(tool, timeout_ms) {
+    let version := cluster_dr_tool_process(tool,["--version"],timeout_ms,4096)
+    if version["ok"] == false || version["stdout_bytes"] < 1 { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_DR_TOOL_VERSION_FAILED",{}) }
+    return version
+}
+
+func cluster_dr_paths(directory, backup_id, target_fingerprint) {
+    let base := directory + "/" + backup_id
+    return {
+        "archive":base + ".dump.aead",
+        "manifest":base + ".manifest.json",
+        "raw":directory + "/." + backup_id + ".dump.raw",
+        "encrypted":directory + "/." + backup_id + ".dump.aead.staging",
+        "manifest_staging":directory + "/." + backup_id + ".manifest.staging.json",
+        "restore_raw":directory + "/." + backup_id + ".restore-" + substring(target_fingerprint,0,16) + ".raw",
+        "restore_started":directory + "/." + backup_id + ".restore-" + substring(target_fingerprint,0,16) + ".started.json",
+        "restore_complete":directory + "/" + backup_id + ".restore-" + substring(target_fingerprint,0,16) + ".complete.json"
+    }
+}
+
+func cluster_dr_safe_delete(path) {
+    if path_exists(path) == false { return true }
+    if cluster_dr_private_file(path,0,CLUSTER_DR_MAX_ARCHIVE_BYTES) == null { return false }
+    return delete_file(path)
+}
+
+func cluster_dr_manifest_load(path) {
+    let value := cluster_dr_private_json(path,128,1048576)
+    let fields := ["schema","backup_id","created_epoch","schema_version","table_count","table_counts","table_counts_sha256","archive_format","archive_bytes","archive_sha256","plaintext_bytes","plaintext_sha256","key_id","key_fingerprint","source_database_fingerprint","database_identity_sha256","service_file_sha256","pg_dump_version_sha256","secret_material_included"]
+    if value == null || cluster_dr_exact_keys(value,fields) == false || get(value,"schema","") != "dev.kujolang.email.cluster-database-backup.v1" || cluster_dr_token(get(value,"backup_id",""),3,128) == false || get(value,"schema_version",0) != CLUSTER_DR_SCHEMA_VERSION || get(value,"table_count",0) != len(cluster_dr_tables()) || type(get(value,"table_counts",null)) != "dict" || sha256(to_json(value["table_counts"])) != get(value,"table_counts_sha256","") || get(value,"archive_format","") != "pg_dump-custom+KUJOAEAD1" || type(get(value,"archive_bytes",null)) != "int" || value["archive_bytes"] < 1 || value["archive_bytes"] > CLUSTER_DR_MAX_ARCHIVE_BYTES || cluster_dr_digest(get(value,"archive_sha256","")) == false || type(get(value,"plaintext_bytes",null)) != "int" || value["plaintext_bytes"] < 1 || value["plaintext_bytes"] > CLUSTER_DR_MAX_ARCHIVE_BYTES || cluster_dr_digest(get(value,"plaintext_sha256","")) == false || cluster_dr_token(get(value,"key_id",""),3,128) == false || cluster_dr_digest(get(value,"key_fingerprint","")) == false || cluster_dr_digest(get(value,"source_database_fingerprint","")) == false || cluster_dr_digest(get(value,"database_identity_sha256","")) == false || cluster_dr_digest(get(value,"service_file_sha256","")) == false || cluster_dr_digest(get(value,"pg_dump_version_sha256","")) == false || get(value,"secret_material_included",true) { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_MANIFEST_INVALID",{}) }
+    if to_json(keys(value["table_counts"])) != to_json(cluster_dr_tables()) { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_MANIFEST_INVALID",{}) }
+    return cluster_dr_result(true,"EMAIL_CLUSTER_DATABASE_BACKUP_MANIFEST_READY",{"manifest":value,"secret_material_included":true})
+}
+
+func cluster_dr_backup_public(manifest, recovered) {
+    return cluster_dr_result(true,"EMAIL_CLUSTER_DATABASE_BACKUP_COMPLETE",{"backup_id":manifest["backup_id"],"schema_version":manifest["schema_version"],"table_count":manifest["table_count"],"table_counts_sha256":manifest["table_counts_sha256"],"archive_format":manifest["archive_format"],"archive_bytes":manifest["archive_bytes"],"archive_sha256":manifest["archive_sha256"],"plaintext_sha256":manifest["plaintext_sha256"],"key_id":manifest["key_id"],"key_fingerprint":manifest["key_fingerprint"],"database_identity_sha256":manifest["database_identity_sha256"],"service_file_sha256":manifest["service_file_sha256"],"evidence_ref":"evidence:cluster-database-backup:" + manifest["backup_id"],"recovered":recovered,"mutation_applied":true})
+}
+
+func cluster_dr_restore_started_valid(path, manifest, target_fingerprint) {
+    let value := cluster_dr_private_json(path,64,65536)
+    let fields := ["schema","backup_id","archive_sha256","target_database_fingerprint","pg_restore_version_sha256","archive_list_sha256","started_epoch","secret_material_included"]
+    return value != null && cluster_dr_exact_keys(value,fields) && get(value,"schema","") == "dev.kujolang.email.cluster-database-restore-started.v1" && get(value,"backup_id","") == manifest["backup_id"] && get(value,"archive_sha256","") == manifest["archive_sha256"] && get(value,"target_database_fingerprint","") == target_fingerprint && cluster_dr_digest(get(value,"pg_restore_version_sha256","")) && cluster_dr_digest(get(value,"archive_list_sha256","")) && type(get(value,"started_epoch",null)) == "int" && value["started_epoch"] > 0 && get(value,"secret_material_included",true) == false
+}
+
+func cluster_dr_restore_complete_valid(path, manifest, target_fingerprint) {
+    let value := cluster_dr_private_json(path,64,65536)
+    let fields := ["schema","backup_id","archive_sha256","target_database_fingerprint","table_counts_sha256","pg_restore_version_sha256","archive_list_sha256","completed_epoch","secret_material_included"]
+    return value != null && cluster_dr_exact_keys(value,fields) && get(value,"schema","") == "dev.kujolang.email.cluster-database-restore-complete.v1" && get(value,"backup_id","") == manifest["backup_id"] && get(value,"archive_sha256","") == manifest["archive_sha256"] && get(value,"target_database_fingerprint","") == target_fingerprint && get(value,"table_counts_sha256","") == manifest["table_counts_sha256"] && cluster_dr_digest(get(value,"pg_restore_version_sha256","")) && cluster_dr_digest(get(value,"archive_list_sha256","")) && type(get(value,"completed_epoch",null)) == "int" && value["completed_epoch"] > 0 && get(value,"secret_material_included",true) == false
+}
+
+export func cluster_database_backup(db, database_url_file, backup_root, key_file, pg_dump, psql, service_file, service_name, now_epoch, timeout_ms, plan_hash, apply) {
+    if type(now_epoch) != "int" || now_epoch < 1 || type(timeout_ms) != "int" || timeout_ms < CLUSTER_DR_MIN_TIMEOUT_MS || timeout_ms > CLUSTER_DR_MAX_TIMEOUT_MS || cluster_dr_tool_valid(pg_dump) == false || cluster_dr_tool_valid(psql) == false { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_INPUT_INVALID",{}) }
+    let loaded_url := cluster_database_url_load(database_url_file)
+    if loaded_url["ok"] == false { return cluster_dr_result(false,loaded_url["code"],{}) }
+    let key := cluster_dr_key_load(key_file)
+    if key["ok"] == false { return key }
+    let fixture := cluster_plaintext_fixture_allowed(loaded_url["database_url"])
+    let service := cluster_dr_service_file(service_file,service_name,fixture)
+    if service["ok"] == false { return service }
+    let identity := cluster_dr_verify_service_identity(db,psql,service_file,service_name,timeout_ms)
+    if identity["ok"] == false { return identity }
+    let directory := cluster_dr_database_directory(backup_root,false)
+    if directory["ok"] == false { return directory }
+    let schema := cluster_dr_schema_ready(db)
+    if schema["ok"] == false { return schema }
+    let quiescent := cluster_dr_quiescence(db,now_epoch)
+    if quiescent["ok"] == false { return quiescent }
+    let counts := cluster_dr_counts(db)
+    if counts == null { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_COUNT_FAILED",{}) }
+    let tool_version := cluster_dr_tool_version(pg_dump,timeout_ms)
+    if tool_version["ok"] == false { return tool_version }
+    let counts_sha256 := sha256(to_json(counts))
+    let backup_id := stable_id("cluster_database_backup",loaded_url["credential_fingerprint"] + ":" + to_string(now_epoch) + ":" + counts_sha256)
+    let plan := {"schema":"dev.kujolang.email.cluster-database-backup-plan.v1","action":"backup","backup_id":backup_id,"created_epoch":now_epoch,"schema_version":CLUSTER_DR_SCHEMA_VERSION,"table_count":len(cluster_dr_tables()),"table_counts_sha256":counts_sha256,"source_database_fingerprint":loaded_url["credential_fingerprint"],"database_identity_sha256":identity["database_identity_sha256"],"service_file_sha256":service["service_file_sha256"],"backup_root_sha256":sha256(backup_root),"key_id":key["key_id"],"key_fingerprint":key["key_fingerprint"],"pg_dump_version_sha256":tool_version["stdout_sha256"],"archive_format":"pg_dump-custom+KUJOAEAD1","mutation_required":true,"secret_material_included":false}
+    let expected_plan_hash := stable_id("cluster_database_backup_plan",to_json(plan))
+    if apply == false { return cluster_dr_result(true,"EMAIL_CLUSTER_DATABASE_BACKUP_PLAN_READY",{"plan":plan,"plan_hash":expected_plan_hash,"mutation_applied":false}) }
+    if plan_hash != expected_plan_hash { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_PLAN_HASH_MISMATCH",{"mutation_applied":false}) }
+    let ready_directory := cluster_dr_database_directory(backup_root,true)
+    if ready_directory["ok"] == false { return ready_directory }
+    let paths := cluster_dr_paths(ready_directory["path"],backup_id,loaded_url["credential_fingerprint"])
+    if path_exists(paths["archive"]) {
+        let existing := cluster_dr_manifest_load(paths["manifest"])
+        if existing["ok"] && existing["manifest"]["backup_id"] == backup_id && existing["manifest"]["created_epoch"] == now_epoch && existing["manifest"]["table_counts_sha256"] == counts_sha256 && existing["manifest"]["source_database_fingerprint"] == loaded_url["credential_fingerprint"] && existing["manifest"]["database_identity_sha256"] == identity["database_identity_sha256"] && existing["manifest"]["service_file_sha256"] == service["service_file_sha256"] && existing["manifest"]["pg_dump_version_sha256"] == tool_version["stdout_sha256"] && cluster_dr_private_file(paths["archive"],existing["manifest"]["archive_bytes"],existing["manifest"]["archive_bytes"]) != null && sha256_file(paths["archive"]) == existing["manifest"]["archive_sha256"] { return cluster_dr_backup_public(existing["manifest"],true) }
+        let staged := cluster_dr_manifest_load(paths["manifest_staging"])
+        if staged["ok"] && staged["manifest"]["backup_id"] == backup_id && staged["manifest"]["created_epoch"] == now_epoch && staged["manifest"]["table_counts_sha256"] == counts_sha256 && staged["manifest"]["source_database_fingerprint"] == loaded_url["credential_fingerprint"] && staged["manifest"]["database_identity_sha256"] == identity["database_identity_sha256"] && staged["manifest"]["service_file_sha256"] == service["service_file_sha256"] && staged["manifest"]["pg_dump_version_sha256"] == tool_version["stdout_sha256"] && cluster_dr_private_file(paths["archive"],staged["manifest"]["archive_bytes"],staged["manifest"]["archive_bytes"]) != null && sha256_file(paths["archive"]) == staged["manifest"]["archive_sha256"] {
+            let published_manifest := publish_file_noreplace(paths["manifest_staging"],paths["manifest"])
+            if get(published_manifest,"verified",false) == false { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_PUBLICATION_FAILED",{}) }
+            return cluster_dr_backup_public(staged["manifest"],true)
+        }
+        return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_AMBIGUOUS",{"backup_id":backup_id,"evidence_ref":"evidence:cluster-database-backup:" + backup_id})
+    }
+    for staging in [paths["raw"],paths["encrypted"],paths["manifest_staging"]] { if cluster_dr_safe_delete(staging) == false { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_STAGING_UNSAFE",{}) } }
+    db_begin(db)
+    let isolation := db_execute(db,"SET TRANSACTION ISOLATION LEVEL REPEATABLE READ",[])
+    if type(isolation) == "error" { db_rollback(db); return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_LOCK_FAILED",{}) }
+    let locked := db_query(db,"SELECT pg_advisory_xact_lock($1) AS locked",[1296387660])
+    if type(locked) == "error" { db_rollback(db); return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_LOCK_FAILED",{}) }
+    let table_lock := db_execute(db,"LOCK TABLE " + join(cluster_dr_tables(),",") + " IN SHARE MODE",[])
+    if type(table_lock) == "error" { db_rollback(db); return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_LOCK_FAILED",{}) }
+    let locked_quiescence := cluster_dr_quiescence(db,now_epoch)
+    let locked_counts := cluster_dr_counts(db)
+    if locked_quiescence["ok"] == false || locked_counts == null || sha256(to_json(locked_counts)) != counts_sha256 { db_rollback(db); return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_PLAN_STALE",{}) }
+    let snapshots := db_query(db,"SELECT pg_export_snapshot() AS snapshot",[])
+    if type(snapshots) == "error" || len(snapshots) != 1 || cluster_dr_token(snapshots[0]["snapshot"],3,128) == false { db_rollback(db); return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_SNAPSHOT_FAILED",{}) }
+    let staged_raw := io_write_private_file(paths["raw"],"",384)
+    if get(staged_raw,"verified",false) == false { db_rollback(db); return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_STAGING_FAILED",{}) }
+    let dumped := cluster_dr_service_process(pg_dump,["--format=custom","--compress=0","--no-owner","--no-privileges","--snapshot=" + snapshots[0]["snapshot"],"--table=public.email_cluster_*","--file=" + paths["raw"]],service_file,service_name,timeout_ms,65536,false)
+    if dumped["ok"] == false { db_rollback(db); cluster_dr_safe_delete(paths["raw"]); return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_DUMP_FAILED",{"process":dumped}) }
+    db_commit(db)
+    let raw_metadata := cluster_dr_private_file(paths["raw"],1,CLUSTER_DR_MAX_ARCHIVE_BYTES)
+    if raw_metadata == null { cluster_dr_safe_delete(paths["raw"]); return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_DUMP_UNSAFE",{}) }
+    mut encrypted := null
+    try { encrypted = aes_encrypt_file_stream(paths["raw"],paths["encrypted"],key["key_material"],1048576) }
+    except error { cluster_dr_safe_delete(paths["raw"]); cluster_dr_safe_delete(paths["encrypted"]); return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_ENCRYPTION_FAILED",{}) }
+    if cluster_dr_safe_delete(paths["raw"]) == false || type(encrypted) != "dict" || get(encrypted,"ok",false) == false || encrypted["bytes_in"] != raw_metadata["size"] { cluster_dr_safe_delete(paths["encrypted"]); return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_ENCRYPTION_FAILED",{}) }
+    let encrypted_metadata := cluster_dr_private_file(paths["encrypted"],1,CLUSTER_DR_MAX_ARCHIVE_BYTES)
+    if encrypted_metadata == null { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_ENCRYPTED_FILE_UNSAFE",{}) }
+    let manifest := {"schema":"dev.kujolang.email.cluster-database-backup.v1","backup_id":backup_id,"created_epoch":now_epoch,"schema_version":CLUSTER_DR_SCHEMA_VERSION,"table_count":len(cluster_dr_tables()),"table_counts":locked_counts,"table_counts_sha256":counts_sha256,"archive_format":"pg_dump-custom+KUJOAEAD1","archive_bytes":encrypted_metadata["size"],"archive_sha256":sha256_file(paths["encrypted"]),"plaintext_bytes":raw_metadata["size"],"plaintext_sha256":encrypted["plaintext_sha256"],"key_id":key["key_id"],"key_fingerprint":key["key_fingerprint"],"source_database_fingerprint":loaded_url["credential_fingerprint"],"database_identity_sha256":identity["database_identity_sha256"],"service_file_sha256":service["service_file_sha256"],"pg_dump_version_sha256":tool_version["stdout_sha256"],"secret_material_included":false}
+    let staged_manifest := io_write_private_file(paths["manifest_staging"],to_json(manifest),384)
+    if get(staged_manifest,"verified",false) == false { cluster_dr_safe_delete(paths["encrypted"]); return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_MANIFEST_WRITE_FAILED",{}) }
+    let published_archive := publish_file_noreplace(paths["encrypted"],paths["archive"])
+    if get(published_archive,"verified",false) == false { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_PUBLICATION_FAILED",{}) }
+    let published_manifest := publish_file_noreplace(paths["manifest_staging"],paths["manifest"])
+    if get(published_manifest,"verified",false) == false { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_PUBLICATION_FAILED",{}) }
+    return cluster_dr_backup_public(manifest,false)
+}
+
+func cluster_dr_restore_material(backup_root, backup_id, key_file, target_fingerprint) {
+    if cluster_dr_token(backup_id,3,128) == false { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_INPUT_INVALID",{}) }
+    let directory := cluster_dr_database_directory(backup_root,false)
+    if directory["ok"] == false || get(directory,"create_required",false) { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_DIRECTORY_UNSAFE",{}) }
+    let key := cluster_dr_key_load(key_file)
+    if key["ok"] == false { return key }
+    let paths := cluster_dr_paths(directory["path"],backup_id,target_fingerprint)
+    let loaded := cluster_dr_manifest_load(paths["manifest"])
+    if loaded["ok"] == false { return loaded }
+    let manifest := loaded["manifest"]
+    if manifest["backup_id"] != backup_id || manifest["key_id"] != key["key_id"] || manifest["key_fingerprint"] != key["key_fingerprint"] || cluster_dr_private_file(paths["archive"],manifest["archive_bytes"],manifest["archive_bytes"]) == null || sha256_file(paths["archive"]) != manifest["archive_sha256"] { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_BACKUP_INTEGRITY_FAILED",{}) }
+    return cluster_dr_result(true,"EMAIL_CLUSTER_DATABASE_RESTORE_MATERIAL_READY",{"directory":directory["path"],"paths":paths,"key":key,"manifest":manifest,"secret_material_included":true})
+}
+
+func cluster_dr_restore_complete(manifest, target_fingerprint, reconciled) {
+    return cluster_dr_result(true,"EMAIL_CLUSTER_DATABASE_RESTORE_COMPLETE",{"backup_id":manifest["backup_id"],"schema_version":manifest["schema_version"],"table_count":manifest["table_count"],"table_counts_sha256":manifest["table_counts_sha256"],"archive_sha256":manifest["archive_sha256"],"target_database_fingerprint":target_fingerprint,"evidence_ref":"evidence:cluster-database-restore:" + manifest["backup_id"] + ":" + substring(target_fingerprint,0,16),"reconciled":reconciled,"mutation_applied":true})
+}
+
+export func cluster_database_restore(db, database_url_file, backup_root, backup_id, key_file, pg_restore, psql, service_file, service_name, now_epoch, timeout_ms, plan_hash, apply) {
+    if type(now_epoch) != "int" || now_epoch < 1 || type(timeout_ms) != "int" || timeout_ms < CLUSTER_DR_MIN_TIMEOUT_MS || timeout_ms > CLUSTER_DR_MAX_TIMEOUT_MS || cluster_dr_tool_valid(pg_restore) == false || cluster_dr_tool_valid(psql) == false { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_INPUT_INVALID",{}) }
+    let loaded_url := cluster_database_url_load(database_url_file)
+    if loaded_url["ok"] == false { return cluster_dr_result(false,loaded_url["code"],{}) }
+    let fixture := cluster_plaintext_fixture_allowed(loaded_url["database_url"])
+    let service := cluster_dr_service_file(service_file,service_name,fixture)
+    if service["ok"] == false { return service }
+    let identity := cluster_dr_verify_service_identity(db,psql,service_file,service_name,timeout_ms)
+    if identity["ok"] == false { return identity }
+    let material := cluster_dr_restore_material(backup_root,backup_id,key_file,loaded_url["credential_fingerprint"])
+    if material["ok"] == false { return material }
+    let manifest := material["manifest"]
+    let paths := material["paths"]
+    let tool_version := cluster_dr_tool_version(pg_restore,timeout_ms)
+    if tool_version["ok"] == false { return tool_version }
+    if path_exists(paths["restore_complete"]) {
+        if cluster_dr_restore_complete_valid(paths["restore_complete"],manifest,loaded_url["credential_fingerprint"]) { return cluster_dr_restore_complete(manifest,loaded_url["credential_fingerprint"],true) }
+        return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_RECEIPT_INVALID",{})
+    }
+    let observed_tables := cluster_dr_actual_tables(db)
+    if observed_tables == null { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_TARGET_CHECK_FAILED",{}) }
+    if len(observed_tables) > 0 {
+        if path_exists(paths["restore_started"]) && cluster_dr_restore_started_valid(paths["restore_started"],manifest,loaded_url["credential_fingerprint"]) == false { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_RECEIPT_INVALID",{}) }
+        if path_exists(paths["restore_started"]) && to_json(observed_tables) == to_json(cluster_dr_tables()) {
+            let counts := cluster_dr_counts(db)
+            if counts != null && sha256(to_json(counts)) == manifest["table_counts_sha256"] {
+                let reconcile := {"schema":"dev.kujolang.email.cluster-database-restore-reconcile-plan.v1","action":"reconcile","backup_id":backup_id,"archive_sha256":manifest["archive_sha256"],"target_database_fingerprint":loaded_url["credential_fingerprint"],"table_counts_sha256":manifest["table_counts_sha256"],"mutation_required":true,"secret_material_included":false}
+                return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_RECONCILE_REQUIRED",{"reconcile_plan":reconcile,"reconcile_plan_hash":stable_id("cluster_database_restore_reconcile",to_json(reconcile)),"mutation_applied":false})
+            }
+        }
+        return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_TARGET_NOT_EMPTY",{"observed_table_count":len(observed_tables),"mutation_applied":false})
+    }
+    let plan := {"schema":"dev.kujolang.email.cluster-database-restore-plan.v1","action":"restore","backup_id":backup_id,"archive_sha256":manifest["archive_sha256"],"schema_version":manifest["schema_version"],"table_count":manifest["table_count"],"table_counts_sha256":manifest["table_counts_sha256"],"target_database_fingerprint":loaded_url["credential_fingerprint"],"database_identity_sha256":identity["database_identity_sha256"],"service_file_sha256":service["service_file_sha256"],"key_id":manifest["key_id"],"key_fingerprint":manifest["key_fingerprint"],"pg_restore_version_sha256":tool_version["stdout_sha256"],"mutation_required":true,"secret_material_included":false}
+    let expected_plan_hash := stable_id("cluster_database_restore_plan",to_json(plan))
+    if apply == false { return cluster_dr_result(true,"EMAIL_CLUSTER_DATABASE_RESTORE_PLAN_READY",{"plan":plan,"plan_hash":expected_plan_hash,"mutation_applied":false}) }
+    if plan_hash != expected_plan_hash { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_PLAN_HASH_MISMATCH",{"mutation_applied":false}) }
+    if cluster_dr_safe_delete(paths["restore_raw"]) == false { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_STAGING_UNSAFE",{}) }
+    if path_exists(paths["restore_started"]) && cluster_dr_restore_started_valid(paths["restore_started"],manifest,loaded_url["credential_fingerprint"]) == false { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_RECEIPT_INVALID",{}) }
+    mut decrypted := null
+    try { decrypted = aes_decrypt_file_stream(paths["archive"],paths["restore_raw"],material["key"]["key_material"]) }
+    except error { cluster_dr_safe_delete(paths["restore_raw"]); return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_DECRYPTION_FAILED",{}) }
+    if type(decrypted) != "dict" || get(decrypted,"ok",false) == false || decrypted["bytes_out"] != manifest["plaintext_bytes"] || decrypted["plaintext_sha256"] != manifest["plaintext_sha256"] || cluster_dr_private_file(paths["restore_raw"],manifest["plaintext_bytes"],manifest["plaintext_bytes"]) == null { cluster_dr_safe_delete(paths["restore_raw"]); return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_DECRYPTION_FAILED",{}) }
+    let listed := cluster_dr_tool_process(pg_restore,["--list",paths["restore_raw"]],timeout_ms,1048576)
+    if listed["ok"] == false || listed["stdout_bytes"] < 1 { cluster_dr_safe_delete(paths["restore_raw"]); return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_ARCHIVE_INVALID",{}) }
+    if path_exists(paths["restore_started"]) {
+        let prior_started := cluster_dr_private_json(paths["restore_started"],64,65536)
+        if prior_started["pg_restore_version_sha256"] != tool_version["stdout_sha256"] || prior_started["archive_list_sha256"] != listed["stdout_sha256"] { cluster_dr_safe_delete(paths["restore_raw"]); return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_RECEIPT_INVALID",{}) }
+    } else {
+        let started := {"schema":"dev.kujolang.email.cluster-database-restore-started.v1","backup_id":backup_id,"archive_sha256":manifest["archive_sha256"],"target_database_fingerprint":loaded_url["credential_fingerprint"],"pg_restore_version_sha256":tool_version["stdout_sha256"],"archive_list_sha256":listed["stdout_sha256"],"started_epoch":now_epoch,"secret_material_included":false}
+        let written := io_write_private_file(paths["restore_started"],to_json(started),384)
+        if get(written,"verified",false) == false { cluster_dr_safe_delete(paths["restore_raw"]); return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_RECEIPT_WRITE_FAILED",{}) }
+    }
+    let restored := cluster_dr_service_process(pg_restore,["--dbname=service=" + service_name,"--exit-on-error","--single-transaction","--no-owner","--no-privileges",paths["restore_raw"]],service_file,service_name,timeout_ms,65536,false)
+    let raw_removed := cluster_dr_safe_delete(paths["restore_raw"])
+    if restored["ok"] == false || raw_removed == false { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_PROCESS_FAILED",{"process":restored}) }
+    let ready := cluster_dr_schema_ready(db)
+    let counts := cluster_dr_counts(db)
+    if ready["ok"] == false || counts == null || sha256(to_json(counts)) != manifest["table_counts_sha256"] { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_VERIFICATION_FAILED",{}) }
+    let complete := {"schema":"dev.kujolang.email.cluster-database-restore-complete.v1","backup_id":backup_id,"archive_sha256":manifest["archive_sha256"],"target_database_fingerprint":loaded_url["credential_fingerprint"],"table_counts_sha256":manifest["table_counts_sha256"],"pg_restore_version_sha256":tool_version["stdout_sha256"],"archive_list_sha256":listed["stdout_sha256"],"completed_epoch":now_epoch,"secret_material_included":false}
+    let written := io_write_private_file(paths["restore_complete"],to_json(complete),384)
+    if get(written,"verified",false) == false { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_RECEIPT_WRITE_FAILED",{}) }
+    return cluster_dr_restore_complete(manifest,loaded_url["credential_fingerprint"],false)
+}
+
+export func cluster_database_restore_reconcile(db, database_url_file, backup_root, backup_id, key_file, now_epoch, plan_hash, apply) {
+    if type(now_epoch) != "int" || now_epoch < 1 { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_INPUT_INVALID",{}) }
+    let loaded_url := cluster_database_url_load(database_url_file)
+    if loaded_url["ok"] == false { return cluster_dr_result(false,loaded_url["code"],{}) }
+    let material := cluster_dr_restore_material(backup_root,backup_id,key_file,loaded_url["credential_fingerprint"])
+    if material["ok"] == false { return material }
+    let manifest := material["manifest"]
+    let paths := material["paths"]
+    if path_exists(paths["restore_started"]) == false { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_RECONCILE_NOT_STARTED",{}) }
+    if cluster_dr_restore_started_valid(paths["restore_started"],manifest,loaded_url["credential_fingerprint"]) == false { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_RECEIPT_INVALID",{}) }
+    let started := cluster_dr_private_json(paths["restore_started"],64,65536)
+    let ready := cluster_dr_schema_ready(db)
+    let counts := cluster_dr_counts(db)
+    if ready["ok"] == false || counts == null || sha256(to_json(counts)) != manifest["table_counts_sha256"] { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_RECONCILE_DENIED",{}) }
+    let reconcile := {"schema":"dev.kujolang.email.cluster-database-restore-reconcile-plan.v1","action":"reconcile","backup_id":backup_id,"archive_sha256":manifest["archive_sha256"],"target_database_fingerprint":loaded_url["credential_fingerprint"],"table_counts_sha256":manifest["table_counts_sha256"],"mutation_required":true,"secret_material_included":false}
+    let expected_plan_hash := stable_id("cluster_database_restore_reconcile",to_json(reconcile))
+    if apply == false { return cluster_dr_result(true,"EMAIL_CLUSTER_DATABASE_RESTORE_RECONCILE_PLAN_READY",{"plan":reconcile,"plan_hash":expected_plan_hash,"mutation_applied":false}) }
+    if plan_hash != expected_plan_hash { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_PLAN_HASH_MISMATCH",{"mutation_applied":false}) }
+    let complete := {"schema":"dev.kujolang.email.cluster-database-restore-complete.v1","backup_id":backup_id,"archive_sha256":manifest["archive_sha256"],"target_database_fingerprint":loaded_url["credential_fingerprint"],"table_counts_sha256":manifest["table_counts_sha256"],"pg_restore_version_sha256":started["pg_restore_version_sha256"],"archive_list_sha256":started["archive_list_sha256"],"completed_epoch":now_epoch,"secret_material_included":false}
+    let written := io_write_private_file(paths["restore_complete"],to_json(complete),384)
+    if get(written,"verified",false) == false { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_RESTORE_RECEIPT_WRITE_FAILED",{}) }
+    return cluster_dr_restore_complete(manifest,loaded_url["credential_fingerprint"],true)
+}
+
+export func cluster_database_dr_public(result) {
+    mut safe := {}
+    for key in keys(result) { if key != "key_material" && key != "database_url" && key != "directory" && key != "paths" && key != "manifest" && key != "key" && key != "path" { safe[key] := result[key] } }
+    safe["secret_material_included"] := false
+    return safe
+}

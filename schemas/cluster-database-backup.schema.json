@@ -1,0 +1,298 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kujolang.dev/email/schemas/cluster-database-backup.schema.json",
+  "title": "Kujo Email encrypted PostgreSQL cluster backup manifest",
+  "type": "object",
+  "required": [
+    "schema",
+    "backup_id",
+    "created_epoch",
+    "schema_version",
+    "table_count",
+    "table_counts",
+    "table_counts_sha256",
+    "archive_format",
+    "archive_bytes",
+    "archive_sha256",
+    "plaintext_bytes",
+    "plaintext_sha256",
+    "key_id",
+    "key_fingerprint",
+    "source_database_fingerprint",
+    "database_identity_sha256",
+    "service_file_sha256",
+    "pg_dump_version_sha256",
+    "secret_material_included"
+  ],
+  "properties": {
+    "schema": {
+      "const": "dev.kujolang.email.cluster-database-backup.v1"
+    },
+    "backup_id": {
+      "type": "string",
+      "pattern": "^em_cluster_database_backup_[a-f0-9]+$"
+    },
+    "created_epoch": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "schema_version": {
+      "const": 8
+    },
+    "table_count": {
+      "const": 38
+    },
+    "table_counts": {
+      "type": "object",
+      "required": [
+        "email_cluster_attempts",
+        "email_cluster_audit_records",
+        "email_cluster_blob_collection_receipts",
+        "email_cluster_blob_objects",
+        "email_cluster_blob_references",
+        "email_cluster_bounces",
+        "email_cluster_complaints",
+        "email_cluster_configs",
+        "email_cluster_control_snapshots",
+        "email_cluster_dmarc_failure_reports",
+        "email_cluster_dmarc_report_records",
+        "email_cluster_dmarc_reports",
+        "email_cluster_events",
+        "email_cluster_executions",
+        "email_cluster_feedback_artifacts",
+        "email_cluster_feedback_blob_references",
+        "email_cluster_guard_decisions",
+        "email_cluster_limit_buckets",
+        "email_cluster_limit_decisions",
+        "email_cluster_migrations",
+        "email_cluster_nodes",
+        "email_cluster_provider_observations",
+        "email_cluster_queue",
+        "email_cluster_recipients",
+        "email_cluster_reputation_signals",
+        "email_cluster_reputation_snapshots",
+        "email_cluster_service_connection_leases",
+        "email_cluster_service_controls",
+        "email_cluster_service_events",
+        "email_cluster_service_heartbeats",
+        "email_cluster_submissions",
+        "email_cluster_suppressions",
+        "email_cluster_tls_report_failures",
+        "email_cluster_tls_reports",
+        "email_cluster_unsubscribe_actions",
+        "email_cluster_unsubscribe_links",
+        "email_cluster_warmup_evaluations",
+        "email_cluster_warmup_states"
+      ],
+      "properties": {
+        "email_cluster_attempts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_audit_records": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_blob_collection_receipts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_blob_objects": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_blob_references": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_bounces": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_complaints": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_configs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_control_snapshots": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_dmarc_failure_reports": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_dmarc_report_records": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_dmarc_reports": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_events": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_executions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_feedback_artifacts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_feedback_blob_references": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_guard_decisions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_limit_buckets": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_limit_decisions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_migrations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_nodes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_provider_observations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_queue": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_recipients": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_reputation_signals": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_reputation_snapshots": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_service_connection_leases": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_service_controls": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_service_events": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_service_heartbeats": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_submissions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_suppressions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_tls_report_failures": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_tls_reports": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_unsubscribe_actions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_unsubscribe_links": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_warmup_evaluations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_warmup_states": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "table_counts_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "archive_format": {
+      "const": "pg_dump-custom+KUJOAEAD1"
+    },
+    "archive_bytes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1099511627776
+    },
+    "archive_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "plaintext_bytes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1099511627776
+    },
+    "plaintext_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "key_id": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 128
+    },
+    "key_fingerprint": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "source_database_fingerprint": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "database_identity_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "service_file_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "pg_dump_version_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "secret_material_included": {
+      "const": false
+    }
+  },
+  "additionalProperties": false
+}

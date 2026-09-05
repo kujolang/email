@@ -330,6 +330,13 @@
       "params": {
         "command": "kujo run evidence/capability-gaps/sqlite-immediate-transaction-gap.kujo && kujo run --interpreter evidence/capability-gaps/sqlite-immediate-transaction-gap.kujo && bash tests/abuse_limits_integration.sh"
       }
+    },
+    {
+      "description": "Coverage-guided native binary fuzz targets exercise bounded gzip and single-file ZIP attachment decompression without a crash, timeout or OOM artifact",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "FUZZ_SECONDS=10 bash tests/native_binary_fuzz.sh"
+      }
     }
   ],
   "risks": [

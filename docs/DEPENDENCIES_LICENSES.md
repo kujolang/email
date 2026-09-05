@@ -16,6 +16,13 @@ decoder remains replaceable.
 
 PackWrite, Loop Engineering, Spec, Eval, Muzzle, RunLedger, Fence and Workcell are development/evidence tools and do not sit in mail delivery. Python 3's standard library supplies test-only SMTP and MIME interoperability oracles, and the OpenSSL CLI generates an ephemeral test certificate; neither is linked into or required by the Email runtime. The generated MCP contract targets the Kujo MCP ecosystem. Existing MTAs are not linked or embedded.
 
+Native binary fuzzing uses Rust nightly, `cargo-fuzz`/`libfuzzer-sys` and LLVM
+only as development tools. The harness prefers an explicitly configured `CXX`,
+then a keg-only Homebrew LLVM on macOS when Apple's Command Line Tools lack the
+libc++ headers required by libFuzzer. These tools are not linked into Email and
+are unnecessary at runtime. Kujo's repository owns the versioned targets and
+valid-path seeds; Muzzle retains the noisy compiler and sanitizer evidence.
+
 The Python and TypeScript SDKs are MIT-licensed with the repository and have no
 runtime package dependencies. Release packaging uses test/build-only Python
 `build`/`setuptools` and the TypeScript compiler/npm. Artifacts are assembled in

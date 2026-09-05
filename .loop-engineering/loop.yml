@@ -1,4 +1,4 @@
-objective: "Implement and evidence deterministic pre-queue abuse limits for credentials, tenants, sending domains and destination domains across CLI, HTTP and SMTP submission."
+objective: "Add and execute bounded coverage-guided native binary fuzz targets for the reusable gzip and single-file ZIP primitives used by hostile inbound attachment processing."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -17,16 +17,16 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: abuse_limits_contract
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/abuse_limits_integration.sh"
+  - id: native_binary_fuzz_contract
+    command: "FUZZ_SECONDS=15 bash tests/native_binary_fuzz.sh"
     required: true
 
-  - id: migration_contract
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/migrations.sh"
+  - id: native_binary_fuzz_muzzle
+    command: "FUZZ_SECONDS=10 ../muzzle/muzzle run native-binary-fuzz --timeout 900000 --json"
     required: true
 
-  - id: abuse_limits_eval
-    command: "KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run ../eval/main.kujo -- run eval.json --filter 'Atomic credential tenant domain and destination send limits' --output-dir eval_results/abuse-limits --summary-only"
+  - id: native_binary_fuzz_eval
+    command: "FUZZ_SECONDS=5 KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run ../eval/main.kujo -- run eval.json --filter 'Native binary attachment decompression fuzz targets' --output-dir eval_results/native-binary-fuzz --summary-only"
     required: true
 
   - id: spec_validate

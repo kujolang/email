@@ -136,8 +136,12 @@ The older blocker paragraph's generic “remaining fuzz” item is superseded fo
 Kujo string/parser boundaries. A deterministic 128-input corpus now covers all
 mandated SMTP, MIME, header/address, DKIM canonicalization, DSN, ARF, DMARC and
 TLS-RPT parser classes twice in both runtimes, with 2,050 assertions and the
-same content-bound digest per runtime. Native binary-input coverage-guided fuzz
-soak, sustained load and live infrastructure evidence remain incomplete.
+same content-bound digest per runtime. Coverage-guided AddressSanitizer targets
+now also exercise arbitrary binary input against the exact bounded gzip and
+single-file ZIP runtime primitives, with reviewed valid-path seeds, 64 KiB input
+and 256 KiB expansion ceilings, and no crash, timeout or OOM artifact in the
+bounded evidence runs. Long-duration continuous fuzz soak, sustained load and
+live infrastructure evidence remain incomplete.
 
 The older generic cross-tenant campaign blocker is also superseded for the
 canonical HTTP API. Two independently authenticated tenants are fixture-proven

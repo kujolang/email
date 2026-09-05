@@ -127,6 +127,7 @@
     {"name":"DNS plan and apply schemas exist","check":"command_succeeds","params":{"command":"test -f schemas/dns-plan.schema.json && test -f schemas/dns-apply.schema.json"}},
     {"name":"Deterministic provider-neutral and Cloudflare DNS plan/apply","check":"command_succeeds","params":{"command":"$KUJO_BIN run tests/dns_provider_test.kujo && KUJO_BIN=$KUJO_BIN bash tests/dns_provider_integration.sh"},"timeout_seconds":180},
     {"name":"Atomic credential tenant domain and destination send limits","check":"command_succeeds","params":{"command":"$KUJO_BIN run evidence/capability-gaps/sqlite-immediate-transaction-gap.kujo && $KUJO_BIN run --interpreter evidence/capability-gaps/sqlite-immediate-transaction-gap.kujo && KUJO_BIN=$KUJO_BIN bash tests/abuse_limits_integration.sh"},"timeout_seconds":240},
-    {"name":"Send-limit plan receipt and decision schemas exist","check":"command_succeeds","params":{"command":"test -f schemas/send-limits.schema.json && test -f schemas/send-limit-plan.schema.json && test -f schemas/send-limit-receipt.schema.json && test -f schemas/send-limit-decisions.schema.json"}}
+    {"name":"Send-limit plan receipt and decision schemas exist","check":"command_succeeds","params":{"command":"test -f schemas/send-limits.schema.json && test -f schemas/send-limit-plan.schema.json && test -f schemas/send-limit-receipt.schema.json && test -f schemas/send-limit-decisions.schema.json"}},
+    {"name":"Native binary attachment decompression fuzz targets","check":"command_succeeds","params":{"command":"FUZZ_SECONDS=10 bash tests/native_binary_fuzz.sh"},"timeout_seconds":900}
   ]
 }

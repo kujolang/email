@@ -5,14 +5,12 @@ bounded single-node performance tests: 36 passed
 gate performance_contract: pass
 
 ## gate: performance_muzzle_evidence
-$ test -f .muzzle/reports/performance-load-1788571671068-0baeb0f4ef5143c7a232566cacec2cd9.json && python3 -c 'import json; p=json.load(open(\".muzzle/reports/performance-load-1788571671068-0baeb0f4ef5143c7a232566cacec2cd9.json\")); assert p[\"status\"] == \"success\" and p[\"exit_code\"] == 0
-bash: -c: line 0: unexpected EOF while looking for matching `''
-bash: -c: line 1: syntax error: unexpected end of file
+$ jq -e '.status == "success" and .exit_code == 0' .muzzle/reports/performance-load-1788571671068-0baeb0f4ef5143c7a232566cacec2cd9.json >/dev/null
+gate performance_muzzle_evidence: pass
 
 ## gate: performance_eval_evidence
-$ python3 -c 'import json; p=json.load(open(\"eval_results/performance-load/summary.json\")); assert p[\"status\"] == \"PASS\" and p[\"passed\"] == 1
-bash: -c: line 0: unexpected EOF while looking for matching `''
-bash: -c: line 1: syntax error: unexpected end of file
+$ jq -e '.status == "PASS" and .passed == 1' eval_results/performance-load/summary.json >/dev/null
+gate performance_eval_evidence: pass
 
 ## gate: spec_validate
 $ KUJO_BIN=../kujo/target/release/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json

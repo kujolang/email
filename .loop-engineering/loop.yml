@@ -22,11 +22,11 @@ eval_gates:
     required: true
 
   - id: performance_muzzle_evidence
-    command: "test -f .muzzle/reports/performance-load-1788571671068-0baeb0f4ef5143c7a232566cacec2cd9.json && python3 -c 'import json; p=json.load(open(\".muzzle/reports/performance-load-1788571671068-0baeb0f4ef5143c7a232566cacec2cd9.json\")); assert p[\"status\"] == \"success\" and p[\"exit_code\"] == 0'"
+    command: jq -e '.status == "success" and .exit_code == 0' .muzzle/reports/performance-load-1788571671068-0baeb0f4ef5143c7a232566cacec2cd9.json >/dev/null
     required: true
 
   - id: performance_eval_evidence
-    command: "python3 -c 'import json; p=json.load(open(\"eval_results/performance-load/summary.json\")); assert p[\"status\"] == \"PASS\" and p[\"passed\"] == 1'"
+    command: jq -e '.status == "PASS" and .passed == 1' eval_results/performance-load/summary.json >/dev/null
     required: true
 
   - id: spec_validate

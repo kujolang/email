@@ -2,17 +2,17 @@
 
 ## Verdict
 
-failed
+partial
 
 ## Completed
 
-- configured loop run completed through iteration 2
+- configured loop run completed through iteration 1
 
 ## Verification
 
-- passed: performance_contract, spec_validate, packwrite_validate, diff_check
+- passed: performance_contract, performance_muzzle_evidence, performance_eval_evidence, spec_validate, packwrite_validate, diff_check
 - blocked: none
-- failed: performance_muzzle_evidence, performance_eval_evidence
+- failed: none
 
 ## Commits
 
@@ -33,4 +33,4 @@ failed
 
 ## Next Start
 
-- required gate failed
+- remaining checklist items require another iteration or external action

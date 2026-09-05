@@ -52,7 +52,8 @@
     "RFC 2047 encoded words and RFC 2231 single or continued MIME parameters decode registered charsets strictly without replacement, preserve bounded charset and language metadata, reject malformed percent encoding plus duplicate, gapped or ambiguous forms, and re-apply filename safety after decoding",
     "Text MIME leaves stream transfer decoding and strict registered-charset conversion with bounded memory, separate raw and normalized UTF-8 identities, no persisted content prefix, and deterministic malformed, NUL and expansion failures",
     "Inbound SMTP applies RFC 9989 DMARC after SPF and DKIM, performs bounded DNS Tree Walk policy and organizational-domain discovery, distinguishes NXDOMAIN from NODATA for np/sp policy, and deterministically accepts, quarantines, rejects, or defers before final SMTP acceptance",
-    "DNS desired state produces deterministic provider-neutral and Cloudflare diffs, blocks unmanaged conflicts and proxied mail hosts, separates PTR, binds explicit apply to an exact plan hash, protects deletions, isolates mode-0600 credentials and persists content-free idempotent receipts"
+    "DNS desired state produces deterministic provider-neutral and Cloudflare diffs, blocks unmanaged conflicts and proxied mail hosts, separates PTR, binds explicit apply to an exact plan hash, protects deletions, isolates mode-0600 credentials and persists content-free idempotent receipts",
+    "PostgreSQL cluster schema v5 records every shared-CAS manifest, body and attachment reference; admission is serialized against lifecycle operations, terminal retention uses bounded exact-hash collection with interrupted-delete reconciliation, and canonical content backup/restore verifies every active object without exposing paths or bodies"
   ],
   "eval_requirements": [
     {
@@ -403,6 +404,13 @@
       "check_type": "command_succeeds",
       "params": {
         "command": "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_control.sh && KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_http.sh && KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_smtp_submission.sh && KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler.sh"
+      }
+    },
+    {
+      "description": "PostgreSQL-coordinated shared-CAS reference accounting, terminal collection, interrupted-delete recovery and content backup/restore pass against real multi-process admission",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_blob_lifecycle.sh && KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_http.sh"
       }
     }
   ],

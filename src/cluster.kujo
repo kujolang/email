@@ -162,6 +162,12 @@ export func cluster_initialize(db, applied_at) {
         "CREATE TABLE IF NOT EXISTS email_cluster_limit_decisions (decision_id TEXT PRIMARY KEY, submission_id TEXT NOT NULL REFERENCES email_cluster_submissions(submission_id), tenant_id TEXT NOT NULL, outcome TEXT NOT NULL, reason_code TEXT NOT NULL, policy_id TEXT NOT NULL, subject_key TEXT NOT NULL, window_start BIGINT NOT NULL, observed_epoch BIGINT NOT NULL, evidence_ref TEXT NOT NULL)",
         "CREATE TABLE IF NOT EXISTS email_cluster_executions (execution_id TEXT PRIMARY KEY, message_id TEXT NOT NULL REFERENCES email_cluster_queue(message_id), attempt BIGINT NOT NULL, node_id TEXT NOT NULL REFERENCES email_cluster_nodes(node_id), state TEXT NOT NULL CHECK (state IN ('STARTED','COMPLETED','INTERRUPTED')), started_at BIGINT NOT NULL, completed_at BIGINT, evidence_ref TEXT NOT NULL, UNIQUE(message_id,attempt))",
         "CREATE TABLE IF NOT EXISTS email_cluster_attempts (attempt_id TEXT PRIMARY KEY, message_id TEXT NOT NULL REFERENCES email_cluster_queue(message_id), attempt BIGINT NOT NULL, node_id TEXT NOT NULL REFERENCES email_cluster_nodes(node_id), outcome TEXT NOT NULL, response_code BIGINT NOT NULL, enhanced_code TEXT NOT NULL, reason_code TEXT NOT NULL, evidence_ref TEXT NOT NULL, completed_at BIGINT NOT NULL, UNIQUE(message_id,attempt))"
+        ,"CREATE TABLE IF NOT EXISTS email_cluster_blob_objects (tenant_id TEXT NOT NULL, digest TEXT NOT NULL, size BIGINT NOT NULL CHECK (size > 0 AND size <= 26214400), state TEXT NOT NULL CHECK (state IN ('ACTIVE','COLLECTION_PENDING','DELETED')), collection_generation BIGINT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, last_referenced_at BIGINT NOT NULL, last_verified_at BIGINT NOT NULL, deleted_at BIGINT, PRIMARY KEY (tenant_id,digest))"
+        ,"CREATE TABLE IF NOT EXISTS email_cluster_blob_references (submission_id TEXT NOT NULL REFERENCES email_cluster_submissions(submission_id), tenant_id TEXT NOT NULL, digest TEXT NOT NULL, kind TEXT NOT NULL, ordinal BIGINT NOT NULL, state TEXT NOT NULL CHECK (state IN ('ACTIVE','RELEASED')), created_at BIGINT NOT NULL, released_at BIGINT, PRIMARY KEY (submission_id,kind,ordinal), FOREIGN KEY (tenant_id,digest) REFERENCES email_cluster_blob_objects(tenant_id,digest))"
+        ,"CREATE INDEX IF NOT EXISTS email_cluster_blob_references_object_idx ON email_cluster_blob_references (tenant_id,digest,state)"
+        ,"CREATE TABLE IF NOT EXISTS email_cluster_blob_collection_receipts (collection_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, digest TEXT NOT NULL, size BIGINT NOT NULL, reason_code TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('PLANNED','DELETED','CANCELLED')), plan_hash TEXT NOT NULL, planned_at BIGINT NOT NULL, deleted_at BIGINT)"
+        ,"INSERT INTO email_cluster_blob_objects (tenant_id,digest,size,state,collection_generation,created_at,last_referenced_at,last_verified_at,deleted_at) SELECT tenant_id,payload_sha256,payload_size,'ACTIVE',0,accepted_at,accepted_at,accepted_at,NULL FROM email_cluster_submissions ON CONFLICT (tenant_id,digest) DO NOTHING"
+        ,"INSERT INTO email_cluster_blob_references (submission_id,tenant_id,digest,kind,ordinal,state,created_at,released_at) SELECT submission_id,tenant_id,payload_sha256,'manifest',0,'ACTIVE',accepted_at,NULL FROM email_cluster_submissions ON CONFLICT (submission_id,kind,ordinal) DO NOTHING"
     ]
     for statement in statements {
         mut applied := null
@@ -182,8 +188,11 @@ export func cluster_initialize(db, applied_at) {
     try { migration = db_execute(db,"INSERT INTO email_cluster_migrations (version,name,applied_at) VALUES ($1,$2,$3) ON CONFLICT (version) DO NOTHING",[4,"canonical-control-snapshots",applied_at]) }
     except error { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_MIGRATION_FAILED",{}) }
     if type(migration) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_MIGRATION_FAILED",{}) }
+    try { migration = db_execute(db,"INSERT INTO email_cluster_migrations (version,name,applied_at) VALUES ($1,$2,$3) ON CONFLICT (version) DO NOTHING",[5,"shared-blob-reference-lifecycle",applied_at]) }
+    except error { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_MIGRATION_FAILED",{}) }
+    if type(migration) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_MIGRATION_FAILED",{}) }
     db_commit(db)
-    return cluster_result(true,"EMAIL_CLUSTER_SCHEMA_CURRENT",{"current_version":4,"target_version":4})
+    return cluster_result(true,"EMAIL_CLUSTER_SCHEMA_CURRENT",{"current_version":5,"target_version":5})
 }
 
 func cluster_control_snapshot_validation(snapshot) {
@@ -413,11 +422,36 @@ func cluster_limit_charge_valid(charge) {
     return true
 }
 
+func cluster_blob_reference_valid(object) {
+    if cluster_object_keys_exact(object,["kind","ordinal","ref","size","sha256"]) == false { return false }
+    if contains(["manifest","text","html","attachment"],get(object,"kind","")) == false || type(get(object,"ordinal",null)) != "int" || object["ordinal"] < 0 || object["ordinal"] > 9999 { return false }
+    if cluster_payload_ref_valid(get(object,"ref","")) == false || cluster_digest_valid(get(object,"sha256","")) == false || substring(object["ref"],12,76) != object["sha256"] { return false }
+    return type(get(object,"size",null)) == "int" && object["size"] > 0 && object["size"] <= 26214400
+}
+
 export func cluster_submission_accept(db, submission, recipients, limit_charges, config_version, config_digest, now_epoch) {
+    let manifest := {"kind":"manifest","ordinal":0,"ref":submission["payload_ref"],"size":submission["payload_size"],"sha256":submission["payload_sha256"]}
+    return cluster_submission_accept_with_blobs(db,submission,recipients,limit_charges,[manifest],config_version,config_digest,now_epoch)
+}
+
+export func cluster_submission_accept_with_blobs(db, submission, recipients, limit_charges, blob_objects, config_version, config_digest, now_epoch) {
     let submission_error := cluster_submission_validation(submission)
     if submission_error != "" { return cluster_result(false,submission_error,{}) }
-    if type(recipients) != "array" || len(recipients) < 1 || len(recipients) > 1000 || type(limit_charges) != "array" || len(limit_charges) > 4096 || type(config_version) != "int" || config_version < 1 || cluster_digest_valid(config_digest) == false || type(now_epoch) != "int" || now_epoch < 1 { return cluster_result(false,"EMAIL_CLUSTER_SUBMISSION_INPUT_INVALID",{}) }
+    if type(recipients) != "array" || len(recipients) < 1 || len(recipients) > 1000 || type(limit_charges) != "array" || len(limit_charges) > 4096 || type(blob_objects) != "array" || len(blob_objects) < 1 || len(blob_objects) > 1002 || type(config_version) != "int" || config_version < 1 || cluster_digest_valid(config_digest) == false || type(now_epoch) != "int" || now_epoch < 1 { return cluster_result(false,"EMAIL_CLUSTER_SUBMISSION_INPUT_INVALID",{}) }
     for charge in limit_charges { if cluster_limit_charge_valid(charge) == false { return cluster_result(false,"EMAIL_CLUSTER_SEND_LIMIT_PLAN_INVALID",{}) } }
+    mut blob_identities := []
+    mut manifest_count := 0
+    for object in blob_objects {
+        if cluster_blob_reference_valid(object) == false { return cluster_result(false,"EMAIL_CLUSTER_BLOB_REFERENCE_INVALID",{}) }
+        let identity := object["kind"] + ":" + to_string(object["ordinal"])
+        if contains(blob_identities,identity) { return cluster_result(false,"EMAIL_CLUSTER_BLOB_REFERENCE_DUPLICATE",{}) }
+        blob_identities = push(blob_identities,identity)
+        if object["kind"] == "manifest" {
+            manifest_count += 1
+            if object["ordinal"] != 0 || object["ref"] != submission["payload_ref"] || object["size"] != submission["payload_size"] || object["sha256"] != submission["payload_sha256"] { return cluster_result(false,"EMAIL_CLUSTER_BLOB_MANIFEST_MISMATCH",{}) }
+        }
+    }
+    if manifest_count != 1 { return cluster_result(false,"EMAIL_CLUSTER_BLOB_MANIFEST_REQUIRED",{}) }
     mut ordinals := []
     mut identifiers := []
     for recipient in recipients {
@@ -429,6 +463,8 @@ export func cluster_submission_accept(db, submission, recipients, limit_charges,
         identifiers = push(identifiers,recipient["message_id"])
     }
     db_begin(db)
+    let content_guard := db_query(db,"SELECT pg_advisory_xact_lock($1) AS locked",[1296387652])
+    if type(content_guard) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_BLOB_GUARD_LOCK_FAILED",{}) }
     let active := db_query(db,"SELECT version FROM email_cluster_configs WHERE version=$1 AND digest=$2 AND state='ACTIVE'",[config_version,config_digest])
     if type(active) == "error" || len(active) != 1 { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_QUEUE_CONFIG_NOT_ACTIVE",{"config_version":config_version,"config_digest":config_digest}) }
     for recipient in recipients {
@@ -469,6 +505,16 @@ export func cluster_submission_accept(db, submission, recipients, limit_charges,
     let limit_evidence := "evidence:cluster-send-limit:" + limit_decision_id
     let limit_decision := db_execute(db,"INSERT INTO email_cluster_limit_decisions (decision_id,submission_id,tenant_id,outcome,reason_code,policy_id,subject_key,window_start,observed_epoch,evidence_ref) VALUES ($1,$2,$3,'ALLOWED','EMAIL_SEND_LIMIT_ALLOWED','','',0,$4,$5)",[limit_decision_id,submission["submission_id"],submission["tenant_id"],now_epoch,limit_evidence])
     if type(limit_decision) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_SEND_LIMIT_RESERVE_FAILED",{}) }
+    for object in blob_objects {
+        let object_lock := db_query(db,"SELECT pg_advisory_xact_lock(hashtext($1)) AS locked",[submission["tenant_id"] + ":" + object["sha256"]])
+        if type(object_lock) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_BLOB_GUARD_LOCK_FAILED",{}) }
+        let existing_object := db_query(db,"SELECT size,state FROM email_cluster_blob_objects WHERE tenant_id=$1 AND digest=$2 FOR UPDATE",[submission["tenant_id"],object["sha256"]])
+        if type(existing_object) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+        if len(existing_object) == 1 && existing_object[0]["size"] != object["size"] { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_BLOB_OBJECT_CONFLICT",{}) }
+        let stored_object := db_execute(db,"INSERT INTO email_cluster_blob_objects (tenant_id,digest,size,state,collection_generation,created_at,last_referenced_at,last_verified_at,deleted_at) VALUES ($1,$2,$3,'ACTIVE',0,$4,$4,$4,NULL) ON CONFLICT (tenant_id,digest) DO UPDATE SET state='ACTIVE',last_referenced_at=EXCLUDED.last_referenced_at,last_verified_at=EXCLUDED.last_verified_at,deleted_at=NULL",[submission["tenant_id"],object["sha256"],object["size"],now_epoch])
+        let stored_reference := db_execute(db,"INSERT INTO email_cluster_blob_references (submission_id,tenant_id,digest,kind,ordinal,state,created_at,released_at) VALUES ($1,$2,$3,$4,$5,'ACTIVE',$6,NULL)",[submission["submission_id"],submission["tenant_id"],object["sha256"],object["kind"],object["ordinal"],now_epoch])
+        if type(stored_object) == "error" || type(stored_reference) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_BLOB_REFERENCE_WRITE_FAILED",{}) }
+    }
     for recipient in recipients {
         let recipient_inserted := db_execute(db,"INSERT INTO email_cluster_recipients (message_id,submission_id,tenant_id,recipient,recipient_type,recipient_ordinal,destination_group,ip_pool_id,state) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'QUEUED')",[recipient["message_id"],submission["submission_id"],submission["tenant_id"],recipient["address"],recipient["recipient_type"],recipient["ordinal"],recipient["destination_group"],recipient["ip_pool_id"]])
         if type(recipient_inserted) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_SUBMISSION_WRITE_FAILED",{}) }
@@ -697,12 +743,15 @@ export func cluster_status(db) {
     let control_snapshots := db_query(db,"SELECT version,digest,published_at FROM email_cluster_control_snapshots ORDER BY version",[])
     let nodes := db_query(db,"SELECT node_id,state,config_version,config_digest,heartbeat_at,drain_requested_at FROM email_cluster_nodes ORDER BY node_id",[])
     let queue := db_query(db,"SELECT state,COUNT(*) AS count FROM email_cluster_queue GROUP BY state ORDER BY state",[])
-    if type(migrations) == "error" || type(configs) == "error" || type(control_snapshots) == "error" || type(nodes) == "error" || type(queue) == "error" { return cluster_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    let blob_objects := db_query(db,"SELECT state,COUNT(*) AS count,COALESCE(SUM(size),0)::BIGINT AS bytes FROM email_cluster_blob_objects GROUP BY state ORDER BY state",[])
+    let blob_references := db_query(db,"SELECT state,COUNT(*) AS count FROM email_cluster_blob_references GROUP BY state ORDER BY state",[])
+    let blob_receipts := db_query(db,"SELECT state,COUNT(*) AS count FROM email_cluster_blob_collection_receipts GROUP BY state ORDER BY state",[])
+    if type(migrations) == "error" || type(configs) == "error" || type(control_snapshots) == "error" || type(nodes) == "error" || type(queue) == "error" || type(blob_objects) == "error" || type(blob_references) == "error" || type(blob_receipts) == "error" { return cluster_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
     mut control_plane_ready := false
     for config in configs {
         if config["state"] == "ACTIVE" {
             for snapshot in control_snapshots { if snapshot["version"] == config["version"] && snapshot["digest"] == config["digest"] { control_plane_ready = true } }
         }
     }
-    return cluster_result(true,"EMAIL_CLUSTER_STATUS_READY",{"migrations":migrations,"configs":configs,"control_snapshots":control_snapshots,"nodes":nodes,"queue":queue,"storage_backend":"postgresql","body_storage_backend":"external-reference","submission_backend":"postgresql","suppression_backend":"postgresql","quota_backend":"postgresql","control_plane_backend":"postgresql-immutable-snapshot","control_plane_ready":control_plane_ready,"multi_node_coordination":true})
+    return cluster_result(true,"EMAIL_CLUSTER_STATUS_READY",{"migrations":migrations,"configs":configs,"control_snapshots":control_snapshots,"nodes":nodes,"queue":queue,"blob_objects":blob_objects,"blob_references":blob_references,"blob_collection_receipts":blob_receipts,"storage_backend":"postgresql","body_storage_backend":"shared-filesystem-cas","content_lifecycle_backend":"postgresql-reference-ledger","submission_backend":"postgresql","suppression_backend":"postgresql","quota_backend":"postgresql","control_plane_backend":"postgresql-immutable-snapshot","control_plane_ready":control_plane_ready,"multi_node_coordination":true})
 }

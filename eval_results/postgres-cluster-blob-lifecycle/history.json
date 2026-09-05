@@ -1,0 +1,1 @@
+[{"duration_ms":340328,"failed":1,"passed":4,"skipped":0,"suite_name":"kujo-email-postgresql-cluster-blob-lifecycle","total":5},{"duration_ms":442817,"failed":1,"passed":4,"skipped":0,"suite_name":"kujo-email-postgresql-cluster-blob-lifecycle","total":5},{"duration_ms":349470,"failed":0,"passed":5,"skipped":0,"suite_name":"kujo-email-postgresql-cluster-blob-lifecycle","total":5}]

@@ -33,10 +33,12 @@ independent outbound scheduler nodes now lease, materialize, execute and commit
 delivery results through PostgreSQL and the shared CAS. Immutable PostgreSQL
 control snapshots now authorize domains, scoped bcrypt credentials, send-limit
 policies, DKIM public identities, relay credential fingerprints and IP pools;
-production nodes block missing/retired identity and exact local drift. Dynamic
-reputation, warmup and service-control state remains local, shared CAS retention
-is not globally coordinated, and no sustained production multi-node load
-campaign exists.
+production nodes block missing/retired identity and exact local drift. Schema
+v5 records canonical content references, serializes admission against
+collection, reconciles interrupted deletion and verifies content backup/
+restore. Dynamic reputation, warmup and service-control state remains local,
+the only shared backend is a filesystem CAS, and no sustained production
+multi-node load campaign exists.
 
 The 2026-09-05 PostgreSQL TLS slice adds a reusable Kujo database primitive and
 makes it the default cluster connection path. Independent TLS-enabled
@@ -55,8 +57,11 @@ eight-process mixed VM/interpreter collision handling, exact mode/size/hash
 verification, tamper rejection, cross-tenant denial, deterministic plan/apply,
 path/content-redacted schemas, submission deduplication and independent-node
 MIME materialization pass focused evidence. Migration 39 records the backend
-and opaque reference while preserving legacy private blobs. This is not an S3
-adapter and does not provide globally coordinated garbage collection.
+and opaque reference while preserving legacy private blobs. PostgreSQL schema
+v5 closes global reference accounting for the cluster profile with plan/apply
+collection, durable interrupted-delete reconciliation and verified content
+backup/restore. The filesystem CAS is still not an S3-compatible production
+object-storage adapter.
 
 The 2026-09-04 abuse-limit slice closes the previously listed local
 per-key/tenant/destination counter gap. Versioned conservative 5-minute and
@@ -140,8 +145,10 @@ survive forced interruption. This remains the single-node service backend. A
 separate PostgreSQL profile now proves concurrent migrations, queue leases,
 node drain, rolling configuration compatibility, canonical two-node HTTP
 acceptance, authenticated SMTP replay, scheduler/delivery and immutable static
-control authority. Shared dynamic reputation/warmup/service state and global
-shared-content retention remain release blockers.
+control authority plus PostgreSQL-coordinated content reference accounting,
+collection and backup/restore. Shared dynamic reputation/warmup/service state,
+a production object-storage adapter and sustained multi-node load remain
+release blockers.
 
 DNS plan/apply now has provider-neutral desired state and an official
 Cloudflare HTTPS adapter. Deterministic diff/action ordering, unmanaged-record

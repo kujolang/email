@@ -29,7 +29,7 @@ export KUJO_EMAIL_NOW=2026-09-05T00:00:00Z
 export KUJO_EMAIL_NOW_EPOCH=1700000100
 
 "${kujo_bin}" run "${repo_dir}/tests/cluster_init_fixture.kujo" --allow-fs --allow-env --allow-db >"${fixture_dir}/init.json"
-python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); assert v["ok"] and v["current_version"] == 4' "${fixture_dir}/init.json"
+python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); assert v["ok"] and v["current_version"] == 5' "${fixture_dir}/init.json"
 
 "${repo_dir}/bin/kujo-email" init example.com >/dev/null
 "${repo_dir}/bin/kujo-email" credential create --name canonical-api --scopes email:send:transactional,email:message:read-own \

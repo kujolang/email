@@ -1,0 +1,17 @@
+from src.cluster import cluster_connect
+from src.blob_store import blob_store_resolve
+
+let connected := cluster_connect(env("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE"),"")
+assert(connected["ok"],"cluster database connects")
+let db := connected["db"]
+let root := env("KUJO_EMAIL_SHARED_BLOB_DIR")
+let rows := db_query(db,"SELECT tenant_id,digest,size FROM email_cluster_blob_objects WHERE state='ACTIVE' ORDER BY tenant_id,digest",[])
+mut deleted := 0
+mut resolved := null
+for row in rows {
+    resolved = blob_store_resolve(root,row["tenant_id"],"blob:sha256:" + row["digest"],row["size"],row["digest"])
+    assert(resolved["ok"],"active object resolves before simulated loss")
+    assert(delete_file(resolved["internal_path"]),"active object is removed by bounded loss fixture")
+    deleted += 1
+}
+print(to_json({"ok":true,"deleted":deleted}))

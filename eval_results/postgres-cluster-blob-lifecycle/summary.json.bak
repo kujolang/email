@@ -1,0 +1,1 @@
+{"active_policy_stage":"","duration_ms":442817,"failed":1,"generated_at_ms":1788618846671,"pass_rate":80,"passed":4,"skipped":0,"status":"FAIL","suite_name":"kujo-email-postgresql-cluster-blob-lifecycle","suite_version":"0.0.0","total":5}

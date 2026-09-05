@@ -56,6 +56,6 @@ assert(cluster_queue_apply_result(db,"recoverable-message","node-v2","DELIVERED"
 let events := db_query(db,"SELECT event_type,reason_code FROM email_cluster_events WHERE message_id IN ('v2-message','recoverable-message') ORDER BY occurred_at,event_id",[])
 assert(len(events) == 8,"lease, execution, recovery and result transitions retain immutable events")
 let status := cluster_status(db)
-assert(status["ok"] && status["multi_node_coordination"] && status["body_storage_backend"] == "external-reference","status states tested coordination boundary honestly")
+assert(status["ok"] && status["multi_node_coordination"] && status["body_storage_backend"] == "shared-filesystem-cas" && status["content_lifecycle_backend"] == "postgresql-reference-ledger","status states tested coordination boundary honestly")
 db_close(db)
 print("postgres cluster coordination: passed")

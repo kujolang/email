@@ -23,10 +23,11 @@ from src.scheduler import scheduler_service_run, scheduler_delivery_guard
 from src.webhook_service import webhook_service_run
 from src.dns_provider import dns_desired_records, dns_plan_build, cloudflare_credentials_load, cloudflare_change_request
 from src.abuse_limits import send_limit_seed_tenant, send_limit_seed_domain, send_limit_seed_credential, send_limit_policy_validate, send_limit_reserve, send_limit_cluster_plan
-from src.cluster import cluster_connect, cluster_initialize, cluster_config_publish, cluster_control_snapshot_publish, cluster_control_snapshot_load, cluster_node_register, cluster_node_heartbeat, cluster_node_drain, cluster_node_activate, cluster_queue_enqueue, cluster_queue_lease, cluster_queue_execution_start, cluster_queue_apply_result, cluster_queue_apply_delivery_result, cluster_queue_defer_before_execution, cluster_queue_recover, cluster_delivery_context, cluster_submission_accept, cluster_suppression_check, cluster_suppression_add, cluster_suppression_remove, cluster_message_trace, cluster_queue_status_tenant, cluster_status
+from src.cluster import cluster_connect, cluster_initialize, cluster_config_publish, cluster_control_snapshot_publish, cluster_control_snapshot_load, cluster_node_register, cluster_node_heartbeat, cluster_node_drain, cluster_node_activate, cluster_queue_enqueue, cluster_queue_lease, cluster_queue_execution_start, cluster_queue_apply_result, cluster_queue_apply_delivery_result, cluster_queue_defer_before_execution, cluster_queue_recover, cluster_delivery_context, cluster_submission_accept, cluster_submission_accept_with_blobs, cluster_suppression_check, cluster_suppression_add, cluster_suppression_remove, cluster_message_trace, cluster_queue_status_tenant, cluster_status
 from src.blob_store import blob_store_initialize, blob_store_initialize_plan, blob_store_status, blob_store_put_bytes, blob_store_put_file, blob_store_resolve, blob_store_public
 from src.control_snapshot import cluster_control_snapshot_build
 from src.cluster_control_runtime import cluster_control_authority_required, cluster_control_local_verify, cluster_control_runtime_authenticate, cluster_control_runtime_domain_authorize, cluster_control_runtime_dkim_authorize, cluster_control_private_key_verify
+from src.cluster_blob_lifecycle import cluster_blob_guard_lock, cluster_blob_guard_unlock, cluster_blob_collection, cluster_blob_backup, cluster_blob_restore
 
 mut emit_capture_enabled := false
 mut emit_capture_value := null
@@ -966,6 +967,12 @@ func cluster_submission_blob(tenant, submission_id, kind, ordinal, value, filena
     return {"ok":true,"kind":kind,"ordinal":ordinal,"ref":stored["storage_ref"],"size":stored["size"],"sha256":stored["sha256"],"filename":filename,"content_type":content_type,"disposition":disposition,"content_id":content_id}
 }
 
+func cluster_submission_guard_finish(connected, result) {
+    cluster_blob_guard_unlock(connected["db"])
+    db_close(connected["db"])
+    return result
+}
+
 func submit_cluster_normalized_message(db, tenant, credential_id, message, idem, request_hash, submission_id, at) {
     let shared_root := env_or("KUJO_EMAIL_SHARED_BLOB_DIR","")
     if shared_root == "" { return {"ok":false,"status":503,"data":{"code":"EMAIL_CLUSTER_SHARED_BLOB_STORE_REQUIRED","production_send_blocked":true}} }
@@ -979,27 +986,31 @@ func submit_cluster_normalized_message(db, tenant, credential_id, message, idem,
     for attachment in message["attachments"] {
         if get(attachment,"source","inline") == "upload" { return {"ok":false,"status":503,"data":{"code":"EMAIL_CLUSTER_UPLOAD_REFERENCE_NOT_CANONICAL","production_send_blocked":true}} }
     }
+    let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
+    if connected["ok"] == false { return {"ok":false,"status":503,"data":{"code":connected["code"],"production_send_blocked":true}} }
+    let content_guard := cluster_blob_guard_lock(connected["db"])
+    if content_guard["ok"] == false { db_close(connected["db"]); return {"ok":false,"status":503,"data":{"code":content_guard["code"],"production_send_blocked":true}} }
     mut parts := []
     if message["text"] != "" {
         let part := cluster_submission_blob(tenant,submission_id,"text",0,message["text"],"","text/plain; charset=UTF-8","","")
-        if part["ok"] == false { return {"ok":false,"status":503,"data":{"code":part["code"],"production_send_blocked":true}} }
+        if part["ok"] == false { return cluster_submission_guard_finish(connected,{"ok":false,"status":503,"data":{"code":part["code"],"production_send_blocked":true}}) }
         parts = push(parts,{"kind":part["kind"],"ordinal":part["ordinal"],"ref":part["ref"],"size":part["size"],"sha256":part["sha256"],"filename":part["filename"],"content_type":part["content_type"],"disposition":part["disposition"],"content_id":part["content_id"]})
     }
     if message["html"] != "" {
         let part := cluster_submission_blob(tenant,submission_id,"html",0,message["html"],"","text/html; charset=UTF-8","","")
-        if part["ok"] == false { return {"ok":false,"status":503,"data":{"code":part["code"],"production_send_blocked":true}} }
+        if part["ok"] == false { return cluster_submission_guard_finish(connected,{"ok":false,"status":503,"data":{"code":part["code"],"production_send_blocked":true}}) }
         parts = push(parts,{"kind":part["kind"],"ordinal":part["ordinal"],"ref":part["ref"],"size":part["size"],"sha256":part["sha256"],"filename":part["filename"],"content_type":part["content_type"],"disposition":part["disposition"],"content_id":part["content_id"]})
     }
     for attachment in message["attachments"] {
         let value := attachment["decoded_bytes"]
         let part := cluster_submission_blob(tenant,submission_id,"attachment",attachment["ordinal"],value,attachment["filename"],attachment["content_type"],attachment["disposition"],attachment["content_id"])
-        if part["ok"] == false { return {"ok":false,"status":503,"data":{"code":part["code"],"production_send_blocked":true}} }
+        if part["ok"] == false { return cluster_submission_guard_finish(connected,{"ok":false,"status":503,"data":{"code":part["code"],"production_send_blocked":true}}) }
         parts = push(parts,{"kind":part["kind"],"ordinal":part["ordinal"],"ref":part["ref"],"size":part["size"],"sha256":part["sha256"],"filename":part["filename"],"content_type":part["content_type"],"disposition":part["disposition"],"content_id":part["content_id"]})
     }
     mut unsubscribe_context := {"ok":true,"key_id":null,"base_url":"","secret":"","fixture_loopback":false}
     if message["bulk"] {
         unsubscribe_context = unsubscribe_active_context(db,tenant)
-        if unsubscribe_context["ok"] == false { return {"ok":false,"status":503,"data":{"code":unsubscribe_context["code"],"production_send_blocked":true}} }
+        if unsubscribe_context["ok"] == false { return cluster_submission_guard_finish(connected,{"ok":false,"status":503,"data":{"code":unsubscribe_context["code"],"production_send_blocked":true}}) }
     }
     mut recipients := []
     mut criticality := "normal"
@@ -1009,7 +1020,7 @@ func submit_cluster_normalized_message(db, tenant, credential_id, message, idem,
     if selected_pool["ok"] { selected_pool_id = selected_pool["pool_id"] }
     if message["ip_pool"] != "" {
         let override_pool := db_query(db,"SELECT id FROM ip_pools WHERE tenant_id=? AND name=? AND state='ACTIVE'",[tenant,message["ip_pool"]])
-        if len(override_pool) != 1 { return {"ok":false,"status":403,"data":{"code":"EMAIL_IP_POOL_OVERRIDE_UNAUTHORIZED"}} }
+        if len(override_pool) != 1 { return cluster_submission_guard_finish(connected,{"ok":false,"status":403,"data":{"code":"EMAIL_IP_POOL_OVERRIDE_UNAUTHORIZED"}}) }
         selected_pool_id = override_pool[0]["id"]
     }
     for recipient in message["recipients"] {
@@ -1018,7 +1029,7 @@ func submit_cluster_normalized_message(db, tenant, credential_id, message, idem,
         mut unsubscribe := {"enabled":false,"headers":[],"url":"","token_hash":"","signing_key_id":null}
         if message["bulk"] {
             let artifact := unsubscribe_artifact(unsubscribe_context["base_url"],unsubscribe_context["secret"],tenant,recipient["address"],message_id,unsubscribe_context["fixture_loopback"])
-            if artifact["ok"] == false { return {"ok":false,"status":503,"data":{"code":artifact["code"],"production_send_blocked":true}} }
+            if artifact["ok"] == false { return cluster_submission_guard_finish(connected,{"ok":false,"status":503,"data":{"code":artifact["code"],"production_send_blocked":true}}) }
             unsubscribe = {"enabled":true,"headers":artifact["headers"],"url":artifact["url"],"token_hash":artifact["token_hash"],"signing_key_id":unsubscribe_context["key_id"]}
         }
         recipients = push(recipients,{"message_id":message_id,"address":recipient["address"],"recipient_type":recipient["type"],"ordinal":recipient["ordinal"],"destination_group":provider_group(address_domain(recipient["address"])),"ip_pool_id":selected_pool_id,"unsubscribe":unsubscribe})
@@ -1026,20 +1037,19 @@ func submit_cluster_normalized_message(db, tenant, credential_id, message, idem,
     let manifest := {"schema":"dev.kujolang.email.cluster-message-manifest.v1","submission_id":submission_id,"tenant_id":tenant,"credential_id":credential_id,"idempotency_key":idem,"request_hash":request_hash,"config_version":config_version,"config_digest":config_digest,"message_kind":message["kind"],"sender":message["from"],"reply_to":message["reply_to"],"subject":message["subject"],"headers":message["headers"],"tags":message["tags"],"metadata":message["metadata"],"scheduled_epoch":message["scheduled_epoch"],"route_override":message["route"],"ip_pool_override":message["ip_pool"],"parts":parts,"recipients":recipients,"accepted_at":at}
     let manifest_text := to_json(manifest)
     let payload := blob_store_put_bytes(shared_root,tenant,manifest_text)
-    if payload["ok"] == false { return {"ok":false,"status":503,"data":{"code":payload["code"],"production_send_blocked":true}} }
-    let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
-    if connected["ok"] == false { return {"ok":false,"status":503,"data":{"code":connected["code"],"production_send_blocked":true}} }
-    let accepted := cluster_submission_accept(connected["db"],{"submission_id":submission_id,"tenant_id":tenant,"idempotency_key":idem,"request_hash":request_hash,"payload_ref":payload["ref"],"payload_size":payload["size"],"payload_sha256":payload["sha256"],"message_kind":message["kind"],"sender":message["from"],"scheduled_epoch":message["scheduled_epoch"]},recipients,limit_plan["charges"],config_version,config_digest,observed_epoch)
-    db_close(connected["db"])
+    if payload["ok"] == false { return cluster_submission_guard_finish(connected,{"ok":false,"status":503,"data":{"code":payload["code"],"production_send_blocked":true}}) }
+    mut blob_objects := [{"kind":"manifest","ordinal":0,"ref":payload["ref"],"size":payload["size"],"sha256":payload["sha256"]}]
+    for part in parts { blob_objects = push(blob_objects,{"kind":part["kind"],"ordinal":part["ordinal"],"ref":part["ref"],"size":part["size"],"sha256":part["sha256"]}) }
+    let accepted := cluster_submission_accept_with_blobs(connected["db"],{"submission_id":submission_id,"tenant_id":tenant,"idempotency_key":idem,"request_hash":request_hash,"payload_ref":payload["ref"],"payload_size":payload["size"],"payload_sha256":payload["sha256"],"message_kind":message["kind"],"sender":message["from"],"scheduled_epoch":message["scheduled_epoch"]},recipients,limit_plan["charges"],blob_objects,config_version,config_digest,observed_epoch)
     if accepted["ok"] == false {
         mut status := 503
         if starts_with(accepted["code"],"EMAIL_SUPPRESSED_") || accepted["code"] == "EMAIL_IDEMPOTENCY_CONFLICT" { status = 409 }
         if accepted["code"] == "EMAIL_SEND_LIMIT_EXCEEDED" { status = 429 }
-        return {"ok":false,"status":status,"data":accepted}
+        return cluster_submission_guard_finish(connected,{"ok":false,"status":status,"data":accepted})
     }
     mut status := 202
     if accepted["idempotent_replay"] { status = 200 }
-    return {"ok":true,"status":status,"data":{"message_id":accepted["submission_id"],"recipient_messages":accepted["recipient_messages"],"recipient_count":len(accepted["recipient_messages"]),"state":"QUEUED","delivery_mode":"cluster","internet_delivery":false,"one_click_unsubscribe":message["bulk"],"visible_unsubscribe":message["bulk"],"scheduled_epoch":message["scheduled_epoch"],"payload_ref":payload["ref"],"idempotent_replay":accepted["idempotent_replay"],"evidence_ref":"evidence:cluster-submission:" + submission_id}}
+    return cluster_submission_guard_finish(connected,{"ok":true,"status":status,"data":{"message_id":accepted["submission_id"],"recipient_messages":accepted["recipient_messages"],"recipient_count":len(accepted["recipient_messages"]),"state":"QUEUED","delivery_mode":"cluster","internet_delivery":false,"one_click_unsubscribe":message["bulk"],"visible_unsubscribe":message["bulk"],"scheduled_epoch":message["scheduled_epoch"],"payload_ref":payload["ref"],"idempotent_replay":accepted["idempotent_replay"],"evidence_ref":"evidence:cluster-submission:" + submission_id}})
 }
 
 func submit_normalized_message(db, tenant, credential_id, normalized, idem, at) {
@@ -4506,7 +4516,7 @@ func cmd_cluster(argv) {
     mut command := "cluster." + section
     if section == "init" {
         command = "cluster.init"
-        let plan := cluster_admin_plan("cluster.init",{"credential_fingerprint":connected["credential_fingerprint"],"target_version":4})
+        let plan := cluster_admin_plan("cluster.init",{"credential_fingerprint":connected["credential_fingerprint"],"target_version":5})
         if cluster_plan_authorized(argv,plan) { result = cluster_initialize(cluster_db,now_epoch); result["mutation_applied"] := result["ok"] }
         else if has_arg(argv,"--apply") { result = {"ok":false,"code":"EMAIL_CLUSTER_PLAN_HASH_MISMATCH","schema":"dev.kujolang.email.cluster.v1","mutation_applied":false} }
         else { result = plan; command = "cluster.init.plan" }
@@ -4562,6 +4572,18 @@ func cmd_cluster(argv) {
         if cluster_plan_authorized(argv,plan) { result = cluster_node_activate(cluster_db,node_id,now_epoch); result["mutation_applied"] := result["ok"] }
         else if has_arg(argv,"--apply") { result = {"ok":false,"code":"EMAIL_CLUSTER_PLAN_HASH_MISMATCH","schema":"dev.kujolang.email.cluster.v1","mutation_applied":false} }
         else { result = plan; command = "cluster.node.activate.plan" }
+    } else if section == "blob" && action == "collect" {
+        command = "cluster.blob.collect"
+        result = cluster_blob_collection(cluster_db,arg_value(argv,"--root",env_or("KUJO_EMAIL_SHARED_BLOB_DIR","")),now_epoch,parse_int(arg_value(argv,"--retention-seconds","2592000")),parse_int(arg_value(argv,"--max-actions","1000")),arg_value(argv,"--plan-hash",""),has_arg(argv,"--apply"))
+        if result["ok"] && result["applied"] == false { command = "cluster.blob.collect.plan" }
+    } else if section == "blob" && action == "backup" {
+        command = "cluster.blob.backup"
+        result = cluster_blob_backup(cluster_db,arg_value(argv,"--root",env_or("KUJO_EMAIL_SHARED_BLOB_DIR","")),arg_value(argv,"--backup-root",""),now_epoch,arg_value(argv,"--plan-hash",""),has_arg(argv,"--apply"))
+        if result["ok"] && result["applied"] == false { command = "cluster.blob.backup.plan" }
+    } else if section == "blob" && action == "restore" {
+        command = "cluster.blob.restore"
+        result = cluster_blob_restore(cluster_db,arg_value(argv,"--root",env_or("KUJO_EMAIL_SHARED_BLOB_DIR","")),arg_value(argv,"--backup-root",""),arg_value(argv,"--backup-id",""),now_epoch,arg_value(argv,"--plan-hash",""),has_arg(argv,"--apply"))
+        if result["ok"] && result["applied"] == false { command = "cluster.blob.restore.plan" }
     } else if section == "queue" && action == "enqueue" {
         command = "cluster.queue.enqueue"
         result = cluster_queue_enqueue(cluster_db,arg_value(argv,"--message-id",""),arg_value(argv,"--tenant",""),arg_value(argv,"--payload-ref",""),arg_value(argv,"--destination",""),parse_int(arg_value(argv,"--config-version","0")),now_epoch)
@@ -4614,7 +4636,7 @@ func cmd_blob_store(argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","migration status","cluster init|status|control|config|node|queue --database-url-file <mode-0600-path> --database-ca-file <mode-0600-path>","blob-store init|status|put-file|resolve --root <absolute-mode-0700-path>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","unsubscribe configure|key-list|key-rotate|key-activate|key-retire","feedback list|ingest-inbound <inbound-id> --type dsn|arf|dmarc-failure|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","limit list|decisions|set|remove","artifact collect --now-epoch <epoch> [--terminal-retention-seconds seconds] [--orphan-grace-seconds seconds] [--max-delete count] [--plan-hash hash --apply]","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver|key-list|key-rotate|key-activate|key-retire","server start (loopback development API)","server https-service (explicitly enabled, bounded concurrent TLS API)","server scheduler-service --route-mode direct|relay|direct-then-relay (explicitly enabled, bounded supervised outbound workers)","server webhook-service (explicitly enabled, bounded supervised webhook dispatcher)","server control drain|pause|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission [--implicit-tls] (fixture only; implicit TLS is submission-only)","server smtp-inbound-service|smtp-submission-service [--implicit-tls] (explicitly enabled, bounded concurrent; implicit TLS is submission-only and defaults to port 465)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
+    emit(true,"help",{"commands":["init <domain>","migration status","cluster init|status|control|config|node|queue --database-url-file <mode-0600-path> --database-ca-file <mode-0600-path>","cluster blob collect|backup|restore --root <shared-cas> [--backup-root <path>] [--plan-hash <hash> --apply]","blob-store init|status|put-file|resolve --root <absolute-mode-0700-path>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","unsubscribe configure|key-list|key-rotate|key-activate|key-retire","feedback list|ingest-inbound <inbound-id> --type dsn|arf|dmarc-failure|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","limit list|decisions|set|remove","artifact collect --now-epoch <epoch> [--terminal-retention-seconds seconds] [--orphan-grace-seconds seconds] [--max-delete count] [--plan-hash hash --apply]","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver|key-list|key-rotate|key-activate|key-retire","server start (loopback development API)","server https-service (explicitly enabled, bounded concurrent TLS API)","server scheduler-service --route-mode direct|relay|direct-then-relay (explicitly enabled, bounded supervised outbound workers)","server webhook-service (explicitly enabled, bounded supervised webhook dispatcher)","server control drain|pause|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission [--implicit-tls] (fixture only; implicit TLS is submission-only)","server smtp-inbound-service|smtp-submission-service [--implicit-tls] (explicitly enabled, bounded concurrent; implicit TLS is submission-only and defaults to port 465)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
 }
 
 let argv := args()

@@ -60,8 +60,15 @@ credentials, send-limit policies, DKIM public identities, relay credential
 fingerprints and IP-pool definitions; raw API/SMTP secrets, relay credentials
 and DKIM private keys are excluded. Node-local projections must hash exactly to
 the active document, and node-local DKIM private material is verified
-cryptographically before use. Dynamic reputation, warmup and service-control
-authority plus global CAS reference accounting/collection remain incomplete,
+cryptographically before use. `ClusterBlobObject` records tenant, digest,
+exact size, lifecycle state and collection generation. `ClusterBlobReference`
+binds one manifest/body/attachment ordinal to its immutable submission and is
+released only after every submission recipient is terminal and the retention
+window expires. `ClusterBlobCollectionReceipt` survives the database/filesystem
+boundary so interrupted deletion is safely reconcilable. Backup manifests are
+canonical, hash-bound active-object inventories without message content or
+local paths. Dynamic reputation, warmup and service-control authority,
+production object storage and sustained multi-node proof remain incomplete,
 so the complete product is not yet production multi-node capable.
 
 `SendLimitPolicy` is tenant-bound and selects tenant, credential, sending

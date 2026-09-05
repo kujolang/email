@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kujolang.dev/email/schemas/cluster-blob-backup.schema.json",
+  "title": "Kujo Email cluster blob backup manifest",
+  "type": "object",
+  "required": ["schema", "backup_id", "created_at", "config_version", "config_digest", "objects", "manifest_sha256"],
+  "properties": {
+    "schema": {"const": "dev.kujolang.email.cluster-blob-backup.v1"},
+    "backup_id": {"type": "string", "pattern": "^em_cluster_blob_backup_[a-f0-9]+$"},
+    "created_at": {"type": "integer", "minimum": 1},
+    "config_version": {"type": "integer", "minimum": 1},
+    "config_digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "objects": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": {
+        "type": "object",
+        "required": ["tenant_id", "digest", "size", "reference_count"],
+        "properties": {
+          "tenant_id": {"type": "string", "minLength": 1, "maxLength": 128},
+          "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "size": {"type": "integer", "minimum": 1, "maximum": 26214400},
+          "reference_count": {"type": "integer", "minimum": 1}
+        },
+        "additionalProperties": false
+      }
+    },
+    "manifest_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,48 @@
+from src.cluster import cluster_connect, cluster_initialize, cluster_config_publish, cluster_submission_accept_with_blobs
+from src.blob_store import blob_store_initialize, blob_store_put_bytes
+
+let connected := cluster_connect(env("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE"),"")
+assert(connected["ok"],"cluster database connects")
+let db := connected["db"]
+let initialized := cluster_initialize(db,1700000000)
+assert(initialized["ok"] && initialized["current_version"] == 5,"cluster schema v5 initializes")
+let digest := sha256("cluster-blob-lifecycle-control")
+assert(cluster_config_publish(db,1,digest,1700000001)["ok"],"cluster config publishes")
+let root := env("KUJO_EMAIL_SHARED_BLOB_DIR")
+assert(blob_store_initialize(root)["ok"],"shared store initializes")
+let shared := blob_store_put_bytes(root,"tenant-a","shared terminal and active content")
+assert(shared["ok"],"shared content stores")
+// This simulates a process dying after atomic CAS publication and before the
+// PostgreSQL admission transaction records the object and its references.
+let orphan := blob_store_put_bytes(root,"tenant-a","orphaned pre-admission content")
+assert(orphan["ok"],"pre-admission orphan stores")
+
+mut submissions := []
+mut index := 0
+mut submission_id := ""
+mut message_id := ""
+mut manifest := null
+mut submission := null
+mut recipient := null
+mut objects := []
+mut accepted := null
+mut replay := null
+for suffix in ["a","b"] {
+    submission_id = "submission-" + suffix
+    message_id = "message-" + suffix
+    manifest = blob_store_put_bytes(root,"tenant-a","manifest-" + suffix)
+    assert(manifest["ok"],"manifest stores")
+    submission = {"submission_id":submission_id,"tenant_id":"tenant-a","idempotency_key":"idempotency-" + suffix,"request_hash":sha256("request-" + suffix),"payload_ref":manifest["ref"],"payload_size":manifest["size"],"payload_sha256":manifest["sha256"],"message_kind":"transactional","sender":"sender@example.com","scheduled_epoch":0}
+    recipient = {"message_id":message_id,"address":"recipient-" + suffix + "@example.net","recipient_type":"to","ordinal":0,"destination_group":"generic","ip_pool_id":null}
+    objects = [
+        {"kind":"manifest","ordinal":0,"ref":manifest["ref"],"size":manifest["size"],"sha256":manifest["sha256"]},
+        {"kind":"text","ordinal":0,"ref":shared["ref"],"size":shared["size"],"sha256":shared["sha256"]}
+    ]
+    accepted = cluster_submission_accept_with_blobs(db,submission,[recipient],[],objects,1,digest,1700000100 + index)
+    assert(accepted["ok"] && accepted["idempotent_replay"] == false,"submission accepts with canonical references")
+    replay = cluster_submission_accept_with_blobs(db,submission,[recipient],[],objects,1,digest,1700000200 + index)
+    assert(replay["ok"] && replay["idempotent_replay"],"reference admission replay is idempotent")
+    submissions = push(submissions,{"submission_id":submission_id,"message_id":message_id,"manifest_digest":manifest["sha256"]})
+    index += 1
+}
+print(to_json({"ok":true,"schema_version":initialized["current_version"],"config_digest":digest,"shared_digest":shared["sha256"],"orphan_digest":orphan["sha256"],"submissions":submissions}))

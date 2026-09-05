@@ -2,21 +2,21 @@
 
 ## Verdict
 
-partial
+failed
 
 ## Completed
 
-- configured loop run completed through iteration 1
+- configured loop run completed through iteration 2
 
 ## Verification
 
-- passed: cluster_control_authority, cluster_http_authority, cluster_smtp_authority, cluster_scheduler_authority, cluster_control_muzzle_evidence, cluster_control_eval_evidence, repository_check, spec_validate, packwrite_validate, diff_check
+- passed: cluster_blob_lifecycle, cluster_http_content_guard, cluster_blob_eval_evidence, repository_check, spec_validate, packwrite_validate, diff_check
 - blocked: none
-- failed: none
+- failed: cluster_blob_muzzle_evidence
 
 ## Commits
 
-- Loop engineering: Make immutable PostgreSQL control snapshots authoritative for domains, credentials, send policy, DKIM identities, relays and IP pools, with fail-closed node-local projection verification across API, SMTP submission and scheduler services.
+- Loop engineering: Make PostgreSQL schema v5 authoritative for shared-CAS references, grace-bounded orphan recovery, deterministic collection and verified content backup/restore across Email cluster nodes.
 
 ## Remaining
 
@@ -33,4 +33,4 @@ partial
 
 ## Next Start
 
-- remaining checklist items require another iteration or external action
+- required gate failed

@@ -145,9 +145,11 @@ independent outbound scheduler nodes split eight messages into eight unique
 authenticated delivery executions and commit normalized attempts/results,
 including hard-bounce suppression and deterministic deferral. Immutable control
 snapshots authorize domains, scoped credentials, send-limit policies, DKIM
-public identities, relay credential fingerprints and IP pools. HA remains
-unclaimed because dynamic reputation/warmup/service-control authority and shared
-CAS retention are not globally coordinated.
+public identities, relay credential fingerprints and IP pools. PostgreSQL
+schema v5 now coordinates shared-CAS references, grace-bounded orphan recovery,
+collection and verified content backup/restore. HA remains unclaimed because
+dynamic reputation/warmup/service-control authority is not globally coordinated
+and the filesystem CAS is not a certified production object store.
 
 The later bounded MIME slice supersedes the earlier transfer-decoding limitation in the paragraph above. Kujo core commit `dc251ac` supplies fixed-memory strict identity/Base64/quoted-printable file-range decoding with output/line/prefix bounds and body-free hashes/UTF-8 facts. Email now validates ASCII/UTF-8 claims, rejects malformed encoding, binary CTE without BINARYMIME and text NUL, classifies common executable/archive/PDF/image signatures, and quarantines unsafe or scanner-dependent content before the final SMTP reply. Thirty-eight VM/interpreter/schema checks, 13 large file-range checks and 17 TCP/TLS/persistence checks cover deterministic decoded hashes, aggregate bounds/facts, encoded-line ceilings, malformed inputs, inbound `8BITMIME`, quarantine, rejection and absence of body/prefix data. This is deterministic pre-screening, not antivirus; a mature scanner adapter remains incomplete.
 
@@ -218,6 +220,24 @@ Evidence: 31 provider unit/schema checks, 40 provider integration/Guard checks,
 29 reporter-origin/complaint/suppression checks, ordered migration 37, and
 `docs/PROVIDER_FEEDBACK_2026-09-04.md`.
 
+## PostgreSQL shared-content lifecycle update
+
+PostgreSQL schema v5 now owns the canonical manifest/body/attachment reference
+ledger for cluster submissions. A single advisory guard spans actual CAS
+publication, acceptance, collection, backup and restore, preventing deletion
+from racing new admission. Bounded collection releases only terminal,
+retention-expired references and uses exact plan hashes. Zero-reference objects
+cross a durable `COLLECTION_PENDING` receipt boundary before unlink, so a
+forced interruption is reconciled rather than guessed. Backup copies one
+locked, verified active inventory into a second private CAS; restore validates
+the canonical manifest and independently resolves every active database object.
+The isolated PostgreSQL lifecycle fixture and the real two-node HTTP path prove
+reference cardinality, shared-object retention, VM/interpreter plan parity,
+wrong-plan refusal, interruption recovery, simulated-loss restore and absence
+of paths/content in machine receipts. This closes filesystem-CAS lifecycle
+coordination, not full PostgreSQL disaster recovery, NFS certification, an
+S3-compatible adapter or sustained production load.
+
 ## Known limitations and deferred items
 
 Hardened systemd units now supervise HTTPS, inbound SMTP, authenticated
@@ -231,7 +251,7 @@ macOS without systemd and its Docker daemon is unavailable; real Linux
 `systemd-analyze`, activation, restart/reboot and soak evidence remains
 incomplete and is not represented as passing.
 
-All production-critical limitations are listed in `docs/PRODUCTION_READINESS.md` and mapped in `docs/TRACEABILITY.md`. Reusable Kujo TLS/STARTTLS/certificate, DNS including stable negative-response identity, TCP peer/timeout/source-binding/endpoint metadata, IP classification/bind probing, bounded compression, bounded private spooling, preflight-authorized HTTP upload routing, atomic no-replace file adoption, bounded transfer decoding/inspection and bounded namespace-aware XML primitives plus the first durable queue, supervised single-node scheduling and webhook dispatch, direct/relay execution, signed external open-relay readiness, DKIM signing/lifecycle, scoped API/SDK/MCP clients, complete outbound submission shapes, recursive SPF, RFC 9989 DMARC enforcement, RFC 9990 aggregate normalization, RFC 9991 failure-report normalization, scoped feedback ingestion, one-click, managed webhook/unsubscribe signing-key rotation, retained outbound and inbound/provider artifact collection, bounded concurrent inbound/submission services, bounded native HTTPS, process-kill/ambiguous-outbound recovery and a fail-closed Kujo-native ClamAV INSTREAM adapter are resolved. The most important remaining blockers are real current-signature ClamAV deployment evidence, live Linux/public deployment, a live public-listener relay receipt, DKIM live lifecycle proof, live SPF authorization proof, public provider-origin adapters, provider enrollments, sustained fuzz/load/live evidence and multi-node storage.
+All production-critical limitations are listed in `docs/PRODUCTION_READINESS.md` and mapped in `docs/TRACEABILITY.md`. Reusable Kujo TLS/STARTTLS/certificate, DNS including stable negative-response identity, TCP peer/timeout/source-binding/endpoint metadata, IP classification/bind probing, bounded compression, bounded private spooling, preflight-authorized HTTP upload routing, atomic no-replace file adoption, bounded transfer decoding/inspection and bounded namespace-aware XML primitives plus the first durable queue, supervised single-node scheduling and webhook dispatch, direct/relay execution, signed external open-relay readiness, DKIM signing/lifecycle, scoped API/SDK/MCP clients, complete outbound submission shapes, recursive SPF, RFC 9989 DMARC enforcement, RFC 9990 aggregate normalization, RFC 9991 failure-report normalization, scoped feedback ingestion, one-click, managed webhook/unsubscribe signing-key rotation, retained outbound and inbound/provider artifact collection, bounded concurrent inbound/submission services, bounded native HTTPS, process-kill/ambiguous-outbound recovery, PostgreSQL-coordinated shared-CAS lifecycle and a fail-closed Kujo-native ClamAV INSTREAM adapter are resolved. The most important remaining blockers are shared dynamic reputation/warmup/service state, a production object-storage adapter, full PostgreSQL disaster recovery, real current-signature ClamAV deployment evidence, live Linux/public deployment, a live public-listener relay receipt, DKIM live lifecycle proof, live SPF authorization proof, public provider-origin adapters, provider enrollments and sustained fuzz/load/live evidence.
 
 The SDK-packaging limitation in the preceding baseline is superseded. The
 repository now builds deterministic Python wheel/source and npm artifacts in
@@ -263,9 +283,9 @@ outside the repository build and remains an operator release action.
   HTTP/SMTP acceptance, scheduler/delivery and immutable
   control authority are integrated. `tests/postgres_cluster_control.sh` and
   `schemas/cluster-control-snapshot.schema.json` prove exact local drift
-  detection, revocation, DKIM identity and secret-free status. Global CAS
-  retention and shared dynamic reputation/warmup/service state remain
-  incomplete.
+  detection, revocation, DKIM identity and secret-free status. Shared dynamic
+  reputation/warmup/service state remains incomplete; CAS lifecycle is covered
+  by the schema-v5 evidence below.
 
 ### Canonical PostgreSQL control authority update
 
@@ -276,8 +296,9 @@ credentials, send-limit policies, DKIM public identities, relay credential
 fingerprints and IP-pool definitions. Production API, SMTP and scheduler paths
 require an exact active snapshot and block local drift. Node-local DKIM private
 keys must pass owner-only file checks and a cryptographic challenge against the
-canonical public identity. Dynamic reputation/warmup/service control and global
-CAS retention remain incomplete, so HA remains unclaimed.
+canonical public identity. Dynamic reputation/warmup/service control,
+production object storage and sustained multi-node load remain incomplete, so
+HA remains unclaimed.
 
 See `evidence/INDEX.md`, `.loop-engineering/`, `.eval-results/` (local generated), Muzzle reports (local generated), Workcell receipts (local generated), and RunLedger run `2026-08-31-codex-kujo-email-v1-foundation-001`.
 ## 2026-09-04 DNS plan/apply slice

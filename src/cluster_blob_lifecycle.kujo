@@ -1,0 +1,392 @@
+from src.core import stable_id
+from src.blob_store import blob_store_initialize, blob_store_status, blob_store_resolve, blob_store_put_file
+
+const CLUSTER_BLOB_GUARD_LOCK := 1296387652
+const CLUSTER_BLOB_MAX_ACTIONS := 1000
+const CLUSTER_BLOB_MAX_BACKUP_OBJECTS := 10000
+const CLUSTER_BLOB_MAX_SCAN_ENTRIES := 10000
+
+func cluster_blob_result(ok, code, data) {
+    mut result := {"ok":ok,"code":code,"schema":"dev.kujolang.email.cluster-blob-lifecycle.v1","secret_material_included":false}
+    if type(data) == "dict" { for key in keys(data) { result[key] := data[key] } }
+    return result
+}
+
+func cluster_blob_digest_valid(value) {
+    if type(value) != "string" || len(value) != 64 { return false }
+    mut index := 0
+    while index < len(value) {
+        if index_of("0123456789abcdef",substring(value,index,index + 1)) < 0 { return false }
+        index += 1
+    }
+    return true
+}
+
+func cluster_blob_identifier_valid(value) {
+    if type(value) != "string" || len(value) < 1 || len(value) > 128 { return false }
+    mut index := 0
+    while index < len(value) {
+        if index_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:-.",substring(value,index,index + 1)) < 0 { return false }
+        index += 1
+    }
+    return true
+}
+
+func cluster_blob_keys_exact(value, allowed) {
+    if type(value) != "dict" || len(keys(value)) != len(allowed) { return false }
+    for key in keys(value) { if contains(allowed,key) == false { return false } }
+    return true
+}
+
+export func cluster_blob_guard_lock(db) {
+    mut rows := null
+    try { rows = db_query(db,"SELECT pg_advisory_lock($1) AS locked",[CLUSTER_BLOB_GUARD_LOCK]) }
+    except error { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_GUARD_LOCK_FAILED",{}) }
+    if type(rows) == "error" || len(rows) != 1 { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_GUARD_LOCK_FAILED",{}) }
+    return cluster_blob_result(true,"EMAIL_CLUSTER_BLOB_GUARD_LOCKED",{})
+}
+
+export func cluster_blob_guard_unlock(db) {
+    mut rows := null
+    try { rows = db_query(db,"SELECT pg_advisory_unlock($1) AS unlocked",[CLUSTER_BLOB_GUARD_LOCK]) }
+    except error { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_GUARD_UNLOCK_FAILED",{}) }
+    if type(rows) == "error" || len(rows) != 1 || get(rows[0],"unlocked",false) == false { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_GUARD_UNLOCK_FAILED",{}) }
+    return cluster_blob_result(true,"EMAIL_CLUSTER_BLOB_GUARD_UNLOCKED",{})
+}
+
+func cluster_blob_terminal_state(value) {
+    return contains(["DELIVERED","BOUNCED","SUPPRESSED","QUARANTINED","CANCELLED"],value)
+}
+
+func cluster_blob_orphan_scan(db, root, cutoff_epoch, capacity) {
+    if capacity < 1 { return cluster_blob_result(true,"EMAIL_CLUSTER_BLOB_ORPHAN_SCAN_COMPLETE",{"actions":[],"scanned":0,"deferred":0}) }
+    let ready := blob_store_status(root)
+    if ready["ok"] == false { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_STORE_UNSAFE",{}) }
+    let rows := db_query(db,"SELECT DISTINCT tenant_id FROM email_cluster_submissions UNION SELECT DISTINCT tenant_id FROM email_cluster_blob_objects ORDER BY tenant_id",[])
+    let documents := db_query(db,"SELECT s.document_json FROM email_cluster_control_snapshots s JOIN email_cluster_configs c ON c.version=s.version AND c.digest=s.digest WHERE c.state='ACTIVE'",[])
+    if type(rows) == "error" || type(documents) == "error" || len(documents) > 1 { return cluster_blob_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    mut tenants := []
+    for row in rows { if cluster_blob_identifier_valid(row["tenant_id"]) && contains(tenants,row["tenant_id"]) == false { tenants = push(tenants,row["tenant_id"]) } }
+    if len(documents) == 1 {
+        mut snapshot := null
+        try { snapshot = parse_json(documents[0]["document_json"]) } except error { return cluster_blob_result(false,"EMAIL_CLUSTER_CONTROL_SNAPSHOT_INVALID",{}) }
+        for collection_name in ["domains","credentials","dkim_keys","send_limit_policies","relays","ip_pools"] {
+            for entry in get(snapshot,collection_name,[]) {
+                let tenant := get(entry,"tenant_id","")
+                if cluster_blob_identifier_valid(tenant) && contains(tenants,tenant) == false { tenants = push(tenants,tenant) }
+            }
+        }
+    }
+    tenants = sort(tenants)
+    mut actions := []
+    mut scanned := 0
+    mut deferred := 0
+    for tenant in tenants {
+        let directory := root + "/objects/" + sha256(tenant)
+        if path_exists(directory) {
+            if path_is_symlink(directory) { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_ORPHAN_DIRECTORY_UNSAFE",{}) }
+            let directory_metadata := io_file_metadata(directory)
+            if type(directory_metadata) != "dict" || directory_metadata["is_dir"] == false || get(directory_metadata,"mode",0) != 448 { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_ORPHAN_DIRECTORY_UNSAFE",{}) }
+            let entries := sort(list_dir(directory))
+            scanned += len(entries)
+            if scanned > CLUSTER_BLOB_MAX_SCAN_ENTRIES { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_ORPHAN_SCAN_LIMIT",{}) }
+            for name in entries {
+                if len(name) != 69 || ends_with(name,".blob") == false || cluster_blob_digest_valid(substring(name,0,64)) == false { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_ORPHAN_FILE_UNSAFE",{}) }
+                let digest := substring(name,0,64)
+                let path := directory + "/" + name
+                if path_is_symlink(path) { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_ORPHAN_FILE_UNSAFE",{}) }
+                let metadata := io_file_metadata(path)
+                if type(metadata) != "dict" || metadata["is_file"] == false || get(metadata,"mode",0) != 384 || metadata["size"] < 1 || metadata["size"] > 26214400 || get(metadata,"modified",0) < 1 || sha256_file_range(path,0,metadata["size"]) != digest { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_ORPHAN_FILE_UNSAFE",{}) }
+                let object := db_query(db,"SELECT state FROM email_cluster_blob_objects WHERE tenant_id=$1 AND digest=$2",[tenant,digest])
+                let pending := db_query(db,"SELECT collection_id FROM email_cluster_blob_collection_receipts WHERE tenant_id=$1 AND digest=$2 AND state='PLANNED'",[tenant,digest])
+                if type(object) == "error" || type(pending) == "error" || len(object) > 1 || len(pending) > 1 { return cluster_blob_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+                if len(object) == 0 && len(pending) == 0 && metadata["modified"] <= cutoff_epoch {
+                    if len(actions) < capacity { actions = push(actions,{"action":"DELETE_ORPHAN","tenant_id":tenant,"digest":digest,"size":metadata["size"],"reason_code":"EMAIL_CLUSTER_BLOB_ORPHAN_GRACE_EXPIRED"}) }
+                    else { deferred += 1 }
+                }
+            }
+        }
+    }
+    return cluster_blob_result(true,"EMAIL_CLUSTER_BLOB_ORPHAN_SCAN_COMPLETE",{"actions":actions,"scanned":scanned,"deferred":deferred})
+}
+
+func cluster_blob_collection_build(db, root, now_epoch, retention_seconds, max_actions) {
+    if type(now_epoch) != "int" || now_epoch < 1 || type(retention_seconds) != "int" || retention_seconds < 3600 || retention_seconds > 31536000 || type(max_actions) != "int" || max_actions < 1 || max_actions > CLUSTER_BLOB_MAX_ACTIONS {
+        return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_COLLECTION_INPUT_INVALID",{"applied":false,"actions":[]})
+    }
+    let cutoff := now_epoch - retention_seconds
+    let pending := db_query(db,"SELECT tenant_id,digest,size,collection_generation FROM email_cluster_blob_objects WHERE state='COLLECTION_PENDING' ORDER BY tenant_id,digest LIMIT $1",[max_actions + 1])
+    if type(pending) == "error" { return cluster_blob_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{"applied":false,"actions":[]}) }
+    if len(pending) > max_actions { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_PENDING_LIMIT",{"applied":false,"actions":[]}) }
+    mut actions := []
+    mut pending_keys := []
+    for object in pending {
+        let key := object["tenant_id"] + ":" + object["digest"]
+        pending_keys = push(pending_keys,key)
+        actions = push(actions,{"action":"RECONCILE_DELETE","tenant_id":object["tenant_id"],"digest":object["digest"],"size":object["size"],"collection_generation":object["collection_generation"],"reason_code":"EMAIL_CLUSTER_BLOB_PENDING_RECONCILIATION"})
+    }
+    let pending_orphans := db_query(db,"SELECT collection_id,tenant_id,digest,size FROM email_cluster_blob_collection_receipts WHERE state='PLANNED' AND reason_code='EMAIL_CLUSTER_BLOB_ORPHAN_GRACE_EXPIRED' ORDER BY tenant_id,digest LIMIT $1",[max_actions + 1])
+    if type(pending_orphans) == "error" || len(pending_orphans) + len(actions) > max_actions { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_PENDING_LIMIT",{"applied":false,"actions":[]}) }
+    for orphan in pending_orphans { actions = push(actions,{"action":"RECONCILE_ORPHAN_DELETE","collection_id":orphan["collection_id"],"tenant_id":orphan["tenant_id"],"digest":orphan["digest"],"size":orphan["size"],"reason_code":"EMAIL_CLUSTER_BLOB_ORPHAN_GRACE_EXPIRED"}) }
+    let remaining := max_actions - len(actions)
+    // Each selected reference can also produce one object-deletion action. Use
+    // half of the remaining action budget so the public plan is always bounded
+    // by max_actions even when every reference owns a distinct object.
+    let reference_capacity := to_int(remaining / 2)
+    let rows := db_query(db,"SELECT r.submission_id,r.tenant_id,r.digest,r.kind,r.ordinal,o.size FROM email_cluster_blob_references r JOIN email_cluster_blob_objects o ON o.tenant_id=r.tenant_id AND o.digest=r.digest JOIN email_cluster_submissions s ON s.submission_id=r.submission_id WHERE r.state='ACTIVE' AND o.state='ACTIVE' AND s.accepted_at<=$1 AND NOT EXISTS (SELECT 1 FROM email_cluster_recipients x WHERE x.submission_id=s.submission_id AND x.state NOT IN ('DELIVERED','BOUNCED','SUPPRESSED','QUARANTINED','CANCELLED')) ORDER BY r.tenant_id,r.digest,r.submission_id,r.kind,r.ordinal LIMIT $2",[cutoff,reference_capacity + 1])
+    if type(rows) == "error" { return cluster_blob_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{"applied":false,"actions":[]}) }
+    mut deferred := 0
+    mut selected := rows
+    if len(rows) > reference_capacity { selected = slice(rows,0,reference_capacity); deferred = len(rows) - reference_capacity }
+    mut selected_keys := []
+    for row in selected {
+        actions = push(actions,{"action":"RELEASE_REFERENCE","submission_id":row["submission_id"],"tenant_id":row["tenant_id"],"digest":row["digest"],"kind":row["kind"],"ordinal":row["ordinal"],"size":row["size"],"reason_code":"EMAIL_CLUSTER_BLOB_TERMINAL_RETENTION_EXPIRED"})
+        mut seen := false
+        for selected_key in selected_keys { if selected_key["tenant_id"] == row["tenant_id"] && selected_key["digest"] == row["digest"] { seen = true } }
+        if seen == false { selected_keys = push(selected_keys,{"tenant_id":row["tenant_id"],"digest":row["digest"]}) }
+    }
+    for selected_key in selected_keys {
+        let tenant := selected_key["tenant_id"]
+        let digest := selected_key["digest"]
+        let active := db_query(db,"SELECT COUNT(*) AS count FROM email_cluster_blob_references WHERE tenant_id=$1 AND digest=$2 AND state='ACTIVE'",[tenant,digest])
+        mut chosen := 0
+        mut size := 0
+        for row in selected { if row["tenant_id"] == tenant && row["digest"] == digest { chosen += 1; size = row["size"] } }
+        if type(active) == "error" || len(active) != 1 { return cluster_blob_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{"applied":false,"actions":[]}) }
+        let object_key := tenant + ":" + digest
+        if active[0]["count"] == chosen && contains(pending_keys,object_key) == false {
+            actions = push(actions,{"action":"DELETE_OBJECT","tenant_id":tenant,"digest":digest,"size":size,"collection_generation":0,"reason_code":"EMAIL_CLUSTER_BLOB_UNREFERENCED"})
+        }
+    }
+    let orphan_capacity := max_actions - len(actions)
+    let orphan_scan := cluster_blob_orphan_scan(db,root,cutoff,orphan_capacity)
+    if orphan_scan["ok"] == false { return orphan_scan }
+    for orphan_action in orphan_scan["actions"] { actions = push(actions,orphan_action) }
+    let material := {"schema":"dev.kujolang.email.cluster-blob-collection-plan.v1","now_epoch":now_epoch,"retention_seconds":retention_seconds,"max_actions":max_actions,"actions":actions}
+    return cluster_blob_result(true,"EMAIL_CLUSTER_BLOB_COLLECTION_PLANNED",{"applied":false,"plan_hash":sha256(to_json(material)),"plan":material,"summary":{"selected":len(actions),"release_references":len(selected),"pending_reconciliations":len(pending) + len(pending_orphans),"orphan_files_scanned":orphan_scan["scanned"],"orphan_deletes":len(orphan_scan["actions"]),"deferred":deferred + orphan_scan["deferred"]}})
+}
+
+func cluster_blob_delete_one(db, root, action, plan_hash, now_epoch) {
+    let tenant := action["tenant_id"]
+    let digest := action["digest"]
+    let size := action["size"]
+    let object := db_query(db,"SELECT state,collection_generation FROM email_cluster_blob_objects WHERE tenant_id=$1 AND digest=$2 AND size=$3",[tenant,digest,size])
+    if type(object) == "error" || len(object) != 1 || object[0]["state"] != "COLLECTION_PENDING" { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_APPLY_REFERENCE_CHANGED",{}) }
+    let active := db_query(db,"SELECT COUNT(*) AS count FROM email_cluster_blob_references WHERE tenant_id=$1 AND digest=$2 AND state='ACTIVE'",[tenant,digest])
+    if type(active) == "error" || len(active) != 1 || active[0]["count"] != 0 { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_APPLY_REFERENCE_CHANGED",{}) }
+    let generation := object[0]["collection_generation"]
+    let collection_id := stable_id("cluster_blob_collection",tenant + ":" + digest + ":" + to_string(generation))
+    let receipt := db_query(db,"SELECT state,plan_hash FROM email_cluster_blob_collection_receipts WHERE collection_id=$1",[collection_id])
+    if type(receipt) == "error" || len(receipt) != 1 || receipt[0]["state"] != "PLANNED" { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_RECEIPT_MISSING",{}) }
+    let resolved := blob_store_resolve(root,tenant,"blob:sha256:" + digest,size,digest)
+    if resolved["ok"] {
+        mut deleted := false
+        try { deleted = delete_file(resolved["internal_path"]) } except error { deleted = false }
+        if deleted == false || path_exists(resolved["internal_path"]) { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_DELETE_FAILED",{}) }
+    } else if resolved["code"] == "EMAIL_BLOB_STORE_OBJECT_MISSING" && action["action"] != "RECONCILE_DELETE" {
+        return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_OBJECT_MISSING",{})
+    } else if resolved["code"] != "EMAIL_BLOB_STORE_OBJECT_MISSING" {
+        return cluster_blob_result(false,resolved["code"],{})
+    }
+    db_begin(db)
+    let finalized := db_execute(db,"UPDATE email_cluster_blob_objects SET state='DELETED',deleted_at=$1,last_verified_at=$1 WHERE tenant_id=$2 AND digest=$3 AND state='COLLECTION_PENDING' AND collection_generation=$4 AND NOT EXISTS (SELECT 1 FROM email_cluster_blob_references WHERE tenant_id=$2 AND digest=$3 AND state='ACTIVE')",[now_epoch,tenant,digest,generation])
+    let receipted := db_execute(db,"UPDATE email_cluster_blob_collection_receipts SET state='DELETED',deleted_at=$1 WHERE collection_id=$2 AND state='PLANNED'",[now_epoch,collection_id])
+    if type(finalized) == "error" || finalized != 1 || type(receipted) == "error" || receipted != 1 { db_rollback(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_FINALIZE_FAILED",{}) }
+    db_commit(db)
+    return cluster_blob_result(true,"EMAIL_CLUSTER_BLOB_DELETED",{"collection_id":collection_id,"tenant_id":tenant,"digest":digest,"size":size,"evidence_ref":"evidence:cluster-blob-collection:" + collection_id})
+}
+
+func cluster_blob_delete_orphan(db, root, action, now_epoch) {
+    let tenant := action["tenant_id"]
+    let digest := action["digest"]
+    let size := action["size"]
+    let collection_id := action["collection_id"]
+    let receipt := db_query(db,"SELECT state FROM email_cluster_blob_collection_receipts WHERE collection_id=$1 AND tenant_id=$2 AND digest=$3 AND size=$4 AND reason_code='EMAIL_CLUSTER_BLOB_ORPHAN_GRACE_EXPIRED'",[collection_id,tenant,digest,size])
+    if type(receipt) == "error" || len(receipt) != 1 || receipt[0]["state"] != "PLANNED" { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_RECEIPT_MISSING",{}) }
+    let claimed := db_query(db,"SELECT state FROM email_cluster_blob_objects WHERE tenant_id=$1 AND digest=$2",[tenant,digest])
+    let active := db_query(db,"SELECT COUNT(*) AS count FROM email_cluster_blob_references WHERE tenant_id=$1 AND digest=$2 AND state='ACTIVE'",[tenant,digest])
+    if type(claimed) == "error" || type(active) == "error" || len(claimed) > 1 || len(active) != 1 { return cluster_blob_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    if len(claimed) == 1 || active[0]["count"] != 0 {
+        let cancelled := db_execute(db,"UPDATE email_cluster_blob_collection_receipts SET state='CANCELLED',deleted_at=$1 WHERE collection_id=$2 AND state='PLANNED'",[now_epoch,collection_id])
+        if type(cancelled) == "error" || cancelled != 1 { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_FINALIZE_FAILED",{}) }
+        return cluster_blob_result(true,"EMAIL_CLUSTER_BLOB_ORPHAN_COLLECTION_CANCELLED",{"collection_id":collection_id,"tenant_id":tenant,"digest":digest,"size":size,"state":"CANCELLED","evidence_ref":"evidence:cluster-blob-collection:" + collection_id})
+    }
+    let resolved := blob_store_resolve(root,tenant,"blob:sha256:" + digest,size,digest)
+    if resolved["ok"] {
+        mut deleted := false
+        try { deleted = delete_file(resolved["internal_path"]) } except error { deleted = false }
+        if deleted == false || path_exists(resolved["internal_path"]) { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_DELETE_FAILED",{}) }
+    } else if resolved["code"] == "EMAIL_BLOB_STORE_OBJECT_MISSING" && action["action"] != "RECONCILE_ORPHAN_DELETE" {
+        return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_OBJECT_MISSING",{})
+    } else if resolved["code"] != "EMAIL_BLOB_STORE_OBJECT_MISSING" { return cluster_blob_result(false,resolved["code"],{}) }
+    let finalized := db_execute(db,"UPDATE email_cluster_blob_collection_receipts SET state='DELETED',deleted_at=$1 WHERE collection_id=$2 AND state='PLANNED'",[now_epoch,collection_id])
+    if type(finalized) == "error" || finalized != 1 { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_FINALIZE_FAILED",{}) }
+    return cluster_blob_result(true,"EMAIL_CLUSTER_BLOB_DELETED",{"collection_id":collection_id,"tenant_id":tenant,"digest":digest,"size":size,"state":"DELETED","evidence_ref":"evidence:cluster-blob-collection:" + collection_id})
+}
+
+export func cluster_blob_collection(db, root, now_epoch, retention_seconds, max_actions, requested_plan_hash, apply) {
+    let locked := cluster_blob_guard_lock(db)
+    if locked["ok"] == false { return locked }
+    let built := cluster_blob_collection_build(db,root,now_epoch,retention_seconds,max_actions)
+    if built["ok"] == false { cluster_blob_guard_unlock(db); return built }
+    if apply == false { cluster_blob_guard_unlock(db); return built }
+    if type(requested_plan_hash) != "string" || requested_plan_hash == "" || requested_plan_hash != built["plan_hash"] {
+        cluster_blob_guard_unlock(db)
+        return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_COLLECTION_PLAN_MISMATCH",{"applied":false,"plan_hash":built["plan_hash"],"plan":built["plan"],"summary":built["summary"]})
+    }
+    db_begin(db)
+    mut delete_actions := []
+    for action in built["plan"]["actions"] {
+        if action["action"] == "RELEASE_REFERENCE" {
+            let released := db_execute(db,"UPDATE email_cluster_blob_references SET state='RELEASED',released_at=$1 WHERE submission_id=$2 AND kind=$3 AND ordinal=$4 AND tenant_id=$5 AND digest=$6 AND state='ACTIVE'",[now_epoch,action["submission_id"],action["kind"],action["ordinal"],action["tenant_id"],action["digest"]])
+            if type(released) == "error" || released != 1 { db_rollback(db); cluster_blob_guard_unlock(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_APPLY_REFERENCE_CHANGED",{"applied":false}) }
+        }
+    }
+    for action in built["plan"]["actions"] {
+        if action["action"] == "DELETE_OBJECT" {
+            let next_generation := db_query(db,"UPDATE email_cluster_blob_objects SET state='COLLECTION_PENDING',collection_generation=collection_generation+1 WHERE tenant_id=$1 AND digest=$2 AND state='ACTIVE' AND NOT EXISTS (SELECT 1 FROM email_cluster_blob_references WHERE tenant_id=$1 AND digest=$2 AND state='ACTIVE') RETURNING collection_generation",[action["tenant_id"],action["digest"]])
+            if type(next_generation) == "error" || len(next_generation) != 1 { db_rollback(db); cluster_blob_guard_unlock(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_APPLY_REFERENCE_CHANGED",{"applied":false}) }
+            action["collection_generation"] := next_generation[0]["collection_generation"]
+            let collection_id := stable_id("cluster_blob_collection",action["tenant_id"] + ":" + action["digest"] + ":" + to_string(action["collection_generation"]))
+            let receipt := db_execute(db,"INSERT INTO email_cluster_blob_collection_receipts (collection_id,tenant_id,digest,size,reason_code,state,plan_hash,planned_at,deleted_at) VALUES ($1,$2,$3,$4,$5,'PLANNED',$6,$7,NULL)",[collection_id,action["tenant_id"],action["digest"],action["size"],action["reason_code"],built["plan_hash"],now_epoch])
+            if type(receipt) == "error" { db_rollback(db); cluster_blob_guard_unlock(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_RECEIPT_WRITE_FAILED",{"applied":false}) }
+            delete_actions = push(delete_actions,action)
+        } else if action["action"] == "DELETE_ORPHAN" {
+            let collection_id := stable_id("cluster_blob_collection","orphan:" + action["tenant_id"] + ":" + action["digest"] + ":" + to_string(now_epoch))
+            action["collection_id"] := collection_id
+            let receipt := db_execute(db,"INSERT INTO email_cluster_blob_collection_receipts (collection_id,tenant_id,digest,size,reason_code,state,plan_hash,planned_at,deleted_at) VALUES ($1,$2,$3,$4,$5,'PLANNED',$6,$7,NULL)",[collection_id,action["tenant_id"],action["digest"],action["size"],action["reason_code"],built["plan_hash"],now_epoch])
+            if type(receipt) == "error" { db_rollback(db); cluster_blob_guard_unlock(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_RECEIPT_WRITE_FAILED",{"applied":false}) }
+            delete_actions = push(delete_actions,action)
+        } else if action["action"] == "RECONCILE_DELETE" || action["action"] == "RECONCILE_ORPHAN_DELETE" { delete_actions = push(delete_actions,action) }
+    }
+    db_commit(db)
+    if env_or("KUJO_EMAIL_ENV","") == "test" && env_or("KUJO_EMAIL_CLUSTER_BLOB_FAULT_AFTER_PLAN","") == "1" {
+        cluster_blob_guard_unlock(db)
+        return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_FAULT_AFTER_PLAN",{"applied":false,"plan_hash":built["plan_hash"],"pending_reconciliation":len(delete_actions)})
+    }
+    mut receipts := []
+    for action in delete_actions {
+        mut deleted := null
+        if action["action"] == "DELETE_ORPHAN" || action["action"] == "RECONCILE_ORPHAN_DELETE" { deleted = cluster_blob_delete_orphan(db,root,action,now_epoch) }
+        else { deleted = cluster_blob_delete_one(db,root,action,built["plan_hash"],now_epoch) }
+        if deleted["ok"] == false { cluster_blob_guard_unlock(db); return deleted }
+        receipts = push(receipts,{"collection_id":deleted["collection_id"],"tenant_id":deleted["tenant_id"],"digest":deleted["digest"],"size":deleted["size"],"state":get(deleted,"state","DELETED"),"evidence_ref":deleted["evidence_ref"]})
+    }
+    cluster_blob_guard_unlock(db)
+    return cluster_blob_result(true,"EMAIL_CLUSTER_BLOB_COLLECTION_APPLIED",{"applied":true,"plan_hash":built["plan_hash"],"summary":built["summary"],"receipts":receipts})
+}
+
+func cluster_blob_backup_manifest_path(root, backup_id) {
+    return root + "/manifests/" + backup_id + ".json"
+}
+
+func cluster_blob_backup_manifest_load(root, backup_id) {
+    if cluster_blob_identifier_valid(backup_id) == false { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_BACKUP_ID_INVALID",{}) }
+    let store := blob_store_status(root)
+    if store["ok"] == false { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_BACKUP_STORE_UNSAFE",{}) }
+    let manifests := root + "/manifests"
+    if path_exists(manifests) == false || path_is_symlink(manifests) { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_BACKUP_MANIFEST_UNSAFE",{}) }
+    let manifests_metadata := io_file_metadata(manifests)
+    if type(manifests_metadata) != "dict" || manifests_metadata["is_dir"] == false || get(manifests_metadata,"mode",0) != 448 { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_BACKUP_MANIFEST_UNSAFE",{}) }
+    let path := cluster_blob_backup_manifest_path(root,backup_id)
+    if path_exists(path) == false || path_is_symlink(path) { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_BACKUP_MANIFEST_UNSAFE",{}) }
+    let metadata := io_file_metadata(path)
+    if type(metadata) != "dict" || metadata["is_file"] == false || get(metadata,"mode",0) != 384 || metadata["size"] < 2 || metadata["size"] > 8388608 { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_BACKUP_MANIFEST_UNSAFE",{}) }
+    mut manifest := null
+    try { manifest = parse_json(read_file(path)) } except error { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_BACKUP_MANIFEST_INVALID",{}) }
+    if cluster_blob_keys_exact(manifest,["schema","backup_id","created_at","config_version","config_digest","objects","manifest_sha256"]) == false || get(manifest,"schema","") != "dev.kujolang.email.cluster-blob-backup.v1" || get(manifest,"backup_id","") != backup_id || type(get(manifest,"created_at",null)) != "int" || manifest["created_at"] < 1 || type(get(manifest,"config_version",null)) != "int" || manifest["config_version"] < 1 || cluster_blob_digest_valid(get(manifest,"config_digest","")) == false || cluster_blob_digest_valid(get(manifest,"manifest_sha256","")) == false || type(get(manifest,"objects",null)) != "array" || len(manifest["objects"]) > CLUSTER_BLOB_MAX_BACKUP_OBJECTS { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_BACKUP_MANIFEST_INVALID",{}) }
+    mut prior_identity := ""
+    for object in manifest["objects"] {
+        if cluster_blob_keys_exact(object,["tenant_id","digest","size","reference_count"]) == false || cluster_blob_identifier_valid(get(object,"tenant_id","")) == false || cluster_blob_digest_valid(get(object,"digest","")) == false || type(get(object,"size",null)) != "int" || object["size"] < 1 || object["size"] > 26214400 || type(get(object,"reference_count",null)) != "int" || object["reference_count"] < 1 { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_BACKUP_MANIFEST_INVALID",{}) }
+        let identity := object["tenant_id"] + ":" + object["digest"]
+        if prior_identity != "" && identity <= prior_identity { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_BACKUP_MANIFEST_INVALID",{}) }
+        prior_identity = identity
+    }
+    let material_hash := sha256(to_json({"schema":manifest["schema"],"created_at":manifest["created_at"],"config_version":manifest["config_version"],"config_digest":manifest["config_digest"],"objects":manifest["objects"]}))
+    if material_hash != manifest["manifest_sha256"] || stable_id("cluster_blob_backup",material_hash) != backup_id { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_BACKUP_MANIFEST_INVALID",{}) }
+    return cluster_blob_result(true,"EMAIL_CLUSTER_BLOB_BACKUP_MANIFEST_READY",{"manifest":manifest,"internal_path":path,"secret_material_included":true})
+}
+
+export func cluster_blob_backup(db, source_root, backup_root, now_epoch, requested_plan_hash, apply) {
+    if type(now_epoch) != "int" || now_epoch < 1 || source_root == backup_root { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_BACKUP_INPUT_INVALID",{}) }
+    let locked := cluster_blob_guard_lock(db)
+    if locked["ok"] == false { return locked }
+    let rows := db_query(db,"SELECT o.tenant_id,o.digest,o.size,COUNT(r.submission_id) AS reference_count FROM email_cluster_blob_objects o JOIN email_cluster_blob_references r ON r.tenant_id=o.tenant_id AND r.digest=o.digest AND r.state='ACTIVE' WHERE o.state='ACTIVE' GROUP BY o.tenant_id,o.digest,o.size ORDER BY o.tenant_id,o.digest LIMIT $1",[CLUSTER_BLOB_MAX_BACKUP_OBJECTS + 1])
+    let configs := db_query(db,"SELECT version,digest FROM email_cluster_configs WHERE state='ACTIVE'",[])
+    if type(rows) == "error" || type(configs) == "error" || len(configs) != 1 || len(rows) > CLUSTER_BLOB_MAX_BACKUP_OBJECTS { cluster_blob_guard_unlock(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_BACKUP_LIMIT",{}) }
+    mut objects := []
+    for row in rows {
+        objects = push(objects,{"tenant_id":row["tenant_id"],"digest":row["digest"],"size":row["size"],"reference_count":row["reference_count"]})
+    }
+    let inventory_hash := sha256(to_json(objects))
+    let plan := {"schema":"dev.kujolang.email.cluster-blob-backup-plan.v1","created_at":now_epoch,"config_version":configs[0]["version"],"config_digest":configs[0]["digest"],"inventory_hash":inventory_hash,"object_count":len(objects),"source_store_id":stable_id("blob_store",source_root),"backup_store_id":stable_id("blob_store",backup_root)}
+    let plan_hash := sha256(to_json(plan))
+    if apply == false { cluster_blob_guard_unlock(db); return cluster_blob_result(true,"EMAIL_CLUSTER_BLOB_BACKUP_PLANNED",{"applied":false,"plan":plan,"plan_hash":plan_hash}) }
+    if type(requested_plan_hash) != "string" || requested_plan_hash != plan_hash { cluster_blob_guard_unlock(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_BACKUP_PLAN_MISMATCH",{"applied":false,"plan":plan,"plan_hash":plan_hash}) }
+    let initialized := blob_store_initialize(backup_root)
+    if initialized["ok"] == false { cluster_blob_guard_unlock(db); return initialized }
+    mut source_object := null
+    mut copied_object := null
+    for row in rows {
+        source_object = blob_store_resolve(source_root,row["tenant_id"],"blob:sha256:" + row["digest"],row["size"],row["digest"])
+        if source_object["ok"] == false { cluster_blob_guard_unlock(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_BACKUP_SOURCE_INVALID",{}) }
+        copied_object = blob_store_put_file(backup_root,row["tenant_id"],source_object["internal_path"],row["size"],row["digest"])
+        if copied_object["ok"] == false { cluster_blob_guard_unlock(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_BACKUP_COPY_FAILED",{}) }
+    }
+    let material := {"schema":"dev.kujolang.email.cluster-blob-backup.v1","created_at":now_epoch,"config_version":configs[0]["version"],"config_digest":configs[0]["digest"],"objects":objects}
+    let manifest_sha256 := sha256(to_json(material))
+    let backup_id := stable_id("cluster_blob_backup",manifest_sha256)
+    let manifest := {"schema":material["schema"],"backup_id":backup_id,"created_at":now_epoch,"config_version":material["config_version"],"config_digest":material["config_digest"],"objects":objects,"manifest_sha256":manifest_sha256}
+    let manifests_dir := backup_root + "/manifests"
+    if path_exists(manifests_dir) == false { create_dir(manifests_dir); io_set_permissions(manifests_dir,448) }
+    let directory := io_file_metadata(manifests_dir)
+    if path_is_symlink(manifests_dir) || type(directory) != "dict" || directory["is_dir"] == false || get(directory,"mode",0) != 448 { cluster_blob_guard_unlock(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_BACKUP_DIRECTORY_UNSAFE",{}) }
+    let path := cluster_blob_backup_manifest_path(backup_root,backup_id)
+    if path_exists(path) {
+        let loaded := cluster_blob_backup_manifest_load(backup_root,backup_id)
+        if loaded["ok"] == false || loaded["manifest"] != manifest { cluster_blob_guard_unlock(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_BACKUP_CONFLICT",{}) }
+    } else {
+        let written := io_write_private_file(path,to_json(manifest),384)
+        if get(written,"verified",false) == false { cluster_blob_guard_unlock(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_BACKUP_MANIFEST_WRITE_FAILED",{}) }
+    }
+    mut total_bytes := 0
+    for object in objects { total_bytes += object["size"] }
+    cluster_blob_guard_unlock(db)
+    return cluster_blob_result(true,"EMAIL_CLUSTER_BLOB_BACKUP_COMPLETE",{"applied":true,"plan_hash":plan_hash,"backup_id":backup_id,"manifest_sha256":manifest_sha256,"object_count":len(objects),"total_bytes":total_bytes,"evidence_ref":"evidence:cluster-blob-backup:" + backup_id,"path_material_included":false})
+}
+
+export func cluster_blob_restore(db, active_root, backup_root, backup_id, now_epoch, requested_plan_hash, apply) {
+    if type(now_epoch) != "int" || now_epoch < 1 || active_root == backup_root { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_RESTORE_INPUT_INVALID",{}) }
+    let locked := cluster_blob_guard_lock(db)
+    if locked["ok"] == false { return locked }
+    let loaded := cluster_blob_backup_manifest_load(backup_root,backup_id)
+    if loaded["ok"] == false { cluster_blob_guard_unlock(db); return loaded }
+    let plan := {"schema":"dev.kujolang.email.cluster-blob-restore-plan.v1","backup_id":backup_id,"manifest_sha256":loaded["manifest"]["manifest_sha256"],"active_store_id":stable_id("blob_store",active_root),"backup_store_id":stable_id("blob_store",backup_root),"requested_at":now_epoch}
+    let plan_hash := sha256(to_json(plan))
+    if apply == false { cluster_blob_guard_unlock(db); return cluster_blob_result(true,"EMAIL_CLUSTER_BLOB_RESTORE_PLANNED",{"applied":false,"plan":plan,"plan_hash":plan_hash}) }
+    if type(requested_plan_hash) != "string" || requested_plan_hash != plan_hash { cluster_blob_guard_unlock(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_RESTORE_PLAN_MISMATCH",{"applied":false,"plan":plan,"plan_hash":plan_hash}) }
+    let active_ready := blob_store_initialize(active_root)
+    if active_ready["ok"] == false { cluster_blob_guard_unlock(db); return active_ready }
+    let active := db_query(db,"SELECT o.tenant_id,o.digest,o.size FROM email_cluster_blob_objects o WHERE o.state='ACTIVE' AND EXISTS (SELECT 1 FROM email_cluster_blob_references r WHERE r.tenant_id=o.tenant_id AND r.digest=o.digest AND r.state='ACTIVE') ORDER BY o.tenant_id,o.digest LIMIT $1",[CLUSTER_BLOB_MAX_BACKUP_OBJECTS + 1])
+    if type(active) == "error" || len(active) > CLUSTER_BLOB_MAX_BACKUP_OBJECTS { cluster_blob_guard_unlock(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_RESTORE_VERIFY_FAILED",{}) }
+    mut restored := 0
+    mut reused := 0
+    mut backup_object := null
+    mut restored_object := null
+    for object in active {
+        mut manifest_matches := 0
+        for backup_entry in loaded["manifest"]["objects"] { if backup_entry["tenant_id"] == object["tenant_id"] && backup_entry["digest"] == object["digest"] && backup_entry["size"] == object["size"] { manifest_matches += 1 } }
+        if manifest_matches != 1 { cluster_blob_guard_unlock(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_RESTORE_INCOMPLETE",{}) }
+        backup_object = blob_store_resolve(backup_root,object["tenant_id"],"blob:sha256:" + object["digest"],object["size"],object["digest"])
+        if backup_object["ok"] == false { cluster_blob_guard_unlock(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_BACKUP_OBJECT_INVALID",{}) }
+        restored_object = blob_store_put_file(active_root,object["tenant_id"],backup_object["internal_path"],object["size"],object["digest"])
+        if restored_object["ok"] == false { cluster_blob_guard_unlock(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_RESTORE_COPY_FAILED",{}) }
+        if restored_object["created"] { restored += 1 } else { reused += 1 }
+    }
+    for object in active {
+        let verified := blob_store_resolve(active_root,object["tenant_id"],"blob:sha256:" + object["digest"],object["size"],object["digest"])
+        if verified["ok"] == false { cluster_blob_guard_unlock(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_RESTORE_INCOMPLETE",{}) }
+    }
+    cluster_blob_guard_unlock(db)
+    return cluster_blob_result(true,"EMAIL_CLUSTER_BLOB_RESTORE_COMPLETE",{"applied":true,"plan_hash":plan_hash,"backup_id":backup_id,"manifest_sha256":loaded["manifest"]["manifest_sha256"],"restored":restored,"reused":reused,"verified_active_objects":len(active),"evidence_ref":"evidence:cluster-blob-restore:" + backup_id,"path_material_included":false})
+}

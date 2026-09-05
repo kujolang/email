@@ -1,27 +1,21 @@
 
-## gate: cluster_control_authority
-$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_control.sh >/dev/null
-gate cluster_control_authority: pass
+## gate: cluster_blob_lifecycle
+$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_blob_lifecycle.sh >/dev/null
+gate cluster_blob_lifecycle: pass
 
-## gate: cluster_http_authority
+## gate: cluster_http_content_guard
 $ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_http.sh >/dev/null
-gate cluster_http_authority: pass
+gate cluster_http_content_guard: pass
 
-## gate: cluster_smtp_authority
-$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_smtp_submission.sh >/dev/null
-gate cluster_smtp_authority: pass
+## gate: cluster_blob_muzzle_evidence
+$ jq -e '.exit_code == 0 and .status == \"success\"' .muzzle/reports/postgres-cluster-blob-lifecycle-1788619278749-0b63e32ca4ea48898ad741c347441f51.json >/dev/null
+jq: error: syntax error, unexpected INVALID_CHARACTER (Unix shell quoting issues?) at <top-level>, line 1:
+.exit_code == 0 and .status == \"success\"                               
+jq: 1 compile error
 
-## gate: cluster_scheduler_authority
-$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler.sh >/dev/null
-gate cluster_scheduler_authority: pass
-
-## gate: cluster_control_muzzle_evidence
-$ jq -e '.exit_code == 0' .muzzle/reports/postgres-cluster-control-1788614054018-e7322fb712b845a7812137e01600366e.json >/dev/null
-gate cluster_control_muzzle_evidence: pass
-
-## gate: cluster_control_eval_evidence
-$ jq -e '.passed == 5 and .failed == 0' eval_results/postgres-cluster-control/summary.json >/dev/null
-gate cluster_control_eval_evidence: pass
+## gate: cluster_blob_eval_evidence
+$ jq -e '.passed == 5 and .failed == 0' eval_results/postgres-cluster-blob-lifecycle/summary.json >/dev/null
+gate cluster_blob_eval_evidence: pass
 
 ## gate: repository_check
 $ make check KUJO=../kujo/target/debug/kujo >/dev/null
@@ -58,9 +52,10 @@ Compiler optimization: 3 constants folded, 205 dead instructions removed, 0 peep
 Compiler optimization: 6 constants folded, 444 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 49 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 25 dead instructions removed, 0 peephole optimizations
-Compiler optimization: 0 constants folded, 461 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 490 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 2 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 46 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 184 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 82 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 64 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 3 dead instructions removed, 0 peephole optimizations

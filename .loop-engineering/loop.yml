@@ -1,4 +1,4 @@
-objective: "Make immutable PostgreSQL control snapshots authoritative for domains, credentials, send policy, DKIM identities, relays and IP pools, with fail-closed node-local projection verification across API, SMTP submission and scheduler services."
+objective: "Make PostgreSQL schema v5 authoritative for shared-CAS references, grace-bounded orphan recovery, deterministic collection and verified content backup/restore across Email cluster nodes."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -17,28 +17,20 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: cluster_control_authority
-    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_control.sh >/dev/null"
+  - id: cluster_blob_lifecycle
+    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_blob_lifecycle.sh >/dev/null"
     required: true
 
-  - id: cluster_http_authority
+  - id: cluster_http_content_guard
     command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_http.sh >/dev/null"
     required: true
 
-  - id: cluster_smtp_authority
-    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_smtp_submission.sh >/dev/null"
+  - id: cluster_blob_muzzle_evidence
+    command: "jq -e '.exit_code == 0 and .status == \"success\"' .muzzle/reports/postgres-cluster-blob-lifecycle-1788619278749-0b63e32ca4ea48898ad741c347441f51.json >/dev/null"
     required: true
 
-  - id: cluster_scheduler_authority
-    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler.sh >/dev/null"
-    required: true
-
-  - id: cluster_control_muzzle_evidence
-    command: "jq -e '.exit_code == 0' .muzzle/reports/postgres-cluster-control-1788614054018-e7322fb712b845a7812137e01600366e.json >/dev/null"
-    required: true
-
-  - id: cluster_control_eval_evidence
-    command: "jq -e '.passed == 5 and .failed == 0' eval_results/postgres-cluster-control/summary.json >/dev/null"
+  - id: cluster_blob_eval_evidence
+    command: "jq -e '.passed == 5 and .failed == 0' eval_results/postgres-cluster-blob-lifecycle/summary.json >/dev/null"
     required: true
 
   - id: repository_check
@@ -61,7 +53,7 @@ commit:
   enabled: true
   strategy: small_meaningful
   push: true
-  message: "Loop engineering: Make immutable PostgreSQL control snapshots authoritative for domains, credentials, send policy, DKIM, relays and IP pools with fail-closed node verification."
+  message: "Loop engineering: Coordinate PostgreSQL shared-CAS references, orphan recovery, collection and verified backup restore."
 
 memory:
   enabled: false

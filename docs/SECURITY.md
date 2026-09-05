@@ -174,9 +174,10 @@ declared size, mode and full content hash. Publication uses a bounded private
 spool and atomic no-replace finish, so a concurrent collision is accepted only
 after verifying the winner. CLI schemas exclude roots, source paths, internal
 paths and content. These controls do not prove the security or durability of a
-particular network filesystem. Global reference accounting/collection,
-encrypted-at-rest deployment policy and multi-node authorization remain open
-production gates.
+particular network filesystem. PostgreSQL schema v5 supplies global reference
+accounting, grace-bounded orphan recovery and exact-hash collection for this
+profile. Encrypted-at-rest deployment policy, a certified production object
+store and sustained multi-node authorization/load remain open production gates.
 
 ### Malware-scanner trust boundary
 

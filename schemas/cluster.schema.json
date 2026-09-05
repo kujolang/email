@@ -13,7 +13,8 @@
     "target_version": { "type": "integer", "minimum": 0 },
     "multi_node_coordination": { "type": "boolean" },
     "storage_backend": { "enum": ["postgresql"] },
-    "body_storage_backend": { "enum": ["external-reference"] },
+    "body_storage_backend": { "enum": ["external-reference", "shared-filesystem-cas"] },
+    "content_lifecycle_backend": { "enum": ["postgresql-reference-ledger"] },
     "control_plane_backend": { "enum": ["postgresql-immutable-snapshot"] },
     "control_plane_ready": { "type": "boolean" },
     "control_snapshots": {
@@ -28,7 +29,37 @@
         },
         "additionalProperties": false
       }
-    }
+    },
+    "blob_objects": { "$ref": "#/$defs/stateCountsWithBytes" },
+    "blob_references": { "$ref": "#/$defs/stateCounts" },
+    "blob_collection_receipts": { "$ref": "#/$defs/stateCounts" }
   },
-  "additionalProperties": true
+  "additionalProperties": true,
+  "$defs": {
+    "stateCounts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["state", "count"],
+        "properties": {
+          "state": {"type": "string"},
+          "count": {"type": "integer", "minimum": 0}
+        },
+        "additionalProperties": false
+      }
+    },
+    "stateCountsWithBytes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["state", "count", "bytes"],
+        "properties": {
+          "state": {"type": "string"},
+          "count": {"type": "integer", "minimum": 0},
+          "bytes": {"type": "integer", "minimum": 0}
+        },
+        "additionalProperties": false
+      }
+    }
+  }
 }

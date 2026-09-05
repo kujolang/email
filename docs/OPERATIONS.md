@@ -589,7 +589,7 @@ reputation readiness. Custom CA material is fixture-only. A 5xx reply never
 falls back, and an unknown response after message DATA is quarantined to avoid
 duplicate delivery.
 
-Back up the SQLite database with a SQLite-consistent snapshot, not a raw copy during writes. Inspect `migration status` before and after a drained upgrade; do not edit `schema_migrations`. The ordered runner fails closed on history gaps/names/newer versions and atomically rolls back a failed v33 upgrade. Body/blob restore drills remain incomplete.
+Back up the SQLite database with a SQLite-consistent snapshot, not a raw copy during writes. Inspect `migration status` before and after a drained upgrade; do not edit `schema_migrations`. The ordered runner fails closed on history gaps/names/newer versions and atomically rolls back a failed v33 upgrade. The PostgreSQL cluster content commands below cover shared-CAS content; a full PostgreSQL logical backup remains a separate operator responsibility.
 
 ## Shared message-body storage
 
@@ -610,10 +610,33 @@ tenant-partitioned SHA-256 CAS. Machine output exposes only store IDs and
 `blob:sha256:` references. Operators can verify an exact known reference with
 `blob-store resolve --tenant ... --ref ... --size ... --sha256 ...`; it never
 returns the internal path or content. The current adapter assumes filesystem
-semantics equivalent to atomic no-replace publication. NFS/storage validation,
-global reference accounting, garbage collection, backup/restore drills and an
-S3-compatible adapter remain required before multi-node production use. Do not
-run the local `artifact collect` command against this store.
+semantics equivalent to atomic no-replace publication. PostgreSQL schema v5
+maintains exact per-submission references and exposes separate cluster
+lifecycle commands. Never run the local `artifact collect` command against
+this store.
+
+```bash
+# Generate a terminal-reference collection plan; repeat with its exact hash.
+./bin/kujo-email cluster blob collect --database-url-file /secure/kujo-email-postgres.url \
+  --database-ca-file /secure/kujo-email-postgres-ca.pem --root /srv/kujo-email/blobs \
+  --now-epoch 1788600000 --retention-seconds 2592000
+
+# Generate a consistent content-backup plan.
+./bin/kujo-email cluster blob backup --database-url-file /secure/kujo-email-postgres.url \
+  --database-ca-file /secure/kujo-email-postgres-ca.pem --root /srv/kujo-email/blobs \
+  --backup-root /backup/kujo-email/blobs --now-epoch 1788600000
+
+# Generate a restore plan for a returned backup identifier.
+./bin/kujo-email cluster blob restore --database-url-file /secure/kujo-email-postgres.url \
+  --database-ca-file /secure/kujo-email-postgres-ca.pem --root /srv/kujo-email/blobs \
+  --backup-root /backup/kujo-email/blobs --backup-id em_cluster_blob_backup_... \
+  --now-epoch 1788600100
+```
+
+Every mutation requires the returned `--plan-hash` plus explicit `--apply`.
+Output contains digests, counts and evidence references but no content or local
+paths. NFS/storage certification, full PostgreSQL disaster recovery and an
+S3-compatible adapter remain required before production multi-node use.
 
 ## PostgreSQL coordination profile
 

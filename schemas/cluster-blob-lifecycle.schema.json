@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kujolang.dev/email/schemas/cluster-blob-lifecycle.schema.json",
+  "title": "Kujo Email cluster blob lifecycle result",
+  "type": "object",
+  "required": ["ok", "code", "schema", "secret_material_included"],
+  "properties": {
+    "ok": {"type": "boolean"},
+    "code": {"type": "string", "pattern": "^EMAIL_[A-Z0-9_]+$"},
+    "schema": {"const": "dev.kujolang.email.cluster-blob-lifecycle.v1"},
+    "secret_material_included": {"const": false},
+    "applied": {"type": "boolean"},
+    "plan_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "plan": {
+      "type": "object",
+      "required": ["schema"],
+      "properties": {
+        "schema": {"enum": ["dev.kujolang.email.cluster-blob-collection-plan.v1", "dev.kujolang.email.cluster-blob-backup-plan.v1", "dev.kujolang.email.cluster-blob-restore-plan.v1"]},
+        "now_epoch": {"type": "integer", "minimum": 1},
+        "retention_seconds": {"type": "integer", "minimum": 3600},
+        "max_actions": {"type": "integer", "minimum": 1, "maximum": 1000},
+        "actions": {"type": "array", "maxItems": 1000, "items": {"$ref": "#/$defs/action"}},
+        "created_at": {"type": "integer", "minimum": 1},
+        "requested_at": {"type": "integer", "minimum": 1},
+        "config_version": {"type": "integer", "minimum": 1},
+        "config_digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "inventory_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "object_count": {"type": "integer", "minimum": 0, "maximum": 10000},
+        "source_store_id": {"type": "string", "pattern": "^em_blob_store_[a-f0-9]+$"},
+        "active_store_id": {"type": "string", "pattern": "^em_blob_store_[a-f0-9]+$"},
+        "backup_store_id": {"type": "string", "pattern": "^em_blob_store_[a-f0-9]+$"},
+        "backup_id": {"type": "string", "pattern": "^em_cluster_blob_backup_[a-f0-9]+$"},
+        "manifest_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      },
+      "additionalProperties": false
+    },
+    "summary": {
+      "type": "object",
+      "required": ["selected", "release_references", "pending_reconciliations", "orphan_files_scanned", "orphan_deletes", "deferred"],
+      "properties": {
+        "selected": {"type": "integer", "minimum": 0},
+        "release_references": {"type": "integer", "minimum": 0},
+        "pending_reconciliations": {"type": "integer", "minimum": 0},
+        "orphan_files_scanned": {"type": "integer", "minimum": 0, "maximum": 10000},
+        "orphan_deletes": {"type": "integer", "minimum": 0, "maximum": 1000},
+        "deferred": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    },
+    "receipts": {"type": "array", "maxItems": 1000, "items": {"$ref": "#/$defs/receipt"}},
+    "pending_reconciliation": {"type": "integer", "minimum": 0},
+    "backup_id": {"type": "string", "pattern": "^em_cluster_blob_backup_[a-f0-9]+$"},
+    "manifest_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "object_count": {"type": "integer", "minimum": 0, "maximum": 10000},
+    "total_bytes": {"type": "integer", "minimum": 0},
+    "restored": {"type": "integer", "minimum": 0},
+    "reused": {"type": "integer", "minimum": 0},
+    "verified_active_objects": {"type": "integer", "minimum": 0},
+    "evidence_ref": {"type": "string", "pattern": "^evidence:cluster-blob-(backup|restore):em_cluster_blob_backup_[a-f0-9]+$"},
+    "path_material_included": {"const": false}
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "action": {
+      "type": "object",
+      "required": ["action", "tenant_id", "digest", "size", "reason_code"],
+      "properties": {
+        "action": {"enum": ["RELEASE_REFERENCE", "DELETE_OBJECT", "RECONCILE_DELETE", "DELETE_ORPHAN", "RECONCILE_ORPHAN_DELETE"]},
+        "collection_id": {"type": "string", "pattern": "^em_cluster_blob_collection_[a-f0-9]+$"},
+        "submission_id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "tenant_id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "kind": {"enum": ["manifest", "text", "html", "attachment"]},
+        "ordinal": {"type": "integer", "minimum": 0, "maximum": 9999},
+        "size": {"type": "integer", "minimum": 1, "maximum": 26214400},
+        "collection_generation": {"type": "integer", "minimum": 0},
+        "reason_code": {"type": "string", "pattern": "^EMAIL_[A-Z0-9_]+$"}
+      },
+      "additionalProperties": false
+    },
+    "receipt": {
+      "type": "object",
+      "required": ["collection_id", "tenant_id", "digest", "size", "state", "evidence_ref"],
+      "properties": {
+        "collection_id": {"type": "string", "pattern": "^em_cluster_blob_collection_[a-f0-9]+$"},
+        "tenant_id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "size": {"type": "integer", "minimum": 1, "maximum": 26214400},
+        "state": {"enum": ["DELETED", "CANCELLED"]},
+        "evidence_ref": {"type": "string", "pattern": "^evidence:cluster-blob-collection:em_cluster_blob_collection_[a-f0-9]+$"}
+      },
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "name": "kujo-email-postgresql-cluster-blob-lifecycle",
+  "description": "Canonical PostgreSQL reference accounting, collection and content backup/restore evidence.",
+  "version": "1.0.0",
+  "stop_on_failure": true,
+  "tests": [
+    {
+      "name": "PostgreSQL shared CAS lifecycle",
+      "check": "command_succeeds",
+      "params": {"command": "KUJO=$KUJO_BIN bash tests/postgres_cluster_blob_lifecycle.sh"},
+      "timeout_seconds": 420
+    },
+    {
+      "name": "Actual two-node admission honors content guard",
+      "check": "command_succeeds",
+      "params": {"command": "KUJO=$KUJO_BIN bash tests/postgres_cluster_http.sh"},
+      "timeout_seconds": 420
+    },
+    {
+      "name": "Cluster blob lifecycle schema exists",
+      "check": "file_exists",
+      "params": {"path": "schemas/cluster-blob-lifecycle.schema.json"}
+    },
+    {
+      "name": "Cluster blob backup schema exists",
+      "check": "file_exists",
+      "params": {"path": "schemas/cluster-blob-backup.schema.json"}
+    },
+    {
+      "name": "Lifecycle evidence explains bounded claims",
+      "check": "file_contains",
+      "params": {"path": "evidence/postgres-cluster-blob-lifecycle/README.md", "expected": "Remaining boundaries are explicit"}
+    }
+  ]
+}

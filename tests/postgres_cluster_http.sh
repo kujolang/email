@@ -41,7 +41,7 @@ export KUJO_EMAIL_NOW=2026-09-05T00:00:00Z
 export KUJO_EMAIL_NOW_EPOCH=1700000100
 
 "${kujo_bin}" run "${repo_dir}/tests/cluster_http_setup.kujo" --allow-fs --allow-env --allow-db >"${fixture_dir}/cluster-setup.json"
-python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); assert v["ok"] and v["schema_version"] == 4' "${fixture_dir}/cluster-setup.json"
+python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); assert v["ok"] and v["schema_version"] == 5' "${fixture_dir}/cluster-setup.json"
 
 export KUJO_EMAIL_STATE_DIR="${fixture_dir}/base-state"
 env -u KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE -u KUJO_EMAIL_CLUSTER_CONFIG_VERSION -u KUJO_EMAIL_CLUSTER_CONFIG_DIGEST "${repo_dir}/bin/kujo-email" init example.com >/dev/null
@@ -86,6 +86,13 @@ for tuple in "${server_a_pid}:${port_a}:node-a" "${server_b_pid}:${port_b}:node-
 done
 
 message='{"kind":"transactional","from":"billing@example.com","to":["one@gmail.com"],"cc":["two@yahoo.com"],"subject":"Cluster receipt","text":"cluster-private-text","html":"<p>cluster-private-html</p>","attachments":[{"filename":"receipt.txt","content_type":"text/plain","content_base64":"Y2x1c3Rlci1wcml2YXRlLWF0dGFjaG1lbnQ="}]}'
+psql -d "${db_name}" -Atc 'SELECT pg_advisory_lock(1296387652); SELECT pg_sleep(2); SELECT pg_advisory_unlock(1296387652);' >"${fixture_dir}/content-guard-holder.log" &
+guard_pid="$!"
+for _ in $(seq 1 100); do
+  if test "$(psql -d "${db_name}" -Atc "SELECT COUNT(*) FROM pg_locks WHERE locktype='advisory' AND objid=1296387652 AND granted")" -ge 1; then break; fi
+  sleep 0.02
+done
+test "$(psql -d "${db_name}" -Atc "SELECT COUNT(*) FROM pg_locks WHERE locktype='advisory' AND objid=1296387652 AND granted")" -ge 1
 curl_pids=()
 for item in "a:${port_a}" "b:${port_b}"; do
   IFS=: read -r name port <<<"${item}"
@@ -94,6 +101,10 @@ for item in "a:${port_a}" "b:${port_b}"; do
     --data "${message}" "http://127.0.0.1:${port}/v1/messages" >"${fixture_dir}/send-${name}.status" &
   curl_pids+=("$!")
 done
+sleep 0.2
+for pid in "${curl_pids[@]}"; do kill -0 "${pid}" 2>/dev/null; done
+test "$(find "${KUJO_EMAIL_SHARED_BLOB_DIR}/objects" -type f -name '*.blob' 2>/dev/null | wc -l | tr -d ' ')" = "0"
+wait "${guard_pid}"
 for pid in "${curl_pids[@]}"; do wait "${pid}"; done
 for name in a b; do
   if [[ ! -s "${fixture_dir}/send-${name}.json" ]]; then
@@ -133,6 +144,8 @@ test "$(psql -d "${db_name}" -Atc 'SELECT COUNT(*) FROM email_cluster_queue')" =
 test "$(psql -d "${db_name}" -Atc 'SELECT COUNT(*) FROM email_cluster_events')" = "4"
 test "$(psql -d "${db_name}" -Atc "SELECT accepted_recipients FROM email_cluster_limit_buckets WHERE subject_key='${credential_id}' AND window_start=1700000100")" = "2"
 test "$(psql -d "${db_name}" -Atc 'SELECT COUNT(*) FROM email_cluster_limit_decisions')" = "1"
+test "$(psql -d "${db_name}" -Atc "SELECT COUNT(*) FROM email_cluster_blob_objects WHERE state='ACTIVE'")" = "4"
+test "$(psql -d "${db_name}" -Atc "SELECT COUNT(*) FROM email_cluster_blob_references WHERE state='ACTIVE'")" = "4"
 test "$(sqlite3 "${fixture_dir}/node-a/email.db" 'SELECT COUNT(*) FROM messages')" = "0"
 test "$(sqlite3 "${fixture_dir}/node-b/email.db" 'SELECT COUNT(*) FROM messages')" = "0"
 

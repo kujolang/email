@@ -101,7 +101,8 @@ with open(root / "schemas/cli-envelope.schema.json", encoding="utf-8") as handle
 with open(root / "schemas/cluster.schema.json", encoding="utf-8") as handle:
     jsonschema.validate(value["data"], json.load(handle))
 assert value["data"]["storage_backend"] == "postgresql"
-assert value["data"]["body_storage_backend"] == "external-reference"
+assert value["data"]["body_storage_backend"] == "shared-filesystem-cas"
+assert value["data"]["content_lifecycle_backend"] == "postgresql-reference-ledger"
 assert "postgresql://" not in json.dumps(value)
 PY
 

@@ -77,8 +77,10 @@ verify the exact local snapshot before work; drift, retired snapshots and
 missing authority fail closed. Outbound workers also prove the node-local
 mode-0600 DKIM private key against the canonical public identity before signing.
 Scheduler nodes use PostgreSQL leases/results and verified shared-CAS
-materialization. Global CAS retention, shared dynamic reputation/warmup/service
-controls and sustained multi-node load remain incomplete. See
+materialization. PostgreSQL schema v5 atomically records every manifest/body/
+attachment reference and provides bounded exact-plan collection plus verified
+content backup/restore. Shared dynamic reputation/warmup/service controls,
+an object-storage adapter and sustained multi-node load remain incomplete. See
 `docs/OPERATIONS.md` and run `make cluster`.
 
 Every tenant, sending domain and API/SMTP credential receives a versioned

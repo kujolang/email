@@ -1,31 +1,7 @@
 # Context
 
 - objective: Make PostgreSQL schema v8 authoritative for normalized feedback mutation and ensure every raw feedback artifact participates in deterministic shared-CAS retention, backup and restore.
-- git_head: 5a7dbdb
+- git_head: a8df875
 - changed_files:
   - .loop-engineering/loop.yml
-  - Makefile
-  - README.md
-  - docs/AGENT_CONTRACTS.md
-  - docs/ARCHITECTURE.md
-  - docs/DATA_MODEL.md
-  - docs/IMPLEMENTATION_REPORT.md
-  - docs/KUJO_CAPABILITY_GAPS.md
-  - docs/OPERATIONS.md
-  - docs/PRODUCTION_READINESS.md
-  - docs/SECURITY.md
-  - docs/TRACEABILITY.md
-  - evidence/INDEX.md
-  - schemas/cluster-blob-lifecycle.schema.json
-  - schemas/cluster.schema.json
-  - specs/email-v1.spec.json
-  - src/cluster.kujo
-  - src/cluster_blob_lifecycle.kujo
-  - src/cluster_reputation.kujo
-  - src/main.kujo
-  - tests/cluster_blob_lifecycle_setup.kujo
-  - tests/cluster_http_setup.kujo
-  - tests/postgres_cluster_blob_lifecycle.sh
-  - tests/postgres_cluster_control.sh
-  - tests/postgres_cluster_http.sh
 - checklist_classification: checklist.tsv

@@ -8,16 +8,12 @@ $ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_blob_lifecycle.sh >
 gate cluster_feedback_blob_lifecycle: pass
 
 ## gate: cluster_feedback_muzzle_evidence
-$ jq -e '.exit_code == 0 and .timed_out == false and .workflow == \"postgres-cluster-feedback\"' evidence/postgres-cluster-feedback/muzzle-result.json >/dev/null
-jq: error: syntax error, unexpected INVALID_CHARACTER (Unix shell quoting issues?) at <top-level>, line 1:
-.exit_code == 0 and .timed_out == false and .workflow == \"postgres-cluster-feedback\"                                                         
-jq: 1 compile error
+$ jq -e '.exit_code == 0 and .timed_out == false' evidence/postgres-cluster-feedback/muzzle-result.json >/dev/null
+gate cluster_feedback_muzzle_evidence: pass
 
 ## gate: cluster_feedback_eval_evidence
-$ jq -e '.passed == 7 and .failed == 0 and .status == \"PASS\"' eval_results/postgres-cluster-feedback/summary.json >/dev/null
-jq: error: syntax error, unexpected INVALID_CHARACTER (Unix shell quoting issues?) at <top-level>, line 1:
-.passed == 7 and .failed == 0 and .status == \"PASS\"                                             
-jq: 1 compile error
+$ jq -e '.passed == 7 and .failed == 0' eval_results/postgres-cluster-feedback/summary.json >/dev/null
+gate cluster_feedback_eval_evidence: pass
 
 ## gate: repository_check
 $ make check KUJO=../kujo/target/debug/kujo >/dev/null

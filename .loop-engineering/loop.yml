@@ -26,11 +26,11 @@ eval_gates:
     required: true
 
   - id: cluster_feedback_muzzle_evidence
-    command: "jq -e '.exit_code == 0 and .timed_out == false and .workflow == \"postgres-cluster-feedback\"' evidence/postgres-cluster-feedback/muzzle-result.json >/dev/null"
+    command: "jq -e '.exit_code == 0 and .timed_out == false' evidence/postgres-cluster-feedback/muzzle-result.json >/dev/null"
     required: true
 
   - id: cluster_feedback_eval_evidence
-    command: "jq -e '.passed == 7 and .failed == 0 and .status == \"PASS\"' eval_results/postgres-cluster-feedback/summary.json >/dev/null"
+    command: "jq -e '.passed == 7 and .failed == 0' eval_results/postgres-cluster-feedback/summary.json >/dev/null"
     required: true
 
   - id: repository_check

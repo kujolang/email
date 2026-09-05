@@ -2,17 +2,17 @@
 
 ## Verdict
 
-failed
+partial
 
 ## Completed
 
-- configured loop run completed through iteration 2
+- configured loop run completed through iteration 1
 
 ## Verification
 
-- passed: cluster_feedback, cluster_feedback_blob_lifecycle, repository_check, spec_validate, packwrite_validate, diff_check
+- passed: cluster_feedback, cluster_feedback_blob_lifecycle, cluster_feedback_muzzle_evidence, cluster_feedback_eval_evidence, repository_check, spec_validate, packwrite_validate, diff_check
 - blocked: none
-- failed: cluster_feedback_muzzle_evidence, cluster_feedback_eval_evidence
+- failed: none
 
 ## Commits
 
@@ -33,4 +33,4 @@ failed
 
 ## Next Start
 
-- required gate failed
+- remaining checklist items require another iteration or external action

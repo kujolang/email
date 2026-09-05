@@ -86,8 +86,11 @@ webhook control generations, worker health and per-peer admission leases
 PostgreSQL-authoritative across nodes. Schema v8 makes DSN, ARF, unsubscribe,
 DMARC, TLS-RPT and provider feedback mutation atomic across nodes, retains raw
 evidence in shared CAS, and updates shared suppression/Reputation Guard state.
-A production object-storage adapter and sustained multi-node load remain incomplete. See
-`docs/OPERATIONS.md` and run `make cluster`.
+The same content contract can use the Kujo-native S3-compatible adapter with
+streaming SigV4 transfer, bounded pagination, strict HTTPS/SSRF controls,
+tenant-hashed keys and PostgreSQL-coordinated backup/restore and collection.
+Live external-S3 certification and sustained multi-node load remain incomplete.
+See `docs/OPERATIONS.md` and run `make cluster s3-object-store`.
 
 Every tenant, sending domain and API/SMTP credential receives a versioned
 conservative 5-minute and hourly recipient ceiling. Submission atomically

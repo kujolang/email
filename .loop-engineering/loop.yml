@@ -1,4 +1,4 @@
-objective: "Make PostgreSQL schema v8 authoritative for normalized feedback mutation and ensure every raw feedback artifact participates in deterministic shared-CAS retention, backup and restore."
+objective: "Implement Kujo-native production S3-compatible object storage with strict streaming HTTP policy, deterministic SigV4, bounded inventory, PostgreSQL lifecycle integration and evidence-backed compatibility."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -17,20 +17,28 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: cluster_feedback
-    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_feedback.sh >/dev/null"
+  - id: kujo_core_capability_commit
+    command: "git -C ../kujo merge-base --is-ancestor 0d692c1 HEAD"
     required: true
 
-  - id: cluster_feedback_blob_lifecycle
+  - id: s3_object_store
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/s3_store_integration.sh >/dev/null"
+    required: true
+
+  - id: cluster_s3_blob_lifecycle
+    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_s3_blob_lifecycle.sh >/dev/null"
+    required: true
+
+  - id: cluster_filesystem_blob_lifecycle
     command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_blob_lifecycle.sh >/dev/null"
     required: true
 
-  - id: cluster_feedback_muzzle_evidence
-    command: "jq -e '.exit_code == 0 and .timed_out == false' evidence/postgres-cluster-feedback/muzzle-result.json >/dev/null"
+  - id: s3_muzzle_evidence
+    command: "jq -e '.exit_code == 0 and .timed_out == false and .workflow == \"s3-object-store\"' evidence/s3-object-store/muzzle-result.json >/dev/null"
     required: true
 
-  - id: cluster_feedback_eval_evidence
-    command: "jq -e '.passed == 7 and .failed == 0' eval_results/postgres-cluster-feedback/summary.json >/dev/null"
+  - id: s3_eval_evidence
+    command: "jq -e '.passed == 7 and .failed == 0 and .skipped == 0' eval_results/s3-object-store/summary.json >/dev/null"
     required: true
 
   - id: repository_check
@@ -53,7 +61,7 @@ commit:
   enabled: true
   strategy: small_meaningful
   push: true
-  message: "Loop engineering: Make PostgreSQL schema v8 authoritative for cluster feedback and raw-evidence lifecycle."
+  message: "Loop engineering: Add Kujo-native S3-compatible object storage."
 
 memory:
   enabled: false

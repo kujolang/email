@@ -1,0 +1,398 @@
+from src.core import stable_id
+
+const S3_STORE_MAX_OBJECT_BYTES := 26214400
+const S3_STORE_MAX_RESPONSE_BYTES := 65536
+const S3_STORE_MAX_LIST_BYTES := 1048576
+const S3_STORE_MAX_LIST_OBJECTS := 1000
+const S3_STORE_MAX_INVENTORY_OBJECTS := 10000
+
+func s3_result(ok, code, data) {
+    mut result := {"ok":ok,"code":code,"schema":"dev.kujolang.email.s3-store.v1","backend":"s3-compatible","secret_material_included":false}
+    if type(data) == "dict" { for key in keys(data) { result[key] := data[key] } }
+    return result
+}
+
+export func s3_store_root(root) {
+    return type(root) == "string" && starts_with(root,"s3-config:") && len(root) > 11
+}
+
+func s3_safe_line(value, minimum, maximum) {
+    return type(value) == "string" && len(value) >= minimum && len(value) <= maximum && contains(value,"\r") == 0 && contains(value,"\n") == 0 && contains(value,decode_base64_utf8("AA==")) == 0
+}
+
+func s3_exact_keys(value, allowed) {
+    if type(value) != "dict" || len(keys(value)) != len(allowed) { return false }
+    for key in keys(value) { if contains(allowed,key) == false { return false } }
+    return true
+}
+
+func s3_safe_token(value, allowed, minimum, maximum) {
+    if s3_safe_line(value,minimum,maximum) == false { return false }
+    mut index := 0
+    while index < len(value) {
+        if index_of(allowed,substring(value,index,index + 1)) < 0 { return false }
+        index += 1
+    }
+    return true
+}
+
+func s3_private_json(path, minimum, maximum, unsafe_code, invalid_code) {
+    if type(path) != "string" || starts_with(path,"/") == false || path_exists(path) == false || path_is_symlink(path) { return s3_result(false,unsafe_code,{}) }
+    mut metadata := null
+    try { metadata = io_file_metadata(path) } except error { return s3_result(false,unsafe_code,{}) }
+    if type(metadata) != "dict" || metadata["is_file"] == false || metadata["size"] < minimum || metadata["size"] > maximum || get(metadata,"mode",0) != 384 { return s3_result(false,unsafe_code,{}) }
+    mut parsed := null
+    try { parsed = parse_json(read_file(path)) } except error { return s3_result(false,invalid_code,{}) }
+    if type(parsed) != "dict" { return s3_result(false,invalid_code,{}) }
+    return s3_result(true,"EMAIL_S3_PRIVATE_JSON_READY",{"value":parsed,"internal_path":path,"secret_material_included":true})
+}
+
+func s3_endpoint_authority(endpoint) {
+    mut offset := 8
+    if starts_with(endpoint,"http://") { offset = 7 }
+    return substring(endpoint,offset,len(endpoint))
+}
+
+func s3_endpoint_valid(endpoint, fixture_http) {
+    if s3_safe_line(endpoint,12,512) == false || ends_with(endpoint,"/") || contains(endpoint,"?") || contains(endpoint,"#") || contains(endpoint,"@") { return false }
+    if starts_with(endpoint,"https://") == false && starts_with(endpoint,"http://") == false { return false }
+    if starts_with(endpoint,"http://") && fixture_http == false { return false }
+    let authority := s3_endpoint_authority(endpoint)
+    if s3_safe_token(authority,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:[]",3,255) == false { return false }
+    return true
+}
+
+export func s3_store_config_load(root) {
+    if s3_store_root(root) == false { return s3_result(false,"EMAIL_S3_CONFIG_REFERENCE_INVALID",{}) }
+    let config_path := substring(root,10,len(root))
+    let loaded := s3_private_json(config_path,32,32768,"EMAIL_S3_CONFIG_FILE_UNSAFE","EMAIL_S3_CONFIG_INVALID")
+    if loaded["ok"] == false { return loaded }
+    let value := loaded["value"]
+    let config_keys := ["schema","endpoint","region","bucket","prefix","credential_file","cache_directory","destination_policy","timeout_ms","fixture_http"]
+    if s3_exact_keys(value,config_keys) == false || get(value,"schema","") != "dev.kujolang.email.s3-store-config.v1" || type(get(value,"fixture_http",null)) != "bool" || type(get(value,"timeout_ms",null)) != "int" || value["timeout_ms"] < 1000 || value["timeout_ms"] > 300000 { return s3_result(false,"EMAIL_S3_CONFIG_INVALID",{}) }
+    if s3_endpoint_valid(get(value,"endpoint",""),value["fixture_http"]) == false || s3_safe_token(get(value,"region",""),"abcdefghijklmnopqrstuvwxyz0123456789-",3,63) == false || s3_safe_token(get(value,"bucket",""),"abcdefghijklmnopqrstuvwxyz0123456789.-",3,63) == false || s3_safe_token(get(value,"prefix",""),"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/_-",1,128) == false || starts_with(value["prefix"],"/") || ends_with(value["prefix"],"/") { return s3_result(false,"EMAIL_S3_CONFIG_INVALID",{}) }
+    if type(get(value,"cache_directory",null)) != "string" || starts_with(value["cache_directory"],"/") == false || contains(value["cache_directory"],"/../") || type(get(value,"credential_file",null)) != "string" || starts_with(value["credential_file"],"/") == false { return s3_result(false,"EMAIL_S3_CONFIG_INVALID",{}) }
+    if value["fixture_http"] {
+        if env_or("KUJO_EMAIL_ENV","") != "test" || env_or("KUJO_EMAIL_ALLOW_S3_FIXTURE","") != "1" || value["destination_policy"] != "default" { return s3_result(false,"EMAIL_S3_FIXTURE_GATE_REQUIRED",{}) }
+    } else if value["destination_policy"] != "deny_private" { return s3_result(false,"EMAIL_S3_DESTINATION_POLICY_UNSAFE",{}) }
+    let credential_loaded := s3_private_json(value["credential_file"],32,32768,"EMAIL_S3_CREDENTIAL_FILE_UNSAFE","EMAIL_S3_CREDENTIAL_INVALID")
+    if credential_loaded["ok"] == false { return credential_loaded }
+    let credential := credential_loaded["value"]
+    if s3_exact_keys(credential,["access_key_id","secret_access_key","session_token"]) == false || s3_safe_token(get(credential,"access_key_id",""),"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",8,128) == false || s3_safe_line(get(credential,"secret_access_key",""),16,512) == false || type(get(credential,"session_token",null)) != "string" || len(credential["session_token"]) > 8192 || contains(credential["session_token"],"\r") || contains(credential["session_token"],"\n") { return s3_result(false,"EMAIL_S3_CREDENTIAL_INVALID",{}) }
+    mut config := value
+    config["credentials"] := credential
+    config["config_path"] := config_path
+    config["credential_fingerprint"] := sha256(credential["access_key_id"] + ":" + credential["secret_access_key"] + ":" + credential["session_token"])
+    config["store_id"] := stable_id("s3_store",value["endpoint"] + ":" + value["region"] + ":" + value["bucket"] + ":" + value["prefix"])
+    return s3_result(true,"EMAIL_S3_CONFIG_READY",{"config":config,"secret_material_included":true})
+}
+
+func s3_digest_valid(value) {
+    return s3_safe_token(value,"0123456789abcdef",64,64)
+}
+
+func s3_hex_bytes(value) {
+    if s3_digest_valid(value) == false { return null }
+    mut output := []
+    mut index := 0
+    while index < len(value) {
+        let high := index_of("0123456789abcdef",substring(value,index,index + 1))
+        let low := index_of("0123456789abcdef",substring(value,index + 1,index + 2))
+        output = push(output,high * 16 + low)
+        index += 2
+    }
+    return bytes(output)
+}
+
+func s3_key_valid(key) {
+    return s3_safe_token(key,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/_.-",3,512) && starts_with(key,"/") == false && contains(key,"//") == 0 && contains(key,"..") == 0
+}
+
+func s3_signing_key(secret_key, date_stamp, region) {
+    let date_key := s3_hex_bytes(hmac_sha256("AWS4" + secret_key,date_stamp))
+    let region_key := s3_hex_bytes(hmac_sha256(date_key,region))
+    let service_key := s3_hex_bytes(hmac_sha256(region_key,"s3"))
+    return s3_hex_bytes(hmac_sha256(service_key,"aws4_request"))
+}
+
+export func s3_sign_request(config, method, key, payload_hash, query, epoch) {
+    if type(config) != "dict" || type(get(config,"credentials",null)) != "dict" { return s3_result(false,"EMAIL_S3_SIGNING_CONFIG_INVALID",{}) }
+    if contains(["GET","PUT","DELETE"],method) == false { return s3_result(false,"EMAIL_S3_SIGNING_METHOD_INVALID",{}) }
+    if key != "" && s3_key_valid(key) == false { return s3_result(false,"EMAIL_S3_SIGNING_KEY_INVALID",{}) }
+    if s3_digest_valid(payload_hash) == false { return s3_result(false,"EMAIL_S3_SIGNING_PAYLOAD_INVALID",{}) }
+    if type(query) != "string" || len(query) > 2048 || contains(query,"\r") || contains(query,"\n") { return s3_result(false,"EMAIL_S3_SIGNING_QUERY_INVALID",{}) }
+    if type(epoch) != "int" || epoch < 1 { return s3_result(false,"EMAIL_S3_SIGNING_EPOCH_INVALID",{}) }
+    let amz_date := format_date(epoch,"YYYYMMDDTHHmmssZ")
+    let date_stamp := substring(amz_date,0,8)
+    let authority := s3_endpoint_authority(config["endpoint"])
+    mut canonical_uri := "/" + config["bucket"]
+    if key != "" { canonical_uri += "/" + key }
+    mut signed_headers := "host;x-amz-content-sha256;x-amz-date"
+    mut canonical_headers := "host:" + to_lower(authority) + "\n" + "x-amz-content-sha256:" + payload_hash + "\n" + "x-amz-date:" + amz_date + "\n"
+    mut headers := {"Host":authority,"X-Amz-Content-Sha256":payload_hash,"X-Amz-Date":amz_date}
+    let session_token := config["credentials"]["session_token"]
+    if session_token != "" {
+        signed_headers += ";x-amz-security-token"
+        canonical_headers += "x-amz-security-token:" + session_token + "\n"
+        headers["X-Amz-Security-Token"] := session_token
+    }
+    let canonical_request := method + "\n" + canonical_uri + "\n" + query + "\n" + canonical_headers + "\n" + signed_headers + "\n" + payload_hash
+    let scope := date_stamp + "/" + config["region"] + "/s3/aws4_request"
+    let string_to_sign := "AWS4-HMAC-SHA256\n" + amz_date + "\n" + scope + "\n" + sha256(canonical_request)
+    let signature := hmac_sha256(s3_signing_key(config["credentials"]["secret_access_key"],date_stamp,config["region"]),string_to_sign)
+    headers["Authorization"] := "AWS4-HMAC-SHA256 Credential=" + config["credentials"]["access_key_id"] + "/" + scope + ", SignedHeaders=" + signed_headers + ", Signature=" + signature
+    let url := config["endpoint"] + canonical_uri
+    if query != "" { return s3_result(true,"EMAIL_S3_REQUEST_SIGNED",{"url":url + "?" + query,"headers":headers,"request_hash":sha256(method + ":" + url + "?" + query + ":" + payload_hash),"credential_fingerprint":config["credential_fingerprint"],"secret_material_included":true}) }
+    return s3_result(true,"EMAIL_S3_REQUEST_SIGNED",{"url":url,"headers":headers,"request_hash":sha256(method + ":" + url + ":" + payload_hash),"credential_fingerprint":config["credential_fingerprint"],"secret_material_included":true})
+}
+
+func s3_request_epoch(config) {
+    if config["fixture_http"] { return to_int(env("KUJO_EMAIL_S3_NOW_EPOCH")) }
+    return to_int(now())
+}
+
+func s3_directory_ready(path) {
+    if path_exists(path) == false || path_is_symlink(path) { return false }
+    let metadata := io_file_metadata(path)
+    return type(metadata) == "dict" && metadata["is_dir"] && get(metadata,"mode",0) == 448
+}
+
+func s3_directory_ensure(path) {
+    if path_exists(path) == false {
+        try { create_dir(path); io_set_permissions(path,448) } except error { return false }
+    }
+    return s3_directory_ready(path)
+}
+
+func s3_tenant_valid(tenant) {
+    return s3_safe_token(tenant,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:-.",1,128)
+}
+
+func s3_object_key(config, tenant, digest) {
+    return config["prefix"] + "/objects/" + sha256(tenant) + "/" + digest + ".blob"
+}
+
+func s3_query_encode_prefix(value) {
+    mut encoded := ""
+    mut index := 0
+    while index < len(value) {
+        let character := substring(value,index,index + 1)
+        if character == "/" { encoded += "%2F" } else { encoded += character }
+        index += 1
+    }
+    return encoded
+}
+
+func s3_http_destination_policy(config) {
+    if config["destination_policy"] == "default" { return "inherit" }
+    return config["destination_policy"]
+}
+
+func s3_xml_child(node, name) {
+    mut found := null
+    mut count := 0
+    for child in node["children"] {
+        if child["name"] == name && child["namespace"] == node["namespace"] { found = child; count += 1 }
+    }
+    if count != 1 || len(found["children"]) != 0 || len(found["attributes"]) != 0 { return null }
+    return trim(found["text"])
+}
+
+func s3_list_prefix(config, prefix, max_entries, continuation_token) {
+    if s3_key_valid(prefix) == false || type(max_entries) != "int" || max_entries < 1 || max_entries > S3_STORE_MAX_LIST_OBJECTS { return s3_result(false,"EMAIL_S3_LIST_INPUT_INVALID",{}) }
+    if type(continuation_token) != "string" || len(continuation_token) > 2048 || contains(continuation_token,"\r") || contains(continuation_token,"\n") { return s3_result(false,"EMAIL_S3_LIST_INPUT_INVALID",{}) }
+    mut query := "list-type=2&max-keys=" + to_string(max_entries) + "&prefix=" + s3_query_encode_prefix(prefix)
+    if continuation_token != "" { query = "continuation-token=" + encode_uri_component(continuation_token) + "&" + query }
+    let signed := s3_sign_request(config,"GET","",sha256(""),query,s3_request_epoch(config))
+    if signed["ok"] == false { return signed }
+    // ListObjectsV2 addresses the bucket root rather than the signed object prefix.
+    let request_url := config["endpoint"] + "/" + config["bucket"] + "?" + query
+    mut response := null
+    try {
+        let result := http_request(request_url,{"method":"GET","headers":signed["headers"],"timeout":to_float(config["timeout_ms"]) / 1000.0,"pin_dns":true,"redirects":"none","max_response_bytes":S3_STORE_MAX_LIST_BYTES,"destination_policy":s3_http_destination_policy(config)})
+        match result { case Ok(value): { response = value } case Err(error): { return s3_result(false,"EMAIL_S3_LIST_TRANSPORT_FAILED",{}) } }
+    } except error { return s3_result(false,"EMAIL_S3_LIST_TRANSPORT_FAILED",{}) }
+    if type(response) != "dict" || get(response,"_status",0) != 200 || type(get(response,"_body",null)) != "string" { return s3_result(false,"EMAIL_S3_LIST_FAILED",{}) }
+    mut document := null
+    try { document = parse_xml_bounded(response["_body"],{"max_input_bytes":S3_STORE_MAX_LIST_BYTES,"max_depth":8,"max_nodes":5000,"max_attributes":32,"max_text_bytes":S3_STORE_MAX_LIST_BYTES,"max_tree_bytes":2097152}) }
+    except error { return s3_result(false,"EMAIL_S3_LIST_RESPONSE_INVALID",{}) }
+    let root := document["root"]
+    if root["name"] != "ListBucketResult" || (root["namespace"] != "" && root["namespace"] != "http://s3.amazonaws.com/doc/2006-03-01/") { return s3_result(false,"EMAIL_S3_LIST_RESPONSE_INVALID",{}) }
+    mut truncated := null
+    mut next_token := ""
+    mut token_count := 0
+    mut objects := []
+    for child in root["children"] {
+        if child["namespace"] != root["namespace"] { return s3_result(false,"EMAIL_S3_LIST_RESPONSE_INVALID",{}) }
+        if child["name"] == "IsTruncated" {
+            if truncated != null || len(child["children"]) != 0 || len(child["attributes"]) != 0 { return s3_result(false,"EMAIL_S3_LIST_RESPONSE_INVALID",{}) }
+            let value := trim(child["text"])
+            if value != "true" && value != "false" { return s3_result(false,"EMAIL_S3_LIST_RESPONSE_INVALID",{}) }
+            truncated = value == "true"
+        } else if child["name"] == "NextContinuationToken" {
+            if len(child["children"]) != 0 || len(child["attributes"]) != 0 || len(trim(child["text"])) < 1 || len(trim(child["text"])) > 2048 { return s3_result(false,"EMAIL_S3_LIST_RESPONSE_INVALID",{}) }
+            next_token = trim(child["text"])
+            token_count += 1
+        } else if child["name"] == "Contents" {
+            if len(objects) >= max_entries || len(child["attributes"]) != 0 || trim(child["text"]) != "" { return s3_result(false,"EMAIL_S3_LIST_RESPONSE_LIMIT",{}) }
+            let key := s3_xml_child(child,"Key")
+            let modified := s3_xml_child(child,"LastModified")
+            let size_value := s3_xml_child(child,"Size")
+            if type(key) != "string" || type(modified) != "string" || type(size_value) != "string" || starts_with(key,prefix) == false || len(modified) < 10 || len(size_value) < 1 || len(size_value) > 12 { return s3_result(false,"EMAIL_S3_LIST_RESPONSE_INVALID",{}) }
+            mut digit := 0
+            while digit < len(size_value) { if index_of("0123456789",substring(size_value,digit,digit + 1)) < 0 { return s3_result(false,"EMAIL_S3_LIST_RESPONSE_INVALID",{}) }; digit += 1 }
+            let size := parse_int(size_value)
+            if size < 1 || size > S3_STORE_MAX_OBJECT_BYTES { return s3_result(false,"EMAIL_S3_LIST_RESPONSE_INVALID",{}) }
+            mut modified_day := null
+            try { modified_day = to_int(parse_date(substring(modified,0,10),"YYYY-MM-DD")) } except error { return s3_result(false,"EMAIL_S3_LIST_RESPONSE_INVALID",{}) }
+            objects = push(objects,{"key":key,"size":size,"modified_before_epoch":modified_day + 86400})
+        }
+    }
+    if truncated == null || token_count > 1 || (truncated && token_count != 1) || (truncated == false && token_count != 0) { return s3_result(false,"EMAIL_S3_LIST_RESPONSE_INVALID",{}) }
+    return s3_result(true,"EMAIL_S3_LIST_COMPLETE",{"objects":objects,"listed":len(objects),"truncated":truncated,"next_token":next_token,"request_hash":signed["request_hash"]})
+}
+
+export func s3_store_inventory(root, tenant, max_entries) {
+    let loaded := s3_store_config_load(root)
+    if loaded["ok"] == false { return loaded }
+    if s3_tenant_valid(tenant) == false { return s3_result(false,"EMAIL_S3_TENANT_INVALID",{}) }
+    let config := loaded["config"]
+    let prefix := config["prefix"] + "/objects/" + sha256(tenant) + "/"
+    if type(max_entries) != "int" || max_entries < 1 || max_entries > S3_STORE_MAX_INVENTORY_OBJECTS { return s3_result(false,"EMAIL_S3_LIST_INPUT_INVALID",{}) }
+    mut objects := []
+    mut continuation_token := ""
+    mut last_request_hash := ""
+    mut done := false
+    while done == false {
+        mut page_size := max_entries - len(objects)
+        if page_size > S3_STORE_MAX_LIST_OBJECTS { page_size = S3_STORE_MAX_LIST_OBJECTS }
+        if page_size < 1 { return s3_result(false,"EMAIL_S3_LIST_RESPONSE_LIMIT",{"listed":len(objects)}) }
+        let listed := s3_list_prefix(config,prefix,page_size,continuation_token)
+        if listed["ok"] == false { return listed }
+        for object in listed["objects"] {
+            if len(object["key"]) != len(prefix) + 69 || ends_with(object["key"],".blob") == false { return s3_result(false,"EMAIL_S3_LIST_OBJECT_INVALID",{}) }
+            let digest := substring(object["key"],len(prefix),len(prefix) + 64)
+            if s3_digest_valid(digest) == false { return s3_result(false,"EMAIL_S3_LIST_OBJECT_INVALID",{}) }
+            objects = push(objects,{"digest":digest,"size":object["size"],"modified_before_epoch":object["modified_before_epoch"]})
+        }
+        last_request_hash = listed["request_hash"]
+        if listed["truncated"] { continuation_token = listed["next_token"] } else { done = true }
+    }
+    return s3_result(true,"EMAIL_S3_INVENTORY_READY",{"objects":objects,"listed":len(objects),"request_hash":last_request_hash})
+}
+
+func s3_cache_path(config, tenant, digest) {
+    return config["cache_directory"] + "/objects/" + sha256(tenant) + "/" + digest + ".blob"
+}
+
+func s3_cache_ready(config, tenant) {
+    if s3_tenant_valid(tenant) == false || s3_directory_ensure(config["cache_directory"]) == false || s3_directory_ensure(config["cache_directory"] + "/objects") == false || s3_directory_ensure(config["cache_directory"] + "/objects/" + sha256(tenant)) == false { return s3_result(false,"EMAIL_S3_CACHE_UNSAFE",{}) }
+    return s3_result(true,"EMAIL_S3_CACHE_READY",{})
+}
+
+func s3_cached(config, tenant, digest, expected_size) {
+    let path := s3_cache_path(config,tenant,digest)
+    if path_exists(path) == false { return s3_result(true,"EMAIL_S3_CACHE_MISS",{"exists":false,"internal_path":path}) }
+    if path_is_symlink(path) { return s3_result(false,"EMAIL_S3_CACHE_UNSAFE",{}) }
+    let metadata := io_file_metadata(path)
+    if type(metadata) != "dict" || metadata["is_file"] == false || get(metadata,"mode",0) != 384 || metadata["size"] != expected_size || sha256_file_range(path,0,expected_size) != digest { return s3_result(false,"EMAIL_S3_CACHE_INTEGRITY_FAILED",{"observed_mode":get(metadata,"mode",0),"observed_size":get(metadata,"size",-1),"observed_sha256":sha256_file_range(path,0,expected_size)}) }
+    return s3_result(true,"EMAIL_S3_OBJECT_PRESENT",{"exists":true,"internal_path":path,"size":expected_size,"sha256":digest,"ref":"blob:sha256:" + digest})
+}
+
+export func s3_store_status(root) {
+    let loaded := s3_store_config_load(root)
+    if loaded["ok"] == false { return loaded }
+    let config := loaded["config"]
+    if s3_directory_ensure(config["cache_directory"]) == false || s3_directory_ensure(config["cache_directory"] + "/objects") == false { return s3_result(false,"EMAIL_S3_CACHE_UNSAFE",{}) }
+    let probe := s3_list_prefix(config,config["prefix"] + "/objects",1,"")
+    if probe["ok"] == false { return s3_result(false,"EMAIL_S3_REMOTE_NOT_READY",{"reason_code":probe["code"]}) }
+    return s3_result(true,"EMAIL_S3_STORE_READY",{"store_id":config["store_id"],"region":config["region"],"bucket":config["bucket"],"prefix":config["prefix"],"endpoint_sha256":sha256(config["endpoint"]),"credential_fingerprint":config["credential_fingerprint"],"max_object_bytes":S3_STORE_MAX_OBJECT_BYTES,"cache_private":true,"remote_verified":true,"probe_request_hash":probe["request_hash"]})
+}
+
+export func s3_store_put_file(root, tenant, source_path, expected_size, expected_digest) {
+    let loaded := s3_store_config_load(root)
+    if loaded["ok"] == false { return loaded }
+    let config := loaded["config"]
+    if s3_tenant_valid(tenant) == false || s3_digest_valid(expected_digest) == false || type(expected_size) != "int" || expected_size < 1 || expected_size > S3_STORE_MAX_OBJECT_BYTES || type(source_path) != "string" || path_exists(source_path) == false || path_is_symlink(source_path) { return s3_result(false,"EMAIL_S3_SOURCE_UNSAFE",{}) }
+    let metadata := io_file_metadata(source_path)
+    if type(metadata) != "dict" || metadata["is_file"] == false || get(metadata,"mode",0) != 384 || metadata["size"] != expected_size || sha256_file_range(source_path,0,expected_size) != expected_digest { return s3_result(false,"EMAIL_S3_SOURCE_INTEGRITY_FAILED",{}) }
+    let signed := s3_sign_request(config,"PUT",s3_object_key(config,tenant,expected_digest),expected_digest,"",s3_request_epoch(config))
+    if signed["ok"] == false { return signed }
+    mut response := null
+    try { response = http_upload_file(signed["url"],source_path,{"method":"PUT","headers":signed["headers"],"max_response_bytes":S3_STORE_MAX_RESPONSE_BYTES,"timeout_ms":config["timeout_ms"],"destination_policy":config["destination_policy"],"pin_dns":true,"redirects":"none"}) } except error { return s3_result(false,"EMAIL_S3_UPLOAD_TRANSPORT_FAILED",{}) }
+    if type(response) != "dict" || contains([200,201,204],get(response,"status",0)) == false || get(response,"uploaded_bytes",0) != expected_size { return s3_result(false,"EMAIL_S3_UPLOAD_FAILED",{}) }
+    let cache := s3_cache_ready(config,tenant)
+    if cache["ok"] == false { return cache }
+    mut cached := s3_cached(config,tenant,expected_digest,expected_size)
+    if cached["ok"] && cached["exists"] { cached["created"] := true; cached["request_hash"] := signed["request_hash"]; return cached }
+    return s3_result(true,"EMAIL_S3_OBJECT_STORED",{"created":true,"internal_path":source_path,"size":expected_size,"sha256":expected_digest,"ref":"blob:sha256:" + expected_digest,"request_hash":signed["request_hash"]})
+}
+
+export func s3_store_put_bytes(root, tenant, content) {
+    if type(content) != "string" && type(content) != "bytes" { return s3_result(false,"EMAIL_S3_OBJECT_SIZE_INVALID",{}) }
+    let size := len(content)
+    if size < 1 || size > S3_STORE_MAX_OBJECT_BYTES { return s3_result(false,"EMAIL_S3_OBJECT_SIZE_INVALID",{}) }
+    let loaded := s3_store_config_load(root)
+    if loaded["ok"] == false { return loaded }
+    let config := loaded["config"]
+    let ready := s3_cache_ready(config,tenant)
+    if ready["ok"] == false { return ready }
+    let digest := sha256(content)
+    let path := s3_cache_path(config,tenant,digest)
+    mut existing := s3_cached(config,tenant,digest,size)
+    if existing["ok"] == false { return existing }
+    if existing["exists"] == false {
+        mut spool := null
+        try { spool = io_private_spool_open(path,S3_STORE_MAX_OBJECT_BYTES,384); io_private_spool_write(spool,content); io_private_spool_finish(spool) }
+        except error { if spool != null { try { io_private_spool_abort(spool) } except abort_error {} }; return s3_result(false,"EMAIL_S3_CACHE_WRITE_FAILED",{}) }
+    }
+    return s3_store_put_file(root,tenant,path,size,digest)
+}
+
+export func s3_store_resolve(root, tenant, reference, expected_size, expected_digest) {
+    let loaded := s3_store_config_load(root)
+    if loaded["ok"] == false { return loaded }
+    let config := loaded["config"]
+    if reference != "blob:sha256:" + expected_digest || s3_tenant_valid(tenant) == false || s3_digest_valid(expected_digest) == false || type(expected_size) != "int" || expected_size < 1 || expected_size > S3_STORE_MAX_OBJECT_BYTES { return s3_result(false,"EMAIL_S3_REFERENCE_INVALID",{}) }
+    let ready := s3_cache_ready(config,tenant)
+    if ready["ok"] == false { return ready }
+    mut cached := s3_cached(config,tenant,expected_digest,expected_size)
+    if cached["ok"] == false || cached["exists"] { return cached }
+    let signed := s3_sign_request(config,"GET",s3_object_key(config,tenant,expected_digest),sha256(""),"",s3_request_epoch(config))
+    if signed["ok"] == false { return signed }
+    mut response := null
+    try { response = http_download_file(signed["url"],cached["internal_path"],{"headers":signed["headers"],"max_bytes":expected_size,"overwrite":false,"timeout_ms":config["timeout_ms"],"destination_policy":config["destination_policy"],"pin_dns":true,"redirects":"none"}) } except error { return s3_result(false,"EMAIL_S3_DOWNLOAD_FAILED",{}) }
+    if type(response) != "dict" || get(response,"status",0) != 200 || get(response,"bytes",0) != expected_size || get(response,"sha256","") != expected_digest { if path_exists(cached["internal_path"]) { delete_file(cached["internal_path"]) }; return s3_result(false,"EMAIL_S3_OBJECT_INTEGRITY_FAILED",{"download_status":get(response,"status",0),"download_bytes":get(response,"bytes",0),"download_sha256":get(response,"sha256","")}) }
+    cached = s3_cached(config,tenant,expected_digest,expected_size)
+    if cached["ok"] == false || cached["exists"] == false { return s3_result(false,"EMAIL_S3_OBJECT_INTEGRITY_FAILED",{"cache_code":get(cached,"code",""),"cache_exists":get(cached,"exists",false),"observed_mode":get(cached,"observed_mode",0),"observed_size":get(cached,"observed_size",-1),"observed_sha256":get(cached,"observed_sha256","")}) }
+    cached["created"] := false
+    cached["request_hash"] := signed["request_hash"]
+    return cached
+}
+
+export func s3_store_delete(root, tenant, digest, expected_size) {
+    let loaded := s3_store_config_load(root)
+    if loaded["ok"] == false { return loaded }
+    let config := loaded["config"]
+    if s3_tenant_valid(tenant) == false || s3_digest_valid(digest) == false || type(expected_size) != "int" || expected_size < 1 || expected_size > S3_STORE_MAX_OBJECT_BYTES { return s3_result(false,"EMAIL_S3_DELETE_INPUT_INVALID",{}) }
+    let signed := s3_sign_request(config,"DELETE",s3_object_key(config,tenant,digest),sha256(""),"",s3_request_epoch(config))
+    if signed["ok"] == false { return signed }
+    mut response := null
+    try {
+        let result := http_request(signed["url"],{"method":"DELETE","headers":signed["headers"],"timeout":to_float(config["timeout_ms"]) / 1000.0,"pin_dns":true,"redirects":"none","max_response_bytes":S3_STORE_MAX_RESPONSE_BYTES,"destination_policy":s3_http_destination_policy(config)})
+        match result { case Ok(value): { response = value } case Err(error): { return s3_result(false,"EMAIL_S3_DELETE_TRANSPORT_FAILED",{}) } }
+    } except error { return s3_result(false,"EMAIL_S3_DELETE_TRANSPORT_FAILED",{}) }
+    if type(response) != "dict" || contains([200,204],get(response,"_status",0)) == false { return s3_result(false,"EMAIL_S3_DELETE_FAILED",{}) }
+    let cache_path := s3_cache_path(config,tenant,digest)
+    if path_exists(cache_path) { if path_is_symlink(cache_path) || delete_file(cache_path) == false { return s3_result(false,"EMAIL_S3_CACHE_DELETE_FAILED",{}) } }
+    return s3_result(true,"EMAIL_S3_OBJECT_DELETED",{"deleted":true,"digest":digest,"size":expected_size,"request_hash":signed["request_hash"]})
+}
+
+export func s3_store_public(result) {
+    mut safe := {}
+    for key in keys(result) {
+        if key != "internal_path" && key != "config" && key != "headers" { safe[key] := result[key] }
+    }
+    safe["secret_material_included"] := false
+    return safe
+}

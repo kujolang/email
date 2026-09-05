@@ -147,9 +147,10 @@ including hard-bounce suppression and deterministic deferral. Immutable control
 snapshots authorize domains, scoped credentials, send-limit policies, DKIM
 public identities, relay credential fingerprints and IP pools. PostgreSQL
 schema v5 now coordinates shared-CAS references, grace-bounded orphan recovery,
-collection and verified content backup/restore. HA remains unclaimed because
-the filesystem CAS is not a certified production object store and sustained failover/load
-evidence is absent.
+collection and verified content backup/restore. The Kujo-native S3-compatible
+adapter preserves these contracts with streaming SigV4 operations and bounded
+remote inventory. HA remains unclaimed because live external-store
+certification and sustained failover/load evidence are absent.
 Schema v6 makes dynamic Reputation Guard and warmup policy
 PostgreSQL-authoritative, including atomic multi-node capacity reservation,
 provider observations and immutable shared signals.
@@ -274,9 +275,11 @@ the canonical manifest and independently resolves every active database object.
 The isolated PostgreSQL lifecycle fixture and the real two-node HTTP path prove
 reference cardinality, shared-object retention, VM/interpreter plan parity,
 wrong-plan refusal, interruption recovery, simulated-loss restore and absence
-of paths/content in machine receipts. This closes filesystem-CAS lifecycle
-coordination, not full PostgreSQL disaster recovery, NFS certification, an
-S3-compatible adapter or sustained production load.
+of paths/content in machine receipts. The later S3-compatible slice extends the
+same lifecycle contract to remote storage, including orphan discovery,
+S3-to-filesystem backup, injected remote loss and filesystem-to-S3 restore.
+Full PostgreSQL database disaster recovery, live external-store certification
+and sustained production load remain incomplete.
 
 ## Known limitations and deferred items
 
@@ -291,7 +294,17 @@ macOS without systemd and its Docker daemon is unavailable; real Linux
 `systemd-analyze`, activation, restart/reboot and soak evidence remains
 incomplete and is not represented as passing.
 
-All production-critical limitations are listed in `docs/PRODUCTION_READINESS.md` and mapped in `docs/TRACEABILITY.md`. Reusable Kujo TLS/STARTTLS/certificate, DNS including stable negative-response identity, TCP peer/timeout/source-binding/endpoint metadata, IP classification/bind probing, bounded compression, bounded private spooling, preflight-authorized HTTP upload routing, atomic no-replace file adoption, bounded transfer decoding/inspection and bounded namespace-aware XML primitives plus the first durable queue, supervised single-node scheduling and webhook dispatch, direct/relay execution, signed external open-relay readiness, DKIM signing/lifecycle, scoped API/SDK/MCP clients, complete outbound submission shapes, recursive SPF, RFC 9989 DMARC enforcement, RFC 9990 aggregate normalization, RFC 9991 failure-report normalization, scoped feedback ingestion, one-click, managed webhook/unsubscribe signing-key rotation, retained outbound and inbound/provider artifact collection, bounded concurrent inbound/submission services, bounded native HTTPS, process-kill/ambiguous-outbound recovery, PostgreSQL-coordinated shared-CAS lifecycle, PostgreSQL-authoritative dynamic reputation/warmup scheduling, PostgreSQL-authoritative service control/health/admission, PostgreSQL-authoritative feedback mutation and a fail-closed Kujo-native ClamAV INSTREAM adapter are resolved. The most important remaining blockers are a production object-storage adapter, full PostgreSQL disaster recovery, real current-signature ClamAV deployment evidence, live Linux/public deployment, a live public-listener relay receipt, DKIM live lifecycle proof, live SPF authorization proof, public provider-origin adapters, provider enrollments and sustained fuzz/load/live evidence.
+All production-critical limitations are listed in `docs/PRODUCTION_READINESS.md` and mapped in `docs/TRACEABILITY.md`. Reusable Kujo TLS/STARTTLS/certificate, DNS including stable negative-response identity, TCP peer/timeout/source-binding/endpoint metadata, IP classification/bind probing, bounded compression, bounded private spooling, preflight-authorized HTTP upload routing, strict streaming file HTTP policy, atomic no-replace file adoption, bounded transfer decoding/inspection and bounded namespace-aware XML primitives plus the first durable queue, supervised single-node scheduling and webhook dispatch, direct/relay execution, signed external open-relay readiness, DKIM signing/lifecycle, scoped API/SDK/MCP clients, complete outbound submission shapes, recursive SPF, RFC 9989 DMARC enforcement, RFC 9990 aggregate normalization, RFC 9991 failure-report normalization, scoped feedback ingestion, one-click, managed webhook/unsubscribe signing-key rotation, retained outbound and inbound/provider artifact collection, bounded concurrent inbound/submission services, bounded native HTTPS, process-kill/ambiguous-outbound recovery, PostgreSQL-coordinated shared-CAS lifecycle, PostgreSQL-authoritative dynamic reputation/warmup scheduling, PostgreSQL-authoritative service control/health/admission, PostgreSQL-authoritative feedback mutation, an S3-compatible object-storage adapter and a fail-closed Kujo-native ClamAV INSTREAM adapter are resolved. The most important remaining blockers are live external object-storage certification and policy evidence, full PostgreSQL disaster recovery, real current-signature ClamAV deployment evidence, live Linux/public deployment, a live public-listener relay receipt, DKIM live lifecycle proof, live SPF authorization proof, public provider-origin adapters, provider enrollments and sustained fuzz/load/live evidence.
+
+The object-storage limitation in the preceding baseline is superseded at the
+implementation and offline-contract level. `src/s3_store.kujo` provides
+Kujo-native AWS SigV4, streaming PUT/GET, private tenant-hashed exact-hash
+caching, DELETE, strict HTTPS/SSRF policy, remote readiness and deterministic
+paginated inventory. Kujo core commit `0d692c1` supplies strict per-file
+HTTP timeout, destination policy, DNS pinning, redirect refusal and mode-0600
+atomic downloads. Independent 1,001-object pagination and PostgreSQL
+lifecycle/disaster-recovery fixtures pass. Live vendor certification and
+provider-side encryption/versioning evidence remain explicit gates.
 
 The SDK-packaging limitation in the preceding baseline is superseded. The
 repository now builds deterministic Python wheel/source and npm artifacts in

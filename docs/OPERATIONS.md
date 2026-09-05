@@ -635,8 +635,41 @@ this store.
 
 Every mutation requires the returned `--plan-hash` plus explicit `--apply`.
 Output contains digests, counts and evidence references but no content or local
-paths. NFS/storage certification, full PostgreSQL disaster recovery and an
-S3-compatible adapter remain required before production multi-node use.
+paths.
+
+For an S3-compatible active store, place configuration and credentials in two
+separate owner-only files and pass the configuration as the root:
+
+```json
+{"schema":"dev.kujolang.email.s3-store-config.v1","endpoint":"https://s3.example.net","region":"us-east-1","bucket":"kujo-email","prefix":"production","credential_file":"/secure/kujo-email-s3-credentials.json","cache_directory":"/var/lib/kujo-email/s3-cache","destination_policy":"deny_private","timeout_ms":30000,"fixture_http":false}
+```
+
+```bash
+chmod 0600 /secure/kujo-email-s3.json /secure/kujo-email-s3-credentials.json
+./bin/kujo-email blob-store status --root s3-config:/secure/kujo-email-s3.json
+./bin/kujo-email cluster blob collect --database-url-file /secure/kujo-email-postgres.url \
+  --database-ca-file /secure/kujo-email-postgres-ca.pem \
+  --root s3-config:/secure/kujo-email-s3.json --now-epoch 1788600000
+```
+
+Production mode requires HTTPS, private-destination denial, DNS pinning,
+redirect refusal, a bounded timeout and an exact remote readiness probe. HTTP
+and private destinations are available only behind two explicit test gates.
+The local cache is exact-hash verified and mode 0700/0600. S3 inventory is
+paginated and bounded at 10,000 objects per known tenant per collection run;
+larger inventories fail closed and require smaller operational partitions.
+Place both owner-only JSON files in service-owned directories that are not
+writable by peer service accounts. The adapter rejects symlinked or non-0600
+files, but current Kujo path reads do not provide an open-and-verify descriptor
+primitive, so protecting the parent directories is part of the deployment
+boundary. Inventory deliberately starts from tenant identifiers held in the
+authoritative database; it collects pre-admission orphans for known tenants but
+cannot reverse an unknown tenant hash. Require tenant creation before object
+admission and monitor the bucket prefix for unexpected top-level hashes.
+Use a separate filesystem CAS as the current backup root; this supports tested
+S3-to-filesystem backup and filesystem-to-S3 restore. Live service validation,
+provider-side encryption/versioning policy, full PostgreSQL database disaster
+recovery and sustained multi-node load remain production gates.
 
 ## PostgreSQL coordination profile
 

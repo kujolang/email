@@ -1,5 +1,6 @@
 from src.core import stable_id
-from src.blob_store import blob_store_initialize, blob_store_status, blob_store_resolve, blob_store_put_file
+from src.blob_store import blob_store_initialize, blob_store_status, blob_store_resolve, blob_store_put_file, blob_store_delete
+from src.s3_store import s3_store_root, s3_store_inventory
 
 const CLUSTER_BLOB_GUARD_LOCK := 1296387652
 const CLUSTER_BLOB_MAX_ACTIONS := 1000
@@ -87,6 +88,26 @@ func cluster_blob_orphan_scan(db, root, cutoff_epoch, capacity) {
     mut actions := []
     mut scanned := 0
     mut deferred := 0
+    if s3_store_root(root) {
+        for tenant in tenants {
+            mut tenant_scan_capacity := CLUSTER_BLOB_MAX_SCAN_ENTRIES - scanned
+            let inventory := s3_store_inventory(root,tenant,tenant_scan_capacity)
+            if inventory["ok"] == false { return cluster_blob_result(false,inventory["code"],{}) }
+            scanned += inventory["listed"]
+            if scanned > CLUSTER_BLOB_MAX_SCAN_ENTRIES { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_ORPHAN_SCAN_LIMIT",{}) }
+            for remote in inventory["objects"] {
+                let digest := remote["digest"]
+                let object := db_query(db,"SELECT state FROM email_cluster_blob_objects WHERE tenant_id=$1 AND digest=$2",[tenant,digest])
+                let pending := db_query(db,"SELECT collection_id FROM email_cluster_blob_collection_receipts WHERE tenant_id=$1 AND digest=$2 AND state='PLANNED'",[tenant,digest])
+                if type(object) == "error" || type(pending) == "error" || len(object) > 1 || len(pending) > 1 { return cluster_blob_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+                if len(object) == 0 && len(pending) == 0 && remote["modified_before_epoch"] <= cutoff_epoch {
+                    if len(actions) < capacity { actions = push(actions,{"action":"DELETE_ORPHAN","tenant_id":tenant,"digest":digest,"size":remote["size"],"reason_code":"EMAIL_CLUSTER_BLOB_ORPHAN_GRACE_EXPIRED"}) }
+                    else { deferred += 1 }
+                }
+            }
+        }
+        return cluster_blob_result(true,"EMAIL_CLUSTER_BLOB_ORPHAN_SCAN_COMPLETE",{"actions":actions,"scanned":scanned,"deferred":deferred})
+    }
     for tenant in tenants {
         let directory := root + "/objects/" + sha256(tenant)
         if path_exists(directory) {
@@ -188,15 +209,11 @@ func cluster_blob_delete_one(db, root, action, plan_hash, now_epoch) {
     let collection_id := stable_id("cluster_blob_collection",tenant + ":" + digest + ":" + to_string(generation))
     let receipt := db_query(db,"SELECT state,plan_hash FROM email_cluster_blob_collection_receipts WHERE collection_id=$1",[collection_id])
     if type(receipt) == "error" || len(receipt) != 1 || receipt[0]["state"] != "PLANNED" { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_RECEIPT_MISSING",{}) }
-    let resolved := blob_store_resolve(root,tenant,"blob:sha256:" + digest,size,digest)
-    if resolved["ok"] {
-        mut deleted := false
-        try { deleted = delete_file(resolved["internal_path"]) } except error { deleted = false }
-        if deleted == false || path_exists(resolved["internal_path"]) { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_DELETE_FAILED",{}) }
-    } else if resolved["code"] == "EMAIL_BLOB_STORE_OBJECT_MISSING" && action["action"] != "RECONCILE_DELETE" {
-        return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_OBJECT_MISSING",{})
-    } else if resolved["code"] != "EMAIL_BLOB_STORE_OBJECT_MISSING" {
-        return cluster_blob_result(false,resolved["code"],{})
+    let deleted := blob_store_delete(root,tenant,digest,size)
+    if deleted["ok"] == false {
+        if deleted["code"] == "EMAIL_BLOB_STORE_OBJECT_MISSING" && action["action"] == "RECONCILE_DELETE" { }
+        else if deleted["code"] == "EMAIL_BLOB_STORE_OBJECT_MISSING" { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_OBJECT_MISSING",{}) }
+        else { return cluster_blob_result(false,deleted["code"],{}) }
     }
     db_begin(db)
     let finalized := db_execute(db,"UPDATE email_cluster_blob_objects SET state='DELETED',deleted_at=$1,last_verified_at=$1 WHERE tenant_id=$2 AND digest=$3 AND state='COLLECTION_PENDING' AND collection_generation=$4 AND NOT EXISTS (SELECT 1 FROM email_cluster_blob_references WHERE tenant_id=$2 AND digest=$3 AND state='ACTIVE') AND NOT EXISTS (SELECT 1 FROM email_cluster_feedback_blob_references WHERE tenant_id=$2 AND digest=$3 AND state='ACTIVE')",[now_epoch,tenant,digest,generation])
@@ -221,14 +238,12 @@ func cluster_blob_delete_orphan(db, root, action, now_epoch) {
         if type(cancelled) == "error" || cancelled != 1 { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_FINALIZE_FAILED",{}) }
         return cluster_blob_result(true,"EMAIL_CLUSTER_BLOB_ORPHAN_COLLECTION_CANCELLED",{"collection_id":collection_id,"tenant_id":tenant,"digest":digest,"size":size,"state":"CANCELLED","evidence_ref":"evidence:cluster-blob-collection:" + collection_id})
     }
-    let resolved := blob_store_resolve(root,tenant,"blob:sha256:" + digest,size,digest)
-    if resolved["ok"] {
-        mut deleted := false
-        try { deleted = delete_file(resolved["internal_path"]) } except error { deleted = false }
-        if deleted == false || path_exists(resolved["internal_path"]) { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_DELETE_FAILED",{}) }
-    } else if resolved["code"] == "EMAIL_BLOB_STORE_OBJECT_MISSING" && action["action"] != "RECONCILE_ORPHAN_DELETE" {
-        return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_OBJECT_MISSING",{})
-    } else if resolved["code"] != "EMAIL_BLOB_STORE_OBJECT_MISSING" { return cluster_blob_result(false,resolved["code"],{}) }
+    let deleted := blob_store_delete(root,tenant,digest,size)
+    if deleted["ok"] == false {
+        if deleted["code"] == "EMAIL_BLOB_STORE_OBJECT_MISSING" && action["action"] == "RECONCILE_ORPHAN_DELETE" { }
+        else if deleted["code"] == "EMAIL_BLOB_STORE_OBJECT_MISSING" { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_OBJECT_MISSING",{}) }
+        else { return cluster_blob_result(false,deleted["code"],{}) }
+    }
     let finalized := db_execute(db,"UPDATE email_cluster_blob_collection_receipts SET state='DELETED',deleted_at=$1 WHERE collection_id=$2 AND state='PLANNED'",[now_epoch,collection_id])
     if type(finalized) == "error" || finalized != 1 { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_FINALIZE_FAILED",{}) }
     return cluster_blob_result(true,"EMAIL_CLUSTER_BLOB_DELETED",{"collection_id":collection_id,"tenant_id":tenant,"digest":digest,"size":size,"state":"DELETED","evidence_ref":"evidence:cluster-blob-collection:" + collection_id})

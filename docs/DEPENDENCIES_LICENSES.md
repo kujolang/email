@@ -35,6 +35,15 @@ primitives and adds no linked dependency. It requires operator-provided shared
 filesystem semantics; NFS/product selection and licensing remain deployment
 choices, not bundled dependencies.
 
+The S3-compatible message-body adapter is also Kujo-native and adds no linked
+Email dependency. It implements AWS Signature Version 4 with Kujo HMAC/SHA-256
+and uses Kujo's streaming file HTTP primitives. The reusable runtime hardening
+uses the already-present `reqwest` client and existing network-policy code; no
+new Rust crate was added. Operators supply an S3-compatible service and remain
+responsible for its license, service terms, encryption, versioning, retention
+and durability. Replacement path: preserve the opaque `blob:sha256:` and
+versioned blob-store contracts while substituting another bounded backend.
+
 Verified PostgreSQL transport is exposed by Kujo core through
 `postgres-openssl` 0.5.3, licensed under MIT OR Apache-2.0, on top of Kujo's
 existing `postgres` and vendored OpenSSL runtime dependencies. Email links no
@@ -45,6 +54,11 @@ the `db_connect_postgres_tls` fail-closed contract while replacing its internal
 TLS connector in Kujo core.
 
 The Google Postmaster Tools adapter uses Google's official HTTPS API as an optional external evidence source. It stores an operator-provided OAuth access token only through a mode-0600 credential reference, bounds requests/responses/pagination, and keeps the API outside core SMTP availability. Microsoft SNDS/JMRP and Yahoo CFL introduce provider enrollment and service-terms obligations but no linked source dependency: SNDS stores only an owner-protected generated access URL and normalized evidence; JMRP/Yahoo consume authenticated email reports. The Cloudflare DNS adapter similarly calls only the official HTTPS API, uses an exact-zone API token from a mode-0600 file, and links no Cloudflare code. Provider failure cannot alter core SMTP availability; re-planning is the replacement/recovery path. Route53 DNS and provider-managed object storage remain future adapters. Live provider enrollment and current SNDS wire-format evidence remain required before production claims.
+
+The provider-managed-object-storage sentence in the preceding historical
+summary is superseded: S3-compatible storage is implemented without a provider
+SDK. Live service certification remains required. Route53 DNS remains future
+work.
 
 ClamAV `clamd` is an optional external malware engine under GPL-2.0. Kujo Email
 does not include, link, or copy ClamAV code; `src/malware.kujo` implements its

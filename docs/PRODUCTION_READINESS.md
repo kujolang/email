@@ -10,8 +10,20 @@ observations bind to the immutable tenant/domain control snapshot. Raw bounded
 reports use shared-CAS references that participate in deterministic retention,
 content backup and restore. A two-node fixture proves concurrent replay,
 cross-node suppression before queueing, tenant denial and local SQLite poisoning
-resistance. This closes shared feedback mutation, not production object storage,
-database disaster recovery or sustained capacity.
+resistance. This closes shared feedback mutation. The subsequent S3-compatible
+slice closes the production object-storage implementation contract, but not
+live external-service certification, database disaster recovery or sustained
+capacity.
+
+The 2026-09-05 S3-compatible slice adds Kujo-native AWS SigV4, streaming
+PUT/GET, private tenant-hashed caching, deletion, remote readiness and bounded
+paginated inventory. PostgreSQL lifecycle evidence covers pre-admission
+orphans, registered objects, feedback artifacts, S3-to-filesystem backup,
+injected remote loss and filesystem-to-S3 restore. Production configuration
+requires public HTTPS, private-destination denial, DNS pinning and redirect
+refusal. The independent fixture is protocol and failure evidence, not
+certification of a selected vendor's encryption, durability or versioning
+policy.
 
 The 2026-09-05 service-authority slice adds PostgreSQL schema v7. Monotonic,
 plan-hash-bound service controls survive registration without overwriting
@@ -188,8 +200,9 @@ control authority plus PostgreSQL-coordinated content reference accounting,
 collection and backup/restore. Schema v6 closes shared dynamic reputation and
 warmup authority with guarded two-node scheduler evidence. Schema v7 closes
 shared service control, health and admission, and schema v8 closes shared
-feedback mutation. A production object-storage adapter and sustained multi-node
-load remain release blockers.
+feedback mutation. The S3-compatible adapter is implemented; live external-S3
+certification, full PostgreSQL disaster recovery and sustained multi-node load
+remain release blockers.
 
 DNS plan/apply now has provider-neutral desired state and an official
 Cloudflare HTTPS adapter. Deterministic diff/action ordering, unmanaged-record
@@ -200,6 +213,11 @@ checks. This is offline request-contract evidence, not live API mutation or DNS
 propagation evidence; Route 53 is not implemented.
 
 Blocking incomplete work: deploy and supervise a real ClamAV instance and retain current-signature interoperability evidence; activate, validate, reboot-test and soak the provided hardened systemd services on Linux; produce live public-listener evidence; run the external relay probe against that listener and retain its signed receipt; deploy the scoped feedback API through the implemented HTTPS service and add provider-specific origin adapters; add live DKIM propagation/backup/restore proof; add live SPF authorization proof; sustain-load and publicly exercise the SSRF-safe webhook dispatcher; complete multi-node storage and remaining long-soak fuzz/load/live DNS/direct-delivery evidence. The Kujo-native ClamAV INSTREAM adapter and fail-closed SMTP/MIME policy integration are complete with deterministic protocol fixtures; this is not evidence that an installed production scanner has current signatures or safe operational limits. Hardened external systemd definitions, least-privilege boundaries, versioned inventory, explicit gates and bounded drain/wait helper are complete with 60 static/behavioral checks across five services; this is not live Linux activation evidence. The supervised single-node webhook dispatcher adds 14 deterministic unit checks and 29 integration/crash checks covering simultaneous signed delivery, bounded child capabilities/output, persistent health, plan/apply pause/resume/drain and killed-child lease-expiry retry. This is not sustained-load or live public-destination evidence. Canonical `kujo doctor email` profile integration and supervised single-node destination scheduling are complete, while remaining live infrastructure/provider checks are still bounded by missing public evidence. Complete multi-recipient submission, private blob persistence, bounded deterministic multipart/Base64 generation, streaming DKIM signing, immutable retryable SMTP DATA, retained outbound and inbound/provider evidence plan/apply collection with crash reconciliation, bounded streaming attachment upload, native concurrent HTTPS and independent MIME/OpenSSL verification are implemented and tested. Real `SIGKILL` campaigns now cover partial inbound headers, a multi-line partial body, direct post-DATA ambiguity and authenticated-relay post-DATA ambiguity; retained mode-0600 inbound spools are plan/apply quarantined and outbound executions become body-free `INTERRUPTED` evidence with no blind retry. RFC 9990 aggregate and RFC 9991 failure-report interoperability, socket-bound pre-accept SPF, bounded MIME transfer decoding/content quarantine, inbound DKIM verification, RFC 9989 enforcement, recursive SPF, inbound/outbound `8BITMIME`, certificate reload and durable drain/resume are implemented and tested.
+
+In that baseline blocker paragraph, “complete multi-node storage” now means
+live external-service certification, operational encryption/versioning policy
+and sustained failure/load proof; the S3-compatible implementation and offline
+PostgreSQL lifecycle/disaster-recovery contract are complete.
 
 The provider-adapter items in the preceding baseline blocker list are now
 superseded at the local-contract level. Yahoo CFL exact published reporter

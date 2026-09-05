@@ -5,12 +5,21 @@
   "required":["ok","code","schema","secret_material_included"],
   "properties":{
     "ok":{"type":"boolean"},
-    "code":{"type":"string","pattern":"^EMAIL_BLOB_STORE_"},
-    "schema":{"const":"dev.kujolang.email.blob-store.v1"},
+    "code":{"type":"string","pattern":"^EMAIL_(BLOB_STORE|S3)_"},
+    "schema":{"enum":["dev.kujolang.email.blob-store.v1","dev.kujolang.email.s3-store.v1"]},
     "secret_material_included":{"const":false},
-    "store_id":{"type":"string","pattern":"^em_blob_store_[a-f0-9]+$"},
-    "backend":{"const":"shared-filesystem-cas"},
+    "store_id":{"type":"string","pattern":"^em_(blob_store|s3_store)_[a-f0-9]+$"},
+    "backend":{"enum":["shared-filesystem-cas","s3-compatible"]},
     "max_object_bytes":{"const":26214400},
+    "region":{"type":"string"},
+    "bucket":{"type":"string"},
+    "prefix":{"type":"string"},
+    "endpoint_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+    "credential_fingerprint":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+    "cache_private":{"const":true},
+    "remote_verified":{"const":true},
+    "probe_request_hash":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+    "reason_code":{"type":"string"},
     "exists":{"type":"boolean"},
     "created":{"type":"boolean"},
     "size":{"type":"integer","minimum":1,"maximum":26214400},
@@ -24,9 +33,9 @@
       "properties":{
         "schema":{"const":"dev.kujolang.email.blob-store-plan.v1"},
         "action":{"const":"blob-store.init"},
-        "store_id":{"type":"string","pattern":"^em_blob_store_[a-f0-9]+$"},
-        "backend":{"const":"shared-filesystem-cas"},
-        "mutation_required":{"const":true}
+        "store_id":{"type":"string","pattern":"^em_(blob_store|s3_store)_[a-f0-9]+$"},
+        "backend":{"enum":["shared-filesystem-cas","s3-compatible"]},
+        "mutation_required":{"type":"boolean"}
       },
       "additionalProperties":false
     }

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kujo.dev/email/schemas/s3-store-config.schema.json",
+  "title": "Kujo Email S3-compatible object-store configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "endpoint", "region", "bucket", "prefix", "credential_file", "cache_directory", "destination_policy", "timeout_ms", "fixture_http"],
+  "properties": {
+    "schema": { "const": "dev.kujolang.email.s3-store-config.v1" },
+    "endpoint": { "type": "string", "minLength": 12, "maxLength": 512 },
+    "region": { "type": "string", "pattern": "^[a-z0-9-]{3,63}$" },
+    "bucket": { "type": "string", "pattern": "^[a-z0-9.-]{3,63}$" },
+    "prefix": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9/_-]{0,126}[A-Za-z0-9_-]$" },
+    "credential_file": { "type": "string", "pattern": "^/" },
+    "cache_directory": { "type": "string", "pattern": "^/" },
+    "destination_policy": { "enum": ["default", "deny_private"] },
+    "timeout_ms": { "type": "integer", "minimum": 1000, "maximum": 300000 },
+    "fixture_http": { "type": "boolean" }
+  }
+}

@@ -55,7 +55,8 @@
     "DNS desired state produces deterministic provider-neutral and Cloudflare diffs, blocks unmanaged conflicts and proxied mail hosts, separates PTR, binds explicit apply to an exact plan hash, protects deletions, isolates mode-0600 credentials and persists content-free idempotent receipts",
     "PostgreSQL cluster schema v5 records every shared-CAS manifest, body and attachment reference; admission is serialized against lifecycle operations, terminal retention uses bounded exact-hash collection with interrupted-delete reconciliation, and canonical content backup/restore verifies every active object without exposing paths or bodies",
     "PostgreSQL cluster schema v6 is the sole dynamic Reputation Guard and warmup authority: independent nodes atomically reserve destination/message-kind scoped rate and concurrency capacity before network execution, fresh official provider observations can only tighten policy, delivery and normalized feedback facts are immutable and idempotent, local SQLite poisoning cannot alter decisions, and machine status conforms to versioned body-free schemas",
-    "PostgreSQL cluster schema v8 atomically owns normalized DSN bounces, ARF complaints, DMARC aggregate and failure reports, TLS-RPT, one-click unsubscribe actions, provider observations, shared-CAS raw evidence, suppression and Reputation Guard signals across independent nodes; every raw feedback artifact has an active lifecycle reference included in deterministic retention, backup and restore until expiry; replay, cross-tenant and poisoned-local-state cases fail deterministically"
+    "PostgreSQL cluster schema v8 atomically owns normalized DSN bounces, ARF complaints, DMARC aggregate and failure reports, TLS-RPT, one-click unsubscribe actions, provider observations, shared-CAS raw evidence, suppression and Reputation Guard signals across independent nodes; every raw feedback artifact has an active lifecycle reference included in deterministic retention, backup and restore until expiry; replay, cross-tenant and poisoned-local-state cases fail deterministically",
+    "A Kujo-native S3-compatible object-store adapter uses bounded deterministic SigV4, streaming file transfers, strict public-HTTPS destination policy, private tenant-hashed cache, paginated remote inventory and PostgreSQL-coordinated orphan/registered-object lifecycle; an independent fixture proves cross-tenant denial, secret-free receipts, S3-to-filesystem backup and filesystem-to-S3 disaster recovery"
   ],
   "eval_requirements": [
     {
@@ -441,6 +442,13 @@
       "check_type": "command_succeeds",
       "params": {
         "command": "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_blob_lifecycle.sh"
+      }
+    },
+    {
+      "description": "Kujo-native S3-compatible storage passes independent SigV4, bounded pagination, tenant isolation, PostgreSQL collection, orphan recovery and cross-backend backup/restore contracts",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "KUJO_BIN=../kujo/target/debug/kujo bash tests/s3_store_integration.sh && KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_s3_blob_lifecycle.sh"
       }
     }
   ],

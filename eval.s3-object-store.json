@@ -1,0 +1,15 @@
+{
+  "name": "kujo-email-s3-compatible-object-storage",
+  "description": "Kujo-native SigV4 object storage, bounded inventory and PostgreSQL lifecycle/disaster-recovery integration.",
+  "version": "1.0.0",
+  "stop_on_failure": true,
+  "tests": [
+    {"name":"Independent SigV4 and paginated inventory","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/s3_store_integration.sh"},"timeout_seconds":180},
+    {"name":"PostgreSQL S3 lifecycle and recovery","check":"command_succeeds","params":{"command":"KUJO=$KUJO_BIN bash tests/postgres_cluster_s3_blob_lifecycle.sh"},"timeout_seconds":300},
+    {"name":"Filesystem lifecycle remains compatible","check":"command_succeeds","params":{"command":"KUJO=$KUJO_BIN bash tests/postgres_cluster_blob_lifecycle.sh"},"timeout_seconds":300},
+    {"name":"S3 configuration schema exists","check":"file_exists","params":{"path":"schemas/s3-store-config.schema.json"}},
+    {"name":"S3 public receipt schema exists","check":"file_exists","params":{"path":"schemas/s3-store-fixture.schema.json"}},
+    {"name":"Capability gap is recorded","check":"file_contains","params":{"path":"docs/KUJO_CAPABILITY_GAPS.md","expected":"file HTTP policy"}},
+    {"name":"Evidence boundaries are explicit","check":"file_contains","params":{"path":"evidence/s3-object-store/README.md","expected":"Live external-service validation"}}
+  ]
+}

@@ -1,4 +1,5 @@
 from src.core import stable_id
+from src.s3_store import s3_store_root, s3_store_status, s3_store_put_bytes, s3_store_put_file, s3_store_resolve, s3_store_delete
 
 let BLOB_STORE_MAX_OBJECT_BYTES := 26214400
 
@@ -29,6 +30,7 @@ func blob_directory_ready(path) {
 }
 
 export func blob_store_initialize(root) {
+    if s3_store_root(root) { return s3_store_status(root) }
     if blob_root_syntax_valid(root) == false { return blob_result(false,"EMAIL_BLOB_STORE_ROOT_UNSAFE",{}) }
     if path_exists(root) == false {
         try { create_dir(root); io_set_permissions(root,448) }
@@ -45,6 +47,12 @@ export func blob_store_initialize(root) {
 }
 
 export func blob_store_initialize_plan(root) {
+    if s3_store_root(root) {
+        let status := s3_store_status(root)
+        if status["ok"] == false { status["mutation_applied"] := false; return status }
+        let canonical := {"schema":"dev.kujolang.email.blob-store-plan.v1","action":"blob-store.init","store_id":status["store_id"],"backend":"s3-compatible","mutation_required":false}
+        return blob_result(true,"EMAIL_BLOB_STORE_PLAN_READY",{"plan":canonical,"plan_hash":stable_id("blob_store_plan",to_json(canonical)),"mutation_applied":false})
+    }
     if blob_root_syntax_valid(root) == false { return blob_result(false,"EMAIL_BLOB_STORE_ROOT_UNSAFE",{"mutation_applied":false}) }
     let store_id := stable_id("blob_store",root)
     let canonical := {"schema":"dev.kujolang.email.blob-store-plan.v1","action":"blob-store.init","store_id":store_id,"backend":"shared-filesystem-cas","mutation_required":true}
@@ -52,6 +60,7 @@ export func blob_store_initialize_plan(root) {
 }
 
 export func blob_store_status(root) {
+    if s3_store_root(root) { return s3_store_status(root) }
     if blob_root_syntax_valid(root) == false || blob_directory_ready(root) == false || blob_directory_ready(root + "/objects") == false {
         return blob_result(false,"EMAIL_BLOB_STORE_NOT_READY",{})
     }
@@ -90,6 +99,7 @@ func blob_existing(root, tenant, digest, expected_size) {
 }
 
 export func blob_store_put_bytes(root, tenant, content) {
+    if s3_store_root(root) { return s3_store_put_bytes(root,tenant,content) }
     let size := len(content)
     if size < 1 || size > BLOB_STORE_MAX_OBJECT_BYTES { return blob_result(false,"EMAIL_BLOB_STORE_OBJECT_SIZE_INVALID",{}) }
     let ready := blob_tenant_ready(root,tenant)
@@ -117,6 +127,7 @@ export func blob_store_put_bytes(root, tenant, content) {
 }
 
 export func blob_store_put_file(root, tenant, source_path, expected_size, expected_digest) {
+    if s3_store_root(root) { return s3_store_put_file(root,tenant,source_path,expected_size,expected_digest) }
     if type(source_path) != "string" || source_path == "" || path_exists(source_path) == false || path_is_symlink(source_path) || expected_size < 1 || expected_size > BLOB_STORE_MAX_OBJECT_BYTES || blob_digest_valid(expected_digest) == false { return blob_result(false,"EMAIL_BLOB_STORE_SOURCE_UNSAFE",{}) }
     let source := io_file_metadata(source_path)
     if type(source) != "dict" || source["is_file"] == false || get(source,"mode",0) != 384 || source["size"] != expected_size || sha256_file_range(source_path,0,expected_size) != expected_digest { return blob_result(false,"EMAIL_BLOB_STORE_SOURCE_INTEGRITY_FAILED",{}) }
@@ -144,6 +155,7 @@ export func blob_store_put_file(root, tenant, source_path, expected_size, expect
 }
 
 export func blob_store_resolve(root, tenant, reference, expected_size, expected_digest) {
+    if s3_store_root(root) { return s3_store_resolve(root,tenant,reference,expected_size,expected_digest) }
     if type(reference) != "string" || starts_with(reference,"blob:sha256:") == false || len(reference) != 76 || substring(reference,12,76) != expected_digest || blob_digest_valid(expected_digest) == false || expected_size < 1 || expected_size > BLOB_STORE_MAX_OBJECT_BYTES {
         return blob_result(false,"EMAIL_BLOB_STORE_REFERENCE_INVALID",{})
     }
@@ -152,6 +164,16 @@ export func blob_store_resolve(root, tenant, reference, expected_size, expected_
     if stored["ok"] == false { return stored }
     if stored["exists"] == false { return blob_result(false,"EMAIL_BLOB_STORE_OBJECT_MISSING",{}) }
     return stored
+}
+
+export func blob_store_delete(root, tenant, expected_digest, expected_size) {
+    if s3_store_root(root) { return s3_store_delete(root,tenant,expected_digest,expected_size) }
+    let resolved := blob_store_resolve(root,tenant,"blob:sha256:" + expected_digest,expected_size,expected_digest)
+    if resolved["ok"] == false { return resolved }
+    mut deleted := false
+    try { deleted = delete_file(resolved["internal_path"]) } except error { deleted = false }
+    if deleted == false || path_exists(resolved["internal_path"]) { return blob_result(false,"EMAIL_BLOB_STORE_DELETE_FAILED",{}) }
+    return blob_result(true,"EMAIL_BLOB_STORE_OBJECT_DELETED",{"deleted":true,"digest":expected_digest,"size":expected_size})
 }
 
 export func blob_store_public(result) {

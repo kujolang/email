@@ -1,0 +1,17 @@
+{
+  "cancelled": false,
+  "command": "run",
+  "display_truncated": false,
+  "duration_ms": 61222,
+  "error_excerpt": null,
+  "exit_code": 0,
+  "finished_at": "2026-09-05T19:57:26Z",
+  "log_path": ".muzzle/logs/s3-object-store-1788638184967-5c2db70cc7c4489ebe68f80e4db89610.log",
+  "report_path": ".muzzle/reports/s3-object-store-1788638184967-5c2db70cc7c4489ebe68f80e4db89610.md",
+  "schema_version": "muzzle.run/v1",
+  "started_at": "2026-09-05T19:56:24Z",
+  "status": "success",
+  "summary": "The workflow completed successfully.",
+  "timed_out": false,
+  "workflow": "s3-object-store"
+}

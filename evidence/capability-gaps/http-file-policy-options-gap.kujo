@@ -1,0 +1,16 @@
+// Capability-gap reproduction and post-fix contract. Before the reusable Kujo
+// change, these strict options were not accepted by streaming file HTTP calls.
+mut download_denied := false
+try {
+    http_download_file("http://127.0.0.1:1/object","/tmp/kujo-email-gap-download",{"max_bytes":64,"timeout_ms":1000,"destination_policy":"deny_private","pin_dns":true,"redirects":"none"})
+} except error {
+    download_denied = contains(to_string(error),"deny_private")
+}
+mut upload_denied := false
+try {
+    http_upload_file("http://127.0.0.1:1/object","evidence/capability-gaps/http-file-policy-options-gap.kujo",{"method":"PUT","timeout_ms":1000,"destination_policy":"deny_private","pin_dns":true,"redirects":"none"})
+} except error {
+    upload_denied = contains(to_string(error),"deny_private")
+}
+assert(download_denied && upload_denied,"strict file HTTP policy fails closed before local/private transport")
+print(to_json({"ok":true,"schema":"dev.kujolang.email.capability-gap.http-file-policy.v1","destination_policy":"deny_private","pin_dns":true,"redirects":"none","timeout_ms":1000,"secret_material_included":false}))

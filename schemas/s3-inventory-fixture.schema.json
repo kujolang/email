@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kujo.dev/email/schemas/s3-inventory-fixture.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ok", "schema", "listed", "first_digest", "last_digest", "request_hash", "secret_material_included"],
+  "properties": {
+    "ok": { "const": true },
+    "schema": { "const": "dev.kujolang.email.s3-inventory-fixture.v1" },
+    "listed": { "const": 1001 },
+    "first_digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "last_digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "request_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "secret_material_included": { "const": false }
+  }
+}

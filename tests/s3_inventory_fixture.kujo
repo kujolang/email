@@ -1,0 +1,11 @@
+from src.s3_store import s3_store_inventory
+
+let inventory := s3_store_inventory(env("KUJO_EMAIL_S3_ROOT"),"tenant-page",2000)
+assert(inventory["ok"] && inventory["listed"] == 1001,"inventory traverses bounded ListObjectsV2 pages")
+mut prior := ""
+for object in inventory["objects"] {
+    assert(type(object["digest"]) == "string" && len(object["digest"]) == 64 && object["size"] > 0,"inventory object is bounded")
+    if prior != "" { assert(object["digest"] > prior,"inventory order is deterministic") }
+    prior = object["digest"]
+}
+print(to_json({"ok":true,"schema":"dev.kujolang.email.s3-inventory-fixture.v1","listed":inventory["listed"],"first_digest":inventory["objects"][0]["digest"],"last_digest":inventory["objects"][1000]["digest"],"request_hash":inventory["request_hash"],"secret_material_included":false}))

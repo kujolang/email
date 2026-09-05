@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kujo.dev/email/schemas/s3-store-fixture.schema.json",
+  "title": "Kujo Email S3-compatible object-store fixture receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "ok",
+    "schema",
+    "backend",
+    "store_id",
+    "digest",
+    "size",
+    "signature_request_hash",
+    "credential_fingerprint",
+    "secret_material_included"
+  ],
+  "properties": {
+    "ok": { "const": true },
+    "schema": { "const": "dev.kujolang.email.s3-store-fixture.v1" },
+    "backend": { "const": "s3-compatible" },
+    "store_id": { "type": "string", "pattern": "^em_s3_store_[0-9a-f]{24}$" },
+    "digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "size": { "type": "integer", "minimum": 1, "maximum": 26214400 },
+    "signature_request_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "credential_fingerprint": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "secret_material_included": { "const": false }
+  }
+}

@@ -1,7 +1,7 @@
 KUJO ?= kujo
 EVAL_REPO ?= /Users/robertdevore/2026/Kujolang/kujo-repos/eval
 
-.PHONY: check unit test smoke eval verify sdk-packages performance cluster cluster-http cluster-control cluster-blob-lifecycle cluster-reputation cluster-service cluster-feedback cluster-tls shared-blobs
+.PHONY: check unit test smoke eval verify sdk-packages performance cluster cluster-http cluster-control cluster-blob-lifecycle cluster-reputation cluster-service cluster-feedback cluster-tls shared-blobs s3-object-store
 check:
 	$(KUJO) check src/core.kujo
 	$(KUJO) check src/imf.kujo
@@ -45,6 +45,7 @@ check:
 	$(KUJO) check src/cluster_control_runtime.kujo
 	$(KUJO) check src/cluster_blob_lifecycle.kujo
 	$(KUJO) check src/blob_store.kujo
+	$(KUJO) check src/s3_store.kujo
 	$(KUJO) check src/main.kujo
 	$(KUJO) check .kujo/packs/email/commands/doctor-email.kujo
 	$(KUJO) check sdk/kujo/email.kujo
@@ -109,6 +110,8 @@ check:
 	$(KUJO) check tests/blob_store_unit.kujo
 	$(KUJO) check tests/blob_store_put_worker.kujo
 	$(KUJO) check tests/blob_store_mime_worker.kujo
+	$(KUJO) check tests/s3_store_fixture.kujo
+	$(KUJO) check tests/s3_inventory_fixture.kujo
 	$(KUJO) check tests/mime_outbound_test.kujo
 	$(KUJO) check tools/open_relay_probe.kujo
 
@@ -208,6 +211,7 @@ test: unit
 	KUJO=$(KUJO) bash tests/postgres_cluster_scheduler_race.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_projection_conflict.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_blob_lifecycle.sh
+	KUJO=$(KUJO) bash tests/postgres_cluster_s3_blob_lifecycle.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_reputation.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_service.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_feedback.sh
@@ -225,6 +229,7 @@ cluster:
 	KUJO=$(KUJO) bash tests/postgres_cluster_scheduler_race.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_projection_conflict.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_blob_lifecycle.sh
+	KUJO=$(KUJO) bash tests/postgres_cluster_s3_blob_lifecycle.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_reputation.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_service.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_feedback.sh
@@ -259,6 +264,10 @@ eval:
 
 shared-blobs:
 	KUJO_BIN=$(KUJO) bash tests/shared_blob_store.sh
+
+s3-object-store:
+	KUJO_BIN=$(KUJO) bash tests/s3_store_integration.sh
+	KUJO=$(KUJO) bash tests/postgres_cluster_s3_blob_lifecycle.sh
 
 verify: check test eval
 	git diff --check

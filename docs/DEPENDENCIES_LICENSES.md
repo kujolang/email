@@ -55,6 +55,17 @@ TLS connector in Kujo core.
 
 The Google Postmaster Tools adapter uses Google's official HTTPS API as an optional external evidence source. It stores an operator-provided OAuth access token only through a mode-0600 credential reference, bounds requests/responses/pagination, and keeps the API outside core SMTP availability. Microsoft SNDS/JMRP and Yahoo CFL introduce provider enrollment and service-terms obligations but no linked source dependency: SNDS stores only an owner-protected generated access URL and normalized evidence; JMRP/Yahoo consume authenticated email reports. The Cloudflare DNS adapter similarly calls only the official HTTPS API, uses an exact-zone API token from a mode-0600 file, and links no Cloudflare code. Provider failure cannot alter core SMTP availability; re-planning is the replacement/recovery path. Route53 DNS and provider-managed object storage remain future adapters. Live provider enrollment and current SNDS wire-format evidence remain required before production claims.
 
+PostgreSQL disaster recovery invokes the PostgreSQL-distributed `pg_dump`,
+`pg_restore` and `psql` executables as narrow replaceable operating-system
+adapters under the PostgreSQL License. They receive a private libpq service-file
+reference through a cleared child environment; credentials never enter argv.
+Kujo verifies the external connection identity, and backup additionally binds
+the dump to an exported snapshot from the authoritative connection. Operators
+must use client tools compatible with the server/archive version and remain
+responsible for installation, patching and production restore drills.
+Replacement preserves the versioned manifest, plan/apply, encrypted-archive and
+reconciliation contracts behind another PostgreSQL-aware adapter.
+
 The provider-managed-object-storage sentence in the preceding historical
 summary is superseded: S3-compatible storage is implemented without a provider
 SDK. Live service certification remains required. Route53 DNS remains future

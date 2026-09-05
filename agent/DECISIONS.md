@@ -9,7 +9,6 @@
 
 ## Open Decisions
 - Selection and live certification of the operator's S3-compatible service.
-- PostgreSQL database backup technology for complete cluster disaster recovery.
 
 ## Decision Log
 Every decision must cite requirement IDs and evidence.
@@ -27,3 +26,18 @@ Every decision must cite requirement IDs and evidence.
   for this version and prove S3-to-filesystem backup plus filesystem-to-S3
   restore after injected remote loss.
 - Evidence: `evidence/s3-object-store/README.md`.
+
+## 2026-09-05 — PostgreSQL disaster recovery
+
+- R21/R42/R55/R57/R68: use PostgreSQL custom-format logical archives for the
+  exact schema-v8 metadata inventory and preserve shared-CAS backup separately.
+- R04/R41/R58: keep database credentials in a mode-0600 libpq service file,
+  bind it to Kujo's active connection by database identity and exported
+  snapshot, and encrypt every archive before publication with a separately
+  managed owner-only key.
+- R03/R47/R57: bind tool/service/schema/count identities into deterministic
+  plans, require exact plan/apply, restore only into an empty database and use
+  durable started/completed receipts plus explicit reconciliation after an
+  ambiguous post-commit process death.
+- External tools remain narrow PostgreSQL-provided adapters: `pg_dump`,
+  `pg_restore` and `psql`. Evidence: `evidence/postgres-database-dr/README.md`.

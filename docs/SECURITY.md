@@ -164,8 +164,25 @@ digest, and reserves quota atomically. Suppression removal requires a scoped
 credential, audit reason and immutable PostgreSQL audit record. Immutable
 control snapshots authorize credentials/policy, and schema-v6 guard state
 authorizes scheduler capacity across nodes. Database role isolation, shared
-service control, complete feedback mutation and sustained adversarial load
-remain deployment work before this boundary is production-ready.
+service control and feedback mutation are covered by later PostgreSQL schemas;
+sustained adversarial load remains deployment work before this boundary is
+production-ready.
+
+Database disaster recovery adds a separate privileged boundary. `pg_dump`,
+`pg_restore` and `psql` must be absolute non-symlink executables without a
+group/other write bit and inherit only a
+private libpq service-file reference, fixed service name, application name and
+connection timeout. Credentials are never placed in argv. Email validates the
+service-file mode and TLS policy, proves its connection identity matches the
+already-authoritative Kujo connection, and binds backup to an exported snapshot.
+Archives and receipts are exact-scope mode-0600 files under a mode-0700 root;
+plaintext exists only as bounded staging and is authenticated-encrypted before
+publication. Restore requires an empty database and one transaction. Process
+death after commit cannot trigger a blind restore: exact state requires an
+explicit reconciliation plan. The remaining risks are operator key loss,
+malicious privileged PostgreSQL client binaries, off-host archive compromise
+and untested production RPO/RTO; deployment policy must pin/patch executables,
+separate keys from archives and perform recurring restore drills.
 
 ### Shared blob-store trust boundary
 

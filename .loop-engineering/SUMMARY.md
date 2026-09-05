@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: kujo_core_capability_commit, s3_object_store, cluster_s3_blob_lifecycle, cluster_filesystem_blob_lifecycle, s3_muzzle_evidence, s3_eval_evidence, repository_check, spec_validate, packwrite_validate, diff_check
+- passed: kujo_core_private_aead_commit, postgres_database_dr, cluster_blob_lifecycle_regression, postgres_database_dr_muzzle_evidence, postgres_database_dr_eval_evidence, repository_check, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Implement Kujo-native production S3-compatible object storage with strict streaming HTTP policy, deterministic SigV4, bounded inventory, PostgreSQL lifecycle integration and evidence-backed compatibility.
+- Loop engineering: Implement full PostgreSQL database disaster recovery for Kujo Email with encrypted identity-bound backup, empty-target restore, process-kill reconciliation and evidence-backed contracts.
 
 ## Remaining
 

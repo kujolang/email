@@ -137,8 +137,10 @@ snapshot. PostgreSQL schema v5 coordinates shared-object references,
 grace-bounded orphan recovery, collection and verified content backup/restore.
 Dynamic reputation and warmup authority use PostgreSQL schema v6. Shared
 service authority uses PostgreSQL schema v7, and feedback mutation uses schema
-v8. Live external-storage certification, full database recovery and sustained
-multi-node load remain deferred.
+v8. The earlier full-database-recovery limitation is superseded by the
+identity-bound encrypted PostgreSQL backup/restore contract, exact verification
+and process-kill reconciliation. Live external-storage certification,
+production restore drills and sustained multi-node load remain deferred.
 
 ### Malware-scanner boundary
 

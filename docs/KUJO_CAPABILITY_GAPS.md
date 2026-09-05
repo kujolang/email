@@ -27,6 +27,7 @@ Verified against the current local `kujolang/kujo` source, tests and standard-li
 | Immutable read-only SQLite inspection | `db_connect_readonly`; Kujo commit `12b07f2` | resolved generic standard-library gap | database-capability-gated inspection opens only existing checkpointed SQLite files in immutable/read-only mode, creates no WAL/SHM sidecars, rejects writes and fails closed on a non-empty WAL; canonical Email Doctor uses it instead of opening or migrating state through the ordinary writable connector |
 | External Doctor profile argument and structured-report preservation | workflow-pack process runner, registry, composed report and renderers; Kujo commit `12b07f2` | resolved generic Doctor framework gap | profile arguments such as `--deep` are forwarded, profile JSON receives a 1 MiB/10,000-line ceiling with explicit truncation failure, and optional readiness, production-send and bounded profile data survive canonical JSON/human/Markdown composition |
 | RSA/HMAC/SHA and private-file write | standard library and crypto tests | available generic primitives | DKIM relaxed canonicalization and RSA-SHA256 signing implemented in Email; lifecycle/DNS/wire integration remains |
+| Owner-only streaming authenticated-encryption outputs | `evidence/capability-gaps/private-stream-encryption-mode-gap.kujo`; Kujo crypto unit test; Kujo commit `9b80b11` | resolved generic standard-library/security gap | `aes_encrypt_file_stream` and `aes_decrypt_file_stream` previously used ordinary file creation and could expose backup plaintext or ciphertext under a permissive umask. Kujo now creates both temporary and final outputs as mode 0600 on Unix before writing bytes, preserves atomic publication and rejects tampering. Email uses the reusable primitive for encrypted PostgreSQL disaster-recovery archives and never exposes backup keys in receipts. |
 | Precise per-socket timeout configuration | `tcp_set_timeouts` and `tcp_info`; Kujo commit `bd1fdd0` | available generic primitive | bounded per-connection read/write policy survives STARTTLS; destination scheduler policy remains Email work |
 | Strict base64-to-UTF-8 decode without filesystem or lossy conversion | `decode_base64_utf8`; Kujo commit `d7c7db2` | available generic primitive | used by SMTP AUTH PLAIN/LOGIN credential exchange; malformed base64 and invalid UTF-8 fail deterministically |
 | Strict bounded registered-charset decoding | `evidence/capability-gaps/charset-decode-gap.kujo` initially failed because `decode_charset` was undefined; Kujo commit `9c59c84` | resolved generic standard-library gap | capability-free `decode_charset(bytes, charset, max_output_bytes)` rejects malformed input rather than replacing it, preserves MIME ISO-8859-1 semantics, supports registered legacy encodings, caps input/output at 64 MiB and has VM/interpreter parity; Email uses it for RFC 2047 encoded words and RFC 2231 parameters |
@@ -52,8 +53,8 @@ No generic gap has been hidden behind a large Rust Email implementation. Reusabl
 
 Schema v8 supersedes the feedback limitation above: normalized feedback,
 suppression, unsubscribe and provider-evidence mutation are now PostgreSQL-
-authoritative and required no new generic Kujo runtime primitive. Production
-The S3-compatible object-store implementation now supersedes the production
+authoritative and required no new generic Kujo runtime primitive. The
+S3-compatible object-store implementation now supersedes the production
 object-storage code gap. Live external-service certification, provider-side
 encryption/versioning policy, sustained multi-node load and live deployment
 evidence remain.

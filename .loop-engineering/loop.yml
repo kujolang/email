@@ -1,4 +1,4 @@
-objective: "Implement Kujo-native production S3-compatible object storage with strict streaming HTTP policy, deterministic SigV4, bounded inventory, PostgreSQL lifecycle integration and evidence-backed compatibility."
+objective: "Implement full PostgreSQL database disaster recovery for Kujo Email with encrypted identity-bound backup, empty-target restore, process-kill reconciliation and evidence-backed contracts."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -13,32 +13,27 @@ allowed_actions:
 
 blocked_actions:
   - deploy
-  - destructive_cleanup
   - production_config_change
 
 eval_gates:
-  - id: kujo_core_capability_commit
-    command: "git -C ../kujo merge-base --is-ancestor 0d692c1 HEAD"
+  - id: kujo_core_private_aead_commit
+    command: "git -C ../kujo merge-base --is-ancestor 9b80b11 HEAD"
     required: true
 
-  - id: s3_object_store
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/s3_store_integration.sh >/dev/null"
+  - id: postgres_database_dr
+    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_database_dr.sh >/dev/null"
     required: true
 
-  - id: cluster_s3_blob_lifecycle
-    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_s3_blob_lifecycle.sh >/dev/null"
-    required: true
-
-  - id: cluster_filesystem_blob_lifecycle
+  - id: cluster_blob_lifecycle_regression
     command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_blob_lifecycle.sh >/dev/null"
     required: true
 
-  - id: s3_muzzle_evidence
-    command: "WORKFLOW=s3-object-store jq -e '.exit_code == 0 and .timed_out == false and .workflow == env.WORKFLOW' evidence/s3-object-store/muzzle-result.json >/dev/null"
+  - id: postgres_database_dr_muzzle_evidence
+    command: "WORKFLOW=postgres-database-dr jq -e '.exit_code == 0 and .timed_out == false and .workflow == env.WORKFLOW' evidence/postgres-database-dr/muzzle-result.json >/dev/null"
     required: true
 
-  - id: s3_eval_evidence
-    command: "jq -e '.passed == 7 and .failed == 0 and .skipped == 0' eval_results/s3-object-store/summary.json >/dev/null"
+  - id: postgres_database_dr_eval_evidence
+    command: "jq -e '.passed == 8 and .failed == 0 and .skipped == 0' eval_results/postgres-database-dr/summary.json >/dev/null"
     required: true
 
   - id: repository_check
@@ -46,7 +41,7 @@ eval_gates:
     required: true
 
   - id: spec_validate
-    command: "KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json"
+    command: "KUJO_BIN=../kujo/target/debug/kujo ../spec/scripts/spec validate specs/email-v1.spec.json --strict --json"
     required: true
 
   - id: packwrite_validate
@@ -61,7 +56,7 @@ commit:
   enabled: true
   strategy: small_meaningful
   push: true
-  message: "Loop engineering: Add Kujo-native S3-compatible object storage."
+  message: "Loop engineering: Close PostgreSQL database disaster recovery."
 
 memory:
   enabled: false

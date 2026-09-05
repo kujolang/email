@@ -589,7 +589,7 @@ reputation readiness. Custom CA material is fixture-only. A 5xx reply never
 falls back, and an unknown response after message DATA is quarantined to avoid
 duplicate delivery.
 
-Back up the SQLite database with a SQLite-consistent snapshot, not a raw copy during writes. Inspect `migration status` before and after a drained upgrade; do not edit `schema_migrations`. The ordered runner fails closed on history gaps/names/newer versions and atomically rolls back a failed v33 upgrade. The PostgreSQL cluster content commands below cover shared-CAS content; a full PostgreSQL logical backup remains a separate operator responsibility.
+Back up the SQLite database with a SQLite-consistent snapshot, not a raw copy during writes. Inspect `migration status` before and after a drained upgrade; do not edit `schema_migrations`. The ordered runner fails closed on history gaps/names/newer versions and atomically rolls back a failed v33 upgrade. PostgreSQL metadata and shared-CAS content use separate coordinated backup contracts; retain and test both.
 
 ## Shared message-body storage
 
@@ -668,8 +668,8 @@ cannot reverse an unknown tenant hash. Require tenant creation before object
 admission and monitor the bucket prefix for unexpected top-level hashes.
 Use a separate filesystem CAS as the current backup root; this supports tested
 S3-to-filesystem backup and filesystem-to-S3 restore. Live service validation,
-provider-side encryption/versioning policy, full PostgreSQL database disaster
-recovery and sustained multi-node load remain production gates.
+provider-side encryption/versioning policy and sustained multi-node load remain
+production gates.
 
 ## PostgreSQL coordination profile
 
@@ -713,6 +713,68 @@ deterministic plan without mutation. Re-run the identical command with its
 returned `--plan-hash <hash> --apply`. Node drain and activation use the same
 contract. A changed argument or epoch changes the hash; a mismatched apply
 returns `EMAIL_CLUSTER_PLAN_HASH_MISMATCH` and performs no mutation.
+
+### PostgreSQL database disaster recovery
+
+Drain every cluster service and node before backup. Create a mode-0700 backup
+root, a mode-0600 encryption-key JSON file and a mode-0600 libpq service file.
+The service file keeps credentials out of command arguments. Production service
+sections must set `sslmode=verify-full` and an explicit `sslrootcert`. Paths for
+`pg_dump`, `pg_restore` and `psql` must name absolute, executable regular files
+with no group/other write bit rather than symlinks.
+
+```json
+{"schema":"dev.kujolang.email.cluster-backup-key.v1","key_id":"backup-2026-q3","key_material":"<secret-from-key-store>"}
+```
+
+```ini
+[kujo_email_dr]
+host=postgres.example.internal
+port=5432
+dbname=kujo_email
+user=kujo_email_backup
+password=<secret-from-key-store>
+sslmode=verify-full
+sslrootcert=/secure/postgres-ca.pem
+```
+
+```bash
+./bin/kujo-email cluster database backup \
+  --database-url-file /secure/kujo-email-postgres.url \
+  --database-ca-file /secure/kujo-email-postgres-ca.pem \
+  --pg-service-file /secure/kujo-email.pg_service.conf \
+  --pg-service-name kujo_email_dr \
+  --psql-bin /usr/lib/postgresql/16/bin/psql \
+  --pg-dump-bin /usr/lib/postgresql/16/bin/pg_dump \
+  --backup-root /backup/kujo-email \
+  --encryption-key-file /secure/kujo-email-backup-key.json \
+  --now-epoch 1788600000
+
+# Repeat the identical command with the returned hash and --apply.
+
+./bin/kujo-email cluster database restore \
+  --database-url-file /secure/kujo-email-restore.url \
+  --database-ca-file /secure/kujo-email-postgres-ca.pem \
+  --pg-service-file /secure/kujo-email-restore.pg_service.conf \
+  --pg-service-name kujo_email_dr \
+  --psql-bin /usr/lib/postgresql/16/bin/psql \
+  --pg-restore-bin /usr/lib/postgresql/16/bin/pg_restore \
+  --backup-root /backup/kujo-email \
+  --backup-id em_cluster_database_backup_... \
+  --encryption-key-file /secure/kujo-email-backup-key.json \
+  --now-epoch 1788600100
+```
+
+Backup binds the service to Kujo's active database identity, exports a
+transaction snapshot, locks the exact 38-table schema-v8 inventory and refuses
+non-quiescent state. Restore authenticates the encrypted archive, validates its
+table of contents and runs one PostgreSQL transaction into an empty database.
+If a process dies after commit but before its completion receipt, the next run
+returns `EMAIL_CLUSTER_DATABASE_RESTORE_RECONCILE_REQUIRED`; inspect and apply
+the exact plan from `cluster database restore-reconcile`. Replicate the archive,
+manifest and receipts off-host, keep keys separately, and schedule disposable
+restore drills. Key loss is irrecoverable, so retain every key referenced by a
+retained manifest.
 
 Publish control versions monotonically. The snapshot contains canonical
 domains, scoped bcrypt credential hashes, send-limit policies, DKIM public

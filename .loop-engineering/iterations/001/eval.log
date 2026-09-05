@@ -1,27 +1,23 @@
 
-## gate: kujo_core_capability_commit
-$ git -C ../kujo merge-base --is-ancestor 0d692c1 HEAD
-gate kujo_core_capability_commit: pass
+## gate: kujo_core_private_aead_commit
+$ git -C ../kujo merge-base --is-ancestor 9b80b11 HEAD
+gate kujo_core_private_aead_commit: pass
 
-## gate: s3_object_store
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/s3_store_integration.sh >/dev/null
-gate s3_object_store: pass
+## gate: postgres_database_dr
+$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_database_dr.sh >/dev/null
+gate postgres_database_dr: pass
 
-## gate: cluster_s3_blob_lifecycle
-$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_s3_blob_lifecycle.sh >/dev/null
-gate cluster_s3_blob_lifecycle: pass
-
-## gate: cluster_filesystem_blob_lifecycle
+## gate: cluster_blob_lifecycle_regression
 $ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_blob_lifecycle.sh >/dev/null
-gate cluster_filesystem_blob_lifecycle: pass
+gate cluster_blob_lifecycle_regression: pass
 
-## gate: s3_muzzle_evidence
-$ WORKFLOW=s3-object-store jq -e '.exit_code == 0 and .timed_out == false and .workflow == env.WORKFLOW' evidence/s3-object-store/muzzle-result.json >/dev/null
-gate s3_muzzle_evidence: pass
+## gate: postgres_database_dr_muzzle_evidence
+$ WORKFLOW=postgres-database-dr jq -e '.exit_code == 0 and .timed_out == false and .workflow == env.WORKFLOW' evidence/postgres-database-dr/muzzle-result.json >/dev/null
+gate postgres_database_dr_muzzle_evidence: pass
 
-## gate: s3_eval_evidence
-$ jq -e '.passed == 7 and .failed == 0 and .skipped == 0' eval_results/s3-object-store/summary.json >/dev/null
-gate s3_eval_evidence: pass
+## gate: postgres_database_dr_eval_evidence
+$ jq -e '.passed == 8 and .failed == 0 and .skipped == 0' eval_results/postgres-database-dr/summary.json >/dev/null
+gate postgres_database_dr_eval_evidence: pass
 
 ## gate: repository_check
 $ make check KUJO=../kujo/target/debug/kujo >/dev/null
@@ -66,6 +62,7 @@ Compiler optimization: 0 constants folded, 142 dead instructions removed, 0 peep
 Compiler optimization: 0 constants folded, 2 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 46 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 193 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 255 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 103 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 2 constants folded, 215 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 64 dead instructions removed, 0 peephole optimizations
@@ -73,7 +70,7 @@ Compiler optimization: 0 constants folded, 3 dead instructions removed, 0 peepho
 gate repository_check: pass
 
 ## gate: spec_validate
-$ KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json
+$ KUJO_BIN=../kujo/target/debug/kujo ../spec/scripts/spec validate specs/email-v1.spec.json --strict --json
 {"errors": [], "valid": true, "warnings": []}
 gate spec_validate: pass
 

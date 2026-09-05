@@ -278,8 +278,32 @@ wrong-plan refusal, interruption recovery, simulated-loss restore and absence
 of paths/content in machine receipts. The later S3-compatible slice extends the
 same lifecycle contract to remote storage, including orphan discovery,
 S3-to-filesystem backup, injected remote loss and filesystem-to-S3 restore.
-Full PostgreSQL database disaster recovery, live external-store certification
-and sustained production load remain incomplete.
+Full PostgreSQL schema-v8 database backup/restore is implemented with encrypted
+custom archives, external-service identity binding, deterministic plan/apply,
+exact verification and real process-kill reconciliation. Live production
+restore drills, external-store certification and sustained load remain
+incomplete.
+
+## PostgreSQL database disaster-recovery update
+
+`src/cluster_database_dr.kujo` adds deterministic plan/apply backup, restore and
+restore-reconciliation commands for the complete PostgreSQL schema-v8 metadata
+plane. It requires quiescence, verifies the exact migration history and all 38
+tables, binds a mode-0600 libpq service file to Kujo's connection identity, and
+uses an exported snapshot plus table/advisory locks for a consistent dump.
+Custom archives are streamed through authenticated encryption before atomic
+publication; plaintext staging is mode 0600 and removed. Restore accepts only
+an empty target, authenticates and inventories the archive, executes one
+PostgreSQL transaction and verifies exact row-count identity.
+
+The independent integration kills the Kujo process after a completed dump and
+again after `pg_restore` commits. Backup safely replaces scoped staging; restore
+fails closed with a deterministic reconciliation plan instead of guessing or
+replaying. Wrong plans, keys, archive bytes, service permissions, service/database
+identity and non-quiescent state all fail before unsafe mutation. Machine output
+conforms to versioned schemas and contains no database URL, service path, key or
+message body. Production backup scheduling, off-host retention and live RPO/RTO
+drills remain deployment evidence rather than implementation claims.
 
 ## Known limitations and deferred items
 
@@ -295,6 +319,13 @@ macOS without systemd and its Docker daemon is unavailable; real Linux
 incomplete and is not represented as passing.
 
 All production-critical limitations are listed in `docs/PRODUCTION_READINESS.md` and mapped in `docs/TRACEABILITY.md`. Reusable Kujo TLS/STARTTLS/certificate, DNS including stable negative-response identity, TCP peer/timeout/source-binding/endpoint metadata, IP classification/bind probing, bounded compression, bounded private spooling, preflight-authorized HTTP upload routing, strict streaming file HTTP policy, atomic no-replace file adoption, bounded transfer decoding/inspection and bounded namespace-aware XML primitives plus the first durable queue, supervised single-node scheduling and webhook dispatch, direct/relay execution, signed external open-relay readiness, DKIM signing/lifecycle, scoped API/SDK/MCP clients, complete outbound submission shapes, recursive SPF, RFC 9989 DMARC enforcement, RFC 9990 aggregate normalization, RFC 9991 failure-report normalization, scoped feedback ingestion, one-click, managed webhook/unsubscribe signing-key rotation, retained outbound and inbound/provider artifact collection, bounded concurrent inbound/submission services, bounded native HTTPS, process-kill/ambiguous-outbound recovery, PostgreSQL-coordinated shared-CAS lifecycle, PostgreSQL-authoritative dynamic reputation/warmup scheduling, PostgreSQL-authoritative service control/health/admission, PostgreSQL-authoritative feedback mutation, an S3-compatible object-storage adapter and a fail-closed Kujo-native ClamAV INSTREAM adapter are resolved. The most important remaining blockers are live external object-storage certification and policy evidence, full PostgreSQL disaster recovery, real current-signature ClamAV deployment evidence, live Linux/public deployment, a live public-listener relay receipt, DKIM live lifecycle proof, live SPF authorization proof, public provider-origin adapters, provider enrollments and sustained fuzz/load/live evidence.
+
+The full-PostgreSQL-disaster-recovery blocker in the preceding baseline is
+superseded at the implementation/offline-contract level. Schema-v8 metadata is
+backed up through an exported snapshot and exact inventory, encrypted before
+atomic publication, restored only into an empty target and reconciled explicitly
+after a real post-commit process kill. Live production drills, off-host
+retention and measured RPO/RTO remain release-environment evidence gates.
 
 The object-storage limitation in the preceding baseline is superseded at the
 implementation and offline-contract level. `src/s3_store.kujo` provides

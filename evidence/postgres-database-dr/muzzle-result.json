@@ -1,0 +1,17 @@
+{
+  "cancelled": false,
+  "command": "run",
+  "display_truncated": false,
+  "duration_ms": 93085,
+  "error_excerpt": null,
+  "exit_code": 0,
+  "finished_at": "2026-09-05T21:08:22Z",
+  "log_path": ".muzzle/logs/postgres-database-dr-1788642409624-b6d1878340a741df95c9af84f1e1ee2a.log",
+  "report_path": ".muzzle/reports/postgres-database-dr-1788642409624-b6d1878340a741df95c9af84f1e1ee2a.md",
+  "schema_version": "muzzle.run/v1",
+  "started_at": "2026-09-05T21:06:49Z",
+  "status": "success",
+  "summary": "The workflow completed successfully.",
+  "timed_out": false,
+  "workflow": "postgres-database-dr"
+}

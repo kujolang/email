@@ -1,0 +1,17 @@
+{
+  "cancelled": false,
+  "command": "run",
+  "display_truncated": false,
+  "duration_ms": 25185,
+  "error_excerpt": null,
+  "exit_code": 0,
+  "finished_at": "2026-09-05T21:34:27Z",
+  "log_path": ".muzzle/logs/clamav-live-1788644042109-c4418d6b259447e7b6a120042d5ee4c5.log",
+  "report_path": ".muzzle/reports/clamav-live-1788644042109-c4418d6b259447e7b6a120042d5ee4c5.md",
+  "schema_version": "muzzle.run/v1",
+  "started_at": "2026-09-05T21:34:02Z",
+  "status": "success",
+  "summary": "The workflow completed successfully.",
+  "timed_out": false,
+  "workflow": "clamav-live"
+}

@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/clamav-certification.v1.json",
+  "title": "Kujo Email ClamAV certification",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "status", "observed_at", "engine_version", "database", "daemon", "adapter"],
+  "properties": {
+    "schema": {"const": "dev.kujolang.email.clamav-certification.v1"},
+    "status": {"const": "pass"},
+    "observed_at": {"type": "string", "format": "date-time"},
+    "engine_version": {"type": "string", "minLength": 1, "maxLength": 128},
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["daily_version", "daily_signatures", "age_seconds", "max_age_seconds", "official_signatures_verified", "sha256"],
+      "properties": {
+        "daily_version": {"type": "integer", "minimum": 1},
+        "daily_signatures": {"type": "integer", "minimum": 1},
+        "age_seconds": {"type": "integer", "minimum": 0},
+        "max_age_seconds": {"const": 172800},
+        "official_signatures_verified": {"const": true},
+        "sha256": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["main", "daily", "bytecode"],
+          "properties": {
+            "main": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            "daily": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            "bytecode": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+          }
+        }
+      }
+    },
+    "daemon": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bind", "stream_max_bytes", "max_scan_bytes", "max_file_bytes", "max_scan_time_ms", "max_recursion", "max_files", "max_threads"],
+      "properties": {
+        "bind": {"const": "loopback"},
+        "stream_max_bytes": {"const": 31457280},
+        "max_scan_bytes": {"const": 31457280},
+        "max_file_bytes": {"const": 31457280},
+        "max_scan_time_ms": {"const": 10000},
+        "max_recursion": {"const": 8},
+        "max_files": {"const": 128},
+        "max_threads": {"const": 4}
+      }
+    },
+    "adapter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vm_clean_code", "vm_detected_code", "detected_signature", "interpreter_parity", "body_included", "path_included"],
+      "properties": {
+        "vm_clean_code": {"const": "MALWARE_SCAN_CLEAN"},
+        "vm_detected_code": {"const": "MALWARE_DETECTED"},
+        "detected_signature": {"type": "string", "minLength": 1, "maxLength": 200},
+        "interpreter_parity": {"const": true},
+        "body_included": {"const": false},
+        "path_included": {"const": false}
+      }
+    }
+  }
+}

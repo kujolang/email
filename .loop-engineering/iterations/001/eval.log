@@ -1,23 +1,50 @@
 
-## gate: kujo_core_private_aead_commit
-$ git -C ../kujo merge-base --is-ancestor 9b80b11 HEAD
-gate kujo_core_private_aead_commit: pass
+## gate: clamav_certification_schema
+$ python3 -c 'import json,jsonschema; jsonschema.validate(json.load(open(\"evidence/clamav-live/certification.json\")),json.load(open(\"schemas/clamav-certification.schema.json\")))
+bash: -c: line 0: unexpected EOF while looking for matching `''
+bash: -c: line 1: syntax error: unexpected end of file
 
-## gate: postgres_database_dr
-$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_database_dr.sh >/dev/null
-gate postgres_database_dr: pass
+## gate: clamav_certification_freshness
+$ jq -e '.status == \"pass\" and .database.official_signatures_verified == true and .database.age_seconds <= .database.max_age_seconds and .adapter.interpreter_parity == true and .adapter.body_included == false and .adapter.path_included == false' evidence/clamav-live/certification.json >/dev/null
+jq: error: syntax error, unexpected INVALID_CHARACTER (Unix shell quoting issues?) at <top-level>, line 1:
+.status == \"pass\" and .database.official_signatures_verified == true and .database.age_seconds <= .database.max_age_seconds and .adapter.interpreter_parity == true and .adapter.body_included == false and .adapter.path_included == false           
+jq: 1 compile error
 
-## gate: cluster_blob_lifecycle_regression
-$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_blob_lifecycle.sh >/dev/null
-gate cluster_blob_lifecycle_regression: pass
+## gate: malware_fixture_regression
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/malware_scanner.sh >/dev/null
+Type checking warnings:
+  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
+  --> 0:0
+   = note: Function must be defined before it is called
 
-## gate: postgres_database_dr_muzzle_evidence
-$ WORKFLOW=postgres-database-dr jq -e '.exit_code == 0 and .timed_out == false and .workflow == env.WORKFLOW' evidence/postgres-database-dr/muzzle-result.json >/dev/null
-gate postgres_database_dr_muzzle_evidence: pass
 
-## gate: postgres_database_dr_eval_evidence
-$ jq -e '.passed == 8 and .failed == 0 and .skipped == 0' eval_results/postgres-database-dr/summary.json >/dev/null
-gate postgres_database_dr_eval_evidence: pass
+Type checking warnings:
+  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
+  --> 0:0
+   = note: Function must be defined before it is called
+
+
+Type checking warnings:
+  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
+  --> 0:0
+   = note: Function must be defined before it is called
+
+
+Type checking warnings:
+  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
+  --> 0:0
+   = note: Function must be defined before it is called
+
+
+gate malware_fixture_regression: pass
+
+## gate: clamav_muzzle_evidence
+$ WORKFLOW=clamav-live jq -e '.exit_code == 0 and .timed_out == false and .workflow == env.WORKFLOW' evidence/clamav-live/muzzle-result.json >/dev/null
+gate clamav_muzzle_evidence: pass
+
+## gate: clamav_eval_evidence
+$ jq -e '.passed == 7 and .failed == 0 and .skipped == 0' eval_results/clamav-live/summary.json >/dev/null
+gate clamav_eval_evidence: pass
 
 ## gate: repository_check
 $ make check KUJO=../kujo/target/debug/kujo >/dev/null
@@ -69,10 +96,15 @@ Compiler optimization: 0 constants folded, 64 dead instructions removed, 0 peeph
 Compiler optimization: 0 constants folded, 3 dead instructions removed, 0 peephole optimizations
 gate repository_check: pass
 
-## gate: spec_validate
+## gate: slice_spec_validate
+$ KUJO_BIN=../kujo/target/debug/kujo ../spec/scripts/spec validate specs/clamav-live-certification.spec.json --strict --json
+{"errors": [], "valid": true, "warnings": []}
+gate slice_spec_validate: pass
+
+## gate: product_spec_validate
 $ KUJO_BIN=../kujo/target/debug/kujo ../spec/scripts/spec validate specs/email-v1.spec.json --strict --json
 {"errors": [], "valid": true, "warnings": []}
-gate spec_validate: pass
+gate product_spec_validate: pass
 
 ## gate: packwrite_validate
 $ KUJO=../kujo/target/debug/kujo /Users/robertdevore/.local/bin/packwrite validate

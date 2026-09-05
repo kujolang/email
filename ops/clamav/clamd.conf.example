@@ -1,0 +1,28 @@
+# Kujo Email v1 ClamAV profile. Install this as an owner-controlled file and
+# replace paths for the target distribution. Keep the daemon on loopback: the
+# clamd TCP protocol has no authentication.
+LogFile /var/log/clamav/clamd.log
+LogFileMaxSize 10M
+LogTime yes
+LogClean yes
+DatabaseDirectory /var/lib/clamav
+TCPSocket 3310
+TCPAddr 127.0.0.1
+MaxConnectionQueueLength 16
+StreamMaxLength 30M
+MaxThreads 4
+ReadTimeout 30
+CommandReadTimeout 10
+SendBufTimeout 10
+SelfCheck 60
+Foreground yes
+MaxScanTime 10000
+MaxScanSize 30M
+MaxFileSize 30M
+MaxRecursion 8
+MaxFiles 128
+PCREMatchLimit 20000
+PCRERecMatchLimit 2000
+PCREMaxFileSize 10M
+AlertExceedsMax yes
+ExitOnOOM yes

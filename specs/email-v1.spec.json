@@ -35,6 +35,7 @@
     "All ten mandated product examples are discoverable through a versioned machine contract, runnable against independently asserted offline fixtures and incapable of enabling live delivery",
     "The outbound scheduler runs bounded Kujo worker processes, leases and delivers multiple messages per worker, applies provider/message-kind scoped Reputation Guard limits, records durable health and restart evidence, supports pause/resume/drain, and quarantines interrupted delivery executions rather than blindly retrying",
     "Post-receive MIME leaf content is decoded with fixed memory and explicit line/output bounds, body-free hashes and charset facts; malformed content is rejected and scanner-dependent content is quarantined before final SMTP acceptance",
+    "A separately installed loopback-only ClamAV daemon with explicit resource ceilings passes clean and EICAR interoperability in both Kujo runtimes using officially verified databases whose daily signature set is at most 48 hours old; its receipt contains no body or local path",
     "Inbound SMTP advertises 8BITMIME only with bounded identity transfer processing and rejects binary CTE without BINARYMIME/CHUNKING",
     "SMTPUTF8 is explicitly unsupported: it is never advertised, internationalized reverse and forward paths receive RFC 6531 X.6.7 failures, and submission plus outbound serialization rejects internationalized envelope addresses before persistence or delivery",
         "Google Postmaster Tools v2 observations are bounded, privately evidenced, deterministically normalized and may tighten but never relax local Reputation Guard policy",
@@ -285,6 +286,13 @@
       }
     },
     {
+      "description": "Real current-signature ClamAV interoperability receipt and schema pass",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "python3 -c 'import json,jsonschema; jsonschema.validate(json.load(open(\"evidence/clamav-live/certification.json\")),json.load(open(\"schemas/clamav-certification.schema.json\")))'"
+      }
+    },
+    {
       "description": "Hardened external service supervision contract passes",
       "check_type": "command_succeeds",
       "params": {
@@ -462,9 +470,9 @@
   ],
   "risks": [
     {
-      "risk": "The deterministic MIME prescreen quarantines scanner-dependent content but no mature malware-scanner adapter or live public evidence exists",
+      "risk": "The deterministic MIME prescreen and current-signature ClamAV certification do not prove Linux production-host supervision or long-term signature-refresh recovery",
       "severity": "critical",
-      "mitigation": "Keep production_ready false, require explicit service enablement, retain quarantined attachments and require a privileged external scanner before release."
+      "mitigation": "Keep production_ready false, require explicit service enablement, retain quarantined attachments, rerun certification on the deployment host and require supervised refresh/restart evidence before release."
     },
     {
       "risk": "Live Internet delivery and provider feedback require external infrastructure and credentials",

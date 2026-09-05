@@ -1,4 +1,4 @@
-objective: "Implement full PostgreSQL database disaster recovery for Kujo Email with encrypted identity-bound backup, empty-target restore, process-kill reconciliation and evidence-backed contracts."
+objective: "Certify Kujo Email against a real loopback-only ClamAV daemon with current officially verified signatures, bounded resources, runtime parity and content-free evidence."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -16,31 +16,35 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: kujo_core_private_aead_commit
-    command: "git -C ../kujo merge-base --is-ancestor 9b80b11 HEAD"
+  - id: clamav_certification_schema
+    command: "python3 -c 'import json,jsonschema; jsonschema.validate(json.load(open(\"evidence/clamav-live/certification.json\")),json.load(open(\"schemas/clamav-certification.schema.json\")))'"
     required: true
 
-  - id: postgres_database_dr
-    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_database_dr.sh >/dev/null"
+  - id: clamav_certification_freshness
+    command: "jq -e '.status == \"pass\" and .database.official_signatures_verified == true and .database.age_seconds <= .database.max_age_seconds and .adapter.interpreter_parity == true and .adapter.body_included == false and .adapter.path_included == false' evidence/clamav-live/certification.json >/dev/null"
     required: true
 
-  - id: cluster_blob_lifecycle_regression
-    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_blob_lifecycle.sh >/dev/null"
+  - id: malware_fixture_regression
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/malware_scanner.sh >/dev/null"
     required: true
 
-  - id: postgres_database_dr_muzzle_evidence
-    command: "WORKFLOW=postgres-database-dr jq -e '.exit_code == 0 and .timed_out == false and .workflow == env.WORKFLOW' evidence/postgres-database-dr/muzzle-result.json >/dev/null"
+  - id: clamav_muzzle_evidence
+    command: "WORKFLOW=clamav-live jq -e '.exit_code == 0 and .timed_out == false and .workflow == env.WORKFLOW' evidence/clamav-live/muzzle-result.json >/dev/null"
     required: true
 
-  - id: postgres_database_dr_eval_evidence
-    command: "jq -e '.passed == 8 and .failed == 0 and .skipped == 0' eval_results/postgres-database-dr/summary.json >/dev/null"
+  - id: clamav_eval_evidence
+    command: "jq -e '.passed == 7 and .failed == 0 and .skipped == 0' eval_results/clamav-live/summary.json >/dev/null"
     required: true
 
   - id: repository_check
     command: "make check KUJO=../kujo/target/debug/kujo >/dev/null"
     required: true
 
-  - id: spec_validate
+  - id: slice_spec_validate
+    command: "KUJO_BIN=../kujo/target/debug/kujo ../spec/scripts/spec validate specs/clamav-live-certification.spec.json --strict --json"
+    required: true
+
+  - id: product_spec_validate
     command: "KUJO_BIN=../kujo/target/debug/kujo ../spec/scripts/spec validate specs/email-v1.spec.json --strict --json"
     required: true
 
@@ -56,7 +60,7 @@ commit:
   enabled: true
   strategy: small_meaningful
   push: true
-  message: "Loop engineering: Close PostgreSQL database disaster recovery."
+  message: "Loop engineering: Certify current-signature ClamAV interoperability."
 
 memory:
   enabled: false

@@ -1,0 +1,16 @@
+{
+  "name": "kujo-email-clamav-live",
+  "description": "Validate current-signature real ClamAV interoperability evidence.",
+  "version": "1.0.0",
+  "output_dir": "eval_results/clamav-live",
+  "stop_on_failure": false,
+  "tests": [
+    {"name": "certification receipt exists", "check": "file_exists", "params": {"path": "evidence/clamav-live/certification.json"}},
+    {"name": "certification passed", "check": "json_value_equals", "params": {"path": "evidence/clamav-live/certification.json", "json_path": "status", "expected": "pass"}},
+    {"name": "official databases verified", "check": "json_value_equals", "params": {"path": "evidence/clamav-live/certification.json", "json_path": "database.official_signatures_verified", "expected": true}},
+    {"name": "clean scan passed", "check": "json_value_equals", "params": {"path": "evidence/clamav-live/certification.json", "json_path": "adapter.vm_clean_code", "expected": "MALWARE_SCAN_CLEAN"}},
+    {"name": "malware detected", "check": "json_value_equals", "params": {"path": "evidence/clamav-live/certification.json", "json_path": "adapter.vm_detected_code", "expected": "MALWARE_DETECTED"}},
+    {"name": "runtime parity passed", "check": "json_value_equals", "params": {"path": "evidence/clamav-live/certification.json", "json_path": "adapter.interpreter_parity", "expected": true}},
+    {"name": "live script present", "check": "file_exists", "params": {"path": "tests/clamav_live_interop.sh"}}
+  ]
+}

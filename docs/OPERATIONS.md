@@ -103,6 +103,28 @@ to quarantine. A clean result releases content only when the MIME policy has no
 independent quarantine reason. Keep `clamd` signature freshness, resource
 usage, and restart behavior under the external service supervisor.
 
+The repository supplies bounded example profiles at
+`ops/clamav/clamd.conf.example` and `ops/clamav/freshclam.conf.example`.
+After installing ClamAV through the deployment platform, run the independent
+certification with absolute executable and database paths:
+
+```bash
+KUJO_EMAIL_CLAMD_BIN=/opt/clamav/sbin/clamd \
+KUJO_EMAIL_CLAMSCAN_BIN=/opt/clamav/bin/clamscan \
+KUJO_EMAIL_SIGTOOL_BIN=/opt/clamav/bin/sigtool \
+KUJO_EMAIL_CLAMAV_DATABASE_DIR=/var/lib/clamav \
+KUJO_EMAIL_CLAMAV_EVIDENCE_OUTPUT=evidence/clamav-live/certification.json \
+bash tests/clamav_live_interop.sh
+```
+
+The gate verifies ClamAV's embedded signatures for `main.cvd`, `daily.cvd` and
+`bytecode.cvd`, rejects a daily database older than 48 hours, starts a
+loopback-only daemon with the production ceilings, and proves clean/EICAR
+results in both Kujo runtimes. The receipt contains hashes and normalized
+facts only. Keep downloaded databases, daemon logs and message fixtures out of
+source control. Repeat the gate on the actual Linux deployment host after
+signature updates and before production activation.
+
 The native HTTPS API is also separately gated. It uses the same handlers as the
 loopback development server, but owns TLS termination and may bind a public
 interface:

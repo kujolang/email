@@ -41,3 +41,16 @@ Every decision must cite requirement IDs and evidence.
   ambiguous post-commit process death.
 - External tools remain narrow PostgreSQL-provided adapters: `pg_dump`,
   `pg_restore` and `psql`. Evidence: `evidence/postgres-database-dr/README.md`.
+
+## 2026-09-05 — Current-signature ClamAV certification
+
+- R34/R36/R51/R69: keep malware detection outside the Email protocol core, but
+  certify the Kujo-native bounded INSTREAM adapter against a real ClamAV 1.5.4
+  daemon rather than only a protocol fixture.
+- R04/R06: bind the unauthenticated daemon to loopback, require explicit stream,
+  scan, file, time, recursion, file-count, queue and worker limits, and reject a
+  daily database older than 48 hours.
+- R15/R45/R58: retain only the versioned engine/database/hash/policy/result
+  receipt; databases, message fixtures, daemon logs and local paths remain out
+  of source control and ordinary agent output.
+- Evidence: `evidence/clamav-live/README.md` and `certification.json`.

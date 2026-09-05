@@ -1,0 +1,3 @@
+jq: error: syntax error, unexpected INVALID_CHARACTER (Unix shell quoting issues?) at <top-level>, line 1:
+.status == \"pass\" and .database.official_signatures_verified == true and .database.age_seconds <= .database.max_age_seconds and .adapter.interpreter_parity == true and .adapter.body_included == false and .adapter.path_included == false           
+jq: 1 compile error

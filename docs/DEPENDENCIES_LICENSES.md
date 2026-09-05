@@ -86,3 +86,9 @@ malware result contract behind another bounded local adapter; SMTP, MIME and
 storage contracts do not depend on ClamAV-specific types. Sources reviewed
 2026-09-03: ClamAV `Scanning.md`, `ClamdProtocol.md`, and `COPYING.txt` in the
 official Cisco-Talos repositories.
+
+Observed evidence under `evidence/clamav-live/` uses a separately installed
+ClamAV 1.5.4 process and official CVD files outside the repository. ClamAV
+verified each database's embedded signature before a bounded loopback daemon
+produced clean/EICAR results. No ClamAV executable, library, signature database
+or test payload is distributed by Kujo Email.

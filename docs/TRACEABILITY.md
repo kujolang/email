@@ -182,6 +182,17 @@ cover clean, detected, executable, invalid response, unsafe mode, symlink,
 remote endpoint and unavailable daemon behavior. Real current-signature ClamAV
 deployment and supervision evidence remains a release blocker.
 
+## 2026-09-05 current-signature ClamAV evidence update
+
+R34, R36, R51 and R69 now additionally include a real ClamAV 1.5.4 process
+using official CVD databases whose embedded signatures pass `sigtool`
+verification and whose daily set is less than 48 hours old. A loopback-only
+daemon with explicit stream, scan, file, time, recursion, file-count, queue and
+worker ceilings returns identical body/path-free clean and EICAR decisions in
+Kujo VM and interpreter modes. Focused Eval passes 7/7 and Muzzle exits 0 in
+25,185 ms. The preceding historical blocker is superseded for local
+interoperability; Linux activation, refresh recovery and soak remain open.
+
 ## 2026-09-03 external supervision evidence update
 
 R06, R21, R45, R56, R57, R68 and R75 now include five hardened systemd

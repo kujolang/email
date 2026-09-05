@@ -128,6 +128,10 @@ Inbound DKIM runs only after the DATA spool is atomically published and bounded 
 
 Inbound DMARC runs after bounded MIME header parsing and DKIM verification but before the final SMTP reply. It requires exactly one syntactically safe RFC5322.From domain, performs RFC 9989 policy discovery through at most eight DNS Tree Walk queries, distinguishes NXDOMAIN from NODATA for `np` versus `sp`, and caps the global cache, per-answer record count and trace facts. SPF alignment uses the authenticated RFC5321 identity; DKIM alignment considers each valid signature independently. `psd` and `t=y` semantics are explicit, obsolete `pct` is ignored, and malformed or temporary DNS policy states fail closed. Reject returns `550 5.7.1`; DNS temporary failure returns `451 4.7.1`; quarantine retains the private spool and emits `email.quarantined`. Reject/defer persist only body-free metadata/authentication evidence and remove the raw spool. Policy TXT values and key material never enter normal output. Live public interoperability and real current-signature ClamAV deployment evidence remain production blockers.
 
+The historical ClamAV blocker wording immediately above is superseded:
+current-signature local adapter interoperability is proven independently;
+deployment-host ClamAV supervision remains open.
+
 Authentication alone does not make an authorized sender safe. Every tenant,
 sending domain and API/SMTP credential now receives versioned conservative
 5-minute and hourly recipient ceilings. The exact authenticated credential,
@@ -208,7 +212,11 @@ replies and daemon failure all retain the message in quarantine. A clean result
 cannot clear an independent MIME-policy reason. ClamAV TCP is unauthenticated,
 so the daemon must remain local and separately supervised. Signature freshness
 and daemon resource limits are explicit operational readiness checks rather
-than assumptions in the SMTP correctness path.
+than assumptions in the SMTP correctness path. The checked-in certification
+receipt proves a real ClamAV 1.5.4 daemon accepted the bounded adapter protocol
+with officially verified current CVD databases and identical VM/interpreter
+clean and EICAR decisions. It exposes neither content nor local paths. Linux
+service activation and ongoing refresh supervision remain deployment gates.
 
 ### Deterministic protocol fuzz campaign
 

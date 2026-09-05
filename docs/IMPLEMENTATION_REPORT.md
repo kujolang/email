@@ -116,6 +116,13 @@ SMTP sequencing, sender identity and relay authorization are explicit determinis
 
 Durable signed webhook routing now has a gated single-node supervisor: tenant events enqueue idempotent deliveries; managed mode-0600 keys produce canonical HMAC payloads; bounded grace windows dual-sign with independently identified active and previous keys; leases, deterministic retries and dead-letter state persist; DNS pinning, no redirects, private-destination denial and a 64 KiB response ceiling close the tested SSRF paths; bounded capability-restricted children deliver concurrently; and persistent health plus plan/apply pause/resume/drain control replace manual loops. Fourteen unit, 29 service integration/crash and 24 managed-key checks include simultaneous signed requests, independently verified dual signatures and a child killed after receiver observation followed by same-identity lease-expiry retry. Public provider-origin feedback adapters, live SPF authorization proof, DKIM live lifecycle proof, live delivery evidence, current-signature scanner deployment and sustained webhook load remain incomplete. Production readiness remains denied.
 
+The current-signature scanner limitation in the preceding historical summary
+is superseded for local interoperability. Real ClamAV 1.5.4 clean/EICAR scans,
+official CVD signature verification, a 48-hour freshness ceiling, explicit
+resource limits and VM/interpreter parity pass. Linux deployment supervision
+and signature-refresh soak remain incomplete, so production readiness remains
+denied.
+
 SQLite/WAL and transactional submission are implemented. Exact contiguous
 migration history through version 39 is validated on startup; pending work runs
 under one `BEGIN IMMEDIATE` transaction, concurrent migrators serialize through
@@ -326,6 +333,12 @@ backed up through an exported snapshot and exact inventory, encrypted before
 atomic publication, restored only into an empty target and reconciled explicitly
 after a real post-commit process kill. Live production drills, off-host
 retention and measured RPO/RTO remain release-environment evidence gates.
+
+The real-current-signature ClamAV blocker in the preceding baseline is also
+superseded at the implementation/evidence level by
+`evidence/clamav-live/certification.json`. The remaining scanner work is Linux
+deployment-host activation, refresh recovery and soak, not adapter
+interoperability.
 
 The object-storage limitation in the preceding baseline is superseded at the
 implementation and offline-contract level. `src/s3_store.kujo` provides

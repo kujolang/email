@@ -219,6 +219,13 @@ live external-service certification, operational encryption/versioning policy
 and sustained failure/load proof; the S3-compatible implementation and offline
 PostgreSQL lifecycle/disaster-recovery contract are complete.
 
+The ClamAV items in that historical blocker paragraph are now superseded at
+the local interoperability level. A separately installed ClamAV 1.5.4 daemon
+passes clean/EICAR tests in both Kujo runtimes using officially verified CVD
+databases with a less-than-48-hour daily signature set and explicit resource
+ceilings. Linux unit activation, automatic refresh recovery and soak remain
+deployment evidence rather than passing claims.
+
 The provider-adapter items in the preceding baseline blocker list are now
 superseded at the local-contract level. Yahoo CFL exact published reporter
 identity, Microsoft JMRP operator-pinned enrolled identity, Microsoft SNDS

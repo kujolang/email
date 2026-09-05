@@ -1,0 +1,9 @@
+# Kujo Email v1 signature-update profile. Replace paths and DatabaseOwner for
+# the target distribution, then supervise freshclam using the platform package.
+DatabaseDirectory /var/lib/clamav
+UpdateLogFile /var/log/clamav/freshclam.log
+LogTime yes
+DatabaseOwner clamav
+DatabaseMirror database.clamav.net
+Checks 24
+TestDatabases yes

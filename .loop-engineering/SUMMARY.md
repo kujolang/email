@@ -2,21 +2,21 @@
 
 ## Verdict
 
-partial
+failed
 
 ## Completed
 
-- configured loop run completed through iteration 1
+- configured loop run completed through iteration 2
 
 ## Verification
 
-- passed: kujo_core_private_aead_commit, postgres_database_dr, cluster_blob_lifecycle_regression, postgres_database_dr_muzzle_evidence, postgres_database_dr_eval_evidence, repository_check, spec_validate, packwrite_validate, diff_check
+- passed: malware_fixture_regression, clamav_muzzle_evidence, clamav_eval_evidence, repository_check, slice_spec_validate, product_spec_validate, packwrite_validate, diff_check
 - blocked: none
-- failed: none
+- failed: clamav_certification_schema, clamav_certification_freshness
 
 ## Commits
 
-- Loop engineering: Implement full PostgreSQL database disaster recovery for Kujo Email with encrypted identity-bound backup, empty-target restore, process-kill reconciliation and evidence-backed contracts.
+- Loop engineering: Certify Kujo Email against a real loopback-only ClamAV daemon with current officially verified signatures, bounded resources, runtime parity and content-free evidence.
 
 ## Remaining
 
@@ -33,4 +33,4 @@ partial
 
 ## Next Start
 
-- remaining checklist items require another iteration or external action
+- required gate failed

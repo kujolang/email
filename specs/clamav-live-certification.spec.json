@@ -1,0 +1,48 @@
+{
+  "name": "Kujo Email current-signature ClamAV certification",
+  "goal": "Prove the bounded Kujo malware adapter interoperates with a real loopback-only ClamAV daemon using fresh, officially verified signatures without exposing content or paths.",
+  "version": "1.0",
+  "priority": "high",
+  "status": "in-progress",
+  "scope": "External ClamAV process configuration, official database verification and freshness, Kujo VM/interpreter clean and EICAR scanning, and a versioned content-free receipt.",
+  "non_goals": [
+    "Bundling or linking ClamAV into Kujo Email",
+    "Claiming macOS execution proves Linux service supervision",
+    "Checking signature databases or message samples into source control"
+  ],
+  "acceptance_criteria": [
+    "The ClamAV engine and sigtool executables are explicit absolute non-symlink paths",
+    "main.cvd, daily.cvd and bytecode.cvd pass ClamAV embedded signature verification",
+    "The daily database is no more than 48 hours old",
+    "clamd binds only to loopback and has explicit stream, scan, file, time, recursion, file-count, queue and worker ceilings",
+    "Kujo VM and interpreter results are identical for clean and EICAR inputs",
+    "The receipt conforms to dev.kujolang.email.clamav-certification.v1 and contains no body or local path"
+  ],
+  "eval_requirements": [
+    {
+      "description": "Current-signature real ClamAV interoperability passes",
+      "check_type": "command_succeeds",
+      "params": {"command": "bash tests/clamav_live_interop.sh"}
+    },
+    {
+      "description": "Certification receipt validates",
+      "check_type": "command_succeeds",
+      "params": {"command": "python3 -m json.tool evidence/clamav-live/certification.json"}
+    }
+  ],
+  "risks": [
+    {
+      "risk": "ClamAV's TCP protocol is unauthenticated",
+      "severity": "critical",
+      "mitigation": "Both the Kujo adapter and supplied daemon profile restrict the endpoint to loopback."
+    },
+    {
+      "risk": "Stale signatures create a false sense of protection",
+      "severity": "high",
+      "mitigation": "Certification rejects databases older than 48 hours and clamd independently enforces the same ceiling."
+    }
+  ],
+  "review_expectations": ["Validate the receipt schema, ClamAV database verification, freshness rejection and VM/interpreter parity."],
+  "human_approval_points": [],
+  "tags": ["email", "security", "clamav", "interoperability"]
+}

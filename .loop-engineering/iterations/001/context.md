@@ -1,7 +1,7 @@
 # Context
 
-- objective: Implement full PostgreSQL database disaster recovery for Kujo Email with encrypted identity-bound backup, empty-target restore, process-kill reconciliation and evidence-backed contracts.
-- git_head: be6cf8e
+- objective: Certify Kujo Email against a real loopback-only ClamAV daemon with current officially verified signatures, bounded resources, runtime parity and content-free evidence.
+- git_head: d51065b
 - changed_files:
   - .loop-engineering/loop.yml
   - README.md
@@ -12,7 +12,9 @@
   - docs/IMPLEMENTATION_REPORT.md
   - docs/KUJO_CAPABILITY_GAPS.md
   - docs/OPERATIONS.md
+  - docs/PRODUCTION_READINESS.md
   - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - evidence/INDEX.md
+  - specs/email-v1.spec.json
 - checklist_classification: checklist.tsv

@@ -58,3 +58,9 @@ S3-compatible object-store implementation now supersedes the production
 object-storage code gap. Live external-service certification, provider-side
 encryption/versioning policy, sustained multi-node load and live deployment
 evidence remain.
+
+The real-current-signature scanner limitation in the historical baseline is
+also superseded at the local interoperability level. ClamAV 1.5.4, official
+embedded-signature verification, a 48-hour freshness gate and clean/EICAR
+VM/interpreter parity pass without a new generic Kujo runtime primitive. Linux
+deployment-host supervision and refresh soak remain external evidence gates.

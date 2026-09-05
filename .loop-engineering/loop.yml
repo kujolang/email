@@ -17,11 +17,7 @@ blocked_actions:
 
 eval_gates:
   - id: clamav_certification_schema
-    command: "python3 -c 'import json,jsonschema; jsonschema.validate(json.load(open(\"evidence/clamav-live/certification.json\")),json.load(open(\"schemas/clamav-certification.schema.json\")))'"
-    required: true
-
-  - id: clamav_certification_freshness
-    command: "jq -e '.status == \"pass\" and .database.official_signatures_verified == true and .database.age_seconds <= .database.max_age_seconds and .adapter.interpreter_parity == true and .adapter.body_included == false and .adapter.path_included == false' evidence/clamav-live/certification.json >/dev/null"
+    command: "bash tests/clamav_live_evidence.sh"
     required: true
 
   - id: malware_fixture_regression

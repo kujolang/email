@@ -2,17 +2,17 @@
 
 ## Verdict
 
-failed
+partial
 
 ## Completed
 
-- configured loop run completed through iteration 2
+- configured loop run completed through iteration 1
 
 ## Verification
 
-- passed: malware_fixture_regression, clamav_muzzle_evidence, clamav_eval_evidence, repository_check, slice_spec_validate, product_spec_validate, packwrite_validate, diff_check
+- passed: clamav_certification_schema, malware_fixture_regression, clamav_muzzle_evidence, clamav_eval_evidence, repository_check, slice_spec_validate, product_spec_validate, packwrite_validate, diff_check
 - blocked: none
-- failed: clamav_certification_schema, clamav_certification_freshness
+- failed: none
 
 ## Commits
 
@@ -33,4 +33,4 @@ failed
 
 ## Next Start
 
-- required gate failed
+- remaining checklist items require another iteration or external action

@@ -1,29 +1,7 @@
 # Context
 
 - objective: Make PostgreSQL schema v5 authoritative for shared-CAS references, grace-bounded orphan recovery, deterministic collection and verified content backup/restore across Email cluster nodes.
-- git_head: cc8779f
+- git_head: b17f767
 - changed_files:
   - .loop-engineering/loop.yml
-  - Makefile
-  - README.md
-  - docs/ARCHITECTURE.md
-  - docs/DATA_MODEL.md
-  - docs/IMPLEMENTATION_REPORT.md
-  - docs/KUJO_CAPABILITY_GAPS.md
-  - docs/OPERATIONS.md
-  - docs/PRODUCTION_READINESS.md
-  - docs/SECURITY.md
-  - docs/TRACEABILITY.md
-  - eval.json
-  - eval.postgres-cluster.json
-  - evidence/INDEX.md
-  - schemas/cluster.schema.json
-  - specs/email-v1.spec.json
-  - src/cluster.kujo
-  - src/main.kujo
-  - tests/cluster_finalize_test.kujo
-  - tests/cluster_http_setup.kujo
-  - tests/postgres_cluster.sh
-  - tests/postgres_cluster_control.sh
-  - tests/postgres_cluster_http.sh
 - checklist_classification: checklist.tsv

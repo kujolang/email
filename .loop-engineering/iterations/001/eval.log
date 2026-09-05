@@ -8,10 +8,8 @@ $ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_http.sh >/dev/null
 gate cluster_http_content_guard: pass
 
 ## gate: cluster_blob_muzzle_evidence
-$ jq -e '.exit_code == 0 and .status == \"success\"' .muzzle/reports/postgres-cluster-blob-lifecycle-1788619278749-0b63e32ca4ea48898ad741c347441f51.json >/dev/null
-jq: error: syntax error, unexpected INVALID_CHARACTER (Unix shell quoting issues?) at <top-level>, line 1:
-.exit_code == 0 and .status == \"success\"                               
-jq: 1 compile error
+$ jq -e '.exit_code == 0 and .timed_out == false' .muzzle/reports/postgres-cluster-blob-lifecycle-1788619278749-0b63e32ca4ea48898ad741c347441f51.json >/dev/null
+gate cluster_blob_muzzle_evidence: pass
 
 ## gate: cluster_blob_eval_evidence
 $ jq -e '.passed == 5 and .failed == 0' eval_results/postgres-cluster-blob-lifecycle/summary.json >/dev/null

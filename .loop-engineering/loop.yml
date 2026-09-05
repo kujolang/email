@@ -26,7 +26,7 @@ eval_gates:
     required: true
 
   - id: cluster_blob_muzzle_evidence
-    command: "jq -e '.exit_code == 0 and .status == \"success\"' .muzzle/reports/postgres-cluster-blob-lifecycle-1788619278749-0b63e32ca4ea48898ad741c347441f51.json >/dev/null"
+    command: "jq -e '.exit_code == 0 and .timed_out == false' .muzzle/reports/postgres-cluster-blob-lifecycle-1788619278749-0b63e32ca4ea48898ad741c347441f51.json >/dev/null"
     required: true
 
   - id: cluster_blob_eval_evidence

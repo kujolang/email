@@ -33,6 +33,7 @@ export KUJO_BIN="${kujo_bin}"
 export KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE="${url_file}"
 export KUJO_EMAIL_CLUSTER_CONFIG_VERSION=1
 export KUJO_EMAIL_CLUSTER_CONFIG_DIGEST=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+export KUJO_EMAIL_CLUSTER_CONTROL_SETUP=1
 export KUJO_EMAIL_SHARED_BLOB_DIR="${fixture_dir}/shared-cas"
 export KUJO_EMAIL_ENV=test
 export KUJO_EMAIL_ALLOW_INSECURE_LOCAL_POSTGRES_FIXTURE=1
@@ -40,20 +41,25 @@ export KUJO_EMAIL_NOW=2026-09-05T00:00:00Z
 export KUJO_EMAIL_NOW_EPOCH=1700000100
 
 "${kujo_bin}" run "${repo_dir}/tests/cluster_http_setup.kujo" --allow-fs --allow-env --allow-db >"${fixture_dir}/cluster-setup.json"
-python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); assert v["ok"] and v["schema_version"] == 3' "${fixture_dir}/cluster-setup.json"
+python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); assert v["ok"] and v["schema_version"] == 4' "${fixture_dir}/cluster-setup.json"
 
 export KUJO_EMAIL_STATE_DIR="${fixture_dir}/base-state"
 env -u KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE -u KUJO_EMAIL_CLUSTER_CONFIG_VERSION -u KUJO_EMAIL_CLUSTER_CONFIG_DIGEST "${repo_dir}/bin/kujo-email" init example.com >/dev/null
 env -u KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE -u KUJO_EMAIL_CLUSTER_CONFIG_VERSION -u KUJO_EMAIL_CLUSTER_CONFIG_DIGEST "${repo_dir}/bin/kujo-email" credential create --name cluster-api --scopes email:send:transactional,email:message:read-own,email:queue:read,email:suppression:check,email:suppression:remove --secret-output-file "${fixture_dir}/api.secret" --apply >/dev/null
 api_secret="$(<"${fixture_dir}/api.secret")"
 credential_id="${api_secret%%.*}"
+control_plan="$("${repo_dir}/bin/kujo-email" cluster control publish --database-url-file "${url_file}" --version 1 --now-epoch 1700000001)"
+control_hash="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["plan_hash"])' <<<"${control_plan}")"
+control_receipt="$("${repo_dir}/bin/kujo-email" cluster control publish --database-url-file "${url_file}" --version 1 --now-epoch 1700000001 --plan-hash "${control_hash}" --apply)"
+export KUJO_EMAIL_CLUSTER_CONFIG_DIGEST="$(python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["ok"]; print(v["data"]["digest"])' <<<"${control_receipt}")"
+export KUJO_EMAIL_CLUSTER_CONTROL_AUTHORITY=1
 cp -R "${fixture_dir}/base-state" "${fixture_dir}/node-a"
 cp -R "${fixture_dir}/base-state" "${fixture_dir}/node-b"
 
 KUJO_EMAIL_STATE_DIR="${fixture_dir}/node-a" KUJO_EMAIL_CLUSTER_CONFIG_DIGEST=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb \
   "${repo_dir}/bin/kujo-email" send --from billing@example.com --to mismatch@gmail.com --kind transactional \
   --subject Mismatch --text blocked --idempotency-key config-mismatch >"${fixture_dir}/config-mismatch.json" 2>&1
-rg -q 'EMAIL_CLUSTER_QUEUE_CONFIG_NOT_ACTIVE' "${fixture_dir}/config-mismatch.json"
+rg -q 'EMAIL_CLUSTER_LOCAL_CONTROL_DRIFT' "${fixture_dir}/config-mismatch.json"
 test "$(psql -d "${db_name}" -Atc 'SELECT COUNT(*) FROM email_cluster_submissions')" = "0"
 
 ports="$(python3 - <<'PY'
@@ -135,13 +141,13 @@ payload_size="$(psql -d "${db_name}" -Atc 'SELECT payload_size FROM email_cluste
 payload_sha="${payload_ref#blob:sha256:}"
 "${repo_dir}/bin/kujo-email" blob-store resolve --root "${KUJO_EMAIL_SHARED_BLOB_DIR}" --tenant default --ref "${payload_ref}" --size "${payload_size}" --sha256 "${payload_sha}" >"${fixture_dir}/resolved.json"
 manifest_path="$(find "${KUJO_EMAIL_SHARED_BLOB_DIR}" -type f -name "${payload_sha}.blob")"
-python3 - "${repo_dir}" "${manifest_path}" <<'PY'
+python3 - "${repo_dir}" "${manifest_path}" "${KUJO_EMAIL_CLUSTER_CONFIG_DIGEST}" <<'PY'
 import json,sys
 import jsonschema
 v=json.load(open(sys.argv[2]))
 jsonschema.validate(v,json.load(open(sys.argv[1] + "/schemas/cluster-message-manifest.schema.json")))
 assert v["schema"] == "dev.kujolang.email.cluster-message-manifest.v1"
-assert v["config_version"] == 1 and v["config_digest"] == "a" * 64
+assert v["config_version"] == 1 and v["config_digest"] == sys.argv[3]
 assert len(v["recipients"]) == 2 and len(v["parts"]) == 3
 assert all(p["ref"].startswith("blob:sha256:") for p in v["parts"])
 raw=open(sys.argv[2],"rb").read()

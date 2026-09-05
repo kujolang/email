@@ -43,6 +43,7 @@
         "SQLite schema history is contiguous and name-bound through migration 39; upgrades run under an exclusive transaction, roll back interruption without losing queue, suppression or reputation state, serialize concurrent migrators, import legacy webhook keys exactly once and expose deterministic machine-readable status",
     "An explicitly initialized shared-filesystem CAS atomically publishes bounded tenant-partitioned message blobs, returns only opaque content references, deduplicates concurrent writes, rejects tampering and cross-tenant resolution, and supports independent-node MIME materialization",
     "Independent outbound scheduler nodes atomically lease canonical PostgreSQL queue entries, resolve exact shared-CAS manifests, preserve submission-time IP-pool identity, record the network execution boundary and normalized attempt evidence, suppress hard bounces before later queue insertion, quarantine ambiguous interrupted executions, and reject poisoned local projections before network work",
+    "Canonical immutable PostgreSQL control snapshots authorize domains, bcrypt credentials, send-limit policies, DKIM public identities, relay credential fingerprints and IP-pool definitions; every production cluster node proves an exact local snapshot before API, SMTP or scheduler work, rejects drift, and cryptographically verifies its node-local DKIM private key",
     "Remote PostgreSQL cluster coordination requires an exact private CA bundle and a reusable Kujo connector that forces TLS 1.2+, peer-chain and hostname verification even when the input requests plaintext; only a double-gated loopback test fixture may use plaintext",
     "Webhook and unsubscribe signing keys are tenant-bound owner-only files with secret-free plan/apply output, validated fingerprints, one active key, bounded grace overlap and audited retirement; webhooks dual-sign during grace and every unsubscribe link retains its exact signing key across rotation",
     "SPF evaluation uses live or deterministic fixture DNS with recursive include/redirect, A/AAAA/MX/exists/PTR, IPv4/IPv6 CIDR, complete RFC 7208 macro transforms, forward-confirmed p, bounded publisher explanations, ten DNS-term, two-void, recursion, fanout and trace bounds",
@@ -395,6 +396,13 @@
       "check_type": "command_succeeds",
       "params": {
         "command": "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler.sh && KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler_race.sh && KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_projection_conflict.sh"
+      }
+    },
+    {
+      "description": "Canonical PostgreSQL control snapshots enforce exact node-local configuration, API and SMTP credential authorization, sender-domain authority, DKIM public/private identity, immutable versioning, credential revocation and relay-secret drift denial",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_control.sh && KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_http.sh && KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_smtp_submission.sh && KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler.sh"
       }
     }
   ],

@@ -116,7 +116,38 @@ SMTP sequencing, sender identity and relay authorization are explicit determinis
 
 Durable signed webhook routing now has a gated single-node supervisor: tenant events enqueue idempotent deliveries; managed mode-0600 keys produce canonical HMAC payloads; bounded grace windows dual-sign with independently identified active and previous keys; leases, deterministic retries and dead-letter state persist; DNS pinning, no redirects, private-destination denial and a 64 KiB response ceiling close the tested SSRF paths; bounded capability-restricted children deliver concurrently; and persistent health plus plan/apply pause/resume/drain control replace manual loops. Fourteen unit, 29 service integration/crash and 24 managed-key checks include simultaneous signed requests, independently verified dual signatures and a child killed after receiver observation followed by same-identity lease-expiry retry. Public provider-origin feedback adapters, live SPF authorization proof, DKIM live lifecycle proof, live delivery evidence, current-signature scanner deployment and sustained webhook load remain incomplete. Production readiness remains denied.
 
-SQLite/WAL and transactional submission are implemented. Exact contiguous migration history through version 39 is validated on startup; pending work runs under one `BEGIN IMMEDIATE` transaction, concurrent migrators serialize through a bounded busy window, and deterministic fault injection proves rollback preserves queue, suppression and reputation data before an exact restart. Migration 35 imports legacy webhook references into the managed-key model atomically and adds immutable unsubscribe key references; migration 36 records case-preserving RFC address identity, migration 37 adds provider reporter-origin policy, migration 38 atomically seeds abuse-limit policy, and migration 39 adds backend/reference metadata plus safe duplicate content paths for the optional shared-filesystem CAS. A stable `migration status` schema plus VM/interpreter legacy-reader parity are tested. Atomic single-node worker leases, result application, immutable execution/attempt evidence, expired-lease logical recovery and real process-kill quarantine for direct and relay delivery are tested. Interrupted executions and ambiguous DATA outcomes fail closed to quarantine. Terminal outbound blobs, MIME bodies and wires, expired available uploads, aged interrupted HTTP spools, inbound SMTP raw messages and provider/report evidence have bounded exact-hash plan/apply collection with durable content-free receipts; active queue artifacts and fresh provider observations remain retained. The PostgreSQL coordination profile proves locked migration, eight-process `SKIP LOCKED` claims, node drain, exact rolling configuration compatibility, shared-CAS materialization, transactional events and ambiguity-safe recovery. PostgreSQL plus the shared CAS provide canonical two-node HTTP and authenticated SMTP acceptance with payload-bound idempotency, shared quota/suppression gates and cross-node trace/queue projections. Two independent outbound scheduler nodes also split eight messages into eight unique authenticated delivery executions and commit normalized attempts/results, including hard-bounce suppression and deterministic deferral. HA remains unclaimed because credential/policy/key/reputation/warmup/service-control authority is still SQLite-backed and shared CAS retention is not globally coordinated.
+SQLite/WAL and transactional submission are implemented. Exact contiguous
+migration history through version 39 is validated on startup; pending work runs
+under one `BEGIN IMMEDIATE` transaction, concurrent migrators serialize through
+a bounded busy window, and deterministic fault injection proves rollback
+preserves queue, suppression and reputation data before an exact restart.
+Migration 35 imports legacy webhook references into the managed-key model
+atomically and adds immutable unsubscribe key references; migration 36 records
+case-preserving RFC address identity, migration 37 adds provider reporter-origin
+policy, migration 38 atomically seeds abuse-limit policy, and migration 39 adds
+backend/reference metadata plus safe duplicate content paths for the optional
+shared-filesystem CAS. A stable `migration status` schema plus VM/interpreter
+legacy-reader parity are tested. Atomic single-node worker leases, result
+application, immutable execution/attempt evidence, expired-lease logical
+recovery and real process-kill quarantine for direct and relay delivery are
+tested. Interrupted executions and ambiguous DATA outcomes fail closed to
+quarantine. Terminal outbound blobs, MIME bodies and wires, expired available
+uploads, aged interrupted HTTP spools, inbound SMTP raw messages and
+provider/report evidence have bounded exact-hash plan/apply collection with
+durable content-free receipts; active queue artifacts and fresh provider
+observations remain retained. The PostgreSQL coordination profile proves locked
+migration, eight-process `SKIP LOCKED` claims, node drain, exact rolling
+configuration compatibility, shared-CAS materialization, transactional events
+and ambiguity-safe recovery. PostgreSQL plus shared CAS provide canonical
+two-node HTTP and authenticated SMTP acceptance with payload-bound idempotency,
+shared quota/suppression gates and cross-node trace/queue projections. Two
+independent outbound scheduler nodes split eight messages into eight unique
+authenticated delivery executions and commit normalized attempts/results,
+including hard-bounce suppression and deterministic deferral. Immutable control
+snapshots authorize domains, scoped credentials, send-limit policies, DKIM
+public identities, relay credential fingerprints and IP pools. HA remains
+unclaimed because dynamic reputation/warmup/service-control authority and shared
+CAS retention are not globally coordinated.
 
 The later bounded MIME slice supersedes the earlier transfer-decoding limitation in the paragraph above. Kujo core commit `dc251ac` supplies fixed-memory strict identity/Base64/quoted-printable file-range decoding with output/line/prefix bounds and body-free hashes/UTF-8 facts. Email now validates ASCII/UTF-8 claims, rejects malformed encoding, binary CTE without BINARYMIME and text NUL, classifies common executable/archive/PDF/image signatures, and quarantines unsafe or scanner-dependent content before the final SMTP reply. Thirty-eight VM/interpreter/schema checks, 13 large file-range checks and 17 TCP/TLS/persistence checks cover deterministic decoded hashes, aggregate bounds/facts, encoded-line ceilings, malformed inputs, inbound `8BITMIME`, quarantine, rejection and absence of body/prefix data. This is deterministic pre-screening, not antivirus; a mature scanner adapter remains incomplete.
 
@@ -227,10 +258,26 @@ outside the repository build and remains an operator release action.
   rolling config compatibility, drain, event atomicity, safe/ambiguous recovery
   and credential-file redaction. The TLS gate additionally proves both runtimes,
   forced TLS 1.2+, supplied-CA-only peer/hostname verification, unsafe trust
-  material denial and secret-free mismatch/plaintext failures. Shared body storage is implemented and
-  adopted by submission; canonical two-node HTTP acceptance is integrated.
-  Scheduler/delivery adoption, shared control-plane authority and global
-  CAS retention remain incomplete.
+  material denial and secret-free mismatch/plaintext failures. Shared body
+  storage is implemented and adopted by submission; canonical two-node
+  HTTP/SMTP acceptance, scheduler/delivery and immutable
+  control authority are integrated. `tests/postgres_cluster_control.sh` and
+  `schemas/cluster-control-snapshot.schema.json` prove exact local drift
+  detection, revocation, DKIM identity and secret-free status. Global CAS
+  retention and shared dynamic reputation/warmup/service state remain
+  incomplete.
+
+### Canonical PostgreSQL control authority update
+
+This update supersedes earlier statements in this report that credentials,
+policies, keys or the whole control plane remain SQLite-authoritative.
+Immutable PostgreSQL snapshots now authorize domains, scoped bcrypt
+credentials, send-limit policies, DKIM public identities, relay credential
+fingerprints and IP-pool definitions. Production API, SMTP and scheduler paths
+require an exact active snapshot and block local drift. Node-local DKIM private
+keys must pass owner-only file checks and a cryptographic challenge against the
+canonical public identity. Dynamic reputation/warmup/service control and global
+CAS retention remain incomplete, so HA remains unclaimed.
 
 See `evidence/INDEX.md`, `.loop-engineering/`, `.eval-results/` (local generated), Muzzle reports (local generated), Workcell receipts (local generated), and RunLedger run `2026-08-31-codex-kujo-email-v1-foundation-001`.
 ## 2026-09-04 DNS plan/apply slice

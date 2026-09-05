@@ -1,0 +1,73 @@
+from src.credential_auth import credential_authenticate
+from src.control_snapshot import cluster_control_snapshot_identity
+from src.cluster import cluster_connect, cluster_control_snapshot_load, cluster_control_credential_authenticate, cluster_control_domain_authorize, cluster_control_dkim_authorize
+
+export func cluster_control_authority_required() {
+    if env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE","") == "" { return false }
+    if env_or("KUJO_EMAIL_ENV","") != "test" { return true }
+    return env_or("KUJO_EMAIL_CLUSTER_CONTROL_AUTHORITY","0") == "1"
+}
+
+export func cluster_control_local_verify(db) {
+    if cluster_control_authority_required() == false { return {"ok":true,"code":"EMAIL_CLUSTER_CONTROL_NOT_REQUIRED"} }
+    let version := parse_int(env_or("KUJO_EMAIL_CLUSTER_CONFIG_VERSION","0"))
+    let digest := to_lower(env_or("KUJO_EMAIL_CLUSTER_CONFIG_DIGEST",""))
+    if version < 1 || len(digest) != 64 { return {"ok":false,"code":"EMAIL_CLUSTER_CONTROL_IDENTITY_REQUIRED","status":503,"production_send_blocked":true} }
+    let identity := cluster_control_snapshot_identity(db,version)
+    if identity["digest"] != digest { return {"ok":false,"code":"EMAIL_CLUSTER_LOCAL_CONTROL_DRIFT","status":503,"production_send_blocked":true} }
+    let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
+    if connected["ok"] == false { connected["status"] := 503; connected["production_send_blocked"] := true; return connected }
+    let loaded := cluster_control_snapshot_load(connected["db"],version,digest)
+    db_close(connected["db"])
+    if loaded["ok"] == false { loaded["status"] := 503; loaded["production_send_blocked"] := true; return loaded }
+    return {"ok":true,"code":"EMAIL_CLUSTER_CONTROL_VERIFIED","status":200,"version":version,"digest":digest}
+}
+
+export func cluster_control_runtime_authenticate(db, credential_id, secret, required_scopes, now_epoch) {
+    if cluster_control_authority_required() == false { return credential_authenticate(db,credential_id,secret,required_scopes,now_epoch) }
+    let verified := cluster_control_local_verify(db)
+    if verified["ok"] == false { return verified }
+    let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
+    if connected["ok"] == false { return {"ok":false,"status":503,"code":connected["code"],"production_send_blocked":true} }
+    let result := cluster_control_credential_authenticate(connected["db"],credential_id,secret,required_scopes,verified["version"],verified["digest"],now_epoch)
+    db_close(connected["db"])
+    return result
+}
+
+export func cluster_control_runtime_domain_authorize(db, tenant_id, domain) {
+    if cluster_control_authority_required() == false {
+        let rows := db_query(db,"SELECT domain FROM domains WHERE tenant_id=? AND domain=?",[tenant_id,domain])
+        if len(rows) != 1 { return {"ok":false,"status":403,"code":"EMAIL_SENDER_IDENTITY_UNAUTHORIZED"} }
+        return {"ok":true,"status":200,"code":"EMAIL_SENDER_IDENTITY_AUTHORIZED"}
+    }
+    let verified := cluster_control_local_verify(db)
+    if verified["ok"] == false { return verified }
+    let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
+    if connected["ok"] == false { return {"ok":false,"status":503,"code":connected["code"],"production_send_blocked":true} }
+    let result := cluster_control_domain_authorize(connected["db"],tenant_id,domain,verified["version"],verified["digest"])
+    db_close(connected["db"])
+    if result["ok"] == false && get(result,"status",0) == 0 { result["status"] := 403 }
+    return result
+}
+
+export func cluster_control_runtime_dkim_authorize(db, tenant_id, domain, key) {
+    if cluster_control_authority_required() == false { return {"ok":true,"code":"EMAIL_DKIM_CONTROL_NOT_REQUIRED"} }
+    let verified := cluster_control_local_verify(db)
+    if verified["ok"] == false { return verified }
+    let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
+    if connected["ok"] == false { return {"ok":false,"status":503,"code":connected["code"],"production_send_blocked":true} }
+    let result := cluster_control_dkim_authorize(connected["db"],tenant_id,domain,key["selector"],key["fingerprint"],key["public_value"],verified["version"],verified["digest"])
+    db_close(connected["db"])
+    if result["ok"] == false { result["status"] := 503; result["production_send_blocked"] := true }
+    return result
+}
+
+export func cluster_control_private_key_verify(private_key, public_key, fingerprint) {
+    if type(private_key) != "string" || type(public_key) != "string" || type(fingerprint) != "string" { return {"ok":false,"code":"EMAIL_DKIM_PRIVATE_KEY_IDENTITY_INVALID"} }
+    let challenge := "kujo-email-dkim-control-authority:" + fingerprint
+    let signature := rsa_sign(challenge,private_key)
+    if type(signature) == "error" { return {"ok":false,"code":"EMAIL_DKIM_PRIVATE_KEY_INVALID"} }
+    let verified := rsa_verify(challenge,signature,public_key)
+    if type(verified) == "error" || verified == false { return {"ok":false,"code":"EMAIL_DKIM_PRIVATE_KEY_IDENTITY_MISMATCH"} }
+    return {"ok":true,"code":"EMAIL_DKIM_PRIVATE_KEY_IDENTITY_VERIFIED","fingerprint":fingerprint}
+}

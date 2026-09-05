@@ -30,10 +30,13 @@ the shared CAS canonical for HTTP acceptance, payload-bound idempotency,
 quota/suppression gates, queue/event projection and trace across two independent
 nodes. Authenticated SMTP submission uses the same shared acceptance path, and
 independent outbound scheduler nodes now lease, materialize, execute and commit
-delivery results through PostgreSQL and the shared CAS. Credential, policy,
-key, reputation, warmup and service-control state is still an identical audited
-SQLite snapshot, shared CAS retention is not globally coordinated, and no
-sustained production multi-node load campaign exists.
+delivery results through PostgreSQL and the shared CAS. Immutable PostgreSQL
+control snapshots now authorize domains, scoped bcrypt credentials, send-limit
+policies, DKIM public identities, relay credential fingerprints and IP pools;
+production nodes block missing/retired identity and exact local drift. Dynamic
+reputation, warmup and service-control state remains local, shared CAS retention
+is not globally coordinated, and no sustained production multi-node load
+campaign exists.
 
 The 2026-09-05 PostgreSQL TLS slice adds a reusable Kujo database primitive and
 makes it the default cluster connection path. Independent TLS-enabled
@@ -136,9 +139,9 @@ parity pass 32 focused checks. Queue, suppression and reputation fixtures
 survive forced interruption. This remains the single-node service backend. A
 separate PostgreSQL profile now proves concurrent migrations, queue leases,
 node drain, rolling configuration compatibility, canonical two-node HTTP
-acceptance and two-node authenticated SMTP replay. Scheduler/delivery adoption,
-shared control-plane authority and global shared-content retention remain
-release blockers.
+acceptance, authenticated SMTP replay, scheduler/delivery and immutable static
+control authority. Shared dynamic reputation/warmup/service state and global
+shared-content retention remain release blockers.
 
 DNS plan/apply now has provider-neutral desired state and an official
 Cloudflare HTTPS adapter. Deterministic diff/action ordering, unmanaged-record

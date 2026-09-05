@@ -1,0 +1,38 @@
+from src.relay import relay_credentials_load
+
+export func cluster_control_snapshot_build(db, version) {
+    let domain_rows := db_query(db,"SELECT tenant_id,domain,host FROM domains ORDER BY tenant_id,domain",[])
+    let credential_rows := db_query(db,"SELECT id,tenant_id,name,secret_hash,scopes_json,fingerprint,expires_at,revoked_at FROM api_credentials ORDER BY tenant_id,id",[])
+    let key_rows := db_query(db,"SELECT id,tenant_id,domain,selector,state,public_value,fingerprint FROM dkim_keys ORDER BY tenant_id,domain,selector,id",[])
+    let policy_rows := db_query(db,"SELECT id,tenant_id,scope_type,scope_key,window_seconds,max_recipients,state FROM send_limit_policies ORDER BY tenant_id,scope_type,scope_key,window_seconds,id",[])
+    let relay_rows := db_query(db,"SELECT id,tenant_id,name,host,port,server_name,credential_path,state FROM relays ORDER BY tenant_id,name,id",[])
+    let pool_rows := db_query(db,"SELECT id,tenant_id,name,domain,message_kind,criticality,priority,state FROM ip_pools ORDER BY tenant_id,priority,id",[])
+    mut domains := []
+    for row in domain_rows { domains = push(domains,{"tenant_id":row["tenant_id"],"domain":row["domain"],"host":row["host"],"state":"ACTIVE"}) }
+    mut credentials := []
+    for row in credential_rows { credentials = push(credentials,{"id":row["id"],"tenant_id":row["tenant_id"],"name":row["name"],"secret_hash":row["secret_hash"],"scopes":parse_json(row["scopes_json"]),"fingerprint":row["fingerprint"],"expires_at":row["expires_at"],"revoked":row["revoked_at"] != null}) }
+    mut dkim_keys := []
+    for row in key_rows { dkim_keys = push(dkim_keys,{"id":row["id"],"tenant_id":row["tenant_id"],"domain":row["domain"],"selector":row["selector"],"state":row["state"],"public_value":row["public_value"],"fingerprint":row["fingerprint"]}) }
+    mut policies := []
+    for row in policy_rows { policies = push(policies,{"id":row["id"],"tenant_id":row["tenant_id"],"scope_type":row["scope_type"],"scope_key":row["scope_key"],"window_seconds":row["window_seconds"],"max_recipients":row["max_recipients"],"state":row["state"]}) }
+    mut relays := []
+    for row in relay_rows {
+        let credential := relay_credentials_load(row["credential_path"])
+        mut credential_fingerprint := ""
+        if credential["ok"] { credential_fingerprint = sha256(to_json({"username":credential["username"],"password":credential["password"]})) }
+        relays = push(relays,{"id":row["id"],"tenant_id":row["tenant_id"],"name":row["name"],"host":row["host"],"port":row["port"],"server_name":row["server_name"],"credential_fingerprint":credential_fingerprint,"state":row["state"]})
+    }
+    mut pools := []
+    for row in pool_rows {
+        let address_rows := db_query(db,"SELECT address,state FROM ip_pool_addresses WHERE pool_id=? ORDER BY address",[row["id"]])
+        mut addresses := []
+        for address in address_rows { addresses = push(addresses,{"address":address["address"],"state":address["state"]}) }
+        pools = push(pools,{"id":row["id"],"tenant_id":row["tenant_id"],"name":row["name"],"domain":row["domain"],"message_kind":row["message_kind"],"criticality":row["criticality"],"priority":row["priority"],"state":row["state"],"addresses":addresses})
+    }
+    return {"schema":"dev.kujolang.email.cluster-control-snapshot.v1","version":version,"domains":domains,"credentials":credentials,"dkim_keys":dkim_keys,"send_limit_policies":policies,"relays":relays,"ip_pools":pools}
+}
+
+export func cluster_control_snapshot_identity(db, version) {
+    let snapshot := cluster_control_snapshot_build(db,version)
+    return {"snapshot":snapshot,"digest":sha256(to_json(snapshot)),"version":version}
+}

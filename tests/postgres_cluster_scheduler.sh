@@ -25,6 +25,7 @@ export KUJO_EMAIL_ENTRY_PATH="${repo_dir}/src/main.kujo"
 export KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE="${url_file}"
 export KUJO_EMAIL_CLUSTER_CONFIG_VERSION=1
 export KUJO_EMAIL_CLUSTER_CONFIG_DIGEST=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+export KUJO_EMAIL_CLUSTER_CONTROL_SETUP=1
 export KUJO_EMAIL_SHARED_BLOB_DIR="${fixture_dir}/shared-cas"
 export KUJO_EMAIL_ENV=test
 export KUJO_EMAIL_ALLOW_INSECURE_LOCAL_POSTGRES_FIXTURE=1
@@ -63,6 +64,12 @@ port="$(<"${fixture_dir}/port")"
 "${repo_dir}/bin/kujo-email" relay add --name cluster-relay --host 127.0.0.1 --port "${port}" \
   --server-name localhost --credential-file "${fixture_dir}/relay.json" --apply >/dev/null
 
+control_plan="$("${repo_dir}/bin/kujo-email" cluster control publish --database-url-file "${url_file}" --version 1 --now-epoch 101)"
+control_hash="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["plan_hash"])' <<<"${control_plan}")"
+control_receipt="$("${repo_dir}/bin/kujo-email" cluster control publish --database-url-file "${url_file}" --version 1 --now-epoch 101 --plan-hash "${control_hash}" --apply)"
+export KUJO_EMAIL_CLUSTER_CONFIG_DIGEST="$(python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["ok"]; print(v["data"]["digest"])' <<<"${control_receipt}")"
+export KUJO_EMAIL_CLUSTER_CONTROL_AUTHORITY=1
+
 sent="$("${repo_dir}/bin/kujo-email" send --from sender@example.com --to receiver@gmail.com \
   --kind transactional --subject Cluster-Scheduler --text shared-body --idempotency-key cluster-scheduler-1)"
 message_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["message_id"])' <<<"${sent}")"
@@ -90,5 +97,14 @@ trace="$("${repo_dir}/bin/kujo-email" trace "${message_id}")"
 rg -q 'EMAIL_SMTP_ACCEPTED' <<<"${trace}"
 rg -q '"state": "DELIVERED"' <<<"${trace}"
 if rg -q 'shared-body|cluster-password' <<<"${trace}"; then exit 1; fi
+
+printf '%s\n' '{"username":"cluster-worker","password":"changed-password"}' >"${fixture_dir}/relay.json"
+chmod 0600 "${fixture_dir}/relay.json"
+drift="$(KUJO_EMAIL_ENABLE_SCHEDULER_SERVICE=1 KUJO_EMAIL_ALLOW_RELAY_DELIVERY_FIXTURE=1 \
+  "${repo_dir}/bin/kujo-email" server scheduler-service --name drift --route-mode relay --relay cluster-relay \
+  --max-messages 0 --max-concurrency 1 --max-restarts 0 --max-idle-polls 0 --poll-interval-ms 10 \
+  --lease-seconds 30 --child-timeout-ms 180000 --fixture-epoch 101 --ca-pem-path "${fixture_dir}/cert.pem")"
+rg -q 'EMAIL_CLUSTER_LOCAL_CONTROL_DRIFT' <<<"${drift}"
+rg -q '"production_send_blocked": true' <<<"${drift}"
 
 echo "postgres cluster scheduler delivery: passed"

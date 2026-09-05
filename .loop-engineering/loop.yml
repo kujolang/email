@@ -1,4 +1,4 @@
-objective: "Adopt canonical PostgreSQL queue coordination and shared-CAS materialization in outbound scheduler/delivery with submission-time IP-pool identity, exact node ownership, ambiguity-safe recovery, normalized attempt evidence, automatic hard-bounce suppression and multi-node execution proof."
+objective: "Make immutable PostgreSQL control snapshots authoritative for domains, credentials, send policy, DKIM identities, relays and IP pools, with fail-closed node-local projection verification across API, SMTP submission and scheduler services."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -17,28 +17,32 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: cluster_scheduler_contract
+  - id: cluster_control_authority
+    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_control.sh >/dev/null"
+    required: true
+
+  - id: cluster_http_authority
+    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_http.sh >/dev/null"
+    required: true
+
+  - id: cluster_smtp_authority
+    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_smtp_submission.sh >/dev/null"
+    required: true
+
+  - id: cluster_scheduler_authority
     command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler.sh >/dev/null"
     required: true
 
-  - id: cluster_scheduler_race
-    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler_race.sh >/dev/null"
+  - id: cluster_control_muzzle_evidence
+    command: "jq -e '.exit_code == 0' .muzzle/reports/postgres-cluster-control-1788614054018-e7322fb712b845a7812137e01600366e.json >/dev/null"
     required: true
 
-  - id: cluster_delivery_outcomes
-    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster.sh >/dev/null"
+  - id: cluster_control_eval_evidence
+    command: "jq -e '.passed == 5 and .failed == 0' eval_results/postgres-cluster-control/summary.json >/dev/null"
     required: true
 
-  - id: cluster_projection_conflict
-    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_projection_conflict.sh >/dev/null"
-    required: true
-
-  - id: cluster_scheduler_muzzle_evidence
-    command: "jq -e '.exit_code == 0' .muzzle/reports/postgres-cluster-scheduler-1788610766011-73bf1919a9a14a138155c6887d2622d8.json >/dev/null"
-    required: true
-
-  - id: cluster_scheduler_eval_evidence
-    command: "jq -e '.passed == 5 and .failed == 0' eval_results/postgres-cluster-scheduler/summary.json >/dev/null"
+  - id: repository_check
+    command: "make check KUJO=../kujo/target/debug/kujo >/dev/null"
     required: true
 
   - id: spec_validate
@@ -57,7 +61,7 @@ commit:
   enabled: true
   strategy: small_meaningful
   push: true
-  message: "Loop engineering: Make PostgreSQL and shared CAS canonical for multi-node outbound scheduling and delivery with exact leases, IP-pool identity, ambiguity-safe recovery, normalized attempts and hard-bounce suppression."
+  message: "Loop engineering: Make immutable PostgreSQL control snapshots authoritative for domains, credentials, send policy, DKIM, relays and IP pools with fail-closed node verification."
 
 memory:
   enabled: false

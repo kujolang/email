@@ -54,9 +54,15 @@ workers lease PostgreSQL queue rows, validate the shared-CAS manifest and
 node-local projection, persist the network execution boundary, and atomically
 store normalized attempts, terminal or deferred recipient/queue state, events
 and automatic hard-bounce suppression. PostgreSQL preserves the
-submission-time IP-pool identifier. Credential, key, reputation, warmup and
-service-control authority and global CAS reference accounting/collection remain
-incomplete, so the complete product is not yet production multi-node capable.
+submission-time IP-pool identifier. `ClusterControlSnapshot` is an immutable
+version/digest-bound document containing canonical domains, scoped bcrypt
+credentials, send-limit policies, DKIM public identities, relay credential
+fingerprints and IP-pool definitions; raw API/SMTP secrets, relay credentials
+and DKIM private keys are excluded. Node-local projections must hash exactly to
+the active document, and node-local DKIM private material is verified
+cryptographically before use. Dynamic reputation, warmup and service-control
+authority plus global CAS reference accounting/collection remain incomplete,
+so the complete product is not yet production multi-node capable.
 
 `SendLimitPolicy` is tenant-bound and selects tenant, credential, sending
 domain or destination scope plus a bounded time window and recipient ceiling.

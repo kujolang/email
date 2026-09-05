@@ -13,7 +13,22 @@
     "target_version": { "type": "integer", "minimum": 0 },
     "multi_node_coordination": { "type": "boolean" },
     "storage_backend": { "enum": ["postgresql"] },
-    "body_storage_backend": { "enum": ["external-reference"] }
+    "body_storage_backend": { "enum": ["external-reference"] },
+    "control_plane_backend": { "enum": ["postgresql-immutable-snapshot"] },
+    "control_plane_ready": { "type": "boolean" },
+    "control_snapshots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["version", "digest", "published_at"],
+        "properties": {
+          "version": { "type": "integer", "minimum": 1 },
+          "digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "published_at": { "type": "integer", "minimum": 1 }
+        },
+        "additionalProperties": false
+      }
+    }
   },
   "additionalProperties": true
 }

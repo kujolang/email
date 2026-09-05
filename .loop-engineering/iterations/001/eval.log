@@ -1,27 +1,70 @@
 
-## gate: cluster_scheduler_contract
+## gate: cluster_control_authority
+$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_control.sh >/dev/null
+gate cluster_control_authority: pass
+
+## gate: cluster_http_authority
+$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_http.sh >/dev/null
+gate cluster_http_authority: pass
+
+## gate: cluster_smtp_authority
+$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_smtp_submission.sh >/dev/null
+gate cluster_smtp_authority: pass
+
+## gate: cluster_scheduler_authority
 $ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler.sh >/dev/null
-gate cluster_scheduler_contract: pass
+gate cluster_scheduler_authority: pass
 
-## gate: cluster_scheduler_race
-$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler_race.sh >/dev/null
-gate cluster_scheduler_race: pass
+## gate: cluster_control_muzzle_evidence
+$ jq -e '.exit_code == 0' .muzzle/reports/postgres-cluster-control-1788614054018-e7322fb712b845a7812137e01600366e.json >/dev/null
+gate cluster_control_muzzle_evidence: pass
 
-## gate: cluster_delivery_outcomes
-$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster.sh >/dev/null
-gate cluster_delivery_outcomes: pass
+## gate: cluster_control_eval_evidence
+$ jq -e '.passed == 5 and .failed == 0' eval_results/postgres-cluster-control/summary.json >/dev/null
+gate cluster_control_eval_evidence: pass
 
-## gate: cluster_projection_conflict
-$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_projection_conflict.sh >/dev/null
-gate cluster_projection_conflict: pass
-
-## gate: cluster_scheduler_muzzle_evidence
-$ jq -e '.exit_code == 0' .muzzle/reports/postgres-cluster-scheduler-1788610766011-73bf1919a9a14a138155c6887d2622d8.json >/dev/null
-gate cluster_scheduler_muzzle_evidence: pass
-
-## gate: cluster_scheduler_eval_evidence
-$ jq -e '.passed == 5 and .failed == 0' eval_results/postgres-cluster-scheduler/summary.json >/dev/null
-gate cluster_scheduler_eval_evidence: pass
+## gate: repository_check
+$ make check KUJO=../kujo/target/debug/kujo >/dev/null
+Compiler optimization: 1 constants folded, 119 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 15 constants folded, 438 dead instructions removed, 3 peephole optimizations
+Compiler optimization: 0 constants folded, 221 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 135 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 4 constants folded, 365 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 214 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 13 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 105 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 14 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 34 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 2 constants folded, 68 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 1 constants folded, 48 dead instructions removed, 2 peephole optimizations
+Compiler optimization: 0 constants folded, 22 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 138 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 29 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 29 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 1 constants folded, 150 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 1 constants folded, 233 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 33 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 278 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 69 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 1 constants folded, 156 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 50 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 1 constants folded, 127 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 2 constants folded, 136 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 127 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 47 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 186 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 63 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 3 constants folded, 205 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 6 constants folded, 444 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 49 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 25 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 461 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 2 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 46 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 82 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 64 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 3 dead instructions removed, 0 peephole optimizations
+gate repository_check: pass
 
 ## gate: spec_validate
 $ KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json

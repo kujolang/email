@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: cluster_scheduler_contract, cluster_scheduler_race, cluster_delivery_outcomes, cluster_projection_conflict, cluster_scheduler_muzzle_evidence, cluster_scheduler_eval_evidence, spec_validate, packwrite_validate, diff_check
+- passed: cluster_control_authority, cluster_http_authority, cluster_smtp_authority, cluster_scheduler_authority, cluster_control_muzzle_evidence, cluster_control_eval_evidence, repository_check, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Adopt canonical PostgreSQL queue coordination and shared-CAS materialization in outbound scheduler/delivery with submission-time IP-pool identity, exact node ownership, ambiguity-safe recovery, normalized attempt evidence, automatic hard-bounce suppression and multi-node execution proof.
+- Loop engineering: Make immutable PostgreSQL control snapshots authoritative for domains, credentials, send policy, DKIM identities, relays and IP pools, with fail-closed node-local projection verification across API, SMTP submission and scheduler services.
 
 ## Remaining
 

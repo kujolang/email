@@ -1,7 +1,7 @@
 KUJO ?= kujo
 EVAL_REPO ?= /Users/robertdevore/2026/Kujolang/kujo-repos/eval
 
-.PHONY: check unit test smoke eval verify sdk-packages performance cluster cluster-http cluster-tls shared-blobs
+.PHONY: check unit test smoke eval verify sdk-packages performance cluster cluster-http cluster-control cluster-tls shared-blobs
 check:
 	$(KUJO) check src/core.kujo
 	$(KUJO) check src/imf.kujo
@@ -37,6 +37,8 @@ check:
 	$(KUJO) check src/dns_provider.kujo
 	$(KUJO) check src/abuse_limits.kujo
 	$(KUJO) check src/cluster.kujo
+	$(KUJO) check src/control_snapshot.kujo
+	$(KUJO) check src/cluster_control_runtime.kujo
 	$(KUJO) check src/blob_store.kujo
 	$(KUJO) check src/main.kujo
 	$(KUJO) check .kujo/packs/email/commands/doctor-email.kujo
@@ -92,6 +94,7 @@ check:
 	$(KUJO) check tests/cluster_delivery_result_test.kujo
 	$(KUJO) check tests/postgres_cluster_tls_probe.kujo
 	$(KUJO) check tests/cluster_http_setup.kujo
+	$(KUJO) check tests/cluster_control_runtime_test.kujo
 	$(KUJO) check tests/blob_store_unit.kujo
 	$(KUJO) check tests/blob_store_put_worker.kujo
 	$(KUJO) check tests/blob_store_mime_worker.kujo
@@ -186,6 +189,7 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/scheduler_destination.sh
 	KUJO_BIN=$(KUJO) bash tests/scheduler_service.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster.sh
+	KUJO=$(KUJO) bash tests/postgres_cluster_control.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_tls.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_http.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_smtp_submission.sh
@@ -198,6 +202,7 @@ performance:
 
 cluster:
 	KUJO=$(KUJO) bash tests/postgres_cluster.sh
+	KUJO=$(KUJO) bash tests/postgres_cluster_control.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_tls.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_http.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_smtp_submission.sh
@@ -207,6 +212,9 @@ cluster:
 
 cluster-http:
 	KUJO=$(KUJO) bash tests/postgres_cluster_http.sh
+
+cluster-control:
+	KUJO=$(KUJO) bash tests/postgres_cluster_control.sh
 
 cluster-tls:
 	KUJO=$(KUJO) bash tests/postgres_cluster_tls.sh

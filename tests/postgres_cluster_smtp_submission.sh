@@ -27,6 +27,7 @@ export KUJO_BIN="${kujo_bin}"
 export KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE="${url_file}"
 export KUJO_EMAIL_CLUSTER_CONFIG_VERSION=1
 export KUJO_EMAIL_CLUSTER_CONFIG_DIGEST=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+export KUJO_EMAIL_CLUSTER_CONTROL_SETUP=1
 export KUJO_EMAIL_SHARED_BLOB_DIR="${fixture_dir}/shared-cas"
 export KUJO_EMAIL_ENV=test
 export KUJO_EMAIL_ALLOW_INSECURE_LOCAL_POSTGRES_FIXTURE=1
@@ -43,6 +44,11 @@ env -u KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE -u KUJO_EMAIL_CLUSTER_CONFIG_VERSION
   --secret-output-file "${fixture_dir}/smtp.secret" --apply >/dev/null
 smtp_secret="$(<"${fixture_dir}/smtp.secret")"
 smtp_id="${smtp_secret%%.*}"
+control_plan="$("${repo_dir}/bin/kujo-email" cluster control publish --database-url-file "${url_file}" --version 1 --now-epoch 1700000001)"
+control_hash="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["plan_hash"])' <<<"${control_plan}")"
+control_receipt="$("${repo_dir}/bin/kujo-email" cluster control publish --database-url-file "${url_file}" --version 1 --now-epoch 1700000001 --plan-hash "${control_hash}" --apply)"
+export KUJO_EMAIL_CLUSTER_CONFIG_DIGEST="$(python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["ok"]; print(v["data"]["digest"])' <<<"${control_receipt}")"
+export KUJO_EMAIL_CLUSTER_CONTROL_AUTHORITY=1
 cp -R "${fixture_dir}/base-state" "${fixture_dir}/node-a"
 cp -R "${fixture_dir}/base-state" "${fixture_dir}/node-b"
 

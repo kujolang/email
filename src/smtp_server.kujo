@@ -2,7 +2,7 @@ from src.core import stable_id, address_domain, canonical_domain, canonical_addr
 from src.inbound_smtp import inbound_smtp_new, inbound_smtp_step, inbound_smtp_tls_result, inbound_smtp_implicit_tls_result, inbound_smtp_auth_result, inbound_smtp_sender_result, inbound_smtp_spf_result, inbound_smtp_accept_streamed_data
 from src.mime import mime_parse_file
 from src.smtp import smtp_byte_length, smtp_header_safe
-from src.credential_auth import credential_authenticate
+from src.cluster_control_runtime import cluster_control_local_verify, cluster_control_runtime_authenticate, cluster_control_runtime_domain_authorize
 from src.spf import spf_evaluate_fixture_context, spf_evaluate_live_context
 from src.dkim_verify import dkim_verify_message_file
 from src.dmarc import dmarc_evaluate_message
@@ -171,15 +171,16 @@ func smtp_server_auth_exchange(db, client, secure, tls_on, raw_line, initial_buf
         password = password_decoded["value"]
     } else { return {"ok":false,"code":"SMTP_AUTH_INVALID","tenant_id":"","credential_id":"","buffer":buffer} }
     if username == "" || password == "" { return {"ok":false,"code":"SMTP_AUTH_INVALID","tenant_id":"","credential_id":"","buffer":buffer} }
-    let auth := credential_authenticate(db,username,password,["email:send:transactional"],now_epoch)
+    let auth := cluster_control_runtime_authenticate(db,username,password,["email:send:transactional"],now_epoch)
     if auth["ok"] == false { return {"ok":false,"code":auth["code"],"tenant_id":"","credential_id":"","buffer":buffer} }
     return {"ok":true,"code":"SMTP_AUTH_SUCCEEDED","tenant_id":auth["tenant_id"],"credential_id":auth["credential_id"],"buffer":buffer}
 }
 
 func smtp_server_sender_allowed(db, tenant, sender) {
     let address := canonical_address(sender)
-    let rows := db_query(db,"SELECT domain FROM domains WHERE tenant_id=? AND domain=?",[tenant,canonical_domain(address_domain(address))])
-    return address != "" && len(rows) == 1
+    if address == "" { return false }
+    let authorized := cluster_control_runtime_domain_authorize(db,tenant,canonical_domain(address_domain(address)))
+    return authorized["ok"]
 }
 
 func smtp_server_message_header(headers, name, fallback) {
@@ -667,6 +668,12 @@ func smtp_server_authentication_with_dmarc(authentication, parsed, mode, fixture
 }
 
 func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domains, host, mode, implicit_tls, read_timeout_ms, write_timeout_ms, at, now_epoch, connection_id, spf_mode, spf_fixture, dkim_mode, dkim_fixture, dmarc_mode, dmarc_fixture, malware_config) {
+    let control := cluster_control_local_verify(db)
+    if control["ok"] == false {
+        if implicit_tls == false { smtp_server_send(client,null,false,"421 4.7.0 " + control["code"] + "\r\n") }
+        tcp_close(client)
+        return {"ok":false,"code":control["code"],"accepted_messages":0,"production_send_blocked":true}
+    }
     let info := tcp_info(client)
     if type(info) == "error" { tcp_close(client); return {"ok":false,"code":"SMTP_PEER_INFO_FAILED"} }
     if tcp_set_timeouts(client,read_timeout_ms,write_timeout_ms) != true { tcp_close(client); return {"ok":false,"code":"SMTP_TIMEOUT_POLICY_FAILED"} }

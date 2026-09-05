@@ -633,14 +633,14 @@ chmod 0600 /secure/kujo-email-postgres-ca.pem
   --database-url-file /secure/kujo-email-postgres.url \
   --database-ca-file /secure/kujo-email-postgres-ca.pem --now-epoch 1788566400 \
   --plan-hash <returned-plan-hash> --apply
-./bin/kujo-email cluster config publish \
+./bin/kujo-email cluster control publish \
   --database-url-file /secure/kujo-email-postgres.url \
   --database-ca-file /secure/kujo-email-postgres-ca.pem \
-  --version 1 --digest <64-hex-config-digest> --now-epoch 1788566401
-./bin/kujo-email cluster config publish \
+  --version 1 --now-epoch 1788566401
+./bin/kujo-email cluster control publish \
   --database-url-file /secure/kujo-email-postgres.url \
   --database-ca-file /secure/kujo-email-postgres-ca.pem \
-  --version 1 --digest <64-hex-config-digest> --now-epoch 1788566401 \
+  --version 1 --now-epoch 1788566401 \
   --plan-hash <returned-plan-hash> --apply
 ./bin/kujo-email cluster node register \
   --database-url-file /secure/kujo-email-postgres.url \
@@ -652,15 +652,18 @@ chmod 0600 /secure/kujo-email-postgres-ca.pem
   --database-ca-file /secure/kujo-email-postgres-ca.pem
 ```
 
-The first `cluster init` and `cluster config publish` calls above return a
+The first `cluster init` and `cluster control publish` calls above return a
 deterministic plan without mutation. Re-run the identical command with its
 returned `--plan-hash <hash> --apply`. Node drain and activation use the same
 contract. A changed argument or epoch changes the hash; a mismatched apply
 returns `EMAIL_CLUSTER_PLAN_HASH_MISMATCH` and performs no mutation.
 
-Publish configuration versions monotonically. A retired version cannot become
-active again, and a node cannot heartbeat or claim work under a mismatched
-digest. Drain a node before replacement with `cluster node drain`; draining
+Publish control versions monotonically. The snapshot contains canonical
+domains, scoped bcrypt credential hashes, send-limit policies, DKIM public
+identities, relay credential fingerprints and IP-pool definitions; command
+output contains only its digest and bounded counts. A retired version cannot
+become active again, and a node cannot heartbeat or claim work under a
+mismatched digest. Drain a node before replacement with `cluster node drain`; draining
 nodes cannot acquire new leases. Workers must record `queue execution-start`
 before network I/O and apply a result only while their lease is current. On
 recovery, expired work that never crossed that boundary defers, while work that
@@ -686,17 +689,21 @@ local integration fixture when both `KUJO_EMAIL_ENV=test` and
 `KUJO_EMAIL_ALLOW_INSECURE_LOCAL_POSTGRES_FIXTURE=1` are set; never set either
 gate on a deployed service.
 
-For HTTP API nodes, set `KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE`,
+For all cluster API, SMTP and scheduler nodes, set `KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE`,
 `KUJO_EMAIL_CLUSTER_TLS_CA_FILE`, `KUJO_EMAIL_CLUSTER_CONFIG_VERSION`,
-`KUJO_EMAIL_CLUSTER_CONFIG_DIGEST` and `KUJO_EMAIL_SHARED_BLOB_DIR`. Every node
-must use the exact same audited SQLite control-plane snapshot corresponding to
-the published digest. PostgreSQL is then canonical for HTTP/SMTP acceptance,
+`KUJO_EMAIL_CLUSTER_CONFIG_DIGEST`, `KUJO_EMAIL_CLUSTER_CONTROL_AUTHORITY=1` and
+`KUJO_EMAIL_SHARED_BLOB_DIR`. Production cluster mode requires this authority
+even if the explicit flag is omitted. Every node must use the exact same audited
+SQLite projection corresponding to the active immutable PostgreSQL snapshot.
+PostgreSQL is then canonical for HTTP/SMTP acceptance,
 idempotency, quotas, suppressions, queue leases, execution/attempt results,
 events and trace projections; the shared CAS is canonical for message content.
 The bounded gates exercise two submission nodes and two outbound scheduler
-nodes. Multiple outbound nodes still require the exact same audited local
-credential/policy/key/reputation/warmup snapshot: those definitions and service
-controls are not yet authoritative in PostgreSQL. Node-local streaming-upload
+nodes. Domain, credential, send-policy, DKIM identity, relay and IP-pool drift
+fails before production work; node-local DKIM private keys are also verified
+cryptographically against the canonical public identity before signing.
+Dynamic reputation/warmup and service controls are not yet authoritative in
+PostgreSQL. Node-local streaming-upload
 references fail closed until their metadata is shared, global blob retention is
 incomplete, and the combined path has not passed a sustained production load
 campaign.

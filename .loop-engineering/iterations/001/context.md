@@ -1,23 +1,28 @@
 # Context
 
-- objective: Adopt canonical PostgreSQL queue coordination and shared-CAS materialization in outbound scheduler/delivery with submission-time IP-pool identity, exact node ownership, ambiguity-safe recovery, normalized attempt evidence, automatic hard-bounce suppression and multi-node execution proof.
-- git_head: 625f193
+- objective: Make immutable PostgreSQL control snapshots authoritative for domains, credentials, send policy, DKIM identities, relays and IP pools, with fail-closed node-local projection verification across API, SMTP submission and scheduler services.
+- git_head: 1b2f479
 - changed_files:
   - .loop-engineering/loop.yml
   - Makefile
+  - README.md
+  - docs/AGENT_CONTRACTS.md
   - docs/ARCHITECTURE.md
   - docs/DATA_MODEL.md
   - docs/IMPLEMENTATION_REPORT.md
   - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
   - docs/TRACEABILITY.md
+  - eval.json
+  - eval.postgres-cluster.json
   - evidence/INDEX.md
-  - schemas/cluster-message-manifest.schema.json
+  - schemas/cluster.schema.json
   - specs/email-v1.spec.json
   - src/cluster.kujo
   - src/main.kujo
   - src/smtp_server.kujo
   - tests/cluster_http_setup.kujo
-  - tests/postgres_cluster.sh
   - tests/postgres_cluster_http.sh
+  - tests/postgres_cluster_scheduler.sh
+  - tests/postgres_cluster_smtp_submission.sh
 - checklist_classification: checklist.tsv

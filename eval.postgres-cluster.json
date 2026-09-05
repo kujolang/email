@@ -20,6 +20,21 @@
       }
     },
     {
+      "name": "Canonical PostgreSQL control authority",
+      "check": "command_succeeds",
+      "params": {
+        "command": "KUJO=$KUJO_BIN bash tests/postgres_cluster_control.sh"
+      },
+      "timeout_seconds": 240
+    },
+    {
+      "name": "Canonical control snapshot schema exists",
+      "check": "file_exists",
+      "params": {
+        "path": "schemas/cluster-control-snapshot.schema.json"
+      }
+    },
+    {
       "name": "Capability gap report records PostgreSQL closure",
       "check": "file_contains",
       "params": {

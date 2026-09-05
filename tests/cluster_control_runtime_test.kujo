@@ -1,0 +1,46 @@
+from src.cluster_control_runtime import cluster_control_local_verify, cluster_control_runtime_authenticate, cluster_control_runtime_domain_authorize, cluster_control_runtime_dkim_authorize, cluster_control_private_key_verify
+
+let state_dir := env_or("KUJO_EMAIL_STATE_DIR","")
+let db := db_connect("sqlite",state_dir + "/email.db")
+assert(type(db) != "error","local control database opens")
+let expected := env_or("KUJO_EMAIL_CONTROL_EXPECT","ready")
+let local := cluster_control_local_verify(db)
+if expected == "drift" {
+    assert(local["ok"] == false && local["code"] == "EMAIL_CLUSTER_LOCAL_CONTROL_DRIFT","local drift fails closed")
+    print(to_json({"ok":true,"mode":"drift","code":local["code"],"secret_material_included":false}))
+    db_close(db)
+    return
+}
+if expected == "identity" {
+    assert(local["ok"] == false && local["code"] == "EMAIL_CLUSTER_CONTROL_IDENTITY_REQUIRED","production cluster requires canonical identity")
+    print(to_json({"ok":true,"mode":"identity","code":local["code"],"secret_material_included":false}))
+    db_close(db)
+    return
+}
+assert(local["ok"] && local["code"] == "EMAIL_CLUSTER_CONTROL_VERIFIED","local snapshot matches canonical authority")
+let credential_id := env_or("KUJO_EMAIL_CONTROL_CREDENTIAL_ID","")
+let credential_secret := trim(read_file(env_or("KUJO_EMAIL_CONTROL_SECRET_FILE","")))
+let auth := cluster_control_runtime_authenticate(db,credential_id,credential_secret,["email:send:transactional"],1700000100)
+if expected == "revoked" {
+    assert(auth["ok"] == false && auth["code"] == "EMAIL_AUTH_REVOKED" && auth["status"] == 401,"canonical revoked credential denied")
+    print(to_json({"ok":true,"mode":"revoked","code":auth["code"],"secret_material_included":false}))
+    db_close(db)
+    return
+}
+assert(auth["ok"] && auth["tenant_id"] == "default","canonical credential authorizes")
+let domain := cluster_control_runtime_domain_authorize(db,"default","example.com")
+assert(domain["ok"],"canonical sender domain authorizes")
+let key_rows := db_query(db,"SELECT selector,fingerprint,public_value,public_key_pem,private_key_path FROM dkim_keys WHERE tenant_id='default' AND domain='example.com' AND state='ACTIVE'",[])
+assert(len(key_rows) == 1,"one active local DKIM key")
+let authority_key := cluster_control_runtime_dkim_authorize(db,"default","example.com",key_rows[0])
+assert(authority_key["ok"],"canonical DKIM identity authorizes")
+let private_key := read_file(key_rows[0]["private_key_path"])
+let private_identity := cluster_control_private_key_verify(private_key,key_rows[0]["public_key_pem"],key_rows[0]["fingerprint"])
+assert(private_identity["ok"],"node-local DKIM private key matches canonical public identity")
+let inactive_rows := db_query(db,"SELECT private_key_path FROM dkim_keys WHERE tenant_id='default' AND domain='example.com' AND state!='ACTIVE' ORDER BY selector",[])
+assert(len(inactive_rows) >= 1,"inactive DKIM key fixture exists")
+let wrong_private_key := read_file(inactive_rows[0]["private_key_path"])
+let wrong_identity := cluster_control_private_key_verify(wrong_private_key,key_rows[0]["public_key_pem"],key_rows[0]["fingerprint"])
+assert(wrong_identity["ok"] == false && wrong_identity["code"] == "EMAIL_DKIM_PRIVATE_KEY_IDENTITY_MISMATCH","wrong node-local DKIM private key denied")
+db_close(db)
+print(to_json({"ok":true,"mode":"ready","auth_code":auth["code"],"domain_code":domain["code"],"dkim_code":authority_key["code"],"private_key_code":private_identity["code"],"wrong_key_code":wrong_identity["code"],"secret_material_included":false}))

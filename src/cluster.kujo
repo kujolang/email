@@ -33,6 +33,31 @@ func cluster_payload_ref_valid(value) {
     return cluster_digest_valid(substring(value,12,76))
 }
 
+func cluster_object_keys_exact(value, allowed) {
+    if type(value) != "dict" || len(keys(value)) != len(allowed) { return false }
+    for key in keys(value) { if contains(allowed,key) == false { return false } }
+    return true
+}
+
+func cluster_dns_name_valid(value) {
+    if type(value) != "string" || len(value) < 3 || len(value) > 253 || contains(value,".") == false || value != to_lower(value) || starts_with(value,".") || ends_with(value,".") { return false }
+    for label in split(value,".") {
+        if len(label) < 1 || len(label) > 63 || starts_with(label,"-") || ends_with(label,"-") { return false }
+        mut index := 0
+        while index < len(label) {
+            if index_of("abcdefghijklmnopqrstuvwxyz0123456789-",substring(label,index,index + 1)) < 0 { return false }
+            index += 1
+        }
+    }
+    return true
+}
+
+func cluster_host_valid(value) {
+    if cluster_dns_name_valid(value) { return true }
+    let classified := ip_classify(value)
+    return type(classified) == "dict"
+}
+
 export func cluster_database_url_load(path) {
     if type(path) != "string" || path == "" || path_exists(path) == false || path_is_symlink(path) { return cluster_result(false,"EMAIL_CLUSTER_DATABASE_URL_FILE_UNSAFE",{}) }
     mut metadata := null
@@ -120,6 +145,7 @@ export func cluster_initialize(db, applied_at) {
     let statements := [
         "CREATE TABLE IF NOT EXISTS email_cluster_configs (version BIGINT PRIMARY KEY, digest TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('ACTIVE','RETIRED')), published_at BIGINT NOT NULL)",
         "CREATE UNIQUE INDEX IF NOT EXISTS email_cluster_one_active_config_idx ON email_cluster_configs (state) WHERE state='ACTIVE'",
+        "CREATE TABLE IF NOT EXISTS email_cluster_control_snapshots (version BIGINT PRIMARY KEY REFERENCES email_cluster_configs(version), digest TEXT NOT NULL, document_json TEXT NOT NULL, published_at BIGINT NOT NULL)",
         "CREATE TABLE IF NOT EXISTS email_cluster_nodes (node_id TEXT PRIMARY KEY, state TEXT NOT NULL CHECK (state IN ('ACTIVE','DRAINING')), config_version BIGINT NOT NULL REFERENCES email_cluster_configs(version), config_digest TEXT NOT NULL, heartbeat_at BIGINT NOT NULL, drain_requested_at BIGINT)",
         "CREATE TABLE IF NOT EXISTS email_cluster_queue (message_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, payload_ref TEXT NOT NULL, destination_group TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('QUEUED','SENDING','DEFERRED','DELIVERED','BOUNCED','QUARANTINED','CANCELLED')), attempt BIGINT NOT NULL DEFAULT 0, next_attempt_at BIGINT NOT NULL, lease_owner TEXT REFERENCES email_cluster_nodes(node_id), lease_until BIGINT, execution_started BOOLEAN NOT NULL DEFAULT FALSE, config_version BIGINT NOT NULL REFERENCES email_cluster_configs(version), reason_code TEXT NOT NULL, updated_at BIGINT NOT NULL)",
         "CREATE INDEX IF NOT EXISTS email_cluster_queue_due_idx ON email_cluster_queue (config_version,next_attempt_at,message_id) WHERE state IN ('QUEUED','DEFERRED')",
@@ -153,8 +179,141 @@ export func cluster_initialize(db, applied_at) {
     try { migration = db_execute(db,"INSERT INTO email_cluster_migrations (version,name,applied_at) VALUES ($1,$2,$3) ON CONFLICT (version) DO NOTHING",[3,"cluster-delivery-evidence",applied_at]) }
     except error { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_MIGRATION_FAILED",{}) }
     if type(migration) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_MIGRATION_FAILED",{}) }
+    try { migration = db_execute(db,"INSERT INTO email_cluster_migrations (version,name,applied_at) VALUES ($1,$2,$3) ON CONFLICT (version) DO NOTHING",[4,"canonical-control-snapshots",applied_at]) }
+    except error { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_MIGRATION_FAILED",{}) }
+    if type(migration) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_MIGRATION_FAILED",{}) }
     db_commit(db)
-    return cluster_result(true,"EMAIL_CLUSTER_SCHEMA_CURRENT",{"current_version":3,"target_version":3})
+    return cluster_result(true,"EMAIL_CLUSTER_SCHEMA_CURRENT",{"current_version":4,"target_version":4})
+}
+
+func cluster_control_snapshot_validation(snapshot) {
+    if cluster_object_keys_exact(snapshot,["schema","version","domains","credentials","dkim_keys","send_limit_policies","relays","ip_pools"]) == false || get(snapshot,"schema","") != "dev.kujolang.email.cluster-control-snapshot.v1" || type(get(snapshot,"version",null)) != "int" || snapshot["version"] < 1 { return "EMAIL_CLUSTER_CONTROL_SNAPSHOT_INVALID" }
+    for key in ["domains","credentials","dkim_keys","send_limit_policies","relays","ip_pools"] { if type(get(snapshot,key,null)) != "array" { return "EMAIL_CLUSTER_CONTROL_SNAPSHOT_INVALID" } }
+    if len(snapshot["domains"]) > 10000 || len(snapshot["credentials"]) > 100000 || len(snapshot["dkim_keys"]) > 50000 || len(snapshot["send_limit_policies"]) > 100000 || len(snapshot["relays"]) > 10000 || len(snapshot["ip_pools"]) > 10000 { return "EMAIL_CLUSTER_CONTROL_SNAPSHOT_LIMIT" }
+    mut identities := []
+    for domain in snapshot["domains"] {
+        if cluster_object_keys_exact(domain,["tenant_id","domain","host","state"]) == false || cluster_identifier_valid(get(domain,"tenant_id","")) == false || cluster_dns_name_valid(get(domain,"domain","")) == false || cluster_dns_name_valid(get(domain,"host","")) == false || get(domain,"state","") != "ACTIVE" { return "EMAIL_CLUSTER_CONTROL_DOMAIN_INVALID" }
+        let identity := domain["tenant_id"] + ":" + domain["domain"]
+        if contains(identities,identity) { return "EMAIL_CLUSTER_CONTROL_DUPLICATE" }
+        identities = push(identities,identity)
+    }
+    identities = []
+    for credential in snapshot["credentials"] {
+        if cluster_object_keys_exact(credential,["id","tenant_id","name","secret_hash","scopes","fingerprint","expires_at","revoked"]) == false || cluster_identifier_valid(get(credential,"id","")) == false || cluster_identifier_valid(get(credential,"tenant_id","")) == false || type(get(credential,"name",null)) != "string" || len(credential["name"]) < 1 || len(credential["name"]) > 128 || type(get(credential,"secret_hash",null)) != "string" || len(credential["secret_hash"]) < 32 || len(credential["secret_hash"]) > 256 || cluster_digest_valid(get(credential,"fingerprint","")) == false || type(get(credential,"scopes",null)) != "array" || len(credential["scopes"]) < 1 || len(credential["scopes"]) > 64 || type(get(credential,"expires_at",null)) != "int" || credential["expires_at"] < 0 || type(get(credential,"revoked",null)) != "bool" { return "EMAIL_CLUSTER_CONTROL_CREDENTIAL_INVALID" }
+        if contains(identities,credential["id"]) { return "EMAIL_CLUSTER_CONTROL_DUPLICATE" }
+        identities = push(identities,credential["id"])
+        for scope in credential["scopes"] { if type(scope) != "string" || len(scope) < 1 || len(scope) > 128 || contains(scope,"\r") || contains(scope,"\n") { return "EMAIL_CLUSTER_CONTROL_CREDENTIAL_INVALID" } }
+    }
+    identities = []
+    for key in snapshot["dkim_keys"] {
+        if cluster_object_keys_exact(key,["id","tenant_id","domain","selector","state","public_value","fingerprint"]) == false || cluster_identifier_valid(get(key,"id","")) == false || cluster_identifier_valid(get(key,"tenant_id","")) == false || cluster_dns_name_valid(get(key,"domain","")) == false || cluster_identifier_valid(get(key,"selector","")) == false || contains(["NEXT","PUBLISHED","ACTIVE","GRACE","RETIRED"],get(key,"state","")) == false || type(get(key,"public_value",null)) != "string" || len(key["public_value"]) < 300 || len(key["public_value"]) > 800 || cluster_digest_valid(get(key,"fingerprint","")) == false || sha256(key["public_value"]) != key["fingerprint"] { return "EMAIL_CLUSTER_CONTROL_DKIM_INVALID" }
+        if contains(identities,key["id"]) { return "EMAIL_CLUSTER_CONTROL_DUPLICATE" }
+        identities = push(identities,key["id"])
+    }
+    identities = []
+    for policy in snapshot["send_limit_policies"] {
+        if cluster_object_keys_exact(policy,["id","tenant_id","scope_type","scope_key","window_seconds","max_recipients","state"]) == false || cluster_identifier_valid(get(policy,"id","")) == false || cluster_identifier_valid(get(policy,"tenant_id","")) == false || contains(["tenant","domain","credential","destination"],get(policy,"scope_type","")) == false || type(get(policy,"scope_key",null)) != "string" || len(policy["scope_key"]) < 1 || len(policy["scope_key"]) > 320 || type(get(policy,"window_seconds",null)) != "int" || policy["window_seconds"] < 60 || policy["window_seconds"] > 86400 || type(get(policy,"max_recipients",null)) != "int" || policy["max_recipients"] < 1 || policy["max_recipients"] > 1000000000 || contains(["ACTIVE","DISABLED"],get(policy,"state","")) == false { return "EMAIL_CLUSTER_CONTROL_POLICY_INVALID" }
+        if contains(identities,policy["id"]) { return "EMAIL_CLUSTER_CONTROL_DUPLICATE" }
+        identities = push(identities,policy["id"])
+    }
+    identities = []
+    for relay in snapshot["relays"] {
+        if cluster_object_keys_exact(relay,["id","tenant_id","name","host","port","server_name","credential_fingerprint","state"]) == false || cluster_identifier_valid(get(relay,"id","")) == false || cluster_identifier_valid(get(relay,"tenant_id","")) == false || type(get(relay,"name",null)) != "string" || len(relay["name"]) < 1 || len(relay["name"]) > 128 || cluster_host_valid(get(relay,"host","")) == false || type(get(relay,"port",null)) != "int" || relay["port"] < 1 || relay["port"] > 65535 || cluster_dns_name_valid(get(relay,"server_name","")) == false || cluster_digest_valid(get(relay,"credential_fingerprint","")) == false || contains(["ACTIVE","DISABLED"],get(relay,"state","")) == false { return "EMAIL_CLUSTER_CONTROL_RELAY_INVALID" }
+        if contains(identities,relay["id"]) { return "EMAIL_CLUSTER_CONTROL_DUPLICATE" }; identities = push(identities,relay["id"])
+    }
+    identities = []
+    for pool in snapshot["ip_pools"] {
+        if cluster_object_keys_exact(pool,["id","tenant_id","name","domain","message_kind","criticality","priority","state","addresses"]) == false || cluster_identifier_valid(get(pool,"id","")) == false || cluster_identifier_valid(get(pool,"tenant_id","")) == false || type(get(pool,"name",null)) != "string" || len(pool["name"]) < 1 || len(pool["name"]) > 128 || (get(pool,"domain","") != "*" && cluster_dns_name_valid(get(pool,"domain","")) == false) || type(get(pool,"message_kind",null)) != "string" || type(get(pool,"criticality",null)) != "string" || type(get(pool,"priority",null)) != "int" || pool["priority"] < 0 || pool["priority"] > 1000000 || contains(["ACTIVE","QUARANTINED","DISABLED"],get(pool,"state","")) == false || type(get(pool,"addresses",null)) != "array" || len(pool["addresses"]) > 1024 { return "EMAIL_CLUSTER_CONTROL_IP_POOL_INVALID" }
+        if contains(identities,pool["id"]) { return "EMAIL_CLUSTER_CONTROL_DUPLICATE" }; identities = push(identities,pool["id"])
+        mut addresses := []
+        for address in pool["addresses"] {
+            if cluster_object_keys_exact(address,["address","state"]) == false || type(get(address,"address",null)) != "string" || type(ip_classify(address["address"])) != "dict" || contains(["ACTIVE","DRAINING","QUARANTINED","DISABLED"],get(address,"state","")) == false || contains(addresses,address["address"]) { return "EMAIL_CLUSTER_CONTROL_IP_POOL_INVALID" }
+            addresses = push(addresses,address["address"])
+        }
+    }
+    return ""
+}
+
+export func cluster_control_snapshot_publish(db, snapshot, published_at) {
+    let validation := cluster_control_snapshot_validation(snapshot)
+    if validation != "" { return cluster_result(false,validation,{}) }
+    if type(published_at) != "int" || published_at < 1 { return cluster_result(false,"EMAIL_CLUSTER_CONTROL_EPOCH_INVALID",{}) }
+    let document := to_json(snapshot)
+    if len(document) > 4194304 { return cluster_result(false,"EMAIL_CLUSTER_CONTROL_SNAPSHOT_LIMIT",{}) }
+    let digest := sha256(document)
+    let version := snapshot["version"]
+    db_begin(db)
+    let locked := db_query(db,"SELECT pg_advisory_xact_lock($1) AS locked",[1296387653])
+    if type(locked) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_CONTROL_LOCK_FAILED",{}) }
+    let existing_snapshot := db_query(db,"SELECT version,digest,document_json,published_at FROM email_cluster_control_snapshots WHERE version=$1",[version])
+    if type(existing_snapshot) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    if len(existing_snapshot) == 1 {
+        db_commit(db)
+        if existing_snapshot[0]["digest"] != digest || existing_snapshot[0]["document_json"] != document { return cluster_result(false,"EMAIL_CLUSTER_CONTROL_VERSION_CONFLICT",{"version":version}) }
+        return cluster_result(true,"EMAIL_CLUSTER_CONTROL_PUBLISHED",{"version":version,"digest":digest,"idempotent_replay":true,"counts":{"domains":len(snapshot["domains"]),"credentials":len(snapshot["credentials"]),"dkim_keys":len(snapshot["dkim_keys"]),"send_limit_policies":len(snapshot["send_limit_policies"]),"relays":len(snapshot["relays"]),"ip_pools":len(snapshot["ip_pools"])}})
+    }
+    let existing_config := db_query(db,"SELECT version,digest,state FROM email_cluster_configs WHERE version=$1",[version])
+    if type(existing_config) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    if len(existing_config) == 1 && (existing_config[0]["digest"] != digest || existing_config[0]["state"] != "ACTIVE") { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_CONTROL_VERSION_CONFLICT",{"version":version}) }
+    if len(existing_config) == 0 {
+        let maximum := db_query(db,"SELECT COALESCE(MAX(version),0)::BIGINT AS version FROM email_cluster_configs",[])
+        if type(maximum) == "error" || maximum[0]["version"] >= version { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_CONFIG_VERSION_NOT_MONOTONIC",{"version":version}) }
+        let retired := db_execute(db,"UPDATE email_cluster_configs SET state='RETIRED' WHERE state='ACTIVE'",[])
+        let inserted_config := db_execute(db,"INSERT INTO email_cluster_configs (version,digest,state,published_at) VALUES ($1,$2,'ACTIVE',$3)",[version,digest,published_at])
+        if type(retired) == "error" || type(inserted_config) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_CONTROL_PUBLISH_FAILED",{}) }
+    }
+    let inserted := db_execute(db,"INSERT INTO email_cluster_control_snapshots (version,digest,document_json,published_at) VALUES ($1,$2,$3,$4)",[version,digest,document,published_at])
+    if type(inserted) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_CONTROL_PUBLISH_FAILED",{}) }
+    db_commit(db)
+    return cluster_result(true,"EMAIL_CLUSTER_CONTROL_PUBLISHED",{"version":version,"digest":digest,"idempotent_replay":false,"counts":{"domains":len(snapshot["domains"]),"credentials":len(snapshot["credentials"]),"dkim_keys":len(snapshot["dkim_keys"]),"send_limit_policies":len(snapshot["send_limit_policies"]),"relays":len(snapshot["relays"]),"ip_pools":len(snapshot["ip_pools"])}})
+}
+
+export func cluster_control_snapshot_load(db, version, digest) {
+    if type(version) != "int" || version < 1 || cluster_digest_valid(digest) == false { return cluster_result(false,"EMAIL_CLUSTER_CONTROL_IDENTITY_INVALID",{}) }
+    let rows := db_query(db,"SELECT s.document_json FROM email_cluster_control_snapshots s JOIN email_cluster_configs c ON c.version=s.version AND c.digest=s.digest WHERE s.version=$1 AND s.digest=$2 AND c.state='ACTIVE'",[version,digest])
+    if type(rows) == "error" { return cluster_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    if len(rows) != 1 || sha256(rows[0]["document_json"]) != digest { return cluster_result(false,"EMAIL_CLUSTER_CONTROL_NOT_ACTIVE",{"version":version}) }
+    mut snapshot := null
+    try { snapshot = parse_json(rows[0]["document_json"]) }
+    except error { return cluster_result(false,"EMAIL_CLUSTER_CONTROL_CORRUPT",{}) }
+    let validation := cluster_control_snapshot_validation(snapshot)
+    if validation != "" || snapshot["version"] != version { return cluster_result(false,"EMAIL_CLUSTER_CONTROL_CORRUPT",{}) }
+    return cluster_result(true,"EMAIL_CLUSTER_CONTROL_READY",{"snapshot":snapshot,"version":version,"digest":digest,"secret_material_included":true})
+}
+
+export func cluster_control_credential_authenticate(db, credential_id, secret, required_scopes, version, digest, now_epoch) {
+    if starts_with(credential_id,"em_cred_") == false || starts_with(secret,credential_id + ".") == false || type(required_scopes) != "array" || len(required_scopes) < 1 || len(required_scopes) > 64 || type(now_epoch) != "int" || now_epoch < 0 { return cluster_result(false,"EMAIL_AUTH_INVALID",{"status":401}) }
+    let loaded := cluster_control_snapshot_load(db,version,digest)
+    if loaded["ok"] == false { return cluster_result(false,loaded["code"],{"status":503}) }
+    mut matches := []
+    for credential in loaded["snapshot"]["credentials"] { if credential["id"] == credential_id { matches = push(matches,credential) } }
+    if len(matches) != 1 { return cluster_result(false,"EMAIL_AUTH_INVALID",{"status":401}) }
+    let credential := matches[0]
+    if credential["revoked"] { return cluster_result(false,"EMAIL_AUTH_REVOKED",{"status":401}) }
+    if credential["expires_at"] > 0 && credential["expires_at"] <= now_epoch { return cluster_result(false,"EMAIL_AUTH_EXPIRED",{"status":401}) }
+    if verify_password(secret,credential["secret_hash"]) == false { return cluster_result(false,"EMAIL_AUTH_INVALID",{"status":401}) }
+    mut authorized := false
+    for scope in required_scopes { if contains(credential["scopes"],scope) { authorized = true } }
+    if authorized == false { return cluster_result(false,"EMAIL_AUTH_SCOPE_DENIED",{"status":403,"required_scopes":required_scopes}) }
+    return cluster_result(true,"EMAIL_AUTHORIZED",{"status":200,"tenant_id":credential["tenant_id"],"credential_id":credential["id"]})
+}
+
+export func cluster_control_domain_authorize(db, tenant_id, domain, version, digest) {
+    let loaded := cluster_control_snapshot_load(db,version,digest)
+    if loaded["ok"] == false { return loaded }
+    mut matches := []
+    for entry in loaded["snapshot"]["domains"] { if entry["tenant_id"] == tenant_id && entry["domain"] == domain && entry["state"] == "ACTIVE" { matches = push(matches,entry) } }
+    if len(matches) != 1 { return cluster_result(false,"EMAIL_SENDER_IDENTITY_UNAUTHORIZED",{}) }
+    return cluster_result(true,"EMAIL_SENDER_IDENTITY_AUTHORIZED",{"domain":matches[0]})
+}
+
+export func cluster_control_dkim_authorize(db, tenant_id, domain, selector, fingerprint, public_value, version, digest) {
+    let loaded := cluster_control_snapshot_load(db,version,digest)
+    if loaded["ok"] == false { return loaded }
+    mut matches := []
+    for key in loaded["snapshot"]["dkim_keys"] { if key["tenant_id"] == tenant_id && key["domain"] == domain && key["selector"] == selector && key["fingerprint"] == fingerprint && key["public_value"] == public_value && key["state"] == "ACTIVE" { matches = push(matches,key) } }
+    if len(matches) != 1 { return cluster_result(false,"EMAIL_DKIM_CONTROL_AUTHORITY_MISMATCH",{}) }
+    return cluster_result(true,"EMAIL_DKIM_CONTROL_AUTHORIZED",{"key_id":matches[0]["id"],"selector":selector,"fingerprint":fingerprint})
 }
 
 func cluster_submission_validation(submission) {
@@ -535,8 +694,15 @@ export func cluster_queue_recover(db, now_epoch) {
 export func cluster_status(db) {
     let migrations := db_query(db,"SELECT version,name,applied_at FROM email_cluster_migrations ORDER BY version",[])
     let configs := db_query(db,"SELECT version,digest,state,published_at FROM email_cluster_configs ORDER BY version",[])
+    let control_snapshots := db_query(db,"SELECT version,digest,published_at FROM email_cluster_control_snapshots ORDER BY version",[])
     let nodes := db_query(db,"SELECT node_id,state,config_version,config_digest,heartbeat_at,drain_requested_at FROM email_cluster_nodes ORDER BY node_id",[])
     let queue := db_query(db,"SELECT state,COUNT(*) AS count FROM email_cluster_queue GROUP BY state ORDER BY state",[])
-    if type(migrations) == "error" || type(configs) == "error" || type(nodes) == "error" || type(queue) == "error" { return cluster_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
-    return cluster_result(true,"EMAIL_CLUSTER_STATUS_READY",{"migrations":migrations,"configs":configs,"nodes":nodes,"queue":queue,"storage_backend":"postgresql","body_storage_backend":"external-reference","submission_backend":"postgresql","suppression_backend":"postgresql","quota_backend":"postgresql","multi_node_coordination":true})
+    if type(migrations) == "error" || type(configs) == "error" || type(control_snapshots) == "error" || type(nodes) == "error" || type(queue) == "error" { return cluster_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    mut control_plane_ready := false
+    for config in configs {
+        if config["state"] == "ACTIVE" {
+            for snapshot in control_snapshots { if snapshot["version"] == config["version"] && snapshot["digest"] == config["digest"] { control_plane_ready = true } }
+        }
+    }
+    return cluster_result(true,"EMAIL_CLUSTER_STATUS_READY",{"migrations":migrations,"configs":configs,"control_snapshots":control_snapshots,"nodes":nodes,"queue":queue,"storage_backend":"postgresql","body_storage_backend":"external-reference","submission_backend":"postgresql","suppression_backend":"postgresql","quota_backend":"postgresql","control_plane_backend":"postgresql-immutable-snapshot","control_plane_ready":control_plane_ready,"multi_node_coordination":true})
 }

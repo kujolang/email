@@ -69,9 +69,17 @@ idempotency identity; trace, queue status, suppression check and audited removal
 read that shared state. Bodies, HTML, attachments and a versioned delivery
 manifest remain tenant-partitioned behind `blob:sha256:` references rather than
 entering PostgreSQL. Authenticated SMTP submission also adopts the shared
-PostgreSQL/CAS acceptance transaction in cluster mode. Scheduler and outbound
-delivery still use the SQLite service path, so the production multi-node
-deployment is not yet complete. See `docs/OPERATIONS.md` and run `make cluster`.
+PostgreSQL/CAS acceptance transaction in cluster mode. Immutable PostgreSQL
+control snapshots authorize domains, scoped bcrypt credentials, send-limit
+policies, DKIM public identities, relay credential fingerprints and IP-pool
+definitions. Production cluster API, SMTP and scheduler paths rebuild and
+verify the exact local snapshot before work; drift, retired snapshots and
+missing authority fail closed. Outbound workers also prove the node-local
+mode-0600 DKIM private key against the canonical public identity before signing.
+Scheduler nodes use PostgreSQL leases/results and verified shared-CAS
+materialization. Global CAS retention, shared dynamic reputation/warmup/service
+controls and sustained multi-node load remain incomplete. See
+`docs/OPERATIONS.md` and run `make cluster`.
 
 Every tenant, sending domain and API/SMTP credential receives a versioned
 conservative 5-minute and hourly recipient ceiling. Submission atomically

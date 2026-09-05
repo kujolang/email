@@ -88,8 +88,8 @@ references documented in `docs/OPERATIONS.md` are present, canonical HTTP
 submission, trace, queue status and suppression routes use PostgreSQL and the
 shared CAS. Agents receive the same API schemas and reason codes and never need
 to inspect manifest contents. A configuration version without its exact
-published digest fails closed. SMTP submission and outbound scheduling remain
-single-node contracts.
+published digest fails closed. Authenticated SMTP submission uses the same
+cluster acceptance contract; outbound scheduling remains single-node.
 
 `server spool-recover --now-epoch <epoch> --min-age-seconds <seconds>` is read-only and returns `schemas/smtp-spool-recovery.schema.json`: a canonical ordered action list, cutoff and plan hash. `--apply` is required to quarantine old unreferenced files. Ordinary plans do not create recovery rows or move files. Apply receipts expose identifiers, size, SHA-256 and evidence references but never message content. `BLOCKED` actions fail the entire plan; agents must not parse filenames or delete spool files directly.
 

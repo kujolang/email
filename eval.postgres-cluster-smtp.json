@@ -1,0 +1,32 @@
+{
+  "name": "kujo-email-postgresql-cluster-smtp-submission",
+  "description": "Authenticated SMTP submission through canonical PostgreSQL and shared CAS acceptance.",
+  "version": "1.0.0",
+  "stop_on_failure": true,
+  "tests": [
+    {
+      "name": "Two-node authenticated SMTP replay",
+      "check": "command_succeeds",
+      "params": {
+        "command": "KUJO=$KUJO_BIN bash tests/postgres_cluster_smtp_submission.sh"
+      },
+      "timeout_seconds": 240
+    },
+    {
+      "name": "Local SMTP submission regression",
+      "check": "command_succeeds",
+      "params": {
+        "command": "KUJO_BIN=$KUJO_BIN bash tests/smtp_submission_interop.sh"
+      },
+      "timeout_seconds": 180
+    },
+    {
+      "name": "Cluster SMTP boundary documented",
+      "check": "file_contains",
+      "params": {
+        "path": "docs/OPERATIONS.md",
+        "expected": "two-node replay gate"
+      }
+    }
+  ]
+}

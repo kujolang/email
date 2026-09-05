@@ -1,23 +1,23 @@
 
-## gate: cluster_http_contract
-$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_http.sh >/dev/null
-gate cluster_http_contract: pass
+## gate: cluster_smtp_contract
+$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_smtp_submission.sh >/dev/null
+gate cluster_smtp_contract: pass
 
-## gate: local_api_regression
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/api_integration.sh >/dev/null
-gate local_api_regression: pass
+## gate: local_smtp_regression
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_submission_interop.sh >/dev/null
+gate local_smtp_regression: pass
 
-## gate: cluster_coordination_regression
-$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster.sh >/dev/null
-gate cluster_coordination_regression: pass
+## gate: concurrent_smtp_regression
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_concurrent_service.sh >/dev/null
+gate concurrent_smtp_regression: pass
 
-## gate: cluster_http_muzzle_evidence
-$ jq -e '.exit_code == 0' .muzzle/reports/postgres-cluster-http-1788607238632-3e2d5ad730674900893e31860d9ba481.json >/dev/null
-gate cluster_http_muzzle_evidence: pass
+## gate: cluster_smtp_muzzle_evidence
+$ jq -e '.exit_code == 0' .muzzle/reports/postgres-cluster-smtp-1788608441678-372f4876731f4f84a899fa96851637cc.json >/dev/null
+gate cluster_smtp_muzzle_evidence: pass
 
-## gate: cluster_http_eval_evidence
-$ jq -e '.passed == 3 and .failed == 0' eval_results/postgres-cluster-http/summary.json >/dev/null
-gate cluster_http_eval_evidence: pass
+## gate: cluster_smtp_eval_evidence
+$ jq -e '.passed == 3 and .failed == 0' eval_results/postgres-cluster-smtp/summary.json >/dev/null
+gate cluster_smtp_eval_evidence: pass
 
 ## gate: spec_validate
 $ KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json

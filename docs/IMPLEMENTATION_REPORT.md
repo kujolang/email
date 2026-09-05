@@ -120,6 +120,11 @@ SQLite/WAL and transactional submission are implemented. Exact contiguous migrat
 
 The later bounded MIME slice supersedes the earlier transfer-decoding limitation in the paragraph above. Kujo core commit `dc251ac` supplies fixed-memory strict identity/Base64/quoted-printable file-range decoding with output/line/prefix bounds and body-free hashes/UTF-8 facts. Email now validates ASCII/UTF-8 claims, rejects malformed encoding, binary CTE without BINARYMIME and text NUL, classifies common executable/archive/PDF/image signatures, and quarantines unsafe or scanner-dependent content before the final SMTP reply. Thirty-eight VM/interpreter/schema checks, 13 large file-range checks and 17 TCP/TLS/persistence checks cover deterministic decoded hashes, aggregate bounds/facts, encoded-line ceilings, malformed inputs, inbound `8BITMIME`, quarantine, rejection and absence of body/prefix data. This is deterministic pre-screening, not antivirus; a mature scanner adapter remains incomplete.
 
+The earlier canonical-service limitation is superseded for authenticated SMTP
+submission: two nodes now converge on the PostgreSQL/CAS acceptance identity,
+including quota and event state. Scheduler/delivery coordination and shared
+control-plane authority remain SQLite-backed.
+
 ## Standards and providers
 
 RFC/provider status is in `docs/RFC_MATRIX.md` and `docs/PROVIDER_REQUIREMENTS_2026-08-31.md`. Only partial behaviors backed by tests are marked partial. No full RFC compliance claim is made.
@@ -224,7 +229,7 @@ outside the repository build and remains an operator release action.
   forced TLS 1.2+, supplied-CA-only peer/hostname verification, unsafe trust
   material denial and secret-free mismatch/plaintext failures. Shared body storage is implemented and
   adopted by submission; canonical two-node HTTP acceptance is integrated.
-  SMTP/scheduler/delivery adoption, shared control-plane authority and global
+  Scheduler/delivery adoption, shared control-plane authority and global
   CAS retention remain incomplete.
 
 See `evidence/INDEX.md`, `.loop-engineering/`, `.eval-results/` (local generated), Muzzle reports (local generated), Workcell receipts (local generated), and RunLedger run `2026-08-31-codex-kujo-email-v1-foundation-001`.

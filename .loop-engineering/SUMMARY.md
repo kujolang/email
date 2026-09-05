@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: cluster_http_contract, local_api_regression, cluster_coordination_regression, cluster_http_muzzle_evidence, cluster_http_eval_evidence, spec_validate, packwrite_validate, diff_check
+- passed: cluster_smtp_contract, local_smtp_regression, concurrent_smtp_regression, cluster_smtp_muzzle_evidence, cluster_smtp_eval_evidence, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Wire canonical HTTP submission into PostgreSQL coordination and the shared CAS with exact configuration identity, payload-bound cross-node idempotency, shared suppression and quota gates, immutable events, body-free trace and queue projections, and bounded two-node evidence.
+- Loop engineering: Adopt canonical PostgreSQL and shared-CAS acceptance for authenticated SMTP submission with bounded MIME parsing, exact configuration identity, shared suppression and quotas, cross-node replay safety and retained body-free evidence.
 
 ## Remaining
 

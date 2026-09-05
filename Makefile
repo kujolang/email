@@ -187,6 +187,7 @@ test: unit
 	KUJO=$(KUJO) bash tests/postgres_cluster.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_tls.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_http.sh
+	KUJO=$(KUJO) bash tests/postgres_cluster_smtp_submission.sh
 
 performance:
 	KUJO_BIN=$(KUJO) bash tests/performance_load.sh

@@ -381,6 +381,13 @@
       "params": {
         "command": "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_http.sh"
       }
+    },
+    {
+      "description": "Two authenticated SMTP submission nodes converge on the canonical PostgreSQL and shared-CAS acceptance identity without duplicate queue, quota, event or body state",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_smtp_submission.sh"
+      }
     }
   ],
   "risks": [

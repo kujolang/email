@@ -1,7 +1,19 @@
 # Context
 
-- objective: Wire canonical HTTP submission into PostgreSQL coordination and the shared CAS with exact configuration identity, payload-bound cross-node idempotency, shared suppression and quota gates, immutable events, body-free trace and queue projections, and bounded two-node evidence.
-- git_head: d909503
+- objective: Adopt canonical PostgreSQL and shared-CAS acceptance for authenticated SMTP submission with bounded MIME parsing, exact configuration identity, shared suppression and quotas, cross-node replay safety and retained body-free evidence.
+- git_head: 755cd35
 - changed_files:
   - .loop-engineering/loop.yml
+  - Makefile
+  - README.md
+  - docs/AGENT_CONTRACTS.md
+  - docs/ARCHITECTURE.md
+  - docs/DATA_MODEL.md
+  - docs/IMPLEMENTATION_REPORT.md
+  - docs/OPERATIONS.md
+  - docs/PRODUCTION_READINESS.md
+  - docs/TRACEABILITY.md
+  - evidence/INDEX.md
+  - specs/email-v1.spec.json
+  - src/smtp_server.kujo
 - checklist_classification: checklist.tsv

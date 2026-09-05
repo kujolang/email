@@ -1,4 +1,4 @@
-objective: "Wire canonical HTTP submission into PostgreSQL coordination and the shared CAS with exact configuration identity, payload-bound cross-node idempotency, shared suppression and quota gates, immutable events, body-free trace and queue projections, and bounded two-node evidence."
+objective: "Adopt canonical PostgreSQL and shared-CAS acceptance for authenticated SMTP submission with bounded MIME parsing, exact configuration identity, shared suppression and quotas, cross-node replay safety and retained body-free evidence."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -17,24 +17,24 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: cluster_http_contract
-    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_http.sh >/dev/null"
+  - id: cluster_smtp_contract
+    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_smtp_submission.sh >/dev/null"
     required: true
 
-  - id: local_api_regression
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/api_integration.sh >/dev/null"
+  - id: local_smtp_regression
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_submission_interop.sh >/dev/null"
     required: true
 
-  - id: cluster_coordination_regression
-    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster.sh >/dev/null"
+  - id: concurrent_smtp_regression
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_concurrent_service.sh >/dev/null"
     required: true
 
-  - id: cluster_http_muzzle_evidence
-    command: "jq -e '.exit_code == 0' .muzzle/reports/postgres-cluster-http-1788607238632-3e2d5ad730674900893e31860d9ba481.json >/dev/null"
+  - id: cluster_smtp_muzzle_evidence
+    command: "jq -e '.exit_code == 0' .muzzle/reports/postgres-cluster-smtp-1788608441678-372f4876731f4f84a899fa96851637cc.json >/dev/null"
     required: true
 
-  - id: cluster_http_eval_evidence
-    command: "jq -e '.passed == 3 and .failed == 0' eval_results/postgres-cluster-http/summary.json >/dev/null"
+  - id: cluster_smtp_eval_evidence
+    command: "jq -e '.passed == 3 and .failed == 0' eval_results/postgres-cluster-smtp/summary.json >/dev/null"
     required: true
 
   - id: spec_validate
@@ -53,7 +53,7 @@ commit:
   enabled: true
   strategy: small_meaningful
   push: true
-  message: "Loop engineering: Make PostgreSQL and shared CAS canonical for two-node HTTP acceptance with exact config identity, payload-bound idempotency, shared quotas and suppressions, immutable events, trace/queue projections and bounded evidence without claiming complete multi-node delivery readiness."
+  message: "Loop engineering: Make PostgreSQL and shared CAS canonical for authenticated SMTP acceptance with bounded parsing, exact config identity, payload-bound cross-node replay, shared quotas and suppressions, immutable events and focused evidence without claiming multi-node delivery readiness."
 
 memory:
   enabled: false

@@ -48,10 +48,11 @@ Raw bodies and attachments remain outside PostgreSQL in the bounded,
 tenant-partitioned SHA-256 shared-filesystem CAS implemented by
 `src/blob_store.kujo`; its manifest is schema-versioned and contains opaque blob
 references rather than body content. SQLite migration 39 keeps the equivalent
-single-node storage contract. SMTP submission and the outbound
-scheduler/delivery path still use SQLite coordination, and global CAS reference
-accounting/collection is not implemented, so the complete product is not yet
-multi-node capable.
+single-node storage contract. Authenticated SMTP submission uses the same
+cluster transaction and manifest contract after bounded MIME parsing. The
+outbound scheduler/delivery path still uses SQLite coordination, and global CAS
+reference accounting/collection is not implemented, so the complete product is
+not yet multi-node capable.
 
 `SendLimitPolicy` is tenant-bound and selects tenant, credential, sending
 domain or destination scope plus a bounded time window and recipient ceiling.

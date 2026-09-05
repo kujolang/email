@@ -68,9 +68,10 @@ PostgreSQL transaction. Multiple API nodes converge on the same payload-bound
 idempotency identity; trace, queue status, suppression check and audited removal
 read that shared state. Bodies, HTML, attachments and a versioned delivery
 manifest remain tenant-partitioned behind `blob:sha256:` references rather than
-entering PostgreSQL. SMTP submission, scheduler and outbound delivery still use
-the SQLite service path, so the production multi-node deployment is not yet
-complete. See `docs/OPERATIONS.md` and run `make cluster`.
+entering PostgreSQL. Authenticated SMTP submission also adopts the shared
+PostgreSQL/CAS acceptance transaction in cluster mode. Scheduler and outbound
+delivery still use the SQLite service path, so the production multi-node
+deployment is not yet complete. See `docs/OPERATIONS.md` and run `make cluster`.
 
 Every tenant, sending domain and API/SMTP credential receives a versioned
 conservative 5-minute and hourly recipient ceiling. Submission atomically

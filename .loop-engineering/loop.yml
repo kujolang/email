@@ -1,4 +1,4 @@
-objective: "Add a tested PostgreSQL multi-process coordination path with locked migrations, exact config compatibility, draining, durable leases, ambiguity-safe recovery and immutable evidence without claiming complete multi-node service readiness."
+objective: "Add a bounded tenant-partitioned shared-filesystem content-addressed blob store with atomic publication, migration-safe metadata, submission adoption, independent MIME consumption and immutable evidence without claiming complete multi-node service readiness."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -17,16 +17,16 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: postgres_cluster_contract
-    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster.sh >/dev/null"
+  - id: shared_blob_contract
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/shared_blob_store.sh >/dev/null"
     required: true
 
-  - id: postgres_cluster_muzzle_evidence
-    command: jq -e '.status == "success" and .exit_code == 0' .muzzle/reports/postgres-cluster-1788573978726-2e95da083a904d9aa07522503065a7c5.json >/dev/null
+  - id: shared_blob_muzzle_evidence
+    command: jq -e '.status == "success" and .exit_code == 0' .muzzle/reports/shared-blob-store-1788575616311-faa104153170498792852d1e21547adf.json >/dev/null
     required: true
 
-  - id: postgres_cluster_eval_evidence
-    command: jq -e '.status == "PASS" and .passed == 3 and .failed == 0' eval_results/postgres-cluster/summary.json >/dev/null
+  - id: shared_blob_eval_evidence
+    command: jq -e '.status == "PASS" and .passed == 3 and .failed == 0' eval_results/shared-blob-store/summary.json >/dev/null
     required: true
 
   - id: spec_validate

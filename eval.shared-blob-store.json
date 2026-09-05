@@ -1,0 +1,25 @@
+{
+  "name":"kujo-email-shared-blob-store",
+  "description":"Bounded tenant-partitioned shared-filesystem CAS and migration evidence.",
+  "version":"1.0.0",
+  "stop_on_failure":true,
+  "tests":[
+    {
+      "name":"Shared CAS multi-process and MIME integration",
+      "check":"command_succeeds",
+      "params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/shared_blob_store.sh"},
+      "timeout_seconds":180
+    },
+    {
+      "name":"Shared blob schema exists",
+      "check":"file_exists",
+      "params":{"path":"schemas/blob-store.schema.json"}
+    },
+    {
+      "name":"Migration 39 is restartable",
+      "check":"command_succeeds",
+      "params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/migrations.sh"},
+      "timeout_seconds":180
+    }
+  ]
+}

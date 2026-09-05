@@ -1,0 +1,16 @@
+from src.blob_store import blob_store_initialize, blob_store_put_bytes, blob_store_resolve, blob_store_public
+
+let root := env_or("KUJO_EMAIL_BLOB_TEST_ROOT","")
+let initialized := blob_store_initialize(root)
+assert(initialized["ok"],"blob store initializes")
+let first := blob_store_put_bytes(root,"tenant-a","deterministic content")
+assert(first["ok"] && first["created"],"first write creates object")
+let repeated := blob_store_put_bytes(root,"tenant-a","deterministic content")
+assert(repeated["ok"] && repeated["created"] == false && repeated["ref"] == first["ref"],"repeat is idempotent")
+let resolved := blob_store_resolve(root,"tenant-a",first["ref"],first["size"],first["sha256"])
+assert(resolved["ok"] && resolved["internal_path"] == first["internal_path"],"reference resolves for tenant")
+assert(blob_store_resolve(root,"tenant-b",first["ref"],first["size"],first["sha256"])["ok"] == false,"tenant cannot resolve another tenant object")
+let public := blob_store_public(first)
+assert(get(public,"internal_path",null) == null && get(public,"directory",null) == null,"public result redacts internal paths")
+assert(public["secret_material_included"] == false,"public result states secret posture")
+print("blob store unit: passed")

@@ -129,3 +129,11 @@ body-free immutable decisions. Existing tenants, domains and credentials are
 seeded with the versioned conservative baseline in the same immediate
 transaction as the version stamp. Interrupted migration therefore exposes
 neither a partially seeded policy set nor a false current schema version.
+
+Migration 39, `shared-content-addressed-message-blobs`, adds an explicit
+storage backend and opaque content reference to every message blob. It rebuilds
+the leaf table transactionally to remove the former unique-path constraint:
+two immutable submission rows may now reference the same tenant-partitioned
+CAS object without duplicating content. Existing private files are labeled
+`local-private` and receive a deterministic `blob:sha256:` reference. A failed
+rebuild rolls back the table and version stamp together.

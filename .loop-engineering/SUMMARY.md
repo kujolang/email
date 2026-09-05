@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: postgres_cluster_contract, postgres_cluster_muzzle_evidence, postgres_cluster_eval_evidence, spec_validate, packwrite_validate, diff_check
+- passed: shared_blob_contract, shared_blob_muzzle_evidence, shared_blob_eval_evidence, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Add a tested PostgreSQL multi-process coordination path with locked migrations, exact config compatibility, draining, durable leases, ambiguity-safe recovery and immutable evidence without claiming complete multi-node service readiness.
+- Loop engineering: Add a bounded tenant-partitioned shared-filesystem content-addressed blob store with atomic publication, migration-safe metadata, submission adoption, independent MIME consumption and immutable evidence without claiming complete multi-node service readiness.
 
 ## Remaining
 

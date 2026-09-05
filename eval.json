@@ -133,6 +133,8 @@
     {"name":"Post-DATA direct and relay ambiguity process-kill campaign","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/delivery_ambiguity_campaign.sh"},"timeout_seconds":240},
     {"name":"Bounded single-node SMTP API queue DKIM DNS and storage performance","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN KUJO_EMAIL_PERFORMANCE_COUNT=8 KUJO_EMAIL_PERFORMANCE_CONCURRENCY=2 bash tests/performance_load.sh"},"timeout_seconds":300},
     {"name":"PostgreSQL cluster contract schema exists","check":"file_exists","params":{"path":"schemas/cluster.schema.json"}},
-    {"name":"PostgreSQL multi-process queue coordination and recovery","check":"command_succeeds","params":{"command":"KUJO=$KUJO_BIN bash tests/postgres_cluster.sh"},"timeout_seconds":240}
+    {"name":"PostgreSQL multi-process queue coordination and recovery","check":"command_succeeds","params":{"command":"KUJO=$KUJO_BIN bash tests/postgres_cluster.sh"},"timeout_seconds":240},
+    {"name":"Shared CAS multi-process publication and independent MIME consumption","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/shared_blob_store.sh"},"timeout_seconds":180},
+    {"name":"Shared blob store schema exists","check":"file_exists","params":{"path":"schemas/blob-store.schema.json"}}
   ]
 }

@@ -1,0 +1,9 @@
+from src.mime_outbound import mime_outbound_build
+
+let db := db_connect("sqlite",env_or("KUJO_EMAIL_BLOB_TEST_DB",""))
+let submission_id := env_or("KUJO_EMAIL_BLOB_TEST_SUBMISSION","")
+let blobs := db_query(db,"SELECT kind,ordinal,path,size,sha256,filename,content_type,disposition,content_id FROM message_blobs WHERE submission_id=? AND retention_state='RETAINED' ORDER BY ordinal,id",[submission_id])
+let result := mime_outbound_build(env_or("KUJO_EMAIL_BLOB_TEST_NODE_STATE",""),submission_id,blobs)
+db_close(db)
+assert(result["ok"],"independent node materializes MIME from shared blobs")
+print(to_json({"ok":true,"schema":"dev.kujolang.email.shared-blob-mime-evidence.v1","mime_hash":result["sha256"],"mime_size":result["size"],"blob_count":len(blobs),"body_included":false,"internal_path_included":false}))

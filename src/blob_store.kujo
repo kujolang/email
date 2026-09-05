@@ -1,0 +1,164 @@
+from src.core import stable_id
+
+let BLOB_STORE_MAX_OBJECT_BYTES := 26214400
+
+func blob_result(ok, code, data) {
+    mut result := {"ok":ok,"code":code,"schema":"dev.kujolang.email.blob-store.v1","secret_material_included":false}
+    if type(data) == "dict" { for key in keys(data) { result[key] := data[key] } }
+    return result
+}
+
+func blob_digest_valid(value) {
+    if type(value) != "string" || len(value) != 64 { return false }
+    mut index := 0
+    while index < 64 {
+        if index_of("0123456789abcdef",substring(value,index,index + 1)) < 0 { return false }
+        index += 1
+    }
+    return true
+}
+
+func blob_root_syntax_valid(root) {
+    return type(root) == "string" && len(root) >= 2 && len(root) <= 2048 && starts_with(root,"/") && contains(root,"\n") == 0 && contains(root,"\r") == 0 && contains(root,decode_base64_utf8("AA==")) == 0 && contains(root,"/../") == 0 && ends_with(root,"/..") == false && contains(root,"/./") == 0
+}
+
+func blob_directory_ready(path) {
+    if path_exists(path) == false || path_is_symlink(path) { return false }
+    let metadata := io_file_metadata(path)
+    return type(metadata) == "dict" && metadata["is_dir"] && get(metadata,"mode",0) == 448
+}
+
+export func blob_store_initialize(root) {
+    if blob_root_syntax_valid(root) == false { return blob_result(false,"EMAIL_BLOB_STORE_ROOT_UNSAFE",{}) }
+    if path_exists(root) == false {
+        try { create_dir(root); io_set_permissions(root,448) }
+        except error { return blob_result(false,"EMAIL_BLOB_STORE_INIT_FAILED",{}) }
+    }
+    if blob_directory_ready(root) == false { return blob_result(false,"EMAIL_BLOB_STORE_ROOT_UNSAFE",{}) }
+    let objects := root + "/objects"
+    if path_exists(objects) == false {
+        try { create_dir(objects); io_set_permissions(objects,448) }
+        except error { return blob_result(false,"EMAIL_BLOB_STORE_INIT_FAILED",{}) }
+    }
+    if blob_directory_ready(objects) == false { return blob_result(false,"EMAIL_BLOB_STORE_ROOT_UNSAFE",{}) }
+    return blob_result(true,"EMAIL_BLOB_STORE_READY",{"store_id":stable_id("blob_store",root),"backend":"shared-filesystem-cas","max_object_bytes":BLOB_STORE_MAX_OBJECT_BYTES})
+}
+
+export func blob_store_initialize_plan(root) {
+    if blob_root_syntax_valid(root) == false { return blob_result(false,"EMAIL_BLOB_STORE_ROOT_UNSAFE",{"mutation_applied":false}) }
+    let store_id := stable_id("blob_store",root)
+    let canonical := {"schema":"dev.kujolang.email.blob-store-plan.v1","action":"blob-store.init","store_id":store_id,"backend":"shared-filesystem-cas","mutation_required":true}
+    return blob_result(true,"EMAIL_BLOB_STORE_PLAN_READY",{"plan":canonical,"plan_hash":stable_id("blob_store_plan",to_json(canonical)),"mutation_applied":false})
+}
+
+export func blob_store_status(root) {
+    if blob_root_syntax_valid(root) == false || blob_directory_ready(root) == false || blob_directory_ready(root + "/objects") == false {
+        return blob_result(false,"EMAIL_BLOB_STORE_NOT_READY",{})
+    }
+    return blob_result(true,"EMAIL_BLOB_STORE_READY",{"store_id":stable_id("blob_store",root),"backend":"shared-filesystem-cas","max_object_bytes":BLOB_STORE_MAX_OBJECT_BYTES})
+}
+
+func blob_tenant_dir(root, tenant) {
+    return root + "/objects/" + sha256(tenant)
+}
+
+func blob_object_path(root, tenant, digest) {
+    return blob_tenant_dir(root,tenant) + "/" + digest + ".blob"
+}
+
+func blob_tenant_ready(root, tenant) {
+    if type(tenant) != "string" || len(tenant) < 1 || len(tenant) > 128 { return blob_result(false,"EMAIL_BLOB_STORE_TENANT_INVALID",{}) }
+    if blob_directory_ready(root) == false || blob_directory_ready(root + "/objects") == false { return blob_result(false,"EMAIL_BLOB_STORE_NOT_READY",{}) }
+    let directory := blob_tenant_dir(root,tenant)
+    if path_exists(directory) == false {
+        try { create_dir(directory); io_set_permissions(directory,448) }
+        except error { return blob_result(false,"EMAIL_BLOB_STORE_TENANT_INIT_FAILED",{}) }
+    }
+    if blob_directory_ready(directory) == false { return blob_result(false,"EMAIL_BLOB_STORE_TENANT_UNSAFE",{}) }
+    return blob_result(true,"EMAIL_BLOB_STORE_TENANT_READY",{"directory":directory})
+}
+
+func blob_existing(root, tenant, digest, expected_size) {
+    let path := blob_object_path(root,tenant,digest)
+    if path_exists(path) == false { return blob_result(true,"EMAIL_BLOB_STORE_OBJECT_ABSENT",{"exists":false,"internal_path":path}) }
+    if path_is_symlink(path) { return blob_result(false,"EMAIL_BLOB_STORE_OBJECT_UNSAFE",{}) }
+    let metadata := io_file_metadata(path)
+    if type(metadata) != "dict" || metadata["is_file"] == false || get(metadata,"mode",0) != 384 || metadata["size"] != expected_size || metadata["size"] < 1 || metadata["size"] > BLOB_STORE_MAX_OBJECT_BYTES || sha256_file_range(path,0,metadata["size"]) != digest {
+        return blob_result(false,"EMAIL_BLOB_STORE_OBJECT_INTEGRITY_FAILED",{})
+    }
+    return blob_result(true,"EMAIL_BLOB_STORE_OBJECT_PRESENT",{"exists":true,"internal_path":path,"size":metadata["size"],"sha256":digest,"ref":"blob:sha256:" + digest})
+}
+
+export func blob_store_put_bytes(root, tenant, content) {
+    let size := len(content)
+    if size < 1 || size > BLOB_STORE_MAX_OBJECT_BYTES { return blob_result(false,"EMAIL_BLOB_STORE_OBJECT_SIZE_INVALID",{}) }
+    let ready := blob_tenant_ready(root,tenant)
+    if ready["ok"] == false { return ready }
+    let digest := sha256(content)
+    mut existing := blob_existing(root,tenant,digest,size)
+    if existing["ok"] == false { return existing }
+    if existing["exists"] { existing["created"] := false; return existing }
+    let path := existing["internal_path"]
+    mut spool := null
+    try {
+        spool = io_private_spool_open(path,BLOB_STORE_MAX_OBJECT_BYTES,384)
+        io_private_spool_write(spool,content)
+        io_private_spool_finish(spool)
+    } except error {
+        if spool != null { try { io_private_spool_abort(spool) } except abort_error { } }
+        mut raced := blob_existing(root,tenant,digest,size)
+        if raced["ok"] && raced["exists"] { raced["created"] := false; return raced }
+        return blob_result(false,"EMAIL_BLOB_STORE_OBJECT_WRITE_FAILED",{})
+    }
+    mut stored := blob_existing(root,tenant,digest,size)
+    if stored["ok"] == false || stored["exists"] == false { return blob_result(false,"EMAIL_BLOB_STORE_OBJECT_INTEGRITY_FAILED",{}) }
+    stored["created"] := true
+    return stored
+}
+
+export func blob_store_put_file(root, tenant, source_path, expected_size, expected_digest) {
+    if type(source_path) != "string" || source_path == "" || path_exists(source_path) == false || path_is_symlink(source_path) || expected_size < 1 || expected_size > BLOB_STORE_MAX_OBJECT_BYTES || blob_digest_valid(expected_digest) == false { return blob_result(false,"EMAIL_BLOB_STORE_SOURCE_UNSAFE",{}) }
+    let source := io_file_metadata(source_path)
+    if type(source) != "dict" || source["is_file"] == false || get(source,"mode",0) != 384 || source["size"] != expected_size || sha256_file_range(source_path,0,expected_size) != expected_digest { return blob_result(false,"EMAIL_BLOB_STORE_SOURCE_INTEGRITY_FAILED",{}) }
+    let ready := blob_tenant_ready(root,tenant)
+    if ready["ok"] == false { return ready }
+    mut existing := blob_existing(root,tenant,expected_digest,expected_size)
+    if existing["ok"] == false { return existing }
+    if existing["exists"] { existing["created"] := false; return existing }
+    let path := existing["internal_path"]
+    mut spool := null
+    try {
+        spool = io_private_spool_open(path,BLOB_STORE_MAX_OBJECT_BYTES,384)
+        io_private_spool_write_file_range(spool,source_path,0,expected_size,"raw")
+        io_private_spool_finish(spool)
+    } except error {
+        if spool != null { try { io_private_spool_abort(spool) } except abort_error { } }
+        mut raced := blob_existing(root,tenant,expected_digest,expected_size)
+        if raced["ok"] && raced["exists"] { raced["created"] := false; return raced }
+        return blob_result(false,"EMAIL_BLOB_STORE_OBJECT_WRITE_FAILED",{})
+    }
+    mut stored := blob_existing(root,tenant,expected_digest,expected_size)
+    if stored["ok"] == false || stored["exists"] == false { return blob_result(false,"EMAIL_BLOB_STORE_OBJECT_INTEGRITY_FAILED",{}) }
+    stored["created"] := true
+    return stored
+}
+
+export func blob_store_resolve(root, tenant, reference, expected_size, expected_digest) {
+    if type(reference) != "string" || starts_with(reference,"blob:sha256:") == false || len(reference) != 76 || substring(reference,12,76) != expected_digest || blob_digest_valid(expected_digest) == false || expected_size < 1 || expected_size > BLOB_STORE_MAX_OBJECT_BYTES {
+        return blob_result(false,"EMAIL_BLOB_STORE_REFERENCE_INVALID",{})
+    }
+    if blob_root_syntax_valid(root) == false || blob_directory_ready(root) == false || blob_directory_ready(root + "/objects") == false || blob_directory_ready(blob_tenant_dir(root,tenant)) == false { return blob_result(false,"EMAIL_BLOB_STORE_NOT_READY",{}) }
+    let stored := blob_existing(root,tenant,expected_digest,expected_size)
+    if stored["ok"] == false { return stored }
+    if stored["exists"] == false { return blob_result(false,"EMAIL_BLOB_STORE_OBJECT_MISSING",{}) }
+    return stored
+}
+
+export func blob_store_public(result) {
+    mut safe := {}
+    for key in keys(result) {
+        if key != "internal_path" && key != "directory" { safe[key] := result[key] }
+    }
+    safe["secret_material_included"] := false
+    return safe
+}

@@ -78,7 +78,11 @@ request, including attachment content digests. An exact replay returns the
 original submission. Reusing the key with a different request returns `409`
 and `EMAIL_IDEMPOTENCY_CONFLICT` without changing blobs, messages, or queues.
 
-Bodies and decoded attachments are stored once as private content-addressed blobs.
+Bodies and decoded attachments are stored as private content-addressed blobs.
+With an explicitly initialized `KUJO_EMAIL_SHARED_BLOB_DIR`, every submission
+surface uses the tenant-partitioned shared-filesystem backend and persists its
+opaque `blob:sha256:` reference; API responses still expose neither storage
+paths nor content.
 An attachment is exactly one of an inline `filename`/`content_type`/
 `content_base64` object or an `upload_id` returned by `PUT /v1/blobs`.
 Uploaded blobs are tenant-bound, expire after one hour while available, and can

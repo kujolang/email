@@ -1,22 +1,27 @@
 # Context
 
-- objective: Add a tested PostgreSQL multi-process coordination path with locked migrations, exact config compatibility, draining, durable leases, ambiguity-safe recovery and immutable evidence without claiming complete multi-node service readiness.
-- git_head: 22230e9
+- objective: Add a bounded tenant-partitioned shared-filesystem content-addressed blob store with atomic publication, migration-safe metadata, submission adoption, independent MIME consumption and immutable evidence without claiming complete multi-node service readiness.
+- git_head: 6ab8d2b
 - changed_files:
   - .loop-engineering/loop.yml
   - Makefile
   - README.md
   - docs/AGENT_CONTRACTS.md
+  - docs/API.md
   - docs/ARCHITECTURE.md
   - docs/DATA_MODEL.md
+  - docs/DEPENDENCIES_LICENSES.md
   - docs/IMPLEMENTATION_REPORT.md
   - docs/KUJO_CAPABILITY_GAPS.md
+  - docs/MIGRATIONS.md
   - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
   - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - eval.json
   - evidence/INDEX.md
+  - schemas/migration-status.schema.json
   - specs/email-v1.spec.json
   - src/main.kujo
+  - tests/migrations.sh
 - checklist_classification: checklist.tsv

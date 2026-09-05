@@ -18,9 +18,17 @@ Inbound profiles reject `--implicit-tls` rather than changing semantics.
 Agents inspect schema state with `kujo email migration status` (or the local
 `bin/kujo-email` equivalent) and validate `data` against
 `schemas/migration-status.schema.json`. `CURRENT` requires exact contiguous
-version/name history through version 38. Startup fails closed on a gap, renamed
+version/name history through version 39. Startup fails closed on a gap, renamed
 entry or schema newer than the runtime; agents must not repair the migration
 table directly.
+
+Agents inspect shared body storage through `blob-store status` and
+`blob-store resolve`. Initialization is a deterministic plan followed by an
+exact `--plan-hash --apply`. Results conform to
+`schemas/blob-store.schema.json` and never contain the root, source path,
+internal object path or content. References are tenant-bound
+`blob:sha256:<digest>` values; possession of a reference does not authorize a
+different tenant to resolve it.
 
 Diagnostics use only `kujo doctor email --json` and the versioned `schemas/doctor-profile.schema.json` contract. Top-level `readiness` is one of `NOT_CONFIGURED`, `DNS_PENDING`, `NETWORK_BLOCKED`, `AUTH_INCOMPLETE`, `SECURITY_FAILED`, `REPUTATION_RISK`, `WARMING`, `READY`, `DEGRADED`, or `QUARANTINED`; `production_send_enabled` remains independently explicit. The profile opens existing state through Kujo's immutable read-only SQLite primitive, never initializes or migrates state, and forwards `--deep` without authorizing mutation or delivery. Agents must use check IDs and reason codes rather than rendered prose.
 

@@ -1,7 +1,7 @@
 KUJO ?= kujo
 EVAL_REPO ?= /Users/robertdevore/2026/Kujolang/kujo-repos/eval
 
-.PHONY: check unit test smoke eval verify sdk-packages performance cluster
+.PHONY: check unit test smoke eval verify sdk-packages performance cluster shared-blobs
 check:
 	$(KUJO) check src/core.kujo
 	$(KUJO) check src/imf.kujo
@@ -37,6 +37,7 @@ check:
 	$(KUJO) check src/dns_provider.kujo
 	$(KUJO) check src/abuse_limits.kujo
 	$(KUJO) check src/cluster.kujo
+	$(KUJO) check src/blob_store.kujo
 	$(KUJO) check src/main.kujo
 	$(KUJO) check .kujo/packs/email/commands/doctor-email.kujo
 	$(KUJO) check sdk/kujo/email.kujo
@@ -88,6 +89,9 @@ check:
 	$(KUJO) check tests/cluster_setup_test.kujo
 	$(KUJO) check tests/cluster_lease_worker.kujo
 	$(KUJO) check tests/cluster_finalize_test.kujo
+	$(KUJO) check tests/blob_store_unit.kujo
+	$(KUJO) check tests/blob_store_put_worker.kujo
+	$(KUJO) check tests/blob_store_mime_worker.kujo
 	$(KUJO) check tests/mime_outbound_test.kujo
 	$(KUJO) check tools/open_relay_probe.kujo
 
@@ -192,6 +196,9 @@ smoke:
 
 eval:
 	KUJO_BIN=$(KUJO) $(KUJO) run $(EVAL_REPO)/main.kujo run eval.json --output-dir .eval-results --json
+
+shared-blobs:
+	KUJO_BIN=$(KUJO) bash tests/shared_blob_store.sh
 
 verify: check test eval
 	git diff --check

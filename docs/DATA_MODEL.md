@@ -41,9 +41,14 @@ The PostgreSQL coordination profile materializes `email_cluster_migrations`,
 `email_cluster_events`. Queue entries preserve tenant ID, destination group,
 configuration version, lease ownership, attempt state and only an opaque
 payload reference. The profile intentionally does not copy raw body or
-attachment content into PostgreSQL. That reference is the stable contract for
-a future shared object store; until such a store is implemented and adopted by
-the services, PostgreSQL coordination does not make the complete product
+attachment content into PostgreSQL. `src/blob_store.kujo` implements that
+reference as a bounded tenant-partitioned SHA-256 shared-filesystem CAS. SQLite
+migration 39 records `storage_backend` and `storage_ref`, removes the obsolete
+unique-path constraint so identical content can be shared safely, and keeps
+submission identity immutable. CLI, HTTP and SMTP submission all adopt the CAS
+when `KUJO_EMAIL_SHARED_BLOB_DIR` points to an initialized exact-mode-0700
+store. PostgreSQL coordination still does not own the canonical submission,
+suppression and event transaction, so the complete product is not yet
 multi-node capable.
 
 `SendLimitPolicy` is tenant-bound and selects tenant, credential, sending

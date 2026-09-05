@@ -30,7 +30,12 @@ temporary staging directories, normalized to a fixed source epoch, installed
 into isolated consumers and compared byte-for-byte; no registry publication is
 performed by the repository build command.
 
-The Google Postmaster Tools adapter uses Google's official HTTPS API as an optional external evidence source. It stores an operator-provided OAuth access token only through a mode-0600 credential reference, bounds requests/responses/pagination, and keeps the API outside core SMTP availability. Microsoft SNDS/JMRP and Yahoo CFL introduce provider enrollment and service-terms obligations but no linked source dependency: SNDS stores only an owner-protected generated access URL and normalized evidence; JMRP/Yahoo consume authenticated email reports. The Cloudflare DNS adapter similarly calls only the official HTTPS API, uses an exact-zone API token from a mode-0600 file, and links no Cloudflare code. Provider failure cannot alter core SMTP availability; re-planning is the replacement/recovery path. Route53 DNS and object storage remain future adapters. Live provider enrollment and current SNDS wire-format evidence remain required before production claims.
+The shared message-body adapter uses only Kujo filesystem and cryptographic
+primitives and adds no linked dependency. It requires operator-provided shared
+filesystem semantics; NFS/product selection and licensing remain deployment
+choices, not bundled dependencies.
+
+The Google Postmaster Tools adapter uses Google's official HTTPS API as an optional external evidence source. It stores an operator-provided OAuth access token only through a mode-0600 credential reference, bounds requests/responses/pagination, and keeps the API outside core SMTP availability. Microsoft SNDS/JMRP and Yahoo CFL introduce provider enrollment and service-terms obligations but no linked source dependency: SNDS stores only an owner-protected generated access URL and normalized evidence; JMRP/Yahoo consume authenticated email reports. The Cloudflare DNS adapter similarly calls only the official HTTPS API, uses an exact-zone API token from a mode-0600 file, and links no Cloudflare code. Provider failure cannot alter core SMTP availability; re-planning is the replacement/recovery path. Route53 DNS and provider-managed object storage remain future adapters. Live provider enrollment and current SNDS wire-format evidence remain required before production claims.
 
 ClamAV `clamd` is an optional external malware engine under GPL-2.0. Kujo Email
 does not include, link, or copy ClamAV code; `src/malware.kujo` implements its

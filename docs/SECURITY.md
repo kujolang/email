@@ -150,8 +150,22 @@ lease owner and expiry predicates prevent stale result writes. A network-start
 fact is recorded before transport so crash recovery quarantines ambiguous work
 instead of risking a duplicate. Queue rows retain tenant identity and an opaque
 content reference only. Database role isolation, TLS to a remote PostgreSQL
-server, shared object-store credentials and cross-node service authorization
-remain deployment work before this boundary is production-ready.
+server and cross-node service authorization remain deployment work before this
+boundary is production-ready.
+
+### Shared blob-store trust boundary
+
+The optional shared-filesystem CAS accepts only an absolute initialized root,
+exact mode-0700 directories and mode-0600 regular non-symlink sources/objects.
+Tenant identifiers are hashed into separate directories; references contain
+only a lowercase SHA-256 digest. Every read revalidates tenant, reference,
+declared size, mode and full content hash. Publication uses a bounded private
+spool and atomic no-replace finish, so a concurrent collision is accepted only
+after verifying the winner. CLI schemas exclude roots, source paths, internal
+paths and content. These controls do not prove the security or durability of a
+particular network filesystem. Global reference accounting/collection,
+encrypted-at-rest deployment policy and multi-node authorization remain open
+production gates.
 
 ### Malware-scanner trust boundary
 

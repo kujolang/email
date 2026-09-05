@@ -1,15 +1,15 @@
 
-## gate: postgres_cluster_contract
-$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster.sh >/dev/null
-gate postgres_cluster_contract: pass
+## gate: shared_blob_contract
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/shared_blob_store.sh >/dev/null
+gate shared_blob_contract: pass
 
-## gate: postgres_cluster_muzzle_evidence
-$ jq -e '.status == "success" and .exit_code == 0' .muzzle/reports/postgres-cluster-1788573978726-2e95da083a904d9aa07522503065a7c5.json >/dev/null
-gate postgres_cluster_muzzle_evidence: pass
+## gate: shared_blob_muzzle_evidence
+$ jq -e '.status == "success" and .exit_code == 0' .muzzle/reports/shared-blob-store-1788575616311-faa104153170498792852d1e21547adf.json >/dev/null
+gate shared_blob_muzzle_evidence: pass
 
-## gate: postgres_cluster_eval_evidence
-$ jq -e '.status == "PASS" and .passed == 3 and .failed == 0' eval_results/postgres-cluster/summary.json >/dev/null
-gate postgres_cluster_eval_evidence: pass
+## gate: shared_blob_eval_evidence
+$ jq -e '.status == "PASS" and .passed == 3 and .failed == 0' eval_results/shared-blob-store/summary.json >/dev/null
+gate shared_blob_eval_evidence: pass
 
 ## gate: spec_validate
 $ KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json

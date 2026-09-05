@@ -591,6 +591,30 @@ duplicate delivery.
 
 Back up the SQLite database with a SQLite-consistent snapshot, not a raw copy during writes. Inspect `migration status` before and after a drained upgrade; do not edit `schema_migrations`. The ordered runner fails closed on history gaps/names/newer versions and atomically rolls back a failed v33 upgrade. Body/blob restore drills remain incomplete.
 
+## Shared message-body storage
+
+Use an absolute directory on storage mounted identically by every submission
+and delivery node. Its parent must already exist. Initialization is plan/apply;
+the root and object directories are exact mode 0700 and objects are mode 0600.
+
+```bash
+./bin/kujo-email blob-store init --root /srv/kujo-email/blobs
+./bin/kujo-email blob-store init --root /srv/kujo-email/blobs \
+  --plan-hash <returned-plan-hash> --apply
+./bin/kujo-email blob-store status --root /srv/kujo-email/blobs
+export KUJO_EMAIL_SHARED_BLOB_DIR=/srv/kujo-email/blobs
+```
+
+All submission surfaces then store bodies and attachments in a
+tenant-partitioned SHA-256 CAS. Machine output exposes only store IDs and
+`blob:sha256:` references. Operators can verify an exact known reference with
+`blob-store resolve --tenant ... --ref ... --size ... --sha256 ...`; it never
+returns the internal path or content. The current adapter assumes filesystem
+semantics equivalent to atomic no-replace publication. NFS/storage validation,
+global reference accounting, garbage collection, backup/restore drills and an
+S3-compatible adapter remain required before multi-node production use. Do not
+run the local `artifact collect` command against this store.
+
 ## PostgreSQL coordination profile
 
 Put the PostgreSQL URL in a regular, non-symlink owner-only file; never pass it
@@ -642,8 +666,10 @@ make cluster KUJO=../kujo/target/debug/kujo
 ```
 
 This profile currently stores queue coordination and opaque payload references.
-Do not deploy multiple SMTP/API nodes until shared body storage and end-to-end
-service wiring are complete.
+The shared-filesystem CAS supplies the corresponding content boundary, but do
+not deploy multiple SMTP/API nodes until canonical service metadata, policy,
+suppression, event transactions and global blob retention are PostgreSQL-backed
+and the combined path passes a multi-node load campaign.
 
 ## Inbound SPF pre-accept policy
 

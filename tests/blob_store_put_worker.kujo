@@ -1,0 +1,10 @@
+from src.blob_store import blob_store_put_file, blob_store_public
+
+let result := blob_store_put_file(
+    env_or("KUJO_EMAIL_SHARED_BLOB_DIR",""),
+    env_or("KUJO_EMAIL_BLOB_TEST_TENANT",""),
+    env_or("KUJO_EMAIL_BLOB_TEST_SOURCE",""),
+    parse_int(env_or("KUJO_EMAIL_BLOB_TEST_SIZE","0")),
+    env_or("KUJO_EMAIL_BLOB_TEST_SHA256","")
+)
+print(to_json(blob_store_public(result)))

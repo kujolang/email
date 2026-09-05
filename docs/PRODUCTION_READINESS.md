@@ -25,8 +25,18 @@ blocks new work; and recovery distinguishes safe pre-network deferral from
 ambiguous post-network quarantine. Transition events commit with their state
 changes, database credentials remain in a mode-0600 file, and failed migration
 DDL rolls back without a version stamp. This does not close multi-node product
-readiness: SMTP/API services still use SQLite and local private blobs, and no
-shared object-storage adapter or multi-node load campaign exists.
+readiness: SMTP/API services still use SQLite metadata, PostgreSQL coordination
+is not integrated end to end, shared CAS retention is not globally coordinated,
+and no multi-node load campaign exists.
+
+The 2026-09-05 shared-blob slice adds a bounded tenant-partitioned
+shared-filesystem content-addressed store. Atomic no-replace publication,
+eight-process mixed VM/interpreter collision handling, exact mode/size/hash
+verification, tamper rejection, cross-tenant denial, deterministic plan/apply,
+path/content-redacted schemas, submission deduplication and independent-node
+MIME materialization pass focused evidence. Migration 39 records the backend
+and opaque reference while preserving legacy private blobs. This is not an S3
+adapter and does not provide globally coordinated garbage collection.
 
 The 2026-09-04 abuse-limit slice closes the previously listed local
 per-key/tenant/destination counter gap. Versioned conservative 5-minute and
@@ -101,15 +111,15 @@ HTTPS profile now adds bounded concurrent workers, strict HTTP/1.1 framing, TLS
 process-kill lease recovery. Its local evidence does not replace live public
 deployment and policy-fetch proof.
 
-SQLite schema migration is now ordered through version 38. Exact version/name
+SQLite schema migration is now ordered through version 39. Exact version/name
 history validation, one `BEGIN IMMEDIATE` upgrade transaction, post-lock
 revalidation, interruption rollback, exact restart, concurrent starter
 serialization, deterministic status output and VM/interpreter legacy-reader
 parity pass 32 focused checks. Queue, suppression and reputation fixtures
 survive forced interruption. This remains the single-node service backend. A
 separate PostgreSQL profile now proves concurrent migrations, queue leases,
-node drain and rolling configuration compatibility, but shared content storage
-and end-to-end service adoption remain release blockers.
+node drain and rolling configuration compatibility, but end-to-end PostgreSQL
+service adoption and global shared-content retention remain release blockers.
 
 DNS plan/apply now has provider-neutral desired state and an official
 Cloudflare HTTPS adapter. Deterministic diff/action ordering, unmanaged-record

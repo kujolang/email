@@ -43,7 +43,7 @@ KUJO_EMAIL_ENABLE_LIVE_DELIVERY=1 ./bin/kujo-email queue deliver-relay --message
 
 CLI machine output uses `dev.kujolang.email.cli.v1`; HTTP responses use `dev.kujolang.email.api.v1`. Marketing and subscription mail require consent; Kujo Email automatically creates signed RFC 8058 one-click headers from a tenant-bound managed signing key. Secrets are generated into new mode-0600 files, referenced by fingerprint and never returned in JSON. Every accepted bulk recipient stores the exact key identifier so queued wire materialization remains stable across rotation; retirement is blocked while a live queue entry still references the grace key. Plaintext environment secrets are accepted only by the explicit offline fixture gate. Suppression is checked before queue insertion. Credentials are tenant-bound, bcrypt-hashed, scope-limited and written once to a mode-0600 file; secret values never appear in JSON. `server start` remains a loopback development surface. The separately gated `server https-service` profile provides native TLS and arbitrary binding for production deployment work, but still reports `production_ready: false` until the remaining release gates pass.
 
-SQLite startup validates an exact contiguous 38-version migration history. An
+SQLite startup validates an exact contiguous 39-version migration history. An
 upgrade takes a `BEGIN IMMEDIATE` lock, applies compatibility work and its
 version stamp atomically, and fails closed on gaps, renamed migrations or a
 newer schema. `migration status` emits the stable
@@ -56,9 +56,12 @@ coordination profile. It uses a mode-0600 database-URL file, transactionally
 locked migration, monotonic configuration versions, heartbeat/drain state,
 multi-process `SKIP LOCKED` claims, immutable transition events and
 ambiguity-safe lease recovery. Queue rows contain tenant-bound opaque payload
-references. Shared object storage and adoption by the SMTP/API services remain
-incomplete, so this is a verified scale-path contract rather than a complete
-multi-node deployment. See `docs/OPERATIONS.md` and run `make cluster`.
+references. An optional tenant-partitioned shared-filesystem CAS now stores
+bounded bodies and attachments behind opaque `blob:sha256:` references and is
+used by CLI, HTTP and SMTP submissions when explicitly configured. PostgreSQL
+coordination and SQLite service metadata are not yet one end-to-end backend,
+so this remains a verified scale path rather than a complete multi-node
+deployment. See `docs/OPERATIONS.md` and run `make cluster`.
 
 Every tenant, sending domain and API/SMTP credential receives a versioned
 conservative 5-minute and hourly recipient ceiling. Submission atomically

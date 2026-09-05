@@ -34,7 +34,7 @@ eval_gates:
     required: true
 
   - id: s3_muzzle_evidence
-    command: "jq -e '.exit_code == 0 and .timed_out == false and .workflow == \"s3-object-store\"' evidence/s3-object-store/muzzle-result.json >/dev/null"
+    command: "WORKFLOW=s3-object-store jq -e '.exit_code == 0 and .timed_out == false and .workflow == env.WORKFLOW' evidence/s3-object-store/muzzle-result.json >/dev/null"
     required: true
 
   - id: s3_eval_evidence

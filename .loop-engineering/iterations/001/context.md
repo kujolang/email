@@ -1,23 +1,7 @@
 # Context
 
 - objective: Implement Kujo-native production S3-compatible object storage with strict streaming HTTP policy, deterministic SigV4, bounded inventory, PostgreSQL lifecycle integration and evidence-backed compatibility.
-- git_head: f673755
+- git_head: a8c31d2
 - changed_files:
   - .loop-engineering/loop.yml
-  - Makefile
-  - README.md
-  - agent/DECISIONS.md
-  - agent/HANDOFF.md
-  - docs/ARCHITECTURE.md
-  - docs/DEPENDENCIES_LICENSES.md
-  - docs/IMPLEMENTATION_REPORT.md
-  - docs/KUJO_CAPABILITY_GAPS.md
-  - docs/OPERATIONS.md
-  - docs/PRODUCTION_READINESS.md
-  - docs/TRACEABILITY.md
-  - evidence/INDEX.md
-  - schemas/blob-store.schema.json
-  - specs/email-v1.spec.json
-  - src/blob_store.kujo
-  - src/cluster_blob_lifecycle.kujo
 - checklist_classification: checklist.tsv

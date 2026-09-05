@@ -16,10 +16,8 @@ $ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_blob_lifecycle.sh >
 gate cluster_filesystem_blob_lifecycle: pass
 
 ## gate: s3_muzzle_evidence
-$ jq -e '.exit_code == 0 and .timed_out == false and .workflow == \"s3-object-store\"' evidence/s3-object-store/muzzle-result.json >/dev/null
-jq: error: syntax error, unexpected INVALID_CHARACTER (Unix shell quoting issues?) at <top-level>, line 1:
-.exit_code == 0 and .timed_out == false and .workflow == \"s3-object-store\"                                                         
-jq: 1 compile error
+$ WORKFLOW=s3-object-store jq -e '.exit_code == 0 and .timed_out == false and .workflow == env.WORKFLOW' evidence/s3-object-store/muzzle-result.json >/dev/null
+gate s3_muzzle_evidence: pass
 
 ## gate: s3_eval_evidence
 $ jq -e '.passed == 7 and .failed == 0 and .skipped == 0' eval_results/s3-object-store/summary.json >/dev/null

@@ -2,17 +2,17 @@
 
 ## Verdict
 
-failed
+partial
 
 ## Completed
 
-- configured loop run completed through iteration 2
+- configured loop run completed through iteration 1
 
 ## Verification
 
-- passed: kujo_core_capability_commit, s3_object_store, cluster_s3_blob_lifecycle, cluster_filesystem_blob_lifecycle, s3_eval_evidence, repository_check, spec_validate, packwrite_validate, diff_check
+- passed: kujo_core_capability_commit, s3_object_store, cluster_s3_blob_lifecycle, cluster_filesystem_blob_lifecycle, s3_muzzle_evidence, s3_eval_evidence, repository_check, spec_validate, packwrite_validate, diff_check
 - blocked: none
-- failed: s3_muzzle_evidence
+- failed: none
 
 ## Commits
 
@@ -33,4 +33,4 @@ failed
 
 ## Next Start
 
-- required gate failed
+- remaining checklist items require another iteration or external action

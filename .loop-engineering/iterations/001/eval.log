@@ -1,23 +1,33 @@
 
-## gate: kujo_postgres_tls_commit
-$ test \"$(git -C ../kujo rev-parse HEAD)\" = \"985454b8d1ed07dd3e1ea9983050432f8549cc21\"
-gate kujo_postgres_tls_commit: pass
+## gate: cluster_http_contract
+$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_http.sh >/dev/null
+gate cluster_http_contract: pass
 
-## gate: verified_postgres_tls_contract
-$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_tls.sh >/dev/null
-gate verified_postgres_tls_contract: pass
+## gate: local_api_regression
+$ bash tests/api_integration.sh >/dev/null
+[KUJOVM001] [vm] Runtime Error: Undefined variable: ip_classify
+  --> 0:0
+   = help: Define this name before using it, check the spelling, or import the module that provides it.
 
-## gate: plaintext_fixture_cluster_regression
+Call stack:
+  0 at cmd_ip_pool
+
+
+## gate: cluster_coordination_regression
 $ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster.sh >/dev/null
-gate plaintext_fixture_cluster_regression: pass
+gate cluster_coordination_regression: pass
 
-## gate: postgres_tls_muzzle_evidence
-$ jq -e '.status == "success" and .exit_code == 0' .muzzle/reports/postgres-cluster-1788578986692-aad9e16f82c842a2bff4db5cc85bf1ab.json >/dev/null
-gate postgres_tls_muzzle_evidence: pass
+## gate: cluster_http_muzzle_evidence
+$ jq -e '[.status,.exit_code] == [\"success\",0]' .muzzle/reports/postgres-cluster-http-1788607238632-3e2d5ad730674900893e31860d9ba481.json >/dev/null
+jq: error: syntax error, unexpected INVALID_CHARACTER (Unix shell quoting issues?) at <top-level>, line 1:
+[.status,.exit_code] == [\"success\",0]                         
+jq: 1 compile error
 
-## gate: postgres_tls_eval_evidence
-$ jq -e '.status == "PASS" and .passed == 3 and .failed == 0' eval_results/postgres-tls/summary.json >/dev/null
-gate postgres_tls_eval_evidence: pass
+## gate: cluster_http_eval_evidence
+$ jq -e '.status == \"PASS\" and .passed == 3 and .failed == 0' eval_results/postgres-cluster-http/summary.json >/dev/null
+jq: error: syntax error, unexpected INVALID_CHARACTER (Unix shell quoting issues?) at <top-level>, line 1:
+.status == \"PASS\" and .passed == 3 and .failed == 0           
+jq: 1 compile error
 
 ## gate: spec_validate
 $ KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json

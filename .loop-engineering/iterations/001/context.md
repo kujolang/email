@@ -1,14 +1,14 @@
 # Context
 
-- objective: Add a reusable fail-closed verified PostgreSQL TLS primitive to Kujo and require it for Email cluster coordination, with an explicit double-gated plaintext loopback fixture, machine-safe CLI contract and independent interoperability evidence.
-- git_head: 182e093
+- objective: Wire canonical HTTP submission into PostgreSQL coordination and the shared CAS with exact configuration identity, payload-bound cross-node idempotency, shared suppression and quota gates, immutable events, body-free trace and queue projections, and bounded two-node evidence.
+- git_head: ca052a3
 - changed_files:
   - .loop-engineering/loop.yml
-  - .muzzle/workflows/postgres-cluster.sh
   - Makefile
   - README.md
+  - docs/AGENT_CONTRACTS.md
   - docs/ARCHITECTURE.md
-  - docs/DEPENDENCIES_LICENSES.md
+  - docs/DATA_MODEL.md
   - docs/IMPLEMENTATION_REPORT.md
   - docs/KUJO_CAPABILITY_GAPS.md
   - docs/OPERATIONS.md
@@ -16,12 +16,9 @@
   - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - evidence/INDEX.md
+  - schemas/cluster.schema.json
   - specs/email-v1.spec.json
+  - src/abuse_limits.kujo
   - src/cluster.kujo
   - src/main.kujo
-  - tests/cluster_finalize_test.kujo
-  - tests/cluster_init_fixture.kujo
-  - tests/cluster_lease_worker.kujo
-  - tests/cluster_setup_test.kujo
-  - tests/postgres_cluster.sh
 - checklist_classification: checklist.tsv

@@ -1,0 +1,1 @@
+{"active_policy_stage":"","duration_ms":40261,"failed":1,"generated_at_ms":1788607491263,"pass_rate":66,"passed":2,"skipped":0,"status":"FAIL","suite_name":"kujo-email-postgresql-cluster-http","suite_version":"0.0.0","total":3}

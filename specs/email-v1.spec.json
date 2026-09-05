@@ -374,6 +374,13 @@
       "params": {
         "command": "KUJO=../kujo/target/debug/kujo bash ../kujo/tests/postgres_tls.sh && KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_tls.sh"
       }
+    },
+    {
+      "description": "Two independent HTTP nodes use PostgreSQL and shared CAS as the canonical acceptance path with payload-bound idempotency, exact configuration identity, shared quota and suppression gates, immutable events, trace and queue projections",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_http.sh"
+      }
     }
   ],
   "risks": [

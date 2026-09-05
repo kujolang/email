@@ -1,0 +1,1 @@
+[{"duration_ms":40261,"failed":1,"passed":2,"skipped":0,"suite_name":"kujo-email-postgresql-cluster-http","total":3},{"duration_ms":43599,"failed":0,"passed":3,"skipped":0,"suite_name":"kujo-email-postgresql-cluster-http","total":3}]

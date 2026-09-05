@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kujolang.dev/email/schemas/cluster-message-manifest.schema.json",
+  "title": "Kujo Email cluster message manifest",
+  "type": "object",
+  "required": ["schema", "submission_id", "tenant_id", "credential_id", "idempotency_key", "request_hash", "config_version", "config_digest", "message_kind", "sender", "reply_to", "subject", "headers", "tags", "metadata", "scheduled_epoch", "route_override", "ip_pool_override", "parts", "recipients", "accepted_at"],
+  "properties": {
+    "schema": { "const": "dev.kujolang.email.cluster-message-manifest.v1" },
+    "submission_id": { "type": "string", "pattern": "^em_msg_[a-f0-9]{24}$" },
+    "tenant_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "credential_id": { "type": "string", "maxLength": 128 },
+    "idempotency_key": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "request_hash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "config_version": { "type": "integer", "minimum": 1 },
+    "config_digest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "message_kind": { "enum": ["transactional", "notification", "subscription", "marketing", "security", "critical_transactional"] },
+    "sender": { "type": "string", "minLength": 3, "maxLength": 320 },
+    "reply_to": { "type": "string", "maxLength": 320 },
+    "subject": { "type": "string", "maxLength": 998 },
+    "headers": { "type": "array", "maxItems": 100 },
+    "tags": { "type": "object", "maxProperties": 64 },
+    "metadata": { "type": "object", "maxProperties": 64 },
+    "scheduled_epoch": { "type": "integer", "minimum": 0 },
+    "route_override": { "type": "string", "maxLength": 128 },
+    "ip_pool_override": { "type": "string", "maxLength": 128 },
+    "parts": {
+      "type": "array",
+      "maxItems": 102,
+      "items": {
+        "type": "object",
+        "required": ["kind", "ordinal", "ref", "size", "sha256", "filename", "content_type", "disposition", "content_id"],
+        "properties": {
+          "kind": { "enum": ["text", "html", "attachment"] },
+          "ordinal": { "type": "integer", "minimum": 0 },
+          "ref": { "type": "string", "pattern": "^blob:sha256:[a-f0-9]{64}$" },
+          "size": { "type": "integer", "minimum": 1, "maximum": 26214400 },
+          "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "filename": { "type": "string", "maxLength": 255 },
+          "content_type": { "type": "string", "maxLength": 127 },
+          "disposition": { "type": "string", "maxLength": 32 },
+          "content_id": { "type": "string", "maxLength": 255 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "recipients": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1000,
+      "items": {
+        "type": "object",
+        "required": ["message_id", "address", "recipient_type", "ordinal", "destination_group", "unsubscribe"],
+        "properties": {
+          "message_id": { "type": "string", "pattern": "^em_(msg|recipient)_[a-f0-9]{24}$" },
+          "address": { "type": "string", "minLength": 3, "maxLength": 320 },
+          "recipient_type": { "enum": ["to", "cc", "bcc"] },
+          "ordinal": { "type": "integer", "minimum": 0, "maximum": 9999 },
+          "destination_group": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "unsubscribe": {
+            "type": "object",
+            "required": ["enabled", "headers", "url", "token_hash", "signing_key_id"],
+            "properties": {
+              "enabled": { "type": "boolean" },
+              "headers": { "type": "array", "maxItems": 8 },
+              "url": { "type": "string", "maxLength": 4096 },
+              "token_hash": { "type": "string", "maxLength": 128 },
+              "signing_key_id": { "type": ["string", "null"], "maxLength": 128 }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "accepted_at": { "type": "string", "format": "date-time" }
+  },
+  "additionalProperties": false
+}

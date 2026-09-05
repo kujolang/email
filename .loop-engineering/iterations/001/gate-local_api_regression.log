@@ -1,0 +1,7 @@
+[KUJOVM001] [vm] Runtime Error: Undefined variable: ip_classify
+  --> 0:0
+   = help: Define this name before using it, check the spelling, or import the module that provides it.
+
+Call stack:
+  0 at cmd_ip_pool
+

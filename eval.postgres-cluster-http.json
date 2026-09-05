@@ -1,0 +1,31 @@
+{
+  "name": "kujo-email-postgresql-cluster-http",
+  "description": "Canonical multi-node HTTP acceptance through PostgreSQL and shared CAS.",
+  "version": "1.0.0",
+  "stop_on_failure": true,
+  "tests": [
+    {
+      "name": "Two-node HTTP acceptance",
+      "check": "command_succeeds",
+      "params": {
+        "command": "KUJO=$KUJO_BIN bash tests/postgres_cluster_http.sh"
+      },
+      "timeout_seconds": 300
+    },
+    {
+      "name": "Cluster manifest schema",
+      "check": "file_exists",
+      "params": {
+        "path": "schemas/cluster-message-manifest.schema.json"
+      }
+    },
+    {
+      "name": "Operations identify remaining boundary",
+      "check": "file_contains",
+      "params": {
+        "path": "docs/OPERATIONS.md",
+        "expected": "SMTP submission or outbound scheduler nodes"
+      }
+    }
+  ]
+}

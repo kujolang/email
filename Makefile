@@ -1,7 +1,7 @@
 KUJO ?= kujo
 EVAL_REPO ?= /Users/robertdevore/2026/Kujolang/kujo-repos/eval
 
-.PHONY: check unit test smoke eval verify sdk-packages performance cluster cluster-tls shared-blobs
+.PHONY: check unit test smoke eval verify sdk-packages performance cluster cluster-http cluster-tls shared-blobs
 check:
 	$(KUJO) check src/core.kujo
 	$(KUJO) check src/imf.kujo
@@ -90,6 +90,7 @@ check:
 	$(KUJO) check tests/cluster_lease_worker.kujo
 	$(KUJO) check tests/cluster_finalize_test.kujo
 	$(KUJO) check tests/postgres_cluster_tls_probe.kujo
+	$(KUJO) check tests/cluster_http_setup.kujo
 	$(KUJO) check tests/blob_store_unit.kujo
 	$(KUJO) check tests/blob_store_put_worker.kujo
 	$(KUJO) check tests/blob_store_mime_worker.kujo
@@ -185,6 +186,7 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/scheduler_service.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_tls.sh
+	KUJO=$(KUJO) bash tests/postgres_cluster_http.sh
 
 performance:
 	KUJO_BIN=$(KUJO) bash tests/performance_load.sh
@@ -192,6 +194,10 @@ performance:
 cluster:
 	KUJO=$(KUJO) bash tests/postgres_cluster.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_tls.sh
+	KUJO=$(KUJO) bash tests/postgres_cluster_http.sh
+
+cluster-http:
+	KUJO=$(KUJO) bash tests/postgres_cluster_http.sh
 
 cluster-tls:
 	KUJO=$(KUJO) bash tests/postgres_cluster_tls.sh

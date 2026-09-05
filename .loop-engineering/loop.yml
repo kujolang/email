@@ -1,4 +1,4 @@
-objective: "Add a reusable fail-closed verified PostgreSQL TLS primitive to Kujo and require it for Email cluster coordination, with an explicit double-gated plaintext loopback fixture, machine-safe CLI contract and independent interoperability evidence."
+objective: "Wire canonical HTTP submission into PostgreSQL coordination and the shared CAS with exact configuration identity, payload-bound cross-node idempotency, shared suppression and quota gates, immutable events, body-free trace and queue projections, and bounded two-node evidence."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -17,24 +17,24 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: kujo_postgres_tls_commit
-    command: "test \"$(git -C ../kujo rev-parse HEAD)\" = \"985454b8d1ed07dd3e1ea9983050432f8549cc21\""
+  - id: cluster_http_contract
+    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_http.sh >/dev/null"
     required: true
 
-  - id: verified_postgres_tls_contract
-    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_tls.sh >/dev/null"
+  - id: local_api_regression
+    command: "bash tests/api_integration.sh >/dev/null"
     required: true
 
-  - id: plaintext_fixture_cluster_regression
+  - id: cluster_coordination_regression
     command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster.sh >/dev/null"
     required: true
 
-  - id: postgres_tls_muzzle_evidence
-    command: jq -e '.status == "success" and .exit_code == 0' .muzzle/reports/postgres-cluster-1788578986692-aad9e16f82c842a2bff4db5cc85bf1ab.json >/dev/null
+  - id: cluster_http_muzzle_evidence
+    command: "jq -e '[.status,.exit_code] == [\"success\",0]' .muzzle/reports/postgres-cluster-http-1788607238632-3e2d5ad730674900893e31860d9ba481.json >/dev/null"
     required: true
 
-  - id: postgres_tls_eval_evidence
-    command: jq -e '.status == "PASS" and .passed == 3 and .failed == 0' eval_results/postgres-tls/summary.json >/dev/null
+  - id: cluster_http_eval_evidence
+    command: "jq -e '.status == \"PASS\" and .passed == 3 and .failed == 0' eval_results/postgres-cluster-http/summary.json >/dev/null"
     required: true
 
   - id: spec_validate
@@ -53,7 +53,7 @@ commit:
   enabled: true
   strategy: small_meaningful
   push: true
-  message: "Loop engineering: Require verified PostgreSQL TLS for cluster coordination with a reusable Kujo TLS 1.2+ peer/hostname-verifying connector, an exact owner-only CA boundary, a double-gated loopback fixture, deterministic secret-free failures, CLI/docs/contracts, and independent VM/interpreter/Eval evidence without claiming end-to-end multi-node service readiness."
+  message: "Loop engineering: Make PostgreSQL and shared CAS canonical for two-node HTTP acceptance with exact config identity, payload-bound idempotency, shared quotas and suppressions, immutable events, trace/queue projections and bounded evidence without claiming complete multi-node delivery readiness."
 
 memory:
   enabled: false

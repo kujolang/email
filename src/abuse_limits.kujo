@@ -78,6 +78,23 @@ func policy_charges(policy, tenant, credential_id, sender_domain, destinations, 
     return charges
 }
 
+export func send_limit_cluster_plan(db, tenant, credential_id, sender_domain_input, recipients, observed_epoch) {
+    let sender_domain := canonical_domain(sender_domain_input)
+    if tenant == "" || sender_domain == "" || type(recipients) != "array" || len(recipients) < 1 || len(recipients) > 1000 || observed_epoch < 0 { return {"ok":false,"code":"EMAIL_SEND_LIMIT_INPUT_INVALID","status":422} }
+    let destinations := destination_counts(recipients)
+    if len(keys(destinations)) == 0 { return {"ok":false,"code":"EMAIL_SEND_LIMIT_INPUT_INVALID","status":422} }
+    let policies := db_query(db,"SELECT id,scope_type,scope_key,window_seconds,max_recipients,reason FROM send_limit_policies WHERE tenant_id=? AND state='ACTIVE' ORDER BY scope_type,scope_key,window_seconds,id",[tenant])
+    mut planned := []
+    for policy in policies {
+        let window_start := to_int(observed_epoch / policy["window_seconds"]) * policy["window_seconds"]
+        let charges := policy_charges(policy,tenant,credential_id,sender_domain,destinations,len(recipients))
+        for charge in charges {
+            planned = push(planned,{"policy_id":policy["id"],"scope_type":policy["scope_type"],"scope_key":policy["scope_key"],"subject_key":charge["subject_key"],"window_seconds":policy["window_seconds"],"window_start":window_start,"max_recipients":policy["max_recipients"],"recipient_count":charge["count"]})
+        }
+    }
+    return {"ok":true,"code":"EMAIL_SEND_LIMIT_PLAN_READY","charges":planned,"destinations":destinations,"recipient_count":len(recipients)}
+}
+
 // Caller owns the surrounding transaction. The singleton write makes all
 // checks and reservations serializable across concurrent SQLite workers.
 export func send_limit_reserve(db, tenant, credential_id, sender_domain_input, recipients, idempotency_key, request_hash, observed_epoch, at) {

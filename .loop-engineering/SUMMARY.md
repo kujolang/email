@@ -2,21 +2,21 @@
 
 ## Verdict
 
-partial
+failed
 
 ## Completed
 
-- configured loop run completed through iteration 1
+- configured loop run completed through iteration 2
 
 ## Verification
 
-- passed: kujo_postgres_tls_commit, verified_postgres_tls_contract, plaintext_fixture_cluster_regression, postgres_tls_muzzle_evidence, postgres_tls_eval_evidence, spec_validate, packwrite_validate, diff_check
+- passed: cluster_http_contract, cluster_coordination_regression, spec_validate, packwrite_validate, diff_check
 - blocked: none
-- failed: none
+- failed: local_api_regression, cluster_http_muzzle_evidence, cluster_http_eval_evidence
 
 ## Commits
 
-- Loop engineering: Add a reusable fail-closed verified PostgreSQL TLS primitive to Kujo and require it for Email cluster coordination, with an explicit double-gated plaintext loopback fixture, machine-safe CLI contract and independent interoperability evidence.
+- Loop engineering: Wire canonical HTTP submission into PostgreSQL coordination and the shared CAS with exact configuration identity, payload-bound cross-node idempotency, shared suppression and quota gates, immutable events, body-free trace and queue projections, and bounded two-node evidence.
 
 ## Remaining
 
@@ -33,4 +33,4 @@ partial
 
 ## Next Start
 
-- remaining checklist items require another iteration or external action
+- required gate failed

@@ -36,19 +36,21 @@ it explicitly excludes message content and the private spool path. Immutable
 
 State changes must be transactional. Message submission identity is the stable hash of tenant plus idempotency key and is payload-bound by the canonical request digest. Queue state is separate from immutable events. PostgreSQL and blob backends must preserve these contracts.
 
-The PostgreSQL coordination profile materializes `email_cluster_migrations`,
-`email_cluster_configs`, `email_cluster_nodes`, `email_cluster_queue`, and
-`email_cluster_events`. Queue entries preserve tenant ID, destination group,
-configuration version, lease ownership, attempt state and only an opaque
-payload reference. The profile intentionally does not copy raw body or
-attachment content into PostgreSQL. `src/blob_store.kujo` implements that
-reference as a bounded tenant-partitioned SHA-256 shared-filesystem CAS. SQLite
-migration 39 records `storage_backend` and `storage_ref`, removes the obsolete
-unique-path constraint so identical content can be shared safely, and keeps
-submission identity immutable. CLI, HTTP and SMTP submission all adopt the CAS
-when `KUJO_EMAIL_SHARED_BLOB_DIR` points to an initialized exact-mode-0700
-store. PostgreSQL coordination still does not own the canonical submission,
-suppression and event transaction, so the complete product is not yet
+The PostgreSQL coordination profile materializes migrations, exact active
+configuration versions/digests, nodes, submissions, recipients, queue entries,
+immutable events, shared suppressions, audit records, limit buckets and limit
+decisions. Cluster HTTP acceptance validates the exact active configuration
+version and digest and commits payload-bound idempotency, suppression and quota
+gates, submission/recipient state, queue rows and accepted/queued events in one
+transaction. Queue entries preserve tenant ID, destination group, configuration
+identity, lease ownership, attempt state and only an opaque payload reference.
+Raw bodies and attachments remain outside PostgreSQL in the bounded,
+tenant-partitioned SHA-256 shared-filesystem CAS implemented by
+`src/blob_store.kujo`; its manifest is schema-versioned and contains opaque blob
+references rather than body content. SQLite migration 39 keeps the equivalent
+single-node storage contract. SMTP submission and the outbound
+scheduler/delivery path still use SQLite coordination, and global CAS reference
+accounting/collection is not implemented, so the complete product is not yet
 multi-node capable.
 
 `SendLimitPolicy` is tenant-bound and selects tenant, credential, sending
@@ -58,5 +60,9 @@ domain or destination scope plus a bounded time window and recipient ceiling.
 of the idempotency key and canonical request, destination-domain counts, stable
 reason/evidence identifiers and no recipient local parts. SQLite reservations
 start with an immediate write transaction so concurrent workers cannot both
-pass the same remaining capacity. Buckets retain 48 hours and decisions retain
-90 days through deterministic submission-time collection.
+pass the same remaining capacity. Cluster HTTP submission uses the same policy
+definitions from an audited node snapshot and reserves shared PostgreSQL
+buckets under advisory and row locks; idempotent replay is free in both
+profiles. SQLite buckets retain 48 hours and decisions retain 90 days through
+deterministic submission-time collection. Equivalent cluster retention remains
+required.

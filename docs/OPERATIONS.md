@@ -669,7 +669,11 @@ did cross it quarantines to prevent a blind duplicate.
 The integration gate creates an isolated database and proves two concurrent
 migrators, eight competing Kujo worker processes, unique `SKIP LOCKED` claims,
 rolling configuration compatibility, drain behavior, event atomicity and both
-recovery paths:
+recovery paths. It also starts two independent HTTP nodes and proves one
+payload-bound acceptance under a cross-node idempotency race, exact shared
+quota charging, shared suppression and audited removal, body-free trace/queue
+projections, scheduled delivery preservation and schema-valid shared-CAS
+manifests:
 
 ```bash
 make cluster KUJO=../kujo/target/debug/kujo
@@ -682,11 +686,18 @@ local integration fixture when both `KUJO_EMAIL_ENV=test` and
 `KUJO_EMAIL_ALLOW_INSECURE_LOCAL_POSTGRES_FIXTURE=1` are set; never set either
 gate on a deployed service.
 
-This profile currently stores queue coordination and opaque payload references.
-The shared-filesystem CAS supplies the corresponding content boundary, but do
-not deploy multiple SMTP/API nodes until canonical service metadata, policy,
-suppression, event transactions and global blob retention are PostgreSQL-backed
-and the combined path passes a multi-node load campaign.
+For HTTP API nodes, set `KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE`,
+`KUJO_EMAIL_CLUSTER_TLS_CA_FILE`, `KUJO_EMAIL_CLUSTER_CONFIG_VERSION`,
+`KUJO_EMAIL_CLUSTER_CONFIG_DIGEST` and `KUJO_EMAIL_SHARED_BLOB_DIR`. Every node
+must use the exact same audited SQLite control-plane snapshot corresponding to
+the published digest. PostgreSQL is then canonical for HTTP acceptance,
+idempotency, quotas, suppressions, queue rows, events and trace projections;
+the shared CAS is canonical for message content. Do not yet deploy multiple
+SMTP submission or outbound scheduler nodes: credentials/policies/keys are not
+yet a canonical PostgreSQL control plane, those services still coordinate in
+SQLite, node-local streaming-upload references fail closed until their metadata
+is shared, global blob retention is incomplete, and the combined path has not
+passed a sustained multi-node load campaign.
 
 ## Inbound SPF pre-accept policy
 

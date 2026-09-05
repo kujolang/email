@@ -23,8 +23,8 @@ from src.https_service import https_read_head, https_read_body, https_spool_uplo
 from src.scheduler import scheduler_service_run, scheduler_delivery_guard
 from src.webhook_service import webhook_service_run
 from src.dns_provider import dns_desired_records, dns_plan_build, cloudflare_credentials_load, cloudflare_change_request
-from src.abuse_limits import send_limit_seed_tenant, send_limit_seed_domain, send_limit_seed_credential, send_limit_policy_validate, send_limit_reserve
-from src.cluster import cluster_connect, cluster_initialize, cluster_config_publish, cluster_node_register, cluster_node_heartbeat, cluster_node_drain, cluster_node_activate, cluster_queue_enqueue, cluster_queue_lease, cluster_queue_execution_start, cluster_queue_apply_result, cluster_queue_recover, cluster_status
+from src.abuse_limits import send_limit_seed_tenant, send_limit_seed_domain, send_limit_seed_credential, send_limit_policy_validate, send_limit_reserve, send_limit_cluster_plan
+from src.cluster import cluster_connect, cluster_initialize, cluster_config_publish, cluster_node_register, cluster_node_heartbeat, cluster_node_drain, cluster_node_activate, cluster_queue_enqueue, cluster_queue_lease, cluster_queue_execution_start, cluster_queue_apply_result, cluster_queue_recover, cluster_submission_accept, cluster_suppression_check, cluster_suppression_add, cluster_suppression_remove, cluster_message_trace, cluster_queue_status_tenant, cluster_status
 from src.blob_store import blob_store_initialize, blob_store_initialize_plan, blob_store_status, blob_store_put_bytes, blob_store_put_file, blob_store_resolve, blob_store_public
 
 mut emit_capture_enabled := false
@@ -952,6 +952,85 @@ func submission_observed_epoch() {
     return to_int(now())
 }
 
+func cluster_submission_enabled() {
+    return env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE","") != ""
+}
+
+func cluster_submission_blob(tenant, submission_id, kind, ordinal, value, filename, content_type, disposition, content_id) {
+    mut stored := null
+    if type(value) == "dict" { stored = submission_uploaded_blob_adopt(tenant,submission_id,value) }
+    else { stored = submission_blob_store(tenant,submission_id,kind,ordinal,value,filename,content_type,disposition,content_id) }
+    if stored["ok"] == false { return stored }
+    if get(stored,"shared",false) == false { return {"ok":false,"code":"EMAIL_CLUSTER_SHARED_BLOB_STORE_REQUIRED"} }
+    return {"ok":true,"kind":kind,"ordinal":ordinal,"ref":stored["storage_ref"],"size":stored["size"],"sha256":stored["sha256"],"filename":filename,"content_type":content_type,"disposition":disposition,"content_id":content_id}
+}
+
+func submit_cluster_normalized_message(db, tenant, credential_id, message, idem, request_hash, submission_id, at) {
+    let shared_root := env_or("KUJO_EMAIL_SHARED_BLOB_DIR","")
+    if shared_root == "" { return {"ok":false,"status":503,"data":{"code":"EMAIL_CLUSTER_SHARED_BLOB_STORE_REQUIRED","production_send_blocked":true}} }
+    let config_version := parse_int(env_or("KUJO_EMAIL_CLUSTER_CONFIG_VERSION","0"))
+    if config_version < 1 { return {"ok":false,"status":503,"data":{"code":"EMAIL_CLUSTER_CONFIG_VERSION_REQUIRED","production_send_blocked":true}} }
+    let config_digest := env_or("KUJO_EMAIL_CLUSTER_CONFIG_DIGEST","")
+    if len(config_digest) != 64 { return {"ok":false,"status":503,"data":{"code":"EMAIL_CLUSTER_CONFIG_DIGEST_REQUIRED","production_send_blocked":true}} }
+    let observed_epoch := submission_observed_epoch()
+    let limit_plan := send_limit_cluster_plan(db,tenant,credential_id,address_domain(message["from"]),message["recipients"],observed_epoch)
+    if limit_plan["ok"] == false { return {"ok":false,"status":limit_plan["status"],"data":limit_plan} }
+    for attachment in message["attachments"] {
+        if get(attachment,"source","inline") == "upload" { return {"ok":false,"status":503,"data":{"code":"EMAIL_CLUSTER_UPLOAD_REFERENCE_NOT_CANONICAL","production_send_blocked":true}} }
+    }
+    mut parts := []
+    if message["text"] != "" {
+        let part := cluster_submission_blob(tenant,submission_id,"text",0,message["text"],"","text/plain; charset=UTF-8","","")
+        if part["ok"] == false { return {"ok":false,"status":503,"data":{"code":part["code"],"production_send_blocked":true}} }
+        parts = push(parts,{"kind":part["kind"],"ordinal":part["ordinal"],"ref":part["ref"],"size":part["size"],"sha256":part["sha256"],"filename":part["filename"],"content_type":part["content_type"],"disposition":part["disposition"],"content_id":part["content_id"]})
+    }
+    if message["html"] != "" {
+        let part := cluster_submission_blob(tenant,submission_id,"html",0,message["html"],"","text/html; charset=UTF-8","","")
+        if part["ok"] == false { return {"ok":false,"status":503,"data":{"code":part["code"],"production_send_blocked":true}} }
+        parts = push(parts,{"kind":part["kind"],"ordinal":part["ordinal"],"ref":part["ref"],"size":part["size"],"sha256":part["sha256"],"filename":part["filename"],"content_type":part["content_type"],"disposition":part["disposition"],"content_id":part["content_id"]})
+    }
+    for attachment in message["attachments"] {
+        let value := attachment["decoded_bytes"]
+        let part := cluster_submission_blob(tenant,submission_id,"attachment",attachment["ordinal"],value,attachment["filename"],attachment["content_type"],attachment["disposition"],attachment["content_id"])
+        if part["ok"] == false { return {"ok":false,"status":503,"data":{"code":part["code"],"production_send_blocked":true}} }
+        parts = push(parts,{"kind":part["kind"],"ordinal":part["ordinal"],"ref":part["ref"],"size":part["size"],"sha256":part["sha256"],"filename":part["filename"],"content_type":part["content_type"],"disposition":part["disposition"],"content_id":part["content_id"]})
+    }
+    mut unsubscribe_context := {"ok":true,"key_id":null,"base_url":"","secret":"","fixture_loopback":false}
+    if message["bulk"] {
+        unsubscribe_context = unsubscribe_active_context(db,tenant)
+        if unsubscribe_context["ok"] == false { return {"ok":false,"status":503,"data":{"code":unsubscribe_context["code"],"production_send_blocked":true}} }
+    }
+    mut recipients := []
+    for recipient in message["recipients"] {
+        mut message_id := stable_id("recipient",submission_id + ":" + recipient["address"])
+        if recipient["ordinal"] == 0 { message_id = submission_id }
+        mut unsubscribe := {"enabled":false,"headers":[],"url":"","token_hash":"","signing_key_id":null}
+        if message["bulk"] {
+            let artifact := unsubscribe_artifact(unsubscribe_context["base_url"],unsubscribe_context["secret"],tenant,recipient["address"],message_id,unsubscribe_context["fixture_loopback"])
+            if artifact["ok"] == false { return {"ok":false,"status":503,"data":{"code":artifact["code"],"production_send_blocked":true}} }
+            unsubscribe = {"enabled":true,"headers":artifact["headers"],"url":artifact["url"],"token_hash":artifact["token_hash"],"signing_key_id":unsubscribe_context["key_id"]}
+        }
+        recipients = push(recipients,{"message_id":message_id,"address":recipient["address"],"recipient_type":recipient["type"],"ordinal":recipient["ordinal"],"destination_group":provider_group(address_domain(recipient["address"])),"unsubscribe":unsubscribe})
+    }
+    let manifest := {"schema":"dev.kujolang.email.cluster-message-manifest.v1","submission_id":submission_id,"tenant_id":tenant,"credential_id":credential_id,"idempotency_key":idem,"request_hash":request_hash,"config_version":config_version,"config_digest":config_digest,"message_kind":message["kind"],"sender":message["from"],"reply_to":message["reply_to"],"subject":message["subject"],"headers":message["headers"],"tags":message["tags"],"metadata":message["metadata"],"scheduled_epoch":message["scheduled_epoch"],"route_override":message["route"],"ip_pool_override":message["ip_pool"],"parts":parts,"recipients":recipients,"accepted_at":at}
+    let manifest_text := to_json(manifest)
+    let payload := blob_store_put_bytes(shared_root,tenant,manifest_text)
+    if payload["ok"] == false { return {"ok":false,"status":503,"data":{"code":payload["code"],"production_send_blocked":true}} }
+    let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
+    if connected["ok"] == false { return {"ok":false,"status":503,"data":{"code":connected["code"],"production_send_blocked":true}} }
+    let accepted := cluster_submission_accept(connected["db"],{"submission_id":submission_id,"tenant_id":tenant,"idempotency_key":idem,"request_hash":request_hash,"payload_ref":payload["ref"],"payload_size":payload["size"],"payload_sha256":payload["sha256"],"message_kind":message["kind"],"sender":message["from"],"scheduled_epoch":message["scheduled_epoch"]},recipients,limit_plan["charges"],config_version,config_digest,observed_epoch)
+    db_close(connected["db"])
+    if accepted["ok"] == false {
+        mut status := 503
+        if starts_with(accepted["code"],"EMAIL_SUPPRESSED_") || accepted["code"] == "EMAIL_IDEMPOTENCY_CONFLICT" { status = 409 }
+        if accepted["code"] == "EMAIL_SEND_LIMIT_EXCEEDED" { status = 429 }
+        return {"ok":false,"status":status,"data":accepted}
+    }
+    mut status := 202
+    if accepted["idempotent_replay"] { status = 200 }
+    return {"ok":true,"status":status,"data":{"message_id":accepted["submission_id"],"recipient_messages":accepted["recipient_messages"],"recipient_count":len(accepted["recipient_messages"]),"state":"QUEUED","delivery_mode":"cluster","internet_delivery":false,"one_click_unsubscribe":message["bulk"],"visible_unsubscribe":message["bulk"],"scheduled_epoch":message["scheduled_epoch"],"payload_ref":payload["ref"],"idempotent_replay":accepted["idempotent_replay"],"evidence_ref":"evidence:cluster-submission:" + submission_id}}
+}
+
 func submit_normalized_message(db, tenant, credential_id, normalized, idem, at) {
     if normalized["ok"] == false { return {"ok":false,"status":422,"data":{"code":normalized["code"]}} }
     if idem == "" || len(idem) > 200 || smtp_header_safe(idem) == false { return {"ok":false,"status":422,"data":{"code":"EMAIL_SUBMISSION_LIMIT_INVALID"}} }
@@ -964,19 +1043,21 @@ func submit_normalized_message(db, tenant, credential_id, normalized, idem, at) 
     let sending_domains := db_query(db,"SELECT domain FROM domains WHERE tenant_id=? AND domain=?",[tenant,sender_domain])
     if len(sending_domains) != 1 { return {"ok":false,"status":403,"data":{"code":"EMAIL_SENDER_IDENTITY_UNAUTHORIZED"}} }
     let existing := db_query(db,"SELECT id,request_hash FROM message_submissions WHERE tenant_id=? AND idempotency_key=?",[tenant,idem])
-    if len(existing) == 1 {
+    if cluster_submission_enabled() == false && len(existing) == 1 {
         if existing[0]["request_hash"] == "" || existing[0]["request_hash"] != request_hash {
             return {"ok":false,"status":409,"data":{"code":"EMAIL_IDEMPOTENCY_CONFLICT","idempotent_replay":false}}
         }
         let existing_messages := db_query(db,"SELECT id,recipient,state FROM messages WHERE tenant_id=? AND submission_id=? ORDER BY recipient_ordinal,id",[tenant,existing[0]["id"]])
         return {"ok":true,"status":200,"data":{"message_id":existing[0]["id"],"recipient_messages":existing_messages,"state":"ACCEPTED","idempotent_replay":true}}
     }
-    for recipient in message["recipients"] {
-        mut suppressed_rows := db_query(db,"SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id IN (?, 'global') AND recipient=? ORDER BY scope LIMIT 1",[tenant,recipient["address"]])
-        mut suppression := suppression_decision(suppressed_rows)
-        if suppression["suppressed"] {
-            suppression["recipient"] := recipient["address"]
-            return {"ok":false,"status":409,"data":suppression}
+    if cluster_submission_enabled() == false {
+        for recipient in message["recipients"] {
+            mut suppressed_rows := db_query(db,"SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id IN (?, 'global') AND recipient=? ORDER BY scope LIMIT 1",[tenant,recipient["address"]])
+            mut suppression := suppression_decision(suppressed_rows)
+            if suppression["suppressed"] {
+                suppression["recipient"] := recipient["address"]
+                return {"ok":false,"status":409,"data":suppression}
+            }
         }
     }
     mut override_pool_id := null
@@ -991,6 +1072,7 @@ func submit_normalized_message(db, tenant, credential_id, normalized, idem, at) 
         let routes := db_query(db,"SELECT id,state FROM relays WHERE tenant_id=? AND name=?",[tenant,message["route"]])
         if len(routes) != 1 || routes[0]["state"] != "ACTIVE" { return {"ok":false,"status":403,"data":{"code":"EMAIL_ROUTE_OVERRIDE_UNAUTHORIZED"}} }
     }
+    if cluster_submission_enabled() { return submit_cluster_normalized_message(db,tenant,credential_id,message,idem,request_hash,submission_id,at) }
     db_begin_immediate(db)
     let concurrent_existing := db_query(db,"SELECT id,request_hash FROM message_submissions WHERE tenant_id=? AND idempotency_key=?",[tenant,idem])
     if len(concurrent_existing) == 1 {
@@ -1093,6 +1175,13 @@ func cmd_send(db, argv) {
 func cmd_trace(db, argv) {
     if len(argv) < 2 { emit(false,"trace",{"code":"EMAIL_USAGE_MESSAGE_ID_REQUIRED"}); return }
     let id := argv[1]
+    if cluster_submission_enabled() {
+        let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
+        if connected["ok"] == false { emit(false,"trace",{"code":connected["code"]}); return }
+        let result := cluster_message_trace(connected["db"],arg_value(argv,"--tenant","default"),id)
+        db_close(connected["db"])
+        emit(result["ok"],"trace",result); return
+    }
     let messages := db_query(db, "SELECT id,tenant_id,kind,sender,recipient,state,provider,ip_pool_id,created_at FROM messages WHERE id = ?", [id])
     if len(messages) == 0 { emit(false,"trace",{"code":"EMAIL_MESSAGE_UNKNOWN"}); return }
     let events := db_query(db, "SELECT sequence,event_type,reason_code,evidence_ref,occurred_at FROM events WHERE message_id = ? ORDER BY sequence", [id])
@@ -1105,22 +1194,66 @@ func cmd_trace(db, argv) {
     emit(true,"trace",{"message":messages[0],"events":events,"attempts":attempts,"executions":executions,"body_included":false,"secret_material_included":false})
 }
 
+func suppression_backend_check(db, tenant, recipient) {
+    if cluster_submission_enabled() {
+        let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
+        if connected["ok"] == false { return {"ok":false,"status":503,"data":{"code":connected["code"],"production_send_blocked":true}} }
+        let result := cluster_suppression_check(connected["db"],tenant,recipient)
+        db_close(connected["db"])
+        if result["ok"] == false { return {"ok":false,"status":503,"data":result} }
+        return {"ok":true,"status":200,"data":result}
+    }
+    let rows := db_query(db,"SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id IN (?, 'global') AND recipient = ? ORDER BY scope",[tenant,recipient])
+    return {"ok":true,"status":200,"data":suppression_decision(rows)}
+}
+
+func suppression_backend_add(db, tenant, recipient, scope, reason, at) {
+    let evidence := "evidence:suppression:" + stable_id("sup",tenant + ":" + recipient + ":" + reason)
+    if cluster_submission_enabled() {
+        let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
+        if connected["ok"] == false { return {"ok":false,"status":503,"data":{"code":connected["code"]}} }
+        let result := cluster_suppression_add(connected["db"],tenant,recipient,scope,reason,evidence,submission_observed_epoch())
+        db_close(connected["db"])
+        return {"ok":result["ok"],"status":200,"data":result}
+    }
+    db_execute(db,"INSERT OR REPLACE INTO suppressions (tenant_id,recipient,scope,reason,evidence_ref,created_at) VALUES (?,?,?,?,?,?)",[tenant,recipient,scope,reason,evidence,at])
+    return {"ok":true,"status":200,"data":{"recipient":recipient,"reason":reason,"scope":scope,"evidence_ref":evidence}}
+}
+
+func suppression_backend_remove(db, tenant, recipient, actor_id, reason, at) {
+    if cluster_submission_enabled() {
+        let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
+        if connected["ok"] == false { return {"ok":false,"status":503,"data":{"code":connected["code"]}} }
+        let result := cluster_suppression_remove(connected["db"],tenant,recipient,actor_id,reason,submission_observed_epoch())
+        db_close(connected["db"])
+        return {"ok":result["ok"],"status":200,"data":result}
+    }
+    let rows := db_query(db,"SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id=? AND recipient=? ORDER BY scope",[tenant,recipient])
+    if len(rows) == 0 { return {"ok":true,"status":200,"data":{"removed":false,"idempotent_replay":true,"recipient":recipient,"audit_recorded":false}} }
+    let audit_id := stable_id("audit",tenant + ":" + actor_id + ":suppression-remove:" + recipient + ":" + reason + ":" + at)
+    let evidence := "evidence:audit:" + audit_id
+    db_begin(db)
+    db_execute(db,"DELETE FROM suppressions WHERE tenant_id=? AND recipient=?",[tenant,recipient])
+    db_execute(db,"INSERT INTO audit_records (id,tenant_id,actor_credential_id,action,target_type,target_id,reason,evidence_ref,occurred_at) VALUES (?,?,?,?,?,?,?,?,?)",[audit_id,tenant,actor_id,"suppression.remove","recipient",recipient,reason,evidence,at])
+    db_commit(db)
+    return {"ok":true,"status":200,"data":{"removed":true,"idempotent_replay":false,"recipient":recipient,"audit_recorded":true,"audit_id":audit_id,"evidence_ref":evidence}}
+}
+
 func cmd_suppression(db, argv) {
     if len(argv) < 2 { emit(false,"suppression",{"code":"EMAIL_USAGE_SUBCOMMAND_REQUIRED"}); return }
     let action := argv[1]
     let tenant := arg_value(argv,"--tenant","default")
     let recipient := canonical_address(arg_value(argv,"--recipient",""))
     if action == "check" {
-        let rows := db_query(db,"SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id IN (?, 'global') AND recipient = ? ORDER BY scope",[tenant,recipient])
-        emit(true,"suppression.check",suppression_decision(rows)); return
+        let result := suppression_backend_check(db,tenant,recipient)
+        emit(result["ok"],"suppression.check",result["data"]); return
     }
     if action == "add" {
         let reason := arg_value(argv,"--reason","manual")
         let scope := arg_value(argv,"--scope","tenant")
         let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
-        let evidence := "evidence:suppression:" + stable_id("sup",tenant + ":" + recipient + ":" + reason)
-        db_execute(db,"INSERT OR REPLACE INTO suppressions (tenant_id,recipient,scope,reason,evidence_ref,created_at) VALUES (?,?,?,?,?,?)",[tenant,recipient,scope,reason,evidence,at])
-        emit(true,"suppression.add",{"recipient":recipient,"reason":reason,"scope":scope,"evidence_ref":evidence}); return
+        let result := suppression_backend_add(db,tenant,recipient,scope,reason,at)
+        emit(result["ok"],"suppression.add",result["data"]); return
     }
     if action == "remove" { emit(false,"suppression.remove",{"code":"EMAIL_SUPPRESSION_REMOVE_REQUIRES_ADMIN_AUDIT","required_scope":"email:suppression:remove"}); return }
     emit(false,"suppression",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND"})
@@ -1359,6 +1492,13 @@ func cmd_queue(db, argv) {
     mut selected_action := action
     if len(argv) > 1 { selected_action = argv[1] }
     if selected_action == "status" {
+        if cluster_submission_enabled() {
+            let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
+            if connected["ok"] == false { emit(false,"queue.status",{"code":connected["code"]}); return }
+            let result := cluster_queue_status_tenant(connected["db"],arg_value(argv,"--tenant","default"))
+            db_close(connected["db"])
+            emit(result["ok"],"queue.status",result); return
+        }
         let state_rows := db_query(db,"SELECT state,COUNT(*) AS count FROM queue GROUP BY state ORDER BY state",[])
         let execution_rows := db_query(db,"SELECT state,COUNT(*) AS count FROM delivery_executions GROUP BY state ORDER BY state",[])
         emit(true,"queue.status",{"states":state_rows,"execution_states":execution_rows,"leases":"durable","live_delivery_enabled":env_or("KUJO_EMAIL_ENABLE_LIVE_DELIVERY","0") == "1","relay_fixture_delivery_enabled":env_or("KUJO_EMAIL_ALLOW_RELAY_DELIVERY_FIXTURE","0") == "1","direct_fixture_delivery_enabled":env_or("KUJO_EMAIL_ALLOW_DIRECT_DELIVERY_FIXTURE","0") == "1"}); return
@@ -3322,6 +3462,15 @@ func cmd_auth(db, argv) {
 }
 
 func api_trace_data(db, tenant, message_id) {
+    if cluster_submission_enabled() {
+        let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
+        if connected["ok"] == false { return {"ok":false,"status":503,"data":{"code":connected["code"]}} }
+        let result := cluster_message_trace(connected["db"],tenant,message_id)
+        db_close(connected["db"])
+        mut status := 200
+        if result["ok"] == false { status = 503; if result["code"] == "EMAIL_MESSAGE_UNKNOWN" { status = 404 } }
+        return {"ok":result["ok"],"status":status,"data":result}
+    }
     let messages := db_query(db,"SELECT id,tenant_id,kind,sender,recipient,state,provider,ip_pool_id,created_at FROM messages WHERE tenant_id=? AND id=?",[tenant,message_id])
     if len(messages) == 0 { return {"ok":false,"status":404,"data":{"code":"EMAIL_MESSAGE_UNKNOWN"}} }
     let events := db_query(db,"SELECT sequence,event_type,reason_code,evidence_ref,occurred_at FROM events WHERE message_id=? ORDER BY sequence",[message_id])
@@ -3411,6 +3560,13 @@ func api_dispatch_result(db, req, mta_sts) {
     if method == "GET" && path == "/v1/queue/status" {
         let auth := api_authenticate(db,req,"email:queue:read",to_int(now()))
         if auth["ok"] == false { return api_json_result(auth["status"],"api.queue.status",false,auth,request_id) }
+        if cluster_submission_enabled() {
+            let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
+            if connected["ok"] == false { return api_json_result(503,"api.queue.status",false,{"code":connected["code"]},request_id) }
+            let result := cluster_queue_status_tenant(connected["db"],auth["tenant_id"])
+            db_close(connected["db"])
+            return api_json_result(200,"api.queue.status",result["ok"],result,request_id)
+        }
         let counts := db_query(db,"SELECT q.state,COUNT(*) AS count,MIN(q.next_attempt_at) AS earliest_next_attempt_at,MAX(q.attempt) AS maximum_attempt FROM queue q JOIN messages m ON m.id=q.message_id WHERE m.tenant_id=? GROUP BY q.state ORDER BY q.state",[auth["tenant_id"]])
         let total := db_query(db,"SELECT COUNT(*) AS count FROM queue q JOIN messages m ON m.id=q.message_id WHERE m.tenant_id=?",[auth["tenant_id"]])
         return api_json_result(200,"api.queue.status",true,{"schema":"dev.kujolang.email.queue-status.v1","total":total[0]["count"],"states":counts,"message_content_included":false,"secret_material_included":false},request_id)
@@ -3552,8 +3708,8 @@ func api_dispatch_result(db, req, mta_sts) {
         let payload := parsed["value"]
         if type(payload) != "dict" || api_object_keys_allowed(payload,["recipient"]) == false || has_key(payload,"recipient") == false || type(payload["recipient"]) != "string" { return api_json_result(422,"api.suppression.check",false,{"code":"EMAIL_RECIPIENT_REQUIRED"},request_id) }
         let recipient := canonical_address(payload["recipient"])
-        let rows := db_query(db,"SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id IN (?, 'global') AND recipient=? ORDER BY scope",[auth["tenant_id"],recipient])
-        return api_json_result(200,"api.suppression.check",true,suppression_decision(rows),request_id)
+        let result := suppression_backend_check(db,auth["tenant_id"],recipient)
+        return api_json_result(result["status"],"api.suppression.check",result["ok"],result["data"],request_id)
     }
     if method == "POST" && path == "/v1/suppressions/remove" {
         let auth := api_authenticate(db,req,"email:suppression:remove",to_int(now()))
@@ -3566,16 +3722,9 @@ func api_dispatch_result(db, req, mta_sts) {
         let recipient := canonical_address(payload["recipient"])
         let reason := trim(payload["audit_reason"])
         if recipient == "" || contains(recipient,"@") == false || reason == "" || len(reason) > 500 || contains(reason,"\r") || contains(reason,"\n") { return api_json_result(422,"api.suppression.remove",false,{"code":"EMAIL_SUPPRESSION_REMOVE_INPUT_INVALID"},request_id) }
-        let rows := db_query(db,"SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id=? AND recipient=? ORDER BY scope",[auth["tenant_id"],recipient])
-        if len(rows) == 0 { return api_json_result(200,"api.suppression.remove",true,{"removed":false,"idempotent_replay":true,"recipient":recipient,"audit_recorded":false},request_id) }
         let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
-        let audit_id := stable_id("audit",auth["tenant_id"] + ":" + auth["credential_id"] + ":suppression-remove:" + recipient + ":" + reason + ":" + at)
-        let evidence := "evidence:audit:" + audit_id
-        db_begin(db)
-        db_execute(db,"DELETE FROM suppressions WHERE tenant_id=? AND recipient=?",[auth["tenant_id"],recipient])
-        db_execute(db,"INSERT INTO audit_records (id,tenant_id,actor_credential_id,action,target_type,target_id,reason,evidence_ref,occurred_at) VALUES (?,?,?,?,?,?,?,?,?)",[audit_id,auth["tenant_id"],auth["credential_id"],"suppression.remove","recipient",recipient,reason,evidence,at])
-        db_commit(db)
-        return api_json_result(200,"api.suppression.remove",true,{"removed":true,"idempotent_replay":false,"recipient":recipient,"audit_recorded":true,"audit_id":audit_id,"evidence_ref":evidence},request_id)
+        let result := suppression_backend_remove(db,auth["tenant_id"],recipient,auth["credential_id"],reason,at)
+        return api_json_result(result["status"],"api.suppression.remove",result["ok"],result["data"],request_id)
     }
     if method == "POST" && starts_with(path,"/v1/unsubscribe/") && has_key(req["params"],"token") {
         let result := unsubscribe_apply(db,req["params"]["token"],api_request_header(req,"Content-Type"),req["body"],env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z"))
@@ -4101,8 +4250,8 @@ func cmd_server(db, argv) {
         let payload := parsed["value"]
         if type(payload) != "dict" || api_object_keys_allowed(payload,["recipient"]) == false || has_key(payload,"recipient") == false || type(payload["recipient"]) != "string" { return api_json_response(422,"api.suppression.check",false,{"code":"EMAIL_RECIPIENT_REQUIRED"},request_id) }
         let recipient := canonical_address(payload["recipient"])
-        let rows := db_query(db,"SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id IN (?, 'global') AND recipient=? ORDER BY scope",[auth["tenant_id"],recipient])
-        return api_json_response(200,"api.suppression.check",true,suppression_decision(rows),request_id)
+        let result := suppression_backend_check(db,auth["tenant_id"],recipient)
+        return api_json_response(result["status"],"api.suppression.check",result["ok"],result["data"],request_id)
     })
     server = server.route("POST","/v1/suppressions/remove",func(req) {
         let request_id := api_request_id(req)
@@ -4123,16 +4272,9 @@ func cmd_server(db, argv) {
         if recipient == "" || contains(recipient,"@") == false || reason == "" || len(reason) > 500 || contains(reason,"\r") || contains(reason,"\n") {
             return api_json_response(422,"api.suppression.remove",false,{"code":"EMAIL_SUPPRESSION_REMOVE_INPUT_INVALID"},request_id)
         }
-        let rows := db_query(db,"SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id=? AND recipient=? ORDER BY scope",[auth["tenant_id"],recipient])
-        if len(rows) == 0 { return api_json_response(200,"api.suppression.remove",true,{"removed":false,"idempotent_replay":true,"recipient":recipient,"audit_recorded":false},request_id) }
         let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
-        let audit_id := stable_id("audit",auth["tenant_id"] + ":" + auth["credential_id"] + ":suppression-remove:" + recipient + ":" + reason + ":" + at)
-        let evidence := "evidence:audit:" + audit_id
-        db_begin(db)
-        db_execute(db,"DELETE FROM suppressions WHERE tenant_id=? AND recipient=?",[auth["tenant_id"],recipient])
-        db_execute(db,"INSERT INTO audit_records (id,tenant_id,actor_credential_id,action,target_type,target_id,reason,evidence_ref,occurred_at) VALUES (?,?,?,?,?,?,?,?,?)",[audit_id,auth["tenant_id"],auth["credential_id"],"suppression.remove","recipient",recipient,reason,evidence,at])
-        db_commit(db)
-        return api_json_response(200,"api.suppression.remove",true,{"removed":true,"idempotent_replay":false,"recipient":recipient,"audit_recorded":true,"audit_id":audit_id,"evidence_ref":evidence},request_id)
+        let result := suppression_backend_remove(db,auth["tenant_id"],recipient,auth["credential_id"],reason,at)
+        return api_json_response(result["status"],"api.suppression.remove",result["ok"],result["data"],request_id)
     })
     server = server.route("POST","/v1/unsubscribe/:token",func(req) {
         let request_id := api_request_id(req)
@@ -4205,7 +4347,7 @@ func cmd_cluster(argv) {
     mut command := "cluster." + section
     if section == "init" {
         command = "cluster.init"
-        let plan := cluster_admin_plan("cluster.init",{"credential_fingerprint":connected["credential_fingerprint"],"target_version":1})
+        let plan := cluster_admin_plan("cluster.init",{"credential_fingerprint":connected["credential_fingerprint"],"target_version":2})
         if cluster_plan_authorized(argv,plan) { result = cluster_initialize(cluster_db,now_epoch); result["mutation_applied"] := result["ok"] }
         else if has_arg(argv,"--apply") { result = {"ok":false,"code":"EMAIL_CLUSTER_PLAN_HASH_MISMATCH","schema":"dev.kujolang.email.cluster.v1","mutation_applied":false} }
         else { result = plan; command = "cluster.init.plan" }

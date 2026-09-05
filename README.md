@@ -60,13 +60,17 @@ mode-0600 CA bundle and the Kujo `db_connect_postgres_tls` primitive, which
 forces TLS 1.2+, peer trust and hostname verification even if the URL requests
 plaintext. Plaintext is available only behind both `KUJO_EMAIL_ENV=test` and
 `KUJO_EMAIL_ALLOW_INSECURE_LOCAL_POSTGRES_FIXTURE=1` for loopback fixtures.
-Queue rows contain tenant-bound opaque payload
-references. An optional tenant-partitioned shared-filesystem CAS now stores
-bounded bodies and attachments behind opaque `blob:sha256:` references and is
-used by CLI, HTTP and SMTP submissions when explicitly configured. PostgreSQL
-coordination and SQLite service metadata are not yet one end-to-end backend,
-so this remains a verified scale path rather than a complete multi-node
-deployment. See `docs/OPERATIONS.md` and run `make cluster`.
+Queue rows contain tenant-bound opaque payload references. When the cluster URL,
+configuration version and initialized shared-filesystem CAS are configured,
+HTTP submission writes canonical submission/recipient metadata, shared quota
+reservations, suppressions, immutable acceptance events and queue rows in one
+PostgreSQL transaction. Multiple API nodes converge on the same payload-bound
+idempotency identity; trace, queue status, suppression check and audited removal
+read that shared state. Bodies, HTML, attachments and a versioned delivery
+manifest remain tenant-partitioned behind `blob:sha256:` references rather than
+entering PostgreSQL. SMTP submission, scheduler and outbound delivery still use
+the SQLite service path, so the production multi-node deployment is not yet
+complete. See `docs/OPERATIONS.md` and run `make cluster`.
 
 Every tenant, sending domain and API/SMTP credential receives a versioned
 conservative 5-minute and hourly recipient ceiling. Submission atomically

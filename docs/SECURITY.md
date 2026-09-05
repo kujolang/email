@@ -137,8 +137,9 @@ operator changes require explicit apply and an audit reason. Reputation Guard
 still independently enforces domain-hour delivery rate, concurrency, warmup
 and quarantine. Complaint/bounce-triggered Guard transitions, From-domain
 enforcement, pool isolation and revocation are implemented. Production
-source-IP operational proof, broader velocity-anomaly models and sustained
-multi-node abuse-control load remain incomplete.
+source-IP operational proof and broader velocity-anomaly models remain
+incomplete. The two-node HTTP acceptance race proves shared exact quota
+reservation; sustained load and multi-node SMTP delivery remain incomplete.
 
 ### PostgreSQL coordination trust boundary
 
@@ -155,8 +156,13 @@ claim authority while draining. PostgreSQL row locks prevent concurrent claims;
 lease owner and expiry predicates prevent stale result writes. A network-start
 fact is recorded before transport so crash recovery quarantines ambiguous work
 instead of risking a duplicate. Queue rows retain tenant identity and an opaque
-content reference only. Database role isolation and cross-node service
-authorization remain deployment work before this boundary is production-ready.
+content reference only. HTTP acceptance also performs shared suppression before
+queue insertion, binds idempotency to the payload and exact configuration
+digest, and reserves quota atomically. Suppression removal requires a scoped
+credential, audit reason and immutable PostgreSQL audit record. Database role
+isolation, canonical shared credential/policy management and cross-node SMTP
+and scheduler authorization remain deployment work before this boundary is
+production-ready.
 
 ### Shared blob-store trust boundary
 

@@ -24,10 +24,14 @@ LOCKED`; exact configuration digests gate heartbeats and claims; draining
 blocks new work; and recovery distinguishes safe pre-network deferral from
 ambiguous post-network quarantine. Transition events commit with their state
 changes, database credentials remain in a mode-0600 file, and failed migration
-DDL rolls back without a version stamp. This does not close multi-node product
-readiness: SMTP/API services still use SQLite metadata, PostgreSQL coordination
-is not integrated end to end, shared CAS retention is not globally coordinated,
-and no multi-node load campaign exists.
+DDL rolls back without a version stamp. This did not by itself close multi-node
+product readiness. The subsequent cluster-HTTP slice now makes PostgreSQL and
+the shared CAS canonical for HTTP acceptance, payload-bound idempotency,
+quota/suppression gates, queue/event projection and trace across two independent
+nodes. Credential/policy/key state is still an identical audited SQLite
+snapshot, SMTP and scheduler/delivery services still coordinate in SQLite,
+shared CAS retention is not globally coordinated, and no sustained multi-node
+load campaign exists.
 
 The 2026-09-05 PostgreSQL TLS slice adds a reusable Kujo database primitive and
 makes it the default cluster connection path. Independent TLS-enabled
@@ -129,8 +133,9 @@ serialization, deterministic status output and VM/interpreter legacy-reader
 parity pass 32 focused checks. Queue, suppression and reputation fixtures
 survive forced interruption. This remains the single-node service backend. A
 separate PostgreSQL profile now proves concurrent migrations, queue leases,
-node drain and rolling configuration compatibility, but end-to-end PostgreSQL
-service adoption and global shared-content retention remain release blockers.
+node drain, rolling configuration compatibility and canonical two-node HTTP
+acceptance. SMTP/scheduler/delivery adoption, shared control-plane authority and
+global shared-content retention remain release blockers.
 
 DNS plan/apply now has provider-neutral desired state and an official
 Cloudflare HTTPS adapter. Deterministic diff/action ordering, unmanaged-record

@@ -81,9 +81,11 @@ materialization. PostgreSQL schema v5 atomically records every manifest/body/
 attachment reference and provides bounded exact-plan collection plus verified
 content backup/restore. Schema v6 makes Reputation Guard snapshots, warmup
 ceilings, provider observations, signals and pre-network capacity reservations
-authoritative across scheduler nodes. Shared service controls, complete cluster
-feedback mutation, an object-storage adapter and sustained multi-node load
-remain incomplete. See `docs/OPERATIONS.md` and run `make cluster`.
+authoritative across scheduler nodes. Schema v7 makes scheduler, SMTP, HTTPS and
+webhook control generations, worker health and per-peer admission leases
+PostgreSQL-authoritative across nodes. Complete cluster feedback mutation, an
+object-storage adapter and sustained multi-node load remain incomplete. See
+`docs/OPERATIONS.md` and run `make cluster`.
 
 Every tenant, sending domain and API/SMTP credential receives a versioned
 conservative 5-minute and hourly recipient ceiling. Submission atomically

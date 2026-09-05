@@ -1,0 +1,158 @@
+from src.core import stable_id
+
+func service_result(ok, code, data) {
+    mut result := {"ok":ok,"code":code,"schema":"dev.kujolang.email.cluster-service.v1","secret_material_included":false}
+    if type(data) == "dict" { for key in keys(data) { result[key] := data[key] } }
+    return result
+}
+
+func service_identifier(value, maximum) {
+    if type(value) != "string" || len(value) < 1 || len(value) > maximum || contains(value,"\r") || contains(value,"\n") { return false }
+    mut index := 0
+    while index < len(value) {
+        if index_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:-.",substring(value,index,index + 1)) < 0 { return false }
+        index += 1
+    }
+    return true
+}
+
+func service_digest(value) {
+    if type(value) != "string" || len(value) != 64 { return false }
+    mut index := 0
+    while index < 64 { if index_of("0123456789abcdef",substring(value,index,index + 1)) < 0 { return false }; index += 1 }
+    return true
+}
+
+func service_kind(service_id) {
+    if starts_with(service_id,"scheduler:") { return "scheduler" }
+    if starts_with(service_id,"webhook:") { return "webhook" }
+    if starts_with(service_id,"https:") { return "https" }
+    if starts_with(service_id,"smtp-submission:") || starts_with(service_id,"submission:") { return "smtp_submission" }
+    if starts_with(service_id,"smtp-inbound:") || starts_with(service_id,"inbound:") { return "smtp_inbound" }
+    return ""
+}
+
+func active_config(db, version, digest) {
+    if type(version) != "int" || version < 1 || service_digest(digest) == false { return false }
+    let rows := db_query(db,"SELECT version FROM email_cluster_configs WHERE version=$1 AND digest=$2 AND state='ACTIVE'",[version,digest])
+    return type(rows) != "error" && len(rows) == 1
+}
+
+export func cluster_service_control_plan(service_id, state, reason, expected_generation, config_version, config_digest, actor_id) {
+    let kind := service_kind(service_id)
+    if kind == "" || contains(["RUNNING","PAUSED","DRAINING"],state) == false || type(reason) != "string" || len(reason) < 1 || len(reason) > 500 || contains(reason,"\r") || contains(reason,"\n") || type(expected_generation) != "int" || expected_generation < 0 || type(config_version) != "int" || config_version < 1 || service_digest(config_digest) == false || service_identifier(actor_id,128) == false { return service_result(false,"EMAIL_CLUSTER_SERVICE_CONTROL_INVALID",{}) }
+    let plan := {"schema":"dev.kujolang.email.cluster-service-control-plan.v1","service_id":service_id,"service_kind":kind,"target_state":state,"reason":reason,"expected_generation":expected_generation,"next_generation":expected_generation + 1,"config_version":config_version,"config_digest":config_digest,"actor_id":actor_id}
+    return service_result(true,"EMAIL_CLUSTER_SERVICE_CONTROL_PLANNED",{"applied":false,"plan":plan,"plan_hash":stable_id("cluster_service_control_plan",to_json(plan))})
+}
+
+export func cluster_service_control_apply(db, plan, plan_hash, now_epoch) {
+    if type(plan) != "dict" || get(plan,"schema","") != "dev.kujolang.email.cluster-service-control-plan.v1" || stable_id("cluster_service_control_plan",to_json(plan)) != plan_hash || type(now_epoch) != "int" || now_epoch < 1 { return service_result(false,"EMAIL_CLUSTER_SERVICE_PLAN_HASH_MISMATCH",{"applied":false}) }
+    let checked := cluster_service_control_plan(get(plan,"service_id",""),get(plan,"target_state",""),get(plan,"reason",""),get(plan,"expected_generation",-1),get(plan,"config_version",0),get(plan,"config_digest",""),get(plan,"actor_id",""))
+    if checked["ok"] == false || checked["plan_hash"] != plan_hash { return service_result(false,"EMAIL_CLUSTER_SERVICE_CONTROL_INVALID",{"applied":false}) }
+    if active_config(db,plan["config_version"],plan["config_digest"]) == false { return service_result(false,"EMAIL_CLUSTER_CONTROL_NOT_ACTIVE",{"applied":false}) }
+    db_begin(db)
+    let locked := db_query(db,"SELECT pg_advisory_xact_lock(hashtext($1)) AS locked",[plan["service_id"]])
+    if type(locked) == "error" { db_rollback(db); return service_result(false,"EMAIL_CLUSTER_SERVICE_CONTROL_LOCK_FAILED",{"applied":false}) }
+    let current := db_query(db,"SELECT generation,state FROM email_cluster_service_controls WHERE service_id=$1",[plan["service_id"]])
+    if type(current) == "error" { db_rollback(db); return service_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{"applied":false}) }
+    mut generation := 0
+    if len(current) == 1 { generation = current[0]["generation"] }
+    if generation != plan["expected_generation"] { db_rollback(db); return service_result(false,"EMAIL_CLUSTER_SERVICE_GENERATION_CONFLICT",{"applied":false,"current_generation":generation}) }
+    let applied := db_execute(db,"INSERT INTO email_cluster_service_controls (service_id,service_kind,state,reason,generation,config_version,config_digest,actor_id,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (service_id) DO UPDATE SET service_kind=EXCLUDED.service_kind,state=EXCLUDED.state,reason=EXCLUDED.reason,generation=EXCLUDED.generation,config_version=EXCLUDED.config_version,config_digest=EXCLUDED.config_digest,actor_id=EXCLUDED.actor_id,updated_at=EXCLUDED.updated_at",[plan["service_id"],plan["service_kind"],plan["target_state"],plan["reason"],plan["next_generation"],plan["config_version"],plan["config_digest"],plan["actor_id"],now_epoch])
+    let event_id := stable_id("cluster_service_event",plan["service_id"] + ":" + to_string(plan["next_generation"]))
+    let event := db_execute(db,"INSERT INTO email_cluster_service_events (event_id,service_id,node_id,worker_id,peer_ip,event_type,reason_code,observed_epoch,metadata_json) VALUES ($1,$2,NULL,'','','email.service_control_changed',$3,$4,$5) ON CONFLICT (event_id) DO NOTHING",[event_id,plan["service_id"],plan["reason"],now_epoch,to_json({"state":plan["target_state"],"generation":plan["next_generation"],"config_version":plan["config_version"],"actor_id":plan["actor_id"]})])
+    if type(applied) == "error" || type(event) == "error" { db_rollback(db); return service_result(false,"EMAIL_CLUSTER_SERVICE_CONTROL_WRITE_FAILED",{"applied":false}) }
+    db_commit(db)
+    return service_result(true,"EMAIL_CLUSTER_SERVICE_CONTROL_APPLIED",{"applied":true,"service_id":plan["service_id"],"service_kind":plan["service_kind"],"state":plan["target_state"],"reason":plan["reason"],"generation":plan["next_generation"],"config_version":plan["config_version"],"config_digest":plan["config_digest"],"updated_epoch":now_epoch,"plan_hash":plan_hash})
+}
+
+export func cluster_service_control_status(db, service_id, now_epoch) {
+    if service_kind(service_id) == "" || type(now_epoch) != "int" || now_epoch < 0 { return service_result(false,"EMAIL_CLUSTER_SERVICE_CONTROL_INVALID",{}) }
+    let controls := db_query(db,"SELECT service_id,service_kind,state,reason,generation,config_version,config_digest,actor_id,updated_at FROM email_cluster_service_controls WHERE service_id=$1",[service_id])
+    if type(controls) == "error" { return service_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    if len(controls) == 0 { return service_result(true,"EMAIL_CLUSTER_SERVICE_NOT_CONFIGURED",{"service_id":service_id,"state":"NOT_CONFIGURED","workers":[],"leases":[]}) }
+    let workers := db_query(db,"SELECT node_id,worker_id,state,generation,processed,restarts,consecutive_failures,last_code,last_subject_id,started_epoch,completed_epoch,observed_epoch,expires_epoch,(expires_epoch>$2) AS fresh FROM email_cluster_service_heartbeats WHERE service_id=$1 ORDER BY node_id,worker_id",[service_id,now_epoch])
+    let leases := db_query(db,"SELECT lease_id,node_id,worker_id,peer_ip,slot,started_epoch,expires_epoch FROM email_cluster_service_connection_leases WHERE service_id=$1 AND expires_epoch>$2 ORDER BY peer_ip,slot,lease_id",[service_id,now_epoch])
+    if type(workers) == "error" || type(leases) == "error" { return service_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    mut status := controls[0]
+    status["workers"] := workers
+    status["leases"] := leases
+    status["authority"] := "postgresql"
+    status["observed_epoch"] := now_epoch
+    return service_result(true,"EMAIL_CLUSTER_SERVICE_STATUS_READY",status)
+}
+
+export func cluster_service_register(db, service_id, node_id, config_version, config_digest, now_epoch) {
+    let kind := service_kind(service_id)
+    if kind == "" || service_identifier(node_id,128) == false || type(now_epoch) != "int" || now_epoch < 1 { return service_result(false,"EMAIL_CLUSTER_SERVICE_REGISTRATION_INVALID",{}) }
+    if active_config(db,config_version,config_digest) == false { return service_result(false,"EMAIL_CLUSTER_CONTROL_NOT_ACTIVE",{}) }
+    let node := db_query(db,"SELECT state FROM email_cluster_nodes WHERE node_id=$1 AND config_version=$2 AND config_digest=$3",[node_id,config_version,config_digest])
+    if type(node) == "error" || len(node) != 1 || node[0]["state"] != "ACTIVE" { return service_result(false,"EMAIL_CLUSTER_NODE_NOT_ACTIVE",{}) }
+    db_begin(db)
+    let locked := db_query(db,"SELECT pg_advisory_xact_lock(hashtext($1)) AS locked",[service_id])
+    let current := db_query(db,"SELECT state,generation,config_version,config_digest FROM email_cluster_service_controls WHERE service_id=$1",[service_id])
+    if type(locked) == "error" || type(current) == "error" { db_rollback(db); return service_result(false,"EMAIL_CLUSTER_SERVICE_CONTROL_LOCK_FAILED",{}) }
+    if len(current) == 0 {
+        let inserted := db_execute(db,"INSERT INTO email_cluster_service_controls (service_id,service_kind,state,reason,generation,config_version,config_digest,actor_id,updated_at) VALUES ($1,$2,'RUNNING','service registration',1,$3,$4,$5,$6)",[service_id,kind,config_version,config_digest,node_id,now_epoch])
+        if type(inserted) == "error" { db_rollback(db); return service_result(false,"EMAIL_CLUSTER_SERVICE_REGISTRATION_FAILED",{}) }
+    } else if current[0]["config_version"] != config_version || current[0]["config_digest"] != config_digest { db_rollback(db); return service_result(false,"EMAIL_CLUSTER_SERVICE_CONFIG_DRIFT",{}) }
+    db_commit(db)
+    mut registration_state := "RUNNING"
+    if len(current) == 1 { registration_state = current[0]["state"] }
+    return service_result(true,"EMAIL_CLUSTER_SERVICE_REGISTERED",{"service_id":service_id,"service_kind":kind,"node_id":node_id,"state":registration_state,"registration_preserved_control":len(current) == 1})
+}
+
+export func cluster_service_heartbeat(db, service_id, node_id, worker_id, state, generation, processed, restarts, failures, last_code, last_subject_id, started_epoch, completed_epoch, now_epoch, ttl_seconds) {
+    if service_kind(service_id) == "" || service_identifier(node_id,128) == false || service_identifier(worker_id,128) == false || type(state) != "string" || len(state) < 1 || len(state) > 32 || type(generation) != "int" || generation < 0 || type(processed) != "int" || processed < 0 || type(restarts) != "int" || restarts < 0 || type(failures) != "int" || failures < 0 || type(now_epoch) != "int" || now_epoch < 1 || type(ttl_seconds) != "int" || ttl_seconds < 5 || ttl_seconds > 3600 { return service_result(false,"EMAIL_CLUSTER_SERVICE_HEARTBEAT_INVALID",{}) }
+    let inserted := db_execute(db,"INSERT INTO email_cluster_service_heartbeats (service_id,node_id,worker_id,service_kind,state,generation,processed,restarts,consecutive_failures,last_code,last_subject_id,started_epoch,completed_epoch,observed_epoch,expires_epoch) SELECT c.service_id,$2,$3,c.service_kind,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14 FROM email_cluster_service_controls c JOIN email_cluster_nodes n ON n.node_id=$2 AND n.state='ACTIVE' AND n.config_version=c.config_version AND n.config_digest=c.config_digest WHERE c.service_id=$1 ON CONFLICT (service_id,node_id,worker_id) DO UPDATE SET state=EXCLUDED.state,generation=EXCLUDED.generation,processed=EXCLUDED.processed,restarts=EXCLUDED.restarts,consecutive_failures=EXCLUDED.consecutive_failures,last_code=EXCLUDED.last_code,last_subject_id=EXCLUDED.last_subject_id,started_epoch=EXCLUDED.started_epoch,completed_epoch=EXCLUDED.completed_epoch,observed_epoch=EXCLUDED.observed_epoch,expires_epoch=EXCLUDED.expires_epoch",[service_id,node_id,worker_id,state,generation,processed,restarts,failures,last_code,last_subject_id,started_epoch,completed_epoch,now_epoch,now_epoch + ttl_seconds])
+    if type(inserted) == "error" || inserted != 1 { return service_result(false,"EMAIL_CLUSTER_SERVICE_HEARTBEAT_REJECTED",{}) }
+    return service_result(true,"EMAIL_CLUSTER_SERVICE_HEARTBEAT_RECORDED",{"service_id":service_id,"node_id":node_id,"worker_id":worker_id,"observed_epoch":now_epoch,"expires_epoch":now_epoch + ttl_seconds})
+}
+
+export func cluster_service_connection_reserve(db, service_id, node_id, worker_id, peer_ip, peer_address, limit, rate_limit, now_epoch, lease_seconds) {
+    if service_kind(service_id) == "" || service_identifier(node_id,128) == false || service_identifier(worker_id,128) == false || type(peer_ip) != "string" || len(peer_ip) < 3 || len(peer_ip) > 64 || type(peer_address) != "string" || len(peer_address) < 3 || len(peer_address) > 320 || type(limit) != "int" || limit < 1 || limit > 100000 || type(rate_limit) != "int" || rate_limit < 1 || rate_limit > 1000000 || type(now_epoch) != "int" || now_epoch < 1 || type(lease_seconds) != "int" || lease_seconds < 5 || lease_seconds > 86400 { return service_result(false,"EMAIL_CLUSTER_SERVICE_ADMISSION_INVALID",{}) }
+    db_begin(db)
+    mut locked := null
+    try { locked = db_query(db,"SELECT pg_advisory_xact_lock(hashtext($1)) AS locked",[service_id + ":" + peer_ip]) }
+    except error { db_rollback(db); return service_result(false,"EMAIL_CLUSTER_SERVICE_ADMISSION_LOCK_FAILED",{}) }
+    if type(locked) == "error" { db_rollback(db); return service_result(false,"EMAIL_CLUSTER_SERVICE_ADMISSION_LOCK_FAILED",{}) }
+    mut cleared := null
+    try { cleared = db_execute(db,"DELETE FROM email_cluster_service_connection_leases WHERE service_id=$1 AND expires_epoch<=$2",[service_id,now_epoch]) }
+    except error { db_rollback(db); return service_result(false,"EMAIL_CLUSTER_SERVICE_LEASE_CLEANUP_FAILED",{}) }
+    if type(cleared) == "error" { db_rollback(db); return service_result(false,"EMAIL_CLUSTER_SERVICE_LEASE_CLEANUP_FAILED",{}) }
+    mut control := null
+    try { control = db_query(db,"SELECT c.state,c.generation FROM email_cluster_service_controls c JOIN email_cluster_nodes n ON n.node_id=$2 AND n.state='ACTIVE' AND n.config_version=c.config_version AND n.config_digest=c.config_digest WHERE c.service_id=$1",[service_id,node_id]) }
+    except error { db_rollback(db); return service_result(false,"EMAIL_CLUSTER_SERVICE_CONTROL_READ_FAILED",{}) }
+    if type(control) == "error" || len(control) != 1 || control[0]["state"] != "RUNNING" { db_rollback(db); return service_result(false,"EMAIL_CLUSTER_SERVICE_NOT_ADMITTING",{"admitted":false}) }
+    mut occupied := null
+    try { occupied = db_query(db,"SELECT slot FROM email_cluster_service_connection_leases WHERE service_id=$1 AND peer_ip=$2 AND expires_epoch>$3 ORDER BY slot",[service_id,peer_ip,now_epoch]) }
+    except error { db_rollback(db); return service_result(false,"EMAIL_CLUSTER_SERVICE_LEASE_READ_FAILED",{}) }
+    if type(occupied) == "error" { db_rollback(db); return service_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    mut recent := null
+    let since_epoch := to_int(max(0,now_epoch - 60))
+    try { recent = db_query(db,"SELECT COUNT(*)::BIGINT AS count FROM email_cluster_service_events WHERE service_id=$1 AND event_type='email.service_connection_admitted' AND peer_ip=$2 AND observed_epoch>$3",[service_id,peer_ip,since_epoch]) }
+    except error { db_rollback(db); return service_result(false,"EMAIL_CLUSTER_SERVICE_RATE_READ_FAILED",{}) }
+    if type(recent) == "error" || len(recent) != 1 { db_rollback(db); return service_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    if recent[0]["count"] >= rate_limit { db_rollback(db); return service_result(true,"EMAIL_CLUSTER_SERVICE_CONNECTION_RATE_LIMIT",{"admitted":false,"service_id":service_id,"peer_ip":peer_ip,"limit":rate_limit}) }
+    mut slot := 1
+    for row in occupied { if row["slot"] == slot { slot += 1 } }
+    if slot > limit { db_rollback(db); return service_result(true,"EMAIL_CLUSTER_SERVICE_CONNECTION_LIMIT",{"admitted":false,"service_id":service_id,"peer_ip":peer_ip,"limit":limit}) }
+    let lease_id := stable_id("cluster_service_lease",service_id + ":" + node_id + ":" + worker_id + ":" + peer_ip + ":" + to_string(slot) + ":" + to_string(now_epoch))
+    mut inserted := null
+    try { inserted = db_execute(db,"INSERT INTO email_cluster_service_connection_leases (lease_id,service_id,node_id,worker_id,peer_ip,peer_address,slot,started_epoch,expires_epoch) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",[lease_id,service_id,node_id,worker_id,peer_ip,peer_address,slot,now_epoch,now_epoch + lease_seconds]) }
+    except error { db_rollback(db); return service_result(false,"EMAIL_CLUSTER_SERVICE_ADMISSION_WRITE_FAILED",{}) }
+    let event_id := stable_id("cluster_service_admission",lease_id)
+    mut event := null
+    try { event = db_execute(db,"INSERT INTO email_cluster_service_events (event_id,service_id,node_id,worker_id,peer_ip,event_type,reason_code,observed_epoch,metadata_json) VALUES ($1,$2,$3,$4,$5,'email.service_connection_admitted','EMAIL_CLUSTER_SERVICE_CONNECTION_ADMITTED',$6,'{}')",[event_id,service_id,node_id,worker_id,peer_ip,now_epoch]) }
+    except error { db_rollback(db); return service_result(false,"EMAIL_CLUSTER_SERVICE_ADMISSION_WRITE_FAILED",{}) }
+    if type(inserted) == "error" || type(event) == "error" { db_rollback(db); return service_result(false,"EMAIL_CLUSTER_SERVICE_ADMISSION_WRITE_FAILED",{}) }
+    db_commit(db)
+    return service_result(true,"EMAIL_CLUSTER_SERVICE_CONNECTION_ADMITTED",{"admitted":true,"lease_id":lease_id,"service_id":service_id,"node_id":node_id,"worker_id":worker_id,"peer_ip":peer_ip,"slot":slot,"started_epoch":now_epoch,"expires_epoch":now_epoch + lease_seconds,"generation":control[0]["generation"]})
+}
+
+export func cluster_service_connection_release(db, lease_id, node_id) {
+    if service_identifier(lease_id,128) == false || service_identifier(node_id,128) == false { return service_result(false,"EMAIL_CLUSTER_SERVICE_LEASE_INVALID",{}) }
+    let removed := db_execute(db,"DELETE FROM email_cluster_service_connection_leases WHERE lease_id=$1 AND node_id=$2",[lease_id,node_id])
+    if type(removed) == "error" { return service_result(false,"EMAIL_CLUSTER_SERVICE_LEASE_RELEASE_FAILED",{}) }
+    return service_result(true,"EMAIL_CLUSTER_SERVICE_LEASE_RELEASED",{"lease_id":lease_id,"released":removed == 1})
+}

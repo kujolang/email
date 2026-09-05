@@ -1,0 +1,51 @@
+from src.cluster import cluster_connect
+from src.cluster_service import cluster_service_control_status, cluster_service_register, cluster_service_heartbeat, cluster_service_connection_reserve, cluster_service_connection_release
+
+export func cluster_service_runtime_enabled() { return env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE","") != "" }
+
+func runtime_connect() { return cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE","")) }
+
+export func cluster_service_runtime_register(service_id, now_epoch) {
+    if cluster_service_runtime_enabled() == false { return {"ok":true,"code":"EMAIL_CLUSTER_SERVICE_RUNTIME_DISABLED","state":"LOCAL"} }
+    let connected := runtime_connect()
+    if connected["ok"] == false { return connected }
+    let result := cluster_service_register(connected["db"],service_id,env_or("KUJO_EMAIL_CLUSTER_NODE_ID",""),parse_int(env_or("KUJO_EMAIL_CLUSTER_CONFIG_VERSION","0")),to_lower(env_or("KUJO_EMAIL_CLUSTER_CONFIG_DIGEST","")),now_epoch)
+    db_close(connected["db"])
+    return result
+}
+
+export func cluster_service_runtime_status(service_id, now_epoch) {
+    if cluster_service_runtime_enabled() == false { return {"ok":true,"code":"EMAIL_CLUSTER_SERVICE_RUNTIME_DISABLED","state":"LOCAL"} }
+    let connected := runtime_connect()
+    if connected["ok"] == false { return connected }
+    let result := cluster_service_control_status(connected["db"],service_id,now_epoch)
+    db_close(connected["db"])
+    return result
+}
+
+export func cluster_service_runtime_heartbeat(service_id, worker_id, state, generation, processed, restarts, failures, last_code, last_subject_id, started_epoch, completed_epoch, now_epoch, ttl_seconds) {
+    if cluster_service_runtime_enabled() == false { return {"ok":true,"code":"EMAIL_CLUSTER_SERVICE_RUNTIME_DISABLED"} }
+    let connected := runtime_connect()
+    if connected["ok"] == false { return connected }
+    let result := cluster_service_heartbeat(connected["db"],service_id,env_or("KUJO_EMAIL_CLUSTER_NODE_ID",""),worker_id,state,generation,processed,restarts,failures,last_code,last_subject_id,started_epoch,completed_epoch,now_epoch,ttl_seconds)
+    db_close(connected["db"])
+    return result
+}
+
+export func cluster_service_runtime_reserve(service_id, worker_id, peer_ip, peer_address, limit, rate_limit, now_epoch, lease_seconds) {
+    if cluster_service_runtime_enabled() == false { return {"ok":true,"code":"EMAIL_CLUSTER_SERVICE_RUNTIME_DISABLED","admitted":true,"lease_id":""} }
+    let connected := runtime_connect()
+    if connected["ok"] == false { return connected }
+    let result := cluster_service_connection_reserve(connected["db"],service_id,env_or("KUJO_EMAIL_CLUSTER_NODE_ID",""),worker_id,peer_ip,peer_address,limit,rate_limit,now_epoch,lease_seconds)
+    db_close(connected["db"])
+    return result
+}
+
+export func cluster_service_runtime_release(lease_id) {
+    if cluster_service_runtime_enabled() == false || lease_id == "" { return {"ok":true,"code":"EMAIL_CLUSTER_SERVICE_RUNTIME_DISABLED","released":false} }
+    let connected := runtime_connect()
+    if connected["ok"] == false { return connected }
+    let result := cluster_service_connection_release(connected["db"],lease_id,env_or("KUJO_EMAIL_CLUSTER_NODE_ID",""))
+    db_close(connected["db"])
+    return result
+}

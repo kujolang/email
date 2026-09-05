@@ -10,6 +10,7 @@ from src.malware import malware_scan_message, malware_config_valid
 from src.abuse_limits import send_limit_reserve, send_limit_cluster_plan
 from src.cluster import cluster_connect, cluster_submission_accept
 from src.blob_store import blob_store_put_bytes
+from src.cluster_service_runtime import cluster_service_runtime_enabled, cluster_service_runtime_register, cluster_service_runtime_status, cluster_service_runtime_heartbeat, cluster_service_runtime_reserve, cluster_service_runtime_release
 
 const SMTP_SERVER_READ_CHUNK := 4096
 const SMTP_SERVER_MAX_BUFFER := 26214400
@@ -865,9 +866,23 @@ func smtp_server_service_worker(listener, config, local_domains, quota, worker_i
     mut connections := []
     let service_id := config["mode"] + ":" + config["host"] + ":" + to_string(config["port"])
     mut drained := false
+    let worker_name := "worker-" + to_string(worker_id)
+    mut authority := null
+    if cluster_service_runtime_enabled() {
+        let heartbeat := cluster_service_runtime_heartbeat(service_id,worker_name,"RUNNING",1,handled,0,0,"SMTP_SERVICE_WORKER_STARTED","",to_int(now()),0,to_int(now()),60)
+        if heartbeat["ok"] == false { db_close(worker_db); return {"ok":false,"code":heartbeat["code"],"worker_id":worker_id,"handled":0,"connections":[]} }
+    }
     while quota == 0 || handled < quota {
-        let controls := db_query(worker_db,"SELECT state FROM smtp_service_controls WHERE service_id=?",[service_id])
-        if len(controls) == 1 && controls[0]["state"] == "DRAINING" { drained = true; break }
+        mut control_state := "RUNNING"
+        if cluster_service_runtime_enabled() {
+            authority = cluster_service_runtime_status(service_id,to_int(now()))
+            if authority["ok"] == false { db_close(worker_db); return {"ok":false,"code":authority["code"],"worker_id":worker_id,"handled":handled,"connections":connections} }
+            control_state = authority["state"]
+        } else {
+            let controls := db_query(worker_db,"SELECT state FROM smtp_service_controls WHERE service_id=?",[service_id])
+            if len(controls) == 1 { control_state = controls[0]["state"] }
+        }
+        if control_state == "DRAINING" { drained = true; break }
         mut client := null
         mut accept_pending := false
         try { client = tcp_accept(listener) }
@@ -886,21 +901,32 @@ func smtp_server_service_worker(listener, config, local_domains, quota, worker_i
         else {
             let peer_ip := get(info,"peer_ip","")
             let peer_address := get(info,"peer_address","")
-            let lease_id := stable_id("smtp_connection",service_id + ":" + peer_address + ":" + to_string(now_epoch) + ":" + to_string(worker_id) + ":" + to_string(handled))
-            db_begin(worker_db)
-            db_execute(worker_db,"DELETE FROM smtp_connection_leases WHERE expires_at<=?",[now_epoch])
-            db_execute(worker_db,"DELETE FROM smtp_connection_events WHERE observed_epoch<?",[max(0,now_epoch - 3600)])
-            let active := db_query(worker_db,"SELECT COUNT(*) AS count FROM smtp_connection_leases WHERE service_id=? AND peer_ip=?",[service_id,peer_ip])[0]["count"]
-            let recent := db_query(worker_db,"SELECT COUNT(*) AS count FROM smtp_connection_events WHERE service_id=? AND peer_ip=? AND admitted=1 AND observed_epoch>?",[service_id,peer_ip,max(0,now_epoch - 60)])[0]["count"]
+            mut lease_id := stable_id("smtp_connection",service_id + ":" + peer_address + ":" + to_string(now_epoch) + ":" + to_string(worker_id) + ":" + to_string(handled))
             mut admission_code := "SMTP_CONNECTION_ADMITTED"
-            if peer_ip == "" { admission_code = "SMTP_PEER_IDENTITY_REQUIRED" }
-            else if active >= config["max_connections_per_ip"] { admission_code = "SMTP_CONNECTION_CONCURRENCY_LIMIT" }
-            else if recent >= config["max_connections_per_minute"] { admission_code = "SMTP_CONNECTION_RATE_LIMIT" }
+            if cluster_service_runtime_enabled() {
+                let reserved := cluster_service_runtime_reserve(service_id,worker_name,peer_ip,peer_address,config["max_connections_per_ip"],config["max_connections_per_minute"],now_epoch,config["max_session_seconds"])
+                if reserved["ok"] == false { admission_code = reserved["code"] }
+                else if reserved["admitted"] == false {
+                    if reserved["code"] == "EMAIL_CLUSTER_SERVICE_CONNECTION_RATE_LIMIT" { admission_code = "SMTP_CONNECTION_RATE_LIMIT" }
+                    else { admission_code = "SMTP_CONNECTION_CONCURRENCY_LIMIT" }
+                } else { lease_id = reserved["lease_id"] }
+            } else {
+                db_begin(worker_db)
+                db_execute(worker_db,"DELETE FROM smtp_connection_leases WHERE expires_at<=?",[now_epoch])
+                db_execute(worker_db,"DELETE FROM smtp_connection_events WHERE observed_epoch<?",[max(0,now_epoch - 3600)])
+                let active := db_query(worker_db,"SELECT COUNT(*) AS count FROM smtp_connection_leases WHERE service_id=? AND peer_ip=?",[service_id,peer_ip])[0]["count"]
+                let recent := db_query(worker_db,"SELECT COUNT(*) AS count FROM smtp_connection_events WHERE service_id=? AND peer_ip=? AND admitted=1 AND observed_epoch>?",[service_id,peer_ip,max(0,now_epoch - 60)])[0]["count"]
+                if peer_ip == "" { admission_code = "SMTP_PEER_IDENTITY_REQUIRED" }
+                else if active >= config["max_connections_per_ip"] { admission_code = "SMTP_CONNECTION_CONCURRENCY_LIMIT" }
+                else if recent >= config["max_connections_per_minute"] { admission_code = "SMTP_CONNECTION_RATE_LIMIT" }
+            }
             let admitted := admission_code == "SMTP_CONNECTION_ADMITTED"
             let event_id := stable_id("smtp_connection_event",lease_id + ":" + admission_code)
             db_execute(worker_db,"INSERT INTO smtp_connection_events (id,service_id,peer_ip,peer_address,admitted,reason_code,observed_epoch) VALUES (?,?,?,?,?,?,?)",[event_id,service_id,peer_ip,peer_address,admitted,admission_code,now_epoch])
-            if admitted { db_execute(worker_db,"INSERT INTO smtp_connection_leases (id,service_id,peer_ip,peer_address,worker_id,started_at,expires_at) VALUES (?,?,?,?,?,?,?)",[lease_id,service_id,peer_ip,peer_address,to_string(worker_id),now_epoch,now_epoch + config["max_session_seconds"]]) }
-            db_commit(worker_db)
+            if cluster_service_runtime_enabled() == false {
+                if admitted { db_execute(worker_db,"INSERT INTO smtp_connection_leases (id,service_id,peer_ip,peer_address,worker_id,started_at,expires_at) VALUES (?,?,?,?,?,?,?)",[lease_id,service_id,peer_ip,peer_address,to_string(worker_id),now_epoch,now_epoch + config["max_session_seconds"]]) }
+                db_commit(worker_db)
+            }
             if admitted {
                 let loaded_acceptor := smtp_server_load_acceptor(config)
                 if loaded_acceptor["ok"] == false {
@@ -912,7 +938,8 @@ func smtp_server_service_worker(listener, config, local_domains, quota, worker_i
                     result = smtp_server_handle_connection(worker_db,config["state_dir"],client,loaded_acceptor["acceptor"],local_domains,config["smtp_host"],config["mode"],config["implicit_tls"],config["read_timeout_ms"],config["write_timeout_ms"],observed_at,now_epoch,lease_id,config["spf_mode"],config["spf_fixture"],config["dkim_mode"],config["dkim_fixture"],config["dmarc_mode"],config["dmarc_fixture"],config["malware"])
                     if result["ok"] == false { rejected += 1 }
                 }
-                db_execute(worker_db,"DELETE FROM smtp_connection_leases WHERE id=?",[lease_id])
+                if cluster_service_runtime_enabled() { cluster_service_runtime_release(lease_id) }
+                else { db_execute(worker_db,"DELETE FROM smtp_connection_leases WHERE id=?",[lease_id]) }
             } else {
                 smtp_server_send(client,null,false,"421 4.7.0 " + admission_code + "\r\n")
                 tcp_close(client)
@@ -922,7 +949,13 @@ func smtp_server_service_worker(listener, config, local_domains, quota, worker_i
         }
         handled += 1
         accepted += get(result,"accepted_messages",0)
+        if cluster_service_runtime_enabled() { cluster_service_runtime_heartbeat(service_id,worker_name,"RUNNING",1,handled,0,0,result["code"],"",now_epoch,now_epoch,now_epoch,60) }
         if config["collect_results"] { connections = push(connections,result) }
+    }
+    if cluster_service_runtime_enabled() {
+        mut completed_state := "STOPPED"
+        if drained { completed_state = "DRAINED" }
+        cluster_service_runtime_heartbeat(service_id,worker_name,completed_state,1,handled,0,0,"SMTP_SERVICE_WORKER_COMPLETE","",to_int(now()),to_int(now()),to_int(now()),60)
     }
     return {"ok":true,"code":"SMTP_SERVICE_WORKER_COMPLETE","worker_id":worker_id,"handled":handled,"accepted_messages":accepted,"rejected_connections":rejected,"drained":drained,"connections":connections}
 }
@@ -946,9 +979,15 @@ export func smtp_server_run_service(db, config) {
     let initial_acceptor := smtp_server_load_acceptor(config)
     if initial_acceptor["ok"] == false { return {"ok":false,"code":"SMTP_TLS_ACCEPTOR_INVALID"} }
     let service_id := mode + ":" + host + ":" + to_string(port)
-    let controls := db_query(db,"SELECT state FROM smtp_service_controls WHERE service_id=?",[service_id])
-    if len(controls) == 1 && controls[0]["state"] == "DRAINING" { return {"ok":false,"code":"SMTP_SERVICE_DRAINED","service_id":service_id,"production_ready":false} }
-    if len(controls) == 0 { db_execute(db,"INSERT INTO smtp_service_controls (service_id,state,reason,updated_at) VALUES (?,'RUNNING','initial service registration',?)",[service_id,format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ")]) }
+    if cluster_service_runtime_enabled() {
+        let registered := cluster_service_runtime_register(service_id,to_int(now()))
+        if registered["ok"] == false { return {"ok":false,"code":registered["code"],"service_id":service_id,"production_ready":false} }
+        if registered["state"] == "DRAINING" { return {"ok":false,"code":"SMTP_SERVICE_DRAINED","service_id":service_id,"production_ready":false} }
+    } else {
+        let controls := db_query(db,"SELECT state FROM smtp_service_controls WHERE service_id=?",[service_id])
+        if len(controls) == 1 && controls[0]["state"] == "DRAINING" { return {"ok":false,"code":"SMTP_SERVICE_DRAINED","service_id":service_id,"production_ready":false} }
+        if len(controls) == 0 { db_execute(db,"INSERT INTO smtp_service_controls (service_id,state,reason,updated_at) VALUES (?,'RUNNING','initial service registration',?)",[service_id,format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ")]) }
+    }
     let domains := db_query(db,"SELECT domain FROM domains ORDER BY domain",[])
     mut local_domains := []
     for row in domains { local_domains = push(local_domains,row["domain"]) }

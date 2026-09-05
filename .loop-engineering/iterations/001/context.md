@@ -1,7 +1,7 @@
 # Context
 
-- objective: Make PostgreSQL schema v6 authoritative for dynamic Reputation Guard, warmup, provider observations, immutable feedback signals and atomic pre-network capacity reservation across Email cluster nodes.
-- git_head: f271f4a
+- objective: Make PostgreSQL schema v7 authoritative for service control, worker health and per-peer connection/rate admission across scheduler, webhook, SMTP and HTTPS cluster nodes.
+- git_head: b64cc43
 - changed_files:
   - .loop-engineering/loop.yml
   - Makefile
@@ -13,22 +13,19 @@
   - docs/KUJO_CAPABILITY_GAPS.md
   - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
-  - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - evidence/INDEX.md
-  - schemas/cluster.schema.json
   - specs/email-v1.spec.json
   - src/cluster.kujo
   - src/main.kujo
-  - src/reputation.kujo
+  - src/scheduler.kujo
+  - src/smtp_server.kujo
+  - src/webhook_service.kujo
   - tests/cluster_blob_lifecycle_setup.kujo
-  - tests/cluster_delivery_result_test.kujo
-  - tests/cluster_finalize_test.kujo
   - tests/cluster_http_setup.kujo
   - tests/postgres_cluster_blob_lifecycle.sh
   - tests/postgres_cluster_control.sh
   - tests/postgres_cluster_http.sh
   - tests/postgres_cluster_scheduler.sh
   - tests/postgres_cluster_scheduler_race.sh
-  - tests/smtp_multi_fixture.py
 - checklist_classification: checklist.tsv

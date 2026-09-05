@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/cluster-service-status.v1.json",
+  "title": "Kujo Email PostgreSQL cluster service status",
+  "type": "object",
+  "required": ["ok", "code", "schema", "secret_material_included", "service_id", "state", "workers"],
+  "properties": {
+    "ok": {"const": true},
+    "code": {"enum": ["EMAIL_CLUSTER_SERVICE_STATUS_READY", "EMAIL_CLUSTER_SERVICE_NOT_CONFIGURED"]},
+    "schema": {"const": "dev.kujolang.email.cluster-service.v1"},
+    "secret_material_included": {"const": false},
+    "service_id": {"type": "string", "minLength": 1, "maxLength": 512},
+    "service_kind": {"enum": ["smtp_inbound", "smtp_submission", "https", "scheduler", "webhook"]},
+    "state": {"enum": ["NOT_CONFIGURED", "RUNNING", "PAUSED", "DRAINING", "STOPPED", "DEGRADED"]},
+    "reason": {"type": "string", "maxLength": 500},
+    "generation": {"type": "integer", "minimum": 1},
+    "config_version": {"type": "integer", "minimum": 1},
+    "config_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "actor_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "updated_at": {"type": "integer", "minimum": 1},
+    "authority": {"const": "postgresql"},
+    "observed_epoch": {"type": "integer", "minimum": 0},
+    "workers": {"type": "array", "maxItems": 4096, "items": {"type": "object"}},
+    "leases": {"type": "array", "maxItems": 100000, "items": {"type": "object"}}
+  },
+  "additionalProperties": true
+}

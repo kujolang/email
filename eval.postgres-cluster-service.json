@@ -1,0 +1,14 @@
+{
+  "name": "kujo-email-postgresql-cluster-service-authority",
+  "description": "PostgreSQL-authoritative service control, health and bounded connection admission across independent Kujo Email nodes.",
+  "version": "1.0.0",
+  "stop_on_failure": true,
+  "tests": [
+    {"name":"Control, health and admission authority","check":"command_succeeds","params":{"command":"KUJO=$KUJO_BIN bash tests/postgres_cluster_service.sh"},"timeout_seconds":180},
+    {"name":"Canonical scheduler service uses shared authority","check":"command_succeeds","params":{"command":"KUJO=$KUJO_BIN bash tests/postgres_cluster_scheduler.sh"},"timeout_seconds":240},
+    {"name":"Two-node scheduler publishes shared health","check":"command_succeeds","params":{"command":"KUJO=$KUJO_BIN bash tests/postgres_cluster_scheduler_race.sh"},"timeout_seconds":300},
+    {"name":"Service status schema exists","check":"file_exists","params":{"path":"schemas/cluster-service-status.schema.json"}},
+    {"name":"Capability gap is recorded","check":"file_contains","params":{"path":"docs/KUJO_CAPABILITY_GAPS.md","expected":"PostgreSQL calls inside parallel workers"}},
+    {"name":"Evidence boundary is documented","check":"file_contains","params":{"path":"evidence/postgres-cluster-service/README.md","expected":"atomic cross-node admission"}}
+  ]
+}

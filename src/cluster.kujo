@@ -180,6 +180,15 @@ export func cluster_initialize(db, applied_at) {
         ,"CREATE INDEX IF NOT EXISTS email_cluster_provider_observations_scope_idx ON email_cluster_provider_observations (tenant_id,domain,provider,observed_epoch,observation_id)"
         ,"CREATE TABLE IF NOT EXISTS email_cluster_guard_decisions (decision_id TEXT PRIMARY KEY, message_id TEXT NOT NULL REFERENCES email_cluster_queue(message_id), attempt BIGINT NOT NULL, node_id TEXT NOT NULL REFERENCES email_cluster_nodes(node_id), allowed BOOLEAN NOT NULL, reason_code TEXT NOT NULL, decision_json TEXT NOT NULL, observed_at BIGINT NOT NULL)"
         ,"CREATE INDEX IF NOT EXISTS email_cluster_guard_decisions_message_idx ON email_cluster_guard_decisions (message_id,observed_at,decision_id)"
+        ,"CREATE TABLE IF NOT EXISTS email_cluster_service_controls (service_id TEXT PRIMARY KEY, service_kind TEXT NOT NULL CHECK (service_kind IN ('smtp_inbound','smtp_submission','https','scheduler','webhook')), state TEXT NOT NULL CHECK (state IN ('RUNNING','PAUSED','DRAINING','STOPPED','DEGRADED')), reason TEXT NOT NULL, generation BIGINT NOT NULL CHECK (generation >= 1), config_version BIGINT NOT NULL REFERENCES email_cluster_configs(version), config_digest TEXT NOT NULL, actor_id TEXT NOT NULL, updated_at BIGINT NOT NULL)"
+        ,"CREATE INDEX IF NOT EXISTS email_cluster_service_controls_kind_idx ON email_cluster_service_controls (service_kind,state,service_id)"
+        ,"CREATE TABLE IF NOT EXISTS email_cluster_service_heartbeats (service_id TEXT NOT NULL REFERENCES email_cluster_service_controls(service_id), node_id TEXT NOT NULL REFERENCES email_cluster_nodes(node_id), worker_id TEXT NOT NULL, service_kind TEXT NOT NULL, state TEXT NOT NULL, generation BIGINT NOT NULL, processed BIGINT NOT NULL CHECK (processed >= 0), restarts BIGINT NOT NULL CHECK (restarts >= 0), consecutive_failures BIGINT NOT NULL CHECK (consecutive_failures >= 0), last_code TEXT NOT NULL, last_subject_id TEXT NOT NULL, started_epoch BIGINT NOT NULL, completed_epoch BIGINT NOT NULL, observed_epoch BIGINT NOT NULL, expires_epoch BIGINT NOT NULL, PRIMARY KEY (service_id,node_id,worker_id))"
+        ,"CREATE INDEX IF NOT EXISTS email_cluster_service_heartbeats_expiry_idx ON email_cluster_service_heartbeats (service_id,expires_epoch,node_id,worker_id)"
+        ,"CREATE TABLE IF NOT EXISTS email_cluster_service_connection_leases (lease_id TEXT PRIMARY KEY, service_id TEXT NOT NULL REFERENCES email_cluster_service_controls(service_id), node_id TEXT NOT NULL REFERENCES email_cluster_nodes(node_id), worker_id TEXT NOT NULL, peer_ip TEXT NOT NULL, peer_address TEXT NOT NULL, slot BIGINT NOT NULL CHECK (slot >= 1), started_epoch BIGINT NOT NULL, expires_epoch BIGINT NOT NULL, UNIQUE (service_id,peer_ip,slot))"
+        ,"CREATE INDEX IF NOT EXISTS email_cluster_service_connection_leases_expiry_idx ON email_cluster_service_connection_leases (service_id,peer_ip,expires_epoch)"
+        ,"CREATE TABLE IF NOT EXISTS email_cluster_service_events (event_id TEXT PRIMARY KEY, service_id TEXT NOT NULL, node_id TEXT, worker_id TEXT NOT NULL, peer_ip TEXT NOT NULL DEFAULT '', event_type TEXT NOT NULL, reason_code TEXT NOT NULL, observed_epoch BIGINT NOT NULL, metadata_json TEXT NOT NULL)"
+        ,"ALTER TABLE email_cluster_service_events ADD COLUMN IF NOT EXISTS peer_ip TEXT NOT NULL DEFAULT ''"
+        ,"CREATE INDEX IF NOT EXISTS email_cluster_service_events_service_idx ON email_cluster_service_events (service_id,observed_epoch,event_id)"
     ]
     for statement in statements {
         mut applied := null
@@ -206,8 +215,11 @@ export func cluster_initialize(db, applied_at) {
     try { migration = db_execute(db,"INSERT INTO email_cluster_migrations (version,name,applied_at) VALUES ($1,$2,$3) ON CONFLICT (version) DO NOTHING",[6,"shared-reputation-and-warmup-authority",applied_at]) }
     except error { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_MIGRATION_FAILED",{}) }
     if type(migration) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_MIGRATION_FAILED",{}) }
+    try { migration = db_execute(db,"INSERT INTO email_cluster_migrations (version,name,applied_at) VALUES ($1,$2,$3) ON CONFLICT (version) DO NOTHING",[7,"shared-service-control-and-health-authority",applied_at]) }
+    except error { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_MIGRATION_FAILED",{}) }
+    if type(migration) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_MIGRATION_FAILED",{}) }
     db_commit(db)
-    return cluster_result(true,"EMAIL_CLUSTER_SCHEMA_CURRENT",{"current_version":6,"target_version":6})
+    return cluster_result(true,"EMAIL_CLUSTER_SCHEMA_CURRENT",{"current_version":7,"target_version":7})
 }
 
 func cluster_control_snapshot_validation(snapshot) {

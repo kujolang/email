@@ -1,6 +1,7 @@
 from src.core import stable_id, address_domain
 from src.reputation import delivery_guard
 from src.provider_feedback import google_postmaster_guard, microsoft_snds_guard
+from src.cluster_service_runtime import cluster_service_runtime_enabled, cluster_service_runtime_register, cluster_service_runtime_status, cluster_service_runtime_heartbeat
 
 func scheduler_error(code) {
     return {"ok":false,"code":code,"schema":"dev.kujolang.email.scheduler-service.v1","production_ready":false}
@@ -144,6 +145,7 @@ func scheduler_child_run(config, command, now_epoch) {
 func scheduler_heartbeat(db, config, worker_id, state, generation, processed, restarts, failures, code, message_id, started_epoch, completed_epoch) {
     let at := format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ")
     db_execute(db,"INSERT INTO scheduler_worker_heartbeats (service_id,worker_id,state,generation,processed,restarts,consecutive_failures,last_code,last_message_id,last_started_epoch,last_completed_epoch,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(service_id,worker_id) DO UPDATE SET state=excluded.state,generation=excluded.generation,processed=excluded.processed,restarts=excluded.restarts,consecutive_failures=excluded.consecutive_failures,last_code=excluded.last_code,last_message_id=excluded.last_message_id,last_started_epoch=excluded.last_started_epoch,last_completed_epoch=excluded.last_completed_epoch,updated_at=excluded.updated_at",[config["service_id"],worker_id,state,generation,processed,restarts,failures,code,message_id,started_epoch,completed_epoch,at])
+    if cluster_service_runtime_enabled() { cluster_service_runtime_heartbeat(config["service_id"],"worker-" + to_string(worker_id),state,generation,processed,restarts,failures,code,message_id,started_epoch,completed_epoch,to_int(now()),60) }
 }
 
 func scheduler_event(db, config, worker_id, generation, ordinal, code, message_id, observed_epoch) {
@@ -217,11 +219,20 @@ async func scheduler_worker_mapper(spec) {
 export async func scheduler_service_run(db, config) {
     let valid := scheduler_config_validate(config)
     if valid["ok"] == false { return valid }
-    let controls := db_query(db,"SELECT state FROM scheduler_service_controls WHERE service_id=?",[config["service_id"]])
-    if len(controls) == 1 && controls[0]["state"] == "DRAINING" { return scheduler_error("EMAIL_SCHEDULER_SERVICE_DRAINED") }
+    mut controls := []
+    if cluster_service_runtime_enabled() {
+        let registered := cluster_service_runtime_register(config["service_id"],to_int(now()))
+        if registered["ok"] == false { return scheduler_error(registered["code"]) }
+        if registered["state"] == "DRAINING" { return scheduler_error("EMAIL_SCHEDULER_SERVICE_DRAINED") }
+    } else {
+        controls = db_query(db,"SELECT state FROM scheduler_service_controls WHERE service_id=?",[config["service_id"]])
+        if len(controls) == 1 && controls[0]["state"] == "DRAINING" { return scheduler_error("EMAIL_SCHEDULER_SERVICE_DRAINED") }
+    }
     let at := format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ")
-    if len(controls) == 0 { db_execute(db,"INSERT INTO scheduler_service_controls (service_id,state,reason,updated_at) VALUES (?,'RUNNING','scheduler service registration',?)",[config["service_id"],at]) }
-    else if controls[0]["state"] != "PAUSED" { db_execute(db,"UPDATE scheduler_service_controls SET state='RUNNING',reason='scheduler service registration',updated_at=? WHERE service_id=?",[at,config["service_id"]]) }
+    if cluster_service_runtime_enabled() == false {
+        if len(controls) == 0 { db_execute(db,"INSERT INTO scheduler_service_controls (service_id,state,reason,updated_at) VALUES (?,'RUNNING','scheduler service registration',?)",[config["service_id"],at]) }
+        else if controls[0]["state"] != "PAUSED" { db_execute(db,"UPDATE scheduler_service_controls SET state='RUNNING',reason='scheduler service registration',updated_at=? WHERE service_id=?",[at,config["service_id"]]) }
+    }
     let quotas := scheduler_work_quotas(config["max_messages"],config["max_concurrency"])
     mut specs := []
     mut index := 0
@@ -242,6 +253,6 @@ export async func scheduler_service_run(db, config) {
     mut code := "EMAIL_SCHEDULER_SERVICE_COMPLETE"
     if all_ok == false { final_state = "DEGRADED"; code = "EMAIL_SCHEDULER_WORKER_FAILED" }
     else if drained == config["max_concurrency"] { final_state = "DRAINED"; code = "EMAIL_SCHEDULER_SERVICE_DRAINED" }
-    db_execute(db,"UPDATE scheduler_service_controls SET state=?,reason=?,updated_at=? WHERE service_id=?",[final_state,code,format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ"),config["service_id"]])
+    if cluster_service_runtime_enabled() == false { db_execute(db,"UPDATE scheduler_service_controls SET state=?,reason=?,updated_at=? WHERE service_id=?",[final_state,code,format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ"),config["service_id"]]) }
     return {"ok":all_ok,"code":code,"schema":"dev.kujolang.email.scheduler-service.v1","service_id":config["service_id"],"state":final_state,"processed":processed,"restarts":restarts,"max_concurrency":config["max_concurrency"],"route_mode":config["route_mode"],"workers":workers,"production_ready":false}
 }

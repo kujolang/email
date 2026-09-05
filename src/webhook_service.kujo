@@ -65,32 +65,51 @@ async func webhook_service_child_mapper(spec) {
 
 func webhook_service_heartbeat(db, config, state, processed, failures, code, delivery_id, now_epoch) {
     db_execute(db,"INSERT INTO webhook_service_heartbeats (service_id,state,processed,consecutive_failures,last_code,last_delivery_id,observed_epoch,updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(service_id) DO UPDATE SET state=excluded.state,processed=excluded.processed,consecutive_failures=excluded.consecutive_failures,last_code=excluded.last_code,last_delivery_id=excluded.last_delivery_id,observed_epoch=excluded.observed_epoch,updated_at=excluded.updated_at",[config["service_id"],state,processed,failures,code,delivery_id,now_epoch,format_date(now_epoch,"YYYY-MM-DDTHH:mm:ssZ")])
+    if cluster_service_runtime_enabled() { cluster_service_runtime_heartbeat(config["service_id"],"dispatcher",state,1,processed,0,failures,code,delivery_id,now_epoch,now_epoch,now_epoch,60) }
 }
 
 export async func webhook_service_run(db, config) {
     let valid := webhook_service_config_validate(config)
     if valid["ok"] == false { return valid }
-    let controls := db_query(db,"SELECT state FROM webhook_service_controls WHERE service_id=?",[config["service_id"]])
-    if len(controls) == 1 && controls[0]["state"] == "DRAINING" { return webhook_service_error("EMAIL_WEBHOOK_SERVICE_DRAINED") }
+    mut controls := []
     mut registered_epoch := to_int(now())
     if config["fixture_epoch"] > 0 { registered_epoch = config["fixture_epoch"] }
+    if cluster_service_runtime_enabled() {
+        let registered := cluster_service_runtime_register(config["service_id"],registered_epoch)
+        if registered["ok"] == false { return webhook_service_error(registered["code"]) }
+        if registered["state"] == "DRAINING" { return webhook_service_error("EMAIL_WEBHOOK_SERVICE_DRAINED") }
+    } else {
+        controls = db_query(db,"SELECT state FROM webhook_service_controls WHERE service_id=?",[config["service_id"]])
+        if len(controls) == 1 && controls[0]["state"] == "DRAINING" { return webhook_service_error("EMAIL_WEBHOOK_SERVICE_DRAINED") }
+    }
     let registered_at := format_date(registered_epoch,"YYYY-MM-DDTHH:mm:ssZ")
-    if len(controls) == 0 { db_execute(db,"INSERT INTO webhook_service_controls (service_id,state,reason,updated_at) VALUES (?,'RUNNING','webhook service registration',?)",[config["service_id"],registered_at]) }
-    else if controls[0]["state"] != "PAUSED" { db_execute(db,"UPDATE webhook_service_controls SET state='RUNNING',reason='webhook service registration',updated_at=? WHERE service_id=?",[registered_at,config["service_id"]]) }
+    if cluster_service_runtime_enabled() == false {
+        if len(controls) == 0 { db_execute(db,"INSERT INTO webhook_service_controls (service_id,state,reason,updated_at) VALUES (?,'RUNNING','webhook service registration',?)",[config["service_id"],registered_at]) }
+        else if controls[0]["state"] != "PAUSED" { db_execute(db,"UPDATE webhook_service_controls SET state='RUNNING',reason='webhook service registration',updated_at=? WHERE service_id=?",[registered_at,config["service_id"]]) }
+    }
     mut processed := 0
     mut idle_polls := 0
     mut failures := 0
     mut batches := 0
     mut last_code := "EMAIL_WEBHOOK_SERVICE_STARTED"
     mut last_delivery_id := ""
+    mut authority := null
     while config["max_deliveries"] == 0 || processed < config["max_deliveries"] {
-        let control := db_query(db,"SELECT state FROM webhook_service_controls WHERE service_id=?",[config["service_id"]])
-        if len(control) == 1 && control[0]["state"] == "DRAINING" {
+        mut control_state := "RUNNING"
+        if cluster_service_runtime_enabled() {
+            authority = cluster_service_runtime_status(config["service_id"],to_int(now()))
+            if authority["ok"] == false { return webhook_service_error(authority["code"]) }
+            control_state = authority["state"]
+        } else {
+            let control := db_query(db,"SELECT state FROM webhook_service_controls WHERE service_id=?",[config["service_id"]])
+            if len(control) == 1 { control_state = control[0]["state"] }
+        }
+        if control_state == "DRAINING" {
             let stopped := to_int(now())
             webhook_service_heartbeat(db,config,"DRAINED",processed,failures,"EMAIL_WEBHOOK_SERVICE_DRAINED",last_delivery_id,stopped)
             return {"ok":true,"code":"EMAIL_WEBHOOK_SERVICE_DRAINED","schema":"dev.kujolang.email.webhook-service.v1","service_id":config["service_id"],"state":"DRAINED","processed":processed,"batches":batches,"consecutive_failures":failures,"max_concurrency":config["max_concurrency"],"secret_material_included":false,"production_ready":false}
         }
-        if len(control) == 1 && control[0]["state"] == "PAUSED" { sleep(config["poll_interval_ms"] / 1000.0); continue }
+        if control_state == "PAUSED" { sleep(config["poll_interval_ms"] / 1000.0); continue }
         mut now_epoch := to_int(now())
         if config["fixture_epoch"] > 0 { now_epoch = config["fixture_epoch"] + processed + idle_polls }
         mut limit := config["max_concurrency"]
@@ -118,13 +137,14 @@ export async func webhook_service_run(db, config) {
         }
         webhook_service_heartbeat(db,config,"RUNNING",processed,failures,last_code,last_delivery_id,now_epoch)
         if failures >= config["max_consecutive_failures"] {
-            db_execute(db,"UPDATE webhook_service_controls SET state='DEGRADED',reason='EMAIL_WEBHOOK_SERVICE_FAILURE_BUDGET_EXHAUSTED',updated_at=? WHERE service_id=?",[format_date(now_epoch,"YYYY-MM-DDTHH:mm:ssZ"),config["service_id"]])
+            if cluster_service_runtime_enabled() == false { db_execute(db,"UPDATE webhook_service_controls SET state='DEGRADED',reason='EMAIL_WEBHOOK_SERVICE_FAILURE_BUDGET_EXHAUSTED',updated_at=? WHERE service_id=?",[format_date(now_epoch,"YYYY-MM-DDTHH:mm:ssZ"),config["service_id"]]) }
             return {"ok":false,"code":"EMAIL_WEBHOOK_SERVICE_FAILURE_BUDGET_EXHAUSTED","schema":"dev.kujolang.email.webhook-service.v1","service_id":config["service_id"],"state":"DEGRADED","processed":processed,"batches":batches,"consecutive_failures":failures,"max_concurrency":config["max_concurrency"],"secret_material_included":false,"production_ready":false}
         }
     }
     mut completed_at := to_int(now())
     if config["fixture_epoch"] > 0 { completed_at = config["fixture_epoch"] + processed + idle_polls }
     webhook_service_heartbeat(db,config,"STOPPED",processed,failures,last_code,last_delivery_id,completed_at)
-    db_execute(db,"UPDATE webhook_service_controls SET state='STOPPED',reason='EMAIL_WEBHOOK_SERVICE_COMPLETE',updated_at=? WHERE service_id=?",[format_date(completed_at,"YYYY-MM-DDTHH:mm:ssZ"),config["service_id"]])
+    if cluster_service_runtime_enabled() == false { db_execute(db,"UPDATE webhook_service_controls SET state='STOPPED',reason='EMAIL_WEBHOOK_SERVICE_COMPLETE',updated_at=? WHERE service_id=?",[format_date(completed_at,"YYYY-MM-DDTHH:mm:ssZ"),config["service_id"]]) }
     return {"ok":true,"code":"EMAIL_WEBHOOK_SERVICE_COMPLETE","schema":"dev.kujolang.email.webhook-service.v1","service_id":config["service_id"],"state":"STOPPED","processed":processed,"batches":batches,"consecutive_failures":failures,"max_concurrency":config["max_concurrency"],"secret_material_included":false,"production_ready":false}
 }
+from src.cluster_service_runtime import cluster_service_runtime_enabled, cluster_service_runtime_register, cluster_service_runtime_status, cluster_service_runtime_heartbeat

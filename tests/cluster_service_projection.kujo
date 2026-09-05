@@ -1,0 +1,9 @@
+from src.cluster import cluster_connect
+from src.cluster_service import cluster_service_control_status
+
+let connected := cluster_connect(env("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE"),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
+assert(connected["ok"],"cluster database connects")
+let status := cluster_service_control_status(connected["db"],"scheduler:outbound",200)
+assert(status["ok"] && status["authority"] == "postgresql","PostgreSQL service authority projects")
+db_close(connected["db"])
+print(to_json({"ok":true,"schema":"dev.kujolang.email.cluster-service-projection.v1","service_id":status["service_id"],"state":status["state"],"generation":status["generation"],"workers":status["workers"],"leases":status["leases"],"authority":status["authority"],"secret_material_included":false}))

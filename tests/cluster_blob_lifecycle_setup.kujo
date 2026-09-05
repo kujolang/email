@@ -5,7 +5,7 @@ let connected := cluster_connect(env("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE"),"")
 assert(connected["ok"],"cluster database connects")
 let db := connected["db"]
 let initialized := cluster_initialize(db,1700000000)
-assert(initialized["ok"] && initialized["current_version"] == 6,"cluster schema v6 initializes")
+assert(initialized["ok"] && initialized["current_version"] == 7,"cluster schema v7 initializes")
 let digest := sha256("cluster-blob-lifecycle-control")
 assert(cluster_config_publish(db,1,digest,1700000001)["ok"],"cluster config publishes")
 let root := env("KUJO_EMAIL_SHARED_BLOB_DIR")

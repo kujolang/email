@@ -51,7 +51,7 @@ printf '%s\n' '{"username":"cluster-worker","password":"cluster-password"}' >"${
 chmod 0600 "${fixture_dir}/relay.json"
 python3 "${repo_dir}/tests/smtp_multi_fixture.py" --port-file "${fixture_dir}/port" \
   --cert "${fixture_dir}/cert.pem" --key "${fixture_dir}/key.pem" \
-  --transcript "${fixture_dir}/transcript.json" --sessions 8 --accept-timeout-seconds 180 \
+  --transcript "${fixture_dir}/transcript.json" --sessions 8 --accept-timeout-seconds 60 \
   --auth-username cluster-worker --auth-password cluster-password &
 fixture_pid="$!"
 for _ in $(seq 1 200); do [[ -s "${fixture_dir}/port" ]] && break; sleep 0.05; done
@@ -64,6 +64,9 @@ control_hash="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"][
 control_receipt="$("${repo_dir}/bin/kujo-email" cluster control publish --database-url-file "${url_file}" --version 1 --now-epoch 101 --plan-hash "${control_hash}" --apply)"
 export KUJO_EMAIL_CLUSTER_CONFIG_DIGEST="$(python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["ok"]; print(v["data"]["digest"])' <<<"${control_receipt}")"
 export KUJO_EMAIL_CLUSTER_CONTROL_AUTHORITY=1
+for node in node-a node-b; do
+  "${repo_dir}/bin/kujo-email" cluster node register --database-url-file "${url_file}" --node "${node}" --config-version 1 --config-digest "${KUJO_EMAIL_CLUSTER_CONFIG_DIGEST}" --now-epoch 101 >/dev/null
+done
 KUJO_EMAIL_NOW_EPOCH=102 "${repo_dir}/bin/kujo-email" reputation evaluate --domain example.com --destination all --kind all \
   --attempted 10 --accepted 10 --baseline-rate-per-hour 10 --baseline-concurrency 2 --signal-freshness race --apply >/dev/null
 KUJO_EMAIL_NOW_EPOCH=103 "${repo_dir}/bin/kujo-email" warmup evaluate --domain example.com --healthy-windows 2 --policy-ceiling 10 --apply >/dev/null
@@ -77,18 +80,28 @@ for index in $(seq 1 8); do
     --idempotency-key "cluster-race-${index}" >/dev/null
 done
 
-KUJO_EMAIL_STATE_DIR="${fixture_dir}/node-a" KUJO_EMAIL_ENABLE_SCHEDULER_SERVICE=1 KUJO_EMAIL_ALLOW_RELAY_DELIVERY_FIXTURE=1 \
+KUJO_EMAIL_STATE_DIR="${fixture_dir}/node-a" KUJO_EMAIL_CLUSTER_NODE_ID=node-a KUJO_EMAIL_ENABLE_SCHEDULER_SERVICE=1 KUJO_EMAIL_ALLOW_RELAY_DELIVERY_FIXTURE=1 \
   "${repo_dir}/bin/kujo-email" server scheduler-service --name node-a --route-mode relay --relay cluster-relay \
   --max-messages 4 --max-concurrency 1 --max-restarts 0 --max-idle-polls 200 --poll-interval-ms 10 \
   --lease-seconds 30 --child-timeout-ms 180000 --fixture-epoch 100 --ca-pem-path "${fixture_dir}/cert.pem" >"${fixture_dir}/node-a.json" &
 pid_a="$!"
-KUJO_EMAIL_STATE_DIR="${fixture_dir}/node-b" KUJO_EMAIL_ENABLE_SCHEDULER_SERVICE=1 KUJO_EMAIL_ALLOW_RELAY_DELIVERY_FIXTURE=1 \
+KUJO_EMAIL_STATE_DIR="${fixture_dir}/node-b" KUJO_EMAIL_CLUSTER_NODE_ID=node-b KUJO_EMAIL_ENABLE_SCHEDULER_SERVICE=1 KUJO_EMAIL_ALLOW_RELAY_DELIVERY_FIXTURE=1 \
   "${repo_dir}/bin/kujo-email" server scheduler-service --name node-b --route-mode relay --relay cluster-relay \
   --max-messages 4 --max-concurrency 1 --max-restarts 0 --max-idle-polls 200 --poll-interval-ms 10 \
   --lease-seconds 30 --child-timeout-ms 180000 --fixture-epoch 100 --ca-pem-path "${fixture_dir}/cert.pem" >"${fixture_dir}/node-b.json" &
 pid_b="$!"
 wait "${pid_a}"
 wait "${pid_b}"
+python3 - "${fixture_dir}/node-a.json" "${fixture_dir}/node-b.json" <<'PY'
+import json, sys
+failed = False
+for path in sys.argv[1:]:
+    value = json.load(open(path, encoding="utf-8"))
+    if not value.get("ok") or value.get("data", {}).get("processed") != 4:
+        print(json.dumps({"path": path, "result": value}, sort_keys=True), file=sys.stderr)
+        failed = True
+raise SystemExit(1 if failed else 0)
+PY
 wait "${fixture_pid}"
 fixture_pid=""
 
@@ -112,5 +125,7 @@ test "$(psql -d "${db_name}" -Atc "SELECT COUNT(DISTINCT node_id) FROM email_clu
 test "$(psql -d "${db_name}" -Atc "SELECT string_agg(deliveries::text,',' ORDER BY deliveries) FROM (SELECT COUNT(*) AS deliveries FROM email_cluster_attempts GROUP BY node_id) counts")" = "4,4"
 test "$(psql -d "${db_name}" -Atc "SELECT COUNT(*) FROM email_cluster_guard_decisions WHERE allowed")" = "8"
 test "$(psql -d "${db_name}" -Atc "SELECT COUNT(*) FROM email_cluster_reputation_signals WHERE source_type='delivery_attempt'")" = "16"
+test "$(psql -d "${db_name}" -Atc "SELECT COUNT(*) FROM email_cluster_service_controls WHERE service_id IN ('scheduler:node-a','scheduler:node-b') AND state='RUNNING'")" = "2"
+test "$(psql -d "${db_name}" -Atc "SELECT COUNT(*) FROM email_cluster_service_heartbeats WHERE service_id IN ('scheduler:node-a','scheduler:node-b') AND node_id IN ('node-a','node-b')")" = "2"
 
 echo "postgres cluster scheduler race: passed"

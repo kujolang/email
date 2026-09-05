@@ -1,0 +1,17 @@
+{
+  "cancelled": false,
+  "command": "run",
+  "display_truncated": false,
+  "duration_ms": 187182,
+  "error_excerpt": null,
+  "exit_code": 0,
+  "finished_at": "2026-09-05T17:29:33Z",
+  "log_path": ".muzzle/logs/postgres-cluster-service-1788629185865-a75e7a9f2dea4e2387fd6e80dc55c9b2.log",
+  "report_path": ".muzzle/reports/postgres-cluster-service-1788629185865-a75e7a9f2dea4e2387fd6e80dc55c9b2.md",
+  "schema_version": "muzzle.run/v1",
+  "started_at": "2026-09-05T17:26:25Z",
+  "status": "success",
+  "summary": "The workflow completed successfully.",
+  "timed_out": false,
+  "workflow": "postgres-cluster-service"
+}

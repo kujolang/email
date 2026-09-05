@@ -729,8 +729,15 @@ Dynamic reputation and warmup state are authoritative in PostgreSQL schema v6;
 `reputation`, `reputation evaluate`, `reputation evaluate-observed`, `warmup
 status` and `warmup evaluate` use the cluster database whenever cluster mode is
 enabled. Scheduler nodes must obtain an atomic shared guard reservation before
-network execution. Service controls and the complete DSN/ARF/unsubscribe
-cluster mutation path are not yet PostgreSQL-authoritative. Node-local streaming-upload
+network execution. Service control, worker health and per-peer connection/rate
+admission are authoritative in PostgreSQL schema v7. Use `cluster service status
+<service-id>` for the versioned projection. `cluster service control <service-id>
+<action>` returns a deterministic plan and mutation requires `--apply
+--plan-hash <hash>`. Registration preserves an existing `PAUSED` or `DRAINING`
+state, and scheduler, webhook, SMTP and HTTPS paths fail closed if active node or
+exact configuration authority is lost. Node-local service rows have no authority
+in cluster mode. The complete DSN/ARF/unsubscribe cluster mutation path is not
+yet PostgreSQL-authoritative. Node-local streaming-upload
 references fail closed until their metadata is shared, global blob retention is
 incomplete, and the combined path has not passed a sustained production load
 campaign.

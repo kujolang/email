@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: cluster_reputation, cluster_scheduler_guard, cluster_scheduler_guard_race, cluster_reputation_muzzle_evidence, cluster_reputation_eval_evidence, repository_check, spec_validate, packwrite_validate, diff_check
+- passed: cluster_service, cluster_scheduler_service, cluster_scheduler_service_race, cluster_service_muzzle_evidence, cluster_service_eval_evidence, repository_check, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Make PostgreSQL schema v6 authoritative for dynamic Reputation Guard, warmup, provider observations, immutable feedback signals and atomic pre-network capacity reservation across Email cluster nodes.
+- Loop engineering: Make PostgreSQL schema v7 authoritative for service control, worker health and per-peer connection/rate admission across scheduler, webhook, SMTP and HTTPS cluster nodes.
 
 ## Remaining
 

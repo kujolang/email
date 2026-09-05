@@ -71,8 +71,9 @@ local paths. `ClusterReputationSnapshot`, `ClusterReputationSignal`,
 `ClusterWarmupState`, `ClusterProviderObservation` and `ClusterGuardDecision`
 make schema-v6 dynamic delivery policy PostgreSQL-authoritative. Guard capacity
 is reserved under a tenant/domain advisory lock before network execution and
-released on every defer, result or recovery path. Shared service-control
-authority, the complete cluster feedback mutation path, production object
+released on every defer, result or recovery path. Schema v7 adds shared service
+control generations, worker heartbeats, bounded connection/rate leases and
+immutable service events. The complete cluster feedback mutation path, production object
 storage and sustained multi-node proof remain incomplete, so the complete
 product is not yet production multi-node capable.
 

@@ -69,6 +69,8 @@ control_hash="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"][
 control_receipt="$("${repo_dir}/bin/kujo-email" cluster control publish --database-url-file "${url_file}" --version 1 --now-epoch 101 --plan-hash "${control_hash}" --apply)"
 export KUJO_EMAIL_CLUSTER_CONFIG_DIGEST="$(python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["ok"]; print(v["data"]["digest"])' <<<"${control_receipt}")"
 export KUJO_EMAIL_CLUSTER_CONTROL_AUTHORITY=1
+export KUJO_EMAIL_CLUSTER_NODE_ID=scheduler-service-node
+"${repo_dir}/bin/kujo-email" cluster node register --database-url-file "${url_file}" --node scheduler-service-node --config-version 1 --config-digest "${KUJO_EMAIL_CLUSTER_CONFIG_DIGEST}" --now-epoch 101 >/dev/null
 
 sent="$("${repo_dir}/bin/kujo-email" send --from sender@example.com --to receiver@gmail.com \
   --kind transactional --subject Cluster-Scheduler --text shared-body --idempotency-key cluster-scheduler-1)"
@@ -91,6 +93,8 @@ test "$(psql -d "${db_name}" -Atc "SELECT state FROM email_cluster_executions WH
 test "$(psql -d "${db_name}" -Atc "SELECT outcome || ':' || response_code FROM email_cluster_attempts WHERE message_id='${message_id}'")" = "DELIVERED:250"
 test "$(psql -d "${db_name}" -Atc "SELECT allowed::int || ':' || reason_code FROM email_cluster_guard_decisions WHERE message_id='${message_id}'")" = "1:DELIVERY_GUARD_ALLOWED"
 test "$(psql -d "${db_name}" -Atc "SELECT string_agg(signal_type,',' ORDER BY signal_type) FROM email_cluster_reputation_signals WHERE source_type='delivery_attempt' AND source_id IN (SELECT attempt_id FROM email_cluster_attempts WHERE message_id='${message_id}')")" = "accepted,attempted"
+test "$(psql -d "${db_name}" -Atc "SELECT state || ':' || generation FROM email_cluster_service_controls WHERE service_id='scheduler:cluster'")" = "RUNNING:1"
+test "$(psql -d "${db_name}" -Atc "SELECT COUNT(*) FROM email_cluster_service_heartbeats WHERE service_id='scheduler:cluster' AND node_id='scheduler-service-node'")" = "1"
 test "$(psql -d "${db_name}" -Atc "SELECT COUNT(*) FROM email_cluster_events WHERE message_id='${message_id}'")" = "5"
 test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "SELECT state FROM messages WHERE id='${message_id}'")" = "DELIVERED"
 test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "SELECT ip_pool_id FROM messages WHERE id='${message_id}'")" = "${pool_id}"

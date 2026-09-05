@@ -420,6 +420,13 @@
       "params": {
         "command": "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_reputation.sh && KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler.sh && KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler_race.sh"
       }
+    },
+    {
+      "description": "PostgreSQL-authoritative service controls preserve monotonic pause and drain state across node registration, publish shared health, atomically limit cross-node connection admission, recover expired leases and reject configuration drift",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_service.sh && KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler.sh && KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler_race.sh"
+      }
     }
   ],
   "risks": [

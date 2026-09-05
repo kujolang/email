@@ -29,6 +29,8 @@ from src.control_snapshot import cluster_control_snapshot_build
 from src.cluster_control_runtime import cluster_control_authority_required, cluster_control_local_verify, cluster_control_runtime_authenticate, cluster_control_runtime_domain_authorize, cluster_control_runtime_dkim_authorize, cluster_control_private_key_verify
 from src.cluster_blob_lifecycle import cluster_blob_guard_lock, cluster_blob_guard_unlock, cluster_blob_collection, cluster_blob_backup, cluster_blob_restore
 from src.cluster_reputation import cluster_reputation_current, cluster_reputation_observed, cluster_reputation_snapshot_apply, cluster_reputation_guard_reserve, cluster_reputation_status, cluster_warmup_status, cluster_warmup_apply, cluster_provider_observation_apply
+from src.cluster_service import cluster_service_control_plan, cluster_service_control_apply, cluster_service_control_status, cluster_service_register, cluster_service_heartbeat, cluster_service_connection_reserve, cluster_service_connection_release
+from src.cluster_service_runtime import cluster_service_runtime_enabled, cluster_service_runtime_register, cluster_service_runtime_status, cluster_service_runtime_heartbeat, cluster_service_runtime_reserve, cluster_service_runtime_release
 
 mut emit_capture_enabled := false
 mut emit_capture_value := null
@@ -2040,6 +2042,7 @@ func scheduler_queue_invoke(db, queue_args) {
 func scheduler_worker_heartbeat(db, service_id, worker_id, state, generation, processed, restarts, failures, code, message_id, started_epoch, completed_epoch) {
     let at := format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ")
     db_execute(db,"INSERT INTO scheduler_worker_heartbeats (service_id,worker_id,state,generation,processed,restarts,consecutive_failures,last_code,last_message_id,last_started_epoch,last_completed_epoch,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(service_id,worker_id) DO UPDATE SET state=excluded.state,generation=excluded.generation,processed=excluded.processed,restarts=excluded.restarts,consecutive_failures=excluded.consecutive_failures,last_code=excluded.last_code,last_message_id=excluded.last_message_id,last_started_epoch=excluded.last_started_epoch,last_completed_epoch=excluded.last_completed_epoch,updated_at=excluded.updated_at",[service_id,worker_id,state,generation,processed,restarts,failures,code,message_id,started_epoch,completed_epoch,at])
+    if cluster_service_runtime_enabled() { cluster_service_runtime_heartbeat(service_id,"worker-" + to_string(worker_id),state,generation,processed,restarts,failures,code,message_id,started_epoch,completed_epoch,to_int(now()),60) }
 }
 
 func scheduler_worker_event(db, service_id, worker_id, generation, ordinal, code, message_id, observed_epoch) {
@@ -2076,15 +2079,24 @@ func cmd_scheduler_worker(db, argv) {
     mut mx_host := ""
     mut ca_path := ""
     mut delivered := null
+    mut authority := null
     scheduler_worker_heartbeat(db,service_id,worker_id,"RUNNING",generation,processed,0,0,last_code,last_message_id,started_epoch,0)
     while quota == 0 || processed < quota {
-        controls = db_query(db,"SELECT state FROM scheduler_service_controls WHERE service_id=?",[service_id])
-        if len(controls) == 1 && controls[0]["state"] == "DRAINING" {
+        mut control_state := "RUNNING"
+        if cluster_service_runtime_enabled() {
+            authority = cluster_service_runtime_status(service_id,to_int(now()))
+            if authority["ok"] == false { emit(false,"server.scheduler-worker",{"ok":false,"code":"EMAIL_SCHEDULER_WORKER_FAILED","last_code":authority["code"],"worker_id":worker_id,"processed":processed,"restarts":0,"consecutive_failures":1,"drained":false}); return }
+            control_state = authority["state"]
+        } else {
+            controls = db_query(db,"SELECT state FROM scheduler_service_controls WHERE service_id=?",[service_id])
+            if len(controls) == 1 { control_state = controls[0]["state"] }
+        }
+        if control_state == "DRAINING" {
             last_code = "EMAIL_SCHEDULER_WORKER_DRAINED"
             scheduler_worker_heartbeat(db,service_id,worker_id,"DRAINED",generation,processed,0,0,last_code,last_message_id,started_epoch,to_int(now()))
             emit(true,"server.scheduler-worker",{"ok":true,"code":last_code,"last_code":last_code,"worker_id":worker_id,"processed":processed,"restarts":0,"consecutive_failures":0,"drained":true}); return
         }
-        if len(controls) == 1 && controls[0]["state"] == "PAUSED" { sleep(poll_interval_ms / 1000.0); continue }
+        if control_state == "PAUSED" { sleep(poll_interval_ms / 1000.0); continue }
         now_epoch = to_int(now())
         if fixture_epoch >= 0 { now_epoch = fixture_epoch + processed + idle_polls }
         scheduler_queue_invoke(db,["queue","recover","--now-epoch",to_string(now_epoch)])
@@ -4108,17 +4120,30 @@ func api_https_service_iteration(worker_db, listener, config, worker_id, ordinal
     if type(peer) != "dict" || get(peer,"peer_ip","") == "" { tcp_close(client); return {"pending":false,"rejected":1,"result":{"ok":false,"code":"HTTPS_PEER_INFO_FAILED","handled":false}} }
     let now_epoch := to_int(now())
     let identity := stable_id("https_connection",config["service_id"] + ":" + peer["peer_address"] + ":" + to_string(now_epoch) + ":" + to_string(worker_id) + ":" + to_string(ordinal))
-    db_execute(worker_db,"DELETE FROM https_connection_leases WHERE expires_at<=?",[now_epoch])
-    db_execute(worker_db,"DELETE FROM https_rate_tokens WHERE expires_at<=?",[now_epoch])
-    db_execute(worker_db,"DELETE FROM https_connection_events WHERE observed_epoch<?",[max(0,now_epoch - 3600)])
-    let concurrency := api_https_claim_concurrency(worker_db,config,identity,peer,worker_id,now_epoch)
+    mut concurrency := {"ok":false,"slot":0}
+    mut cluster_lease_id := ""
+    if cluster_service_runtime_enabled() {
+        let reserved := cluster_service_runtime_reserve(config["service_id"],"worker-" + to_string(worker_id),peer["peer_ip"],peer["peer_address"],config["max_connections_per_ip"],config["max_connections_per_minute"],now_epoch,config["max_session_seconds"] + to_int((config["write_timeout_ms"] + 999) / 1000) + 1)
+        if reserved["ok"] && reserved["admitted"] { concurrency = {"ok":true,"slot":reserved["slot"]}; cluster_lease_id = reserved["lease_id"] }
+        else if reserved["ok"] && reserved["code"] == "EMAIL_CLUSTER_SERVICE_CONNECTION_RATE_LIMIT" { concurrency = {"ok":true,"slot":0,"rate_limited":true} }
+    } else {
+        db_execute(worker_db,"DELETE FROM https_connection_leases WHERE expires_at<=?",[now_epoch])
+        db_execute(worker_db,"DELETE FROM https_rate_tokens WHERE expires_at<=?",[now_epoch])
+        db_execute(worker_db,"DELETE FROM https_connection_events WHERE observed_epoch<?",[max(0,now_epoch - 3600)])
+        concurrency = api_https_claim_concurrency(worker_db,config,identity,peer,worker_id,now_epoch)
+    }
     mut admission := "HTTPS_CONNECTION_ADMITTED"
     if concurrency["ok"] == false { admission = "HTTPS_CONNECTION_CONCURRENCY_LIMIT" }
     mut rate := {"ok":false,"slot":0}
-    if concurrency["ok"] { rate = api_https_claim_rate(worker_db,config,identity,peer,now_epoch) }
+    if cluster_service_runtime_enabled() {
+        let rate_allowed := concurrency["ok"] && get(concurrency,"rate_limited",false) == false
+        rate = {"ok":rate_allowed,"slot":get(concurrency,"slot",0)}
+    }
+    else if concurrency["ok"] { rate = api_https_claim_rate(worker_db,config,identity,peer,now_epoch) }
     if concurrency["ok"] && rate["ok"] == false {
         admission = "HTTPS_CONNECTION_RATE_LIMIT"
-        db_execute(worker_db,"DELETE FROM https_connection_leases WHERE id=?",[identity])
+        if cluster_service_runtime_enabled() { cluster_service_runtime_release(cluster_lease_id) }
+        else { db_execute(worker_db,"DELETE FROM https_connection_leases WHERE id=?",[identity]) }
     }
     let admitted := admission == "HTTPS_CONNECTION_ADMITTED"
     db_execute(worker_db,"INSERT INTO https_connection_events (id,service_id,peer_ip,peer_address,admitted,reason_code,observed_epoch) VALUES (?,?,?,?,?,?,?)",[stable_id("https_connection_event",identity + ":" + admission),config["service_id"],peer["peer_ip"],peer["peer_address"],admitted,admission,now_epoch])
@@ -4126,7 +4151,8 @@ func api_https_service_iteration(worker_db, listener, config, worker_id, ordinal
     mut rejected := 0
     if admitted {
         result = api_https_handle_connection(worker_db,client,config,identity)
-        db_execute(worker_db,"DELETE FROM https_connection_leases WHERE id=?",[identity])
+        if cluster_service_runtime_enabled() { cluster_service_runtime_release(cluster_lease_id) }
+        else { db_execute(worker_db,"DELETE FROM https_connection_leases WHERE id=?",[identity]) }
     } else { tcp_close(client); rejected = 1 }
     return {"pending":false,"rejected":rejected,"result":result}
 }
@@ -4143,14 +4169,35 @@ func api_https_service_worker(listener, config, quota, worker_id) {
     mut drained := false
     mut controls := []
     mut iteration := {"pending":true}
+    let worker_name := "worker-" + to_string(worker_id)
+    let started_epoch := to_int(now())
+    mut authority := null
+    if cluster_service_runtime_enabled() {
+        let heartbeat := cluster_service_runtime_heartbeat(config["service_id"],worker_name,"RUNNING",1,0,0,0,"HTTPS_SERVICE_WORKER_STARTED","",started_epoch,0,started_epoch,60)
+        if heartbeat["ok"] == false { db_close(worker_db); return {"ok":false,"code":heartbeat["code"],"worker_id":worker_id,"handled":0,"rejected":0,"connections":[]} }
+    }
     while quota == 0 || handled < quota {
-        controls = db_query(worker_db,"SELECT state FROM https_service_controls WHERE service_id=?",[config["service_id"]])
-        if len(controls) == 1 && controls[0]["state"] == "DRAINING" { drained = true; break }
+        mut control_state := "RUNNING"
+        if cluster_service_runtime_enabled() {
+            authority = cluster_service_runtime_status(config["service_id"],to_int(now()))
+            if authority["ok"] == false { db_close(worker_db); return {"ok":false,"code":authority["code"],"worker_id":worker_id,"handled":handled,"rejected":rejected,"connections":results} }
+            control_state = authority["state"]
+        } else {
+            controls = db_query(worker_db,"SELECT state FROM https_service_controls WHERE service_id=?",[config["service_id"]])
+            if len(controls) == 1 { control_state = controls[0]["state"] }
+        }
+        if control_state == "DRAINING" { drained = true; break }
         iteration = api_https_service_iteration(worker_db,listener,config,worker_id,handled)
         if iteration["pending"] { sleep(0.05); continue }
         rejected += iteration["rejected"]
         handled += 1
+        if cluster_service_runtime_enabled() { cluster_service_runtime_heartbeat(config["service_id"],worker_name,"RUNNING",1,handled,0,0,iteration["result"]["code"],"",started_epoch,to_int(now()),to_int(now()),60) }
         if config["collect_results"] { results = push(results,iteration["result"]) }
+    }
+    if cluster_service_runtime_enabled() {
+        mut completed_state := "STOPPED"
+        if drained { completed_state = "DRAINED" }
+        cluster_service_runtime_heartbeat(config["service_id"],worker_name,completed_state,1,handled,0,0,"HTTPS_SERVICE_WORKER_COMPLETE","",started_epoch,to_int(now()),to_int(now()),60)
     }
     return {"ok":true,"code":"HTTPS_SERVICE_WORKER_COMPLETE","worker_id":worker_id,"handled":handled,"rejected":rejected,"drained":drained,"connections":results}
 }
@@ -4166,12 +4213,19 @@ func api_https_service_run(db, config) {
     try { acceptor = tls_acceptor(config["certificate_path"],config["private_key_path"],{"min_version":"1.2"}) }
     except error { return {"ok":false,"code":"HTTPS_TLS_ACCEPTOR_INVALID","production_ready":false} }
     if type(acceptor) == "error" { return {"ok":false,"code":"HTTPS_TLS_ACCEPTOR_INVALID","production_ready":false} }
-    let controls := db_query(db,"SELECT state FROM https_service_controls WHERE service_id=?",[config["service_id"]])
-    if len(controls) == 1 && controls[0]["state"] == "DRAINING" { return {"ok":false,"code":"HTTPS_SERVICE_DRAINED","service_id":config["service_id"],"production_ready":false} }
+    mut controls := []
+    if cluster_service_runtime_enabled() {
+        let registered := cluster_service_runtime_register(config["service_id"],to_int(now()))
+        if registered["ok"] == false { return {"ok":false,"code":registered["code"],"service_id":config["service_id"],"production_ready":false} }
+        if registered["state"] == "DRAINING" { return {"ok":false,"code":"HTTPS_SERVICE_DRAINED","service_id":config["service_id"],"production_ready":false} }
+    } else {
+        controls = db_query(db,"SELECT state FROM https_service_controls WHERE service_id=?",[config["service_id"]])
+        if len(controls) == 1 && controls[0]["state"] == "DRAINING" { return {"ok":false,"code":"HTTPS_SERVICE_DRAINED","service_id":config["service_id"],"production_ready":false} }
+    }
     let listener := tcp_listen(config["host"],config["port"])
     if type(listener) == "error" { return {"ok":false,"code":"HTTPS_LISTENER_BIND_FAILED","production_ready":false} }
     if tcp_set_nonblocking(listener,true) != true { tcp_close(listener); return {"ok":false,"code":"HTTPS_LISTENER_NONBLOCKING_FAILED","production_ready":false} }
-    if len(controls) == 0 { db_execute(db,"INSERT INTO https_service_controls (service_id,state,reason,updated_at) VALUES (?,'RUNNING','initial service registration',?)",[config["service_id"],format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ")]) }
+    if cluster_service_runtime_enabled() == false && len(controls) == 0 { db_execute(db,"INSERT INTO https_service_controls (service_id,state,reason,updated_at) VALUES (?,'RUNNING','initial service registration',?)",[config["service_id"],format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ")]) }
     mut worker_count := config["max_concurrency"]
     if config["max_connections"] > 0 && worker_count > config["max_connections"] { worker_count = config["max_connections"] }
     mut worker_specs := []
@@ -4215,6 +4269,32 @@ func cmd_server(db, argv) {
         if webhook_control { control_prefix = "EMAIL_WEBHOOK" }
         if service_id == "" || len(service_id) > 512 || smtp_header_safe(service_id) == false {
             emit(false,"server.control",{"code":control_prefix + "_SERVICE_ID_INVALID"}); return
+        }
+        if cluster_submission_enabled() {
+            let connected := cluster_dynamic_connect()
+            if connected["ok"] == false { emit(false,"server.control",{"code":connected["code"],"authority":"postgresql"}); return }
+            let cluster_db := connected["db"]
+            let now_epoch := submission_observed_epoch()
+            if action == "status" {
+                let result := cluster_service_control_status(cluster_db,service_id,now_epoch)
+                db_close(cluster_db)
+                emit(result["ok"],"server.control.status",result); return
+            }
+            if action != "drain" && action != "resume" && ((scheduler_control == false && webhook_control == false) || action != "pause") { db_close(cluster_db); emit(false,"server.control",{"code":control_prefix + "_SERVICE_CONTROL_ACTION_INVALID"}); return }
+            let reason := trim(arg_value(argv,"--reason",""))
+            if reason == "" || len(reason) > 500 || smtp_header_safe(reason) == false { db_close(cluster_db); emit(false,"server.control." + action,{"code":control_prefix + "_SERVICE_CONTROL_REASON_REQUIRED"}); return }
+            mut target_state := "RUNNING"
+            if action == "drain" { target_state = "DRAINING" }
+            if action == "pause" { target_state = "PAUSED" }
+            let status := cluster_service_control_status(cluster_db,service_id,now_epoch)
+            mut expected_generation := 0
+            if status["ok"] && get(status,"state","") != "NOT_CONFIGURED" { expected_generation = status["generation"] }
+            let plan_result := cluster_service_control_plan(service_id,target_state,reason,expected_generation,parse_int(env_or("KUJO_EMAIL_CLUSTER_CONFIG_VERSION","0")),to_lower(env_or("KUJO_EMAIL_CLUSTER_CONFIG_DIGEST","")),arg_value(argv,"--actor",env_or("KUJO_EMAIL_CLUSTER_NODE_ID","operator")))
+            if plan_result["ok"] == false { db_close(cluster_db); emit(false,"server.control." + action,plan_result); return }
+            if has_arg(argv,"--apply") == false { db_close(cluster_db); emit(true,"server.control." + action,plan_result); return }
+            let result := cluster_service_control_apply(cluster_db,plan_result["plan"],arg_value(argv,"--plan-hash",""),now_epoch)
+            db_close(cluster_db)
+            emit(result["ok"],"server.control." + action,result); return
         }
         if action == "status" {
             mut rows := []
@@ -4618,7 +4698,7 @@ func cmd_cluster(argv) {
     mut command := "cluster." + section
     if section == "init" {
         command = "cluster.init"
-        let plan := cluster_admin_plan("cluster.init",{"credential_fingerprint":connected["credential_fingerprint"],"target_version":6})
+        let plan := cluster_admin_plan("cluster.init",{"credential_fingerprint":connected["credential_fingerprint"],"target_version":7})
         if cluster_plan_authorized(argv,plan) { result = cluster_initialize(cluster_db,now_epoch); result["mutation_applied"] := result["ok"] }
         else if has_arg(argv,"--apply") { result = {"ok":false,"code":"EMAIL_CLUSTER_PLAN_HASH_MISMATCH","schema":"dev.kujolang.email.cluster.v1","mutation_applied":false} }
         else { result = plan; command = "cluster.init.plan" }
@@ -4674,6 +4754,30 @@ func cmd_cluster(argv) {
         if cluster_plan_authorized(argv,plan) { result = cluster_node_activate(cluster_db,node_id,now_epoch); result["mutation_applied"] := result["ok"] }
         else if has_arg(argv,"--apply") { result = {"ok":false,"code":"EMAIL_CLUSTER_PLAN_HASH_MISMATCH","schema":"dev.kujolang.email.cluster.v1","mutation_applied":false} }
         else { result = plan; command = "cluster.node.activate.plan" }
+    } else if section == "service" && action == "status" {
+        command = "cluster.service.status"
+        result = cluster_service_control_status(cluster_db,arg_value(argv,"--service-id",""),now_epoch)
+    } else if section == "service" && action == "register" {
+        command = "cluster.service.register"
+        result = cluster_service_register(cluster_db,arg_value(argv,"--service-id",""),arg_value(argv,"--node",""),parse_int(arg_value(argv,"--config-version","0")),to_lower(arg_value(argv,"--config-digest","")),now_epoch)
+    } else if section == "service" && action == "control" {
+        command = "cluster.service.control"
+        let service_id := arg_value(argv,"--service-id","")
+        let state := to_upper(arg_value(argv,"--state",""))
+        let expected_generation := parse_int(arg_value(argv,"--expected-generation","0"))
+        let plan := cluster_service_control_plan(service_id,state,arg_value(argv,"--reason",""),expected_generation,parse_int(arg_value(argv,"--config-version","0")),to_lower(arg_value(argv,"--config-digest","")),arg_value(argv,"--actor",""))
+        if plan["ok"] == false { result = plan }
+        else if has_arg(argv,"--apply") { result = cluster_service_control_apply(cluster_db,plan["plan"],arg_value(argv,"--plan-hash",""),now_epoch) }
+        else { result = plan; command = "cluster.service.control.plan" }
+    } else if section == "service" && action == "heartbeat" {
+        command = "cluster.service.heartbeat"
+        result = cluster_service_heartbeat(cluster_db,arg_value(argv,"--service-id",""),arg_value(argv,"--node",""),arg_value(argv,"--worker",""),to_upper(arg_value(argv,"--state","RUNNING")),parse_int(arg_value(argv,"--generation","0")),parse_int(arg_value(argv,"--processed","0")),parse_int(arg_value(argv,"--restarts","0")),parse_int(arg_value(argv,"--failures","0")),arg_value(argv,"--last-code","EMAIL_SERVICE_HEALTHY"),arg_value(argv,"--last-subject-id",""),parse_int(arg_value(argv,"--started-epoch","0")),parse_int(arg_value(argv,"--completed-epoch","0")),now_epoch,parse_int(arg_value(argv,"--ttl-seconds","60")))
+    } else if section == "service" && action == "reserve" {
+        command = "cluster.service.reserve"
+        result = cluster_service_connection_reserve(cluster_db,arg_value(argv,"--service-id",""),arg_value(argv,"--node",""),arg_value(argv,"--worker",""),arg_value(argv,"--peer-ip",""),arg_value(argv,"--peer-address",""),parse_int(arg_value(argv,"--limit","1")),parse_int(arg_value(argv,"--rate-limit","60")),now_epoch,parse_int(arg_value(argv,"--lease-seconds","60")))
+    } else if section == "service" && action == "release" {
+        command = "cluster.service.release"
+        result = cluster_service_connection_release(cluster_db,arg_value(argv,"--lease-id",""),arg_value(argv,"--node",""))
     } else if section == "blob" && action == "collect" {
         command = "cluster.blob.collect"
         result = cluster_blob_collection(cluster_db,arg_value(argv,"--root",env_or("KUJO_EMAIL_SHARED_BLOB_DIR","")),now_epoch,parse_int(arg_value(argv,"--retention-seconds","2592000")),parse_int(arg_value(argv,"--max-actions","1000")),arg_value(argv,"--plan-hash",""),has_arg(argv,"--apply"))

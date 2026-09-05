@@ -2,6 +2,18 @@
 
 Verdict: **NOT READY FOR PRODUCTION OR INTERNET EXPOSURE**.
 
+The 2026-09-05 service-authority slice adds PostgreSQL schema v7. Monotonic,
+plan-hash-bound service controls survive registration without overwriting
+`PAUSED` or `DRAINING`; shared worker heartbeats expose freshness across nodes;
+and one advisory lock serializes per-peer concurrency and rate admission for
+SMTP and HTTPS. Scheduler, webhook, SMTP and HTTPS cluster paths fail closed on
+authority/configuration loss while non-cluster deployments retain SQLite.
+Focused two-node races, expired-lease recovery, SQLite-poison resistance,
+VM/interpreter projection parity and real supervised scheduler runs pass.
+Kujo core commit `fe68318` makes synchronous PostgreSQL connect, query, execute,
+transaction and destruction safe inside `parallel_map` workers. This closes
+shared service control, not sustained capacity or database disaster recovery.
+
 The 2026-09-05 bounded performance slice supplies the first schema-validated
 end-to-end measurement, but it confirms rather than clears the load blocker.
 On the recorded 12-logical-CPU x86-64 macOS host, eight HTTPS submissions at
@@ -24,8 +36,8 @@ normalized feedback signals are immutable and idempotent, fresh bounded Google
 Postmaster or Microsoft SNDS observations can tighten destination policy, and
 node-local SQLite poisoning cannot alter the decision. The focused fixture,
 canonical scheduler and eight-message two-node authenticated-relay race pass.
-This does not yet make DSN/ARF/unsubscribe HTTP mutation cluster-canonical,
-share service-control state, or prove sustained load.
+This does not yet make DSN/ARF/unsubscribe HTTP mutation cluster-canonical or
+prove sustained load. Shared service-control state is closed by schema v7.
 
 The 2026-09-05 PostgreSQL slice closes the generic typed-parameter and nested
 runtime gaps and establishes a tested multi-process coordination contract.
@@ -49,8 +61,9 @@ v5 records canonical content references, serializes admission against
 collection, reconciles interrupted deletion and verifies content backup/
 restore. PostgreSQL schema v6 now owns destination/message-kind reputation
 snapshots, warmup ceilings, provider observations, immutable feedback/delivery
-signals and atomic pre-network guard reservations. Shared service-control and
-the complete cluster feedback mutation path remain local, the only shared body
+signals and atomic pre-network guard reservations. Schema v7 owns service
+control, health and admission. The complete cluster feedback mutation path
+remains local, the only shared body
 backend is a filesystem CAS, and no sustained production multi-node load
 campaign exists.
 
@@ -161,8 +174,8 @@ node drain, rolling configuration compatibility, canonical two-node HTTP
 acceptance, authenticated SMTP replay, scheduler/delivery and immutable static
 control authority plus PostgreSQL-coordinated content reference accounting,
 collection and backup/restore. Schema v6 closes shared dynamic reputation and
-warmup authority with guarded two-node scheduler evidence. Shared service
-state, complete cluster feedback ingestion, a production object-storage
+warmup authority with guarded two-node scheduler evidence. Schema v7 closes
+shared service control, health and admission. Complete cluster feedback ingestion, a production object-storage
 adapter and sustained multi-node load remain release blockers.
 
 DNS plan/apply now has provider-neutral desired state and an official

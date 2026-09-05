@@ -89,6 +89,7 @@ check:
 	$(KUJO) check tests/cluster_setup_test.kujo
 	$(KUJO) check tests/cluster_lease_worker.kujo
 	$(KUJO) check tests/cluster_finalize_test.kujo
+	$(KUJO) check tests/cluster_delivery_result_test.kujo
 	$(KUJO) check tests/postgres_cluster_tls_probe.kujo
 	$(KUJO) check tests/cluster_http_setup.kujo
 	$(KUJO) check tests/blob_store_unit.kujo
@@ -188,6 +189,9 @@ test: unit
 	KUJO=$(KUJO) bash tests/postgres_cluster_tls.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_http.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_smtp_submission.sh
+	KUJO=$(KUJO) bash tests/postgres_cluster_scheduler.sh
+	KUJO=$(KUJO) bash tests/postgres_cluster_scheduler_race.sh
+	KUJO=$(KUJO) bash tests/postgres_cluster_projection_conflict.sh
 
 performance:
 	KUJO_BIN=$(KUJO) bash tests/performance_load.sh
@@ -196,6 +200,10 @@ cluster:
 	KUJO=$(KUJO) bash tests/postgres_cluster.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_tls.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_http.sh
+	KUJO=$(KUJO) bash tests/postgres_cluster_smtp_submission.sh
+	KUJO=$(KUJO) bash tests/postgres_cluster_scheduler.sh
+	KUJO=$(KUJO) bash tests/postgres_cluster_scheduler_race.sh
+	KUJO=$(KUJO) bash tests/postgres_cluster_projection_conflict.sh
 
 cluster-http:
 	KUJO=$(KUJO) bash tests/postgres_cluster_http.sh

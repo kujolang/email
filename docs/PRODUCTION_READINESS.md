@@ -28,10 +28,12 @@ DDL rolls back without a version stamp. This did not by itself close multi-node
 product readiness. The subsequent cluster-HTTP slice now makes PostgreSQL and
 the shared CAS canonical for HTTP acceptance, payload-bound idempotency,
 quota/suppression gates, queue/event projection and trace across two independent
-nodes. Authenticated SMTP submission now uses the same shared acceptance path.
-Credential/policy/key state is still an identical audited SQLite snapshot,
-scheduler/delivery services still coordinate in SQLite, shared CAS retention is
-not globally coordinated, and no sustained multi-node load campaign exists.
+nodes. Authenticated SMTP submission uses the same shared acceptance path, and
+independent outbound scheduler nodes now lease, materialize, execute and commit
+delivery results through PostgreSQL and the shared CAS. Credential, policy,
+key, reputation, warmup and service-control state is still an identical audited
+SQLite snapshot, shared CAS retention is not globally coordinated, and no
+sustained production multi-node load campaign exists.
 
 The 2026-09-05 PostgreSQL TLS slice adds a reusable Kujo database primitive and
 makes it the default cluster connection path. Independent TLS-enabled

@@ -690,15 +690,16 @@ For HTTP API nodes, set `KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE`,
 `KUJO_EMAIL_CLUSTER_TLS_CA_FILE`, `KUJO_EMAIL_CLUSTER_CONFIG_VERSION`,
 `KUJO_EMAIL_CLUSTER_CONFIG_DIGEST` and `KUJO_EMAIL_SHARED_BLOB_DIR`. Every node
 must use the exact same audited SQLite control-plane snapshot corresponding to
-the published digest. PostgreSQL is then canonical for HTTP acceptance,
-idempotency, quotas, suppressions, queue rows, events and trace projections;
-the shared CAS is canonical for message content. Authenticated SMTP submission
-also uses this acceptance boundary and its bounded two-node replay gate. Do not
-yet deploy multiple outbound scheduler nodes: credentials/policies/keys are not
-yet a canonical PostgreSQL control plane, scheduler/delivery still coordinates
-in SQLite, node-local streaming-upload references fail closed until their
-metadata is shared, global blob retention is incomplete, and the combined path
-has not passed a sustained multi-node load campaign.
+the published digest. PostgreSQL is then canonical for HTTP/SMTP acceptance,
+idempotency, quotas, suppressions, queue leases, execution/attempt results,
+events and trace projections; the shared CAS is canonical for message content.
+The bounded gates exercise two submission nodes and two outbound scheduler
+nodes. Multiple outbound nodes still require the exact same audited local
+credential/policy/key/reputation/warmup snapshot: those definitions and service
+controls are not yet authoritative in PostgreSQL. Node-local streaming-upload
+references fail closed until their metadata is shared, global blob retention is
+incomplete, and the combined path has not passed a sustained production load
+campaign.
 
 ## Inbound SPF pre-accept policy
 

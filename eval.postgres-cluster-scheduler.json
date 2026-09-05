@@ -1,0 +1,48 @@
+{
+  "name": "kujo-email-postgresql-cluster-scheduler-delivery",
+  "description": "Canonical PostgreSQL/shared-CAS outbound scheduling, delivery, recovery and suppression gates.",
+  "version": "1.0.0",
+  "stop_on_failure": true,
+  "tests": [
+    {
+      "name": "Canonical supervised delivery",
+      "check": "command_succeeds",
+      "params": {
+        "command": "KUJO=$KUJO_BIN bash tests/postgres_cluster_scheduler.sh"
+      },
+      "timeout_seconds": 240
+    },
+    {
+      "name": "Two-node scheduler race",
+      "check": "command_succeeds",
+      "params": {
+        "command": "KUJO=$KUJO_BIN bash tests/postgres_cluster_scheduler_race.sh"
+      },
+      "timeout_seconds": 300
+    },
+    {
+      "name": "Delivery outcomes and ambiguity recovery",
+      "check": "command_succeeds",
+      "params": {
+        "command": "KUJO=$KUJO_BIN bash tests/postgres_cluster.sh"
+      },
+      "timeout_seconds": 240
+    },
+    {
+      "name": "Poisoned projection fails before execution",
+      "check": "command_succeeds",
+      "params": {
+        "command": "KUJO=$KUJO_BIN bash tests/postgres_cluster_projection_conflict.sh"
+      },
+      "timeout_seconds": 180
+    },
+    {
+      "name": "Cluster scheduler evidence documented",
+      "check": "file_contains",
+      "params": {
+        "path": "evidence/postgres-cluster-scheduler/README.md",
+        "expected": "exactly eight authenticated sessions"
+      }
+    }
+  ]
+}

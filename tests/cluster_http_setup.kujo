@@ -4,7 +4,7 @@ from src.blob_store import blob_store_initialize
 let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
 assert(connected["ok"],"cluster database connects")
 let initialized := cluster_initialize(connected["db"],1700000000)
-assert(initialized["ok"] && initialized["current_version"] == 2,"cluster submission schema initializes")
+assert(initialized["ok"] && initialized["current_version"] == 3,"cluster delivery schema initializes")
 let published := cluster_config_publish(connected["db"],1,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",1700000001)
 assert(published["ok"],"cluster config publishes")
 db_close(connected["db"])

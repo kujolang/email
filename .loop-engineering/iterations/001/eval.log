@@ -1,23 +1,27 @@
 
-## gate: cluster_smtp_contract
-$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_smtp_submission.sh >/dev/null
-gate cluster_smtp_contract: pass
+## gate: cluster_scheduler_contract
+$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler.sh >/dev/null
+gate cluster_scheduler_contract: pass
 
-## gate: local_smtp_regression
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_submission_interop.sh >/dev/null
-gate local_smtp_regression: pass
+## gate: cluster_scheduler_race
+$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler_race.sh >/dev/null
+gate cluster_scheduler_race: pass
 
-## gate: concurrent_smtp_regression
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/smtp_concurrent_service.sh >/dev/null
-gate concurrent_smtp_regression: pass
+## gate: cluster_delivery_outcomes
+$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster.sh >/dev/null
+gate cluster_delivery_outcomes: pass
 
-## gate: cluster_smtp_muzzle_evidence
-$ jq -e '.exit_code == 0' .muzzle/reports/postgres-cluster-smtp-1788608441678-372f4876731f4f84a899fa96851637cc.json >/dev/null
-gate cluster_smtp_muzzle_evidence: pass
+## gate: cluster_projection_conflict
+$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_projection_conflict.sh >/dev/null
+gate cluster_projection_conflict: pass
 
-## gate: cluster_smtp_eval_evidence
-$ jq -e '.passed == 3 and .failed == 0' eval_results/postgres-cluster-smtp/summary.json >/dev/null
-gate cluster_smtp_eval_evidence: pass
+## gate: cluster_scheduler_muzzle_evidence
+$ jq -e '.exit_code == 0' .muzzle/reports/postgres-cluster-scheduler-1788610766011-73bf1919a9a14a138155c6887d2622d8.json >/dev/null
+gate cluster_scheduler_muzzle_evidence: pass
+
+## gate: cluster_scheduler_eval_evidence
+$ jq -e '.passed == 5 and .failed == 0' eval_results/postgres-cluster-scheduler/summary.json >/dev/null
+gate cluster_scheduler_eval_evidence: pass
 
 ## gate: spec_validate
 $ KUJO_BIN=../kujo/target/debug/kujo /Users/robertdevore/2026/Kujolang/kujo-repos/spec/scripts/spec validate specs/email-v1.spec.json --strict --json

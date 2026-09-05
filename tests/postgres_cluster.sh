@@ -74,6 +74,7 @@ assert all(value["secret_material_included"] is False for value in values)
 PY
 
 ${KUJO} run "${ROOT}/tests/cluster_finalize_test.kujo" --allow-fs --allow-env --allow-db
+${KUJO} run "${ROOT}/tests/cluster_delivery_result_test.kujo" --allow-fs --allow-env --allow-db
 
 drain_plan="$(${KUJO} run "${ROOT}/src/main.kujo" cluster node drain --database-url-file "${URL_FILE}" --node node-v2 --now-epoch 1400 --allow-fs --allow-env --allow-db 2>/dev/null)"
 drain_hash="$(python3 -c 'import json,sys; value=json.load(sys.stdin); assert value["ok"] and value["command"] == "cluster.node.drain.plan" and not value["data"]["mutation_applied"]; print(value["data"]["plan_hash"])' <<<"${drain_plan}")"

@@ -1,0 +1,45 @@
+from src.cluster import cluster_connect, cluster_node_heartbeat, cluster_submission_accept, cluster_queue_lease, cluster_queue_execution_start, cluster_queue_apply_delivery_result, cluster_queue_recover
+
+let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
+assert(connected["ok"],"cluster database connects")
+let db := connected["db"]
+let digest := "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+assert(cluster_node_heartbeat(db,"node-v2",2,digest,1350)["ok"],"delivery worker heartbeat refreshes")
+
+let bounce_submission := {"submission_id":"bounce-submission","tenant_id":"tenant-a","idempotency_key":"bounce-1","request_hash":sha256("bounce-request"),"payload_ref":"blob:sha256:" + sha256("bounce-payload"),"payload_size":123,"payload_sha256":sha256("bounce-payload"),"message_kind":"transactional","sender":"sender@example.com","scheduled_epoch":0}
+let bounce_recipient := {"message_id":"bounce-message","address":"missing@example.net","recipient_type":"to","ordinal":0,"destination_group":"other","ip_pool_id":null}
+let accepted_bounce := cluster_submission_accept(db,bounce_submission,[bounce_recipient],[],2,digest,1350)
+assert(accepted_bounce["ok"] && accepted_bounce["idempotent_replay"] == false,"canonical bounce fixture accepts")
+let bounce_lease := cluster_queue_lease(db,"node-v2",1351,20,200)
+assert(bounce_lease["ok"] && bounce_lease["entry"]["message_id"] == "bounce-message","bounce fixture leases")
+assert(cluster_queue_execution_start(db,"bounce-message","node-v2",1352)["ok"],"bounce execution boundary records")
+let bounced := cluster_queue_apply_delivery_result(db,"bounce-message","node-v2","BOUNCED",0,"EMAIL_REMOTE_RECIPIENT_UNKNOWN",550,"5.1.1","evidence:test:bounce",1353)
+assert(bounced["ok"] && bounced["entry"]["attempt"] == 1,"hard bounce applies exactly once")
+let suppression := db_query(db,"SELECT reason,evidence_ref FROM email_cluster_suppressions WHERE tenant_id='tenant-a' AND recipient='missing@example.net'",[])
+assert(len(suppression) == 1 && suppression[0]["reason"] == "hard_bounce" && suppression[0]["evidence_ref"] == "evidence:test:bounce","hard bounce creates shared suppression")
+let blocked_submission := {"submission_id":"blocked-submission","tenant_id":"tenant-a","idempotency_key":"blocked-1","request_hash":sha256("blocked-request"),"payload_ref":"blob:sha256:" + sha256("blocked-payload"),"payload_size":123,"payload_sha256":sha256("blocked-payload"),"message_kind":"transactional","sender":"sender@example.com","scheduled_epoch":0}
+let blocked_recipient := {"message_id":"blocked-message","address":"missing@example.net","recipient_type":"to","ordinal":0,"destination_group":"other","ip_pool_id":null}
+let blocked := cluster_submission_accept(db,blocked_submission,[blocked_recipient],[],2,digest,1354)
+assert(blocked["ok"] == false && blocked["code"] == "EMAIL_SUPPRESSED_HARD_BOUNCE" && blocked["queued"] == false,"second submission is rejected before queue insertion")
+assert(len(db_query(db,"SELECT message_id FROM email_cluster_queue WHERE message_id='blocked-message'",[])) == 0,"suppressed submission creates no queue row")
+
+let defer_submission := {"submission_id":"defer-submission","tenant_id":"tenant-a","idempotency_key":"defer-1","request_hash":sha256("defer-request"),"payload_ref":"blob:sha256:" + sha256("defer-payload"),"payload_size":123,"payload_sha256":sha256("defer-payload"),"message_kind":"transactional","sender":"sender@example.com","scheduled_epoch":0}
+let defer_recipient := {"message_id":"defer-message","address":"delayed@example.org","recipient_type":"to","ordinal":0,"destination_group":"other","ip_pool_id":"pool-transactional"}
+assert(cluster_submission_accept(db,defer_submission,[defer_recipient],[],2,digest,1360)["ok"],"canonical deferral fixture accepts")
+let defer_lease := cluster_queue_lease(db,"node-v2",1361,20,200)
+assert(defer_lease["ok"] && defer_lease["entry"]["message_id"] == "defer-message","deferral fixture leases")
+assert(cluster_queue_execution_start(db,"defer-message","node-v2",1362)["ok"],"deferral execution boundary records")
+let deferred := cluster_queue_apply_delivery_result(db,"defer-message","node-v2","DEFERRED",1600,"EMAIL_REMOTE_RATE_LIMITED",421,"4.7.0","evidence:test:deferral",1363)
+assert(deferred["ok"] && deferred["entry"]["state"] == "DEFERRED" && deferred["entry"]["next_attempt_at"] == 1600,"4xx deferral persists exact retry deadline")
+let attempt := db_query(db,"SELECT outcome,response_code,enhanced_code,reason_code,evidence_ref FROM email_cluster_attempts WHERE message_id='defer-message'",[])
+assert(len(attempt) == 1 && attempt[0]["outcome"] == "DEFERRED" && attempt[0]["response_code"] == 421 && attempt[0]["enhanced_code"] == "4.7.0" && attempt[0]["reason_code"] == "EMAIL_REMOTE_RATE_LIMITED" && attempt[0]["evidence_ref"] == "evidence:test:deferral","deferral attempt retains normalized evidence")
+
+let interrupted := db_query(db,"SELECT state,completed_at FROM email_cluster_executions WHERE message_id='v2-message'",[])
+assert(len(interrupted) == 1 && interrupted[0]["state"] == "INTERRUPTED" && interrupted[0]["completed_at"] == 1314,"expired post-boundary execution is recorded interrupted")
+let no_retry := cluster_queue_recover(db,1370)
+assert(no_retry["quarantined"] == 0,"quarantined ambiguous delivery is never automatically retried")
+let still_quarantined := db_query(db,"SELECT state,attempt FROM email_cluster_queue WHERE message_id='v2-message'",[])
+assert(still_quarantined[0]["state"] == "QUARANTINED" && still_quarantined[0]["attempt"] == 0,"ambiguous delivery remains quarantined without another attempt")
+
+db_close(db)
+print("postgres cluster delivery outcomes: passed")

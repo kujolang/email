@@ -49,10 +49,14 @@ tenant-partitioned SHA-256 shared-filesystem CAS implemented by
 `src/blob_store.kujo`; its manifest is schema-versioned and contains opaque blob
 references rather than body content. SQLite migration 39 keeps the equivalent
 single-node storage contract. Authenticated SMTP submission uses the same
-cluster transaction and manifest contract after bounded MIME parsing. The
-outbound scheduler/delivery path still uses SQLite coordination, and global CAS
-reference accounting/collection is not implemented, so the complete product is
-not yet multi-node capable.
+cluster transaction and manifest contract after bounded MIME parsing. Outbound
+workers lease PostgreSQL queue rows, validate the shared-CAS manifest and
+node-local projection, persist the network execution boundary, and atomically
+store normalized attempts, terminal or deferred recipient/queue state, events
+and automatic hard-bounce suppression. PostgreSQL preserves the
+submission-time IP-pool identifier. Credential, key, reputation, warmup and
+service-control authority and global CAS reference accounting/collection remain
+incomplete, so the complete product is not yet production multi-node capable.
 
 `SendLimitPolicy` is tenant-bound and selects tenant, credential, sending
 domain or destination scope plus a bounded time window and recipient ceiling.

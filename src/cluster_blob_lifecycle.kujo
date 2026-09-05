@@ -58,6 +58,12 @@ func cluster_blob_terminal_state(value) {
     return contains(["DELIVERED","BOUNCED","SUPPRESSED","QUARANTINED","CANCELLED"],value)
 }
 
+func cluster_blob_active_reference_count(db, tenant, digest) {
+    let rows := db_query(db,"SELECT ((SELECT COUNT(*) FROM email_cluster_blob_references WHERE tenant_id=$1 AND digest=$2 AND state='ACTIVE') + (SELECT COUNT(*) FROM email_cluster_feedback_blob_references WHERE tenant_id=$1 AND digest=$2 AND state='ACTIVE'))::BIGINT AS count",[tenant,digest])
+    if type(rows) == "error" || len(rows) != 1 { return null }
+    return rows[0]["count"]
+}
+
 func cluster_blob_orphan_scan(db, root, cutoff_epoch, capacity) {
     if capacity < 1 { return cluster_blob_result(true,"EMAIL_CLUSTER_BLOB_ORPHAN_SCAN_COMPLETE",{"actions":[],"scanned":0,"deferred":0}) }
     let ready := blob_store_status(root)
@@ -133,14 +139,18 @@ func cluster_blob_collection_build(db, root, now_epoch, retention_seconds, max_a
     // half of the remaining action budget so the public plan is always bounded
     // by max_actions even when every reference owns a distinct object.
     let reference_capacity := to_int(remaining / 2)
-    let rows := db_query(db,"SELECT r.submission_id,r.tenant_id,r.digest,r.kind,r.ordinal,o.size FROM email_cluster_blob_references r JOIN email_cluster_blob_objects o ON o.tenant_id=r.tenant_id AND o.digest=r.digest JOIN email_cluster_submissions s ON s.submission_id=r.submission_id WHERE r.state='ACTIVE' AND o.state='ACTIVE' AND s.accepted_at<=$1 AND NOT EXISTS (SELECT 1 FROM email_cluster_recipients x WHERE x.submission_id=s.submission_id AND x.state NOT IN ('DELIVERED','BOUNCED','SUPPRESSED','QUARANTINED','CANCELLED')) ORDER BY r.tenant_id,r.digest,r.submission_id,r.kind,r.ordinal LIMIT $2",[cutoff,reference_capacity + 1])
+    let rows := db_query(db,"SELECT 'submission' AS reference_type,r.submission_id AS reference_id,r.tenant_id,r.digest,r.kind,r.ordinal,o.size FROM email_cluster_blob_references r JOIN email_cluster_blob_objects o ON o.tenant_id=r.tenant_id AND o.digest=r.digest JOIN email_cluster_submissions s ON s.submission_id=r.submission_id WHERE r.state='ACTIVE' AND o.state='ACTIVE' AND s.accepted_at<=$1 AND NOT EXISTS (SELECT 1 FROM email_cluster_recipients x WHERE x.submission_id=s.submission_id AND x.state NOT IN ('DELIVERED','BOUNCED','SUPPRESSED','QUARANTINED','CANCELLED')) UNION ALL SELECT 'feedback' AS reference_type,f.artifact_id AS reference_id,f.tenant_id,f.digest,a.report_type AS kind,0::BIGINT AS ordinal,o.size FROM email_cluster_feedback_blob_references f JOIN email_cluster_feedback_artifacts a ON a.artifact_id=f.artifact_id JOIN email_cluster_blob_objects o ON o.tenant_id=f.tenant_id AND o.digest=f.digest WHERE f.state='ACTIVE' AND o.state='ACTIVE' AND a.observed_epoch<=$1 ORDER BY tenant_id,digest,reference_type,reference_id,kind,ordinal LIMIT $2",[cutoff,reference_capacity + 1])
     if type(rows) == "error" { return cluster_blob_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{"applied":false,"actions":[]}) }
     mut deferred := 0
     mut selected := rows
     if len(rows) > reference_capacity { selected = slice(rows,0,reference_capacity); deferred = len(rows) - reference_capacity }
     mut selected_keys := []
     for row in selected {
-        actions = push(actions,{"action":"RELEASE_REFERENCE","submission_id":row["submission_id"],"tenant_id":row["tenant_id"],"digest":row["digest"],"kind":row["kind"],"ordinal":row["ordinal"],"size":row["size"],"reason_code":"EMAIL_CLUSTER_BLOB_TERMINAL_RETENTION_EXPIRED"})
+        if row["reference_type"] == "submission" {
+            actions = push(actions,{"action":"RELEASE_REFERENCE","submission_id":row["reference_id"],"tenant_id":row["tenant_id"],"digest":row["digest"],"kind":row["kind"],"ordinal":row["ordinal"],"size":row["size"],"reason_code":"EMAIL_CLUSTER_BLOB_TERMINAL_RETENTION_EXPIRED"})
+        } else {
+            actions = push(actions,{"action":"RELEASE_FEEDBACK_REFERENCE","artifact_id":row["reference_id"],"tenant_id":row["tenant_id"],"digest":row["digest"],"size":row["size"],"reason_code":"EMAIL_CLUSTER_FEEDBACK_BLOB_RETENTION_EXPIRED"})
+        }
         mut seen := false
         for selected_key in selected_keys { if selected_key["tenant_id"] == row["tenant_id"] && selected_key["digest"] == row["digest"] { seen = true } }
         if seen == false { selected_keys = push(selected_keys,{"tenant_id":row["tenant_id"],"digest":row["digest"]}) }
@@ -148,13 +158,13 @@ func cluster_blob_collection_build(db, root, now_epoch, retention_seconds, max_a
     for selected_key in selected_keys {
         let tenant := selected_key["tenant_id"]
         let digest := selected_key["digest"]
-        let active := db_query(db,"SELECT COUNT(*) AS count FROM email_cluster_blob_references WHERE tenant_id=$1 AND digest=$2 AND state='ACTIVE'",[tenant,digest])
+        let active := cluster_blob_active_reference_count(db,tenant,digest)
         mut chosen := 0
         mut size := 0
         for row in selected { if row["tenant_id"] == tenant && row["digest"] == digest { chosen += 1; size = row["size"] } }
-        if type(active) == "error" || len(active) != 1 { return cluster_blob_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{"applied":false,"actions":[]}) }
+        if active == null { return cluster_blob_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{"applied":false,"actions":[]}) }
         let object_key := tenant + ":" + digest
-        if active[0]["count"] == chosen && contains(pending_keys,object_key) == false {
+        if active == chosen && contains(pending_keys,object_key) == false {
             actions = push(actions,{"action":"DELETE_OBJECT","tenant_id":tenant,"digest":digest,"size":size,"collection_generation":0,"reason_code":"EMAIL_CLUSTER_BLOB_UNREFERENCED"})
         }
     }
@@ -172,8 +182,8 @@ func cluster_blob_delete_one(db, root, action, plan_hash, now_epoch) {
     let size := action["size"]
     let object := db_query(db,"SELECT state,collection_generation FROM email_cluster_blob_objects WHERE tenant_id=$1 AND digest=$2 AND size=$3",[tenant,digest,size])
     if type(object) == "error" || len(object) != 1 || object[0]["state"] != "COLLECTION_PENDING" { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_APPLY_REFERENCE_CHANGED",{}) }
-    let active := db_query(db,"SELECT COUNT(*) AS count FROM email_cluster_blob_references WHERE tenant_id=$1 AND digest=$2 AND state='ACTIVE'",[tenant,digest])
-    if type(active) == "error" || len(active) != 1 || active[0]["count"] != 0 { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_APPLY_REFERENCE_CHANGED",{}) }
+    let active := cluster_blob_active_reference_count(db,tenant,digest)
+    if active == null || active != 0 { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_APPLY_REFERENCE_CHANGED",{}) }
     let generation := object[0]["collection_generation"]
     let collection_id := stable_id("cluster_blob_collection",tenant + ":" + digest + ":" + to_string(generation))
     let receipt := db_query(db,"SELECT state,plan_hash FROM email_cluster_blob_collection_receipts WHERE collection_id=$1",[collection_id])
@@ -189,7 +199,7 @@ func cluster_blob_delete_one(db, root, action, plan_hash, now_epoch) {
         return cluster_blob_result(false,resolved["code"],{})
     }
     db_begin(db)
-    let finalized := db_execute(db,"UPDATE email_cluster_blob_objects SET state='DELETED',deleted_at=$1,last_verified_at=$1 WHERE tenant_id=$2 AND digest=$3 AND state='COLLECTION_PENDING' AND collection_generation=$4 AND NOT EXISTS (SELECT 1 FROM email_cluster_blob_references WHERE tenant_id=$2 AND digest=$3 AND state='ACTIVE')",[now_epoch,tenant,digest,generation])
+    let finalized := db_execute(db,"UPDATE email_cluster_blob_objects SET state='DELETED',deleted_at=$1,last_verified_at=$1 WHERE tenant_id=$2 AND digest=$3 AND state='COLLECTION_PENDING' AND collection_generation=$4 AND NOT EXISTS (SELECT 1 FROM email_cluster_blob_references WHERE tenant_id=$2 AND digest=$3 AND state='ACTIVE') AND NOT EXISTS (SELECT 1 FROM email_cluster_feedback_blob_references WHERE tenant_id=$2 AND digest=$3 AND state='ACTIVE')",[now_epoch,tenant,digest,generation])
     let receipted := db_execute(db,"UPDATE email_cluster_blob_collection_receipts SET state='DELETED',deleted_at=$1 WHERE collection_id=$2 AND state='PLANNED'",[now_epoch,collection_id])
     if type(finalized) == "error" || finalized != 1 || type(receipted) == "error" || receipted != 1 { db_rollback(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_FINALIZE_FAILED",{}) }
     db_commit(db)
@@ -204,9 +214,9 @@ func cluster_blob_delete_orphan(db, root, action, now_epoch) {
     let receipt := db_query(db,"SELECT state FROM email_cluster_blob_collection_receipts WHERE collection_id=$1 AND tenant_id=$2 AND digest=$3 AND size=$4 AND reason_code='EMAIL_CLUSTER_BLOB_ORPHAN_GRACE_EXPIRED'",[collection_id,tenant,digest,size])
     if type(receipt) == "error" || len(receipt) != 1 || receipt[0]["state"] != "PLANNED" { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_RECEIPT_MISSING",{}) }
     let claimed := db_query(db,"SELECT state FROM email_cluster_blob_objects WHERE tenant_id=$1 AND digest=$2",[tenant,digest])
-    let active := db_query(db,"SELECT COUNT(*) AS count FROM email_cluster_blob_references WHERE tenant_id=$1 AND digest=$2 AND state='ACTIVE'",[tenant,digest])
-    if type(claimed) == "error" || type(active) == "error" || len(claimed) > 1 || len(active) != 1 { return cluster_blob_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
-    if len(claimed) == 1 || active[0]["count"] != 0 {
+    let active := cluster_blob_active_reference_count(db,tenant,digest)
+    if type(claimed) == "error" || len(claimed) > 1 || active == null { return cluster_blob_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    if len(claimed) == 1 || active != 0 {
         let cancelled := db_execute(db,"UPDATE email_cluster_blob_collection_receipts SET state='CANCELLED',deleted_at=$1 WHERE collection_id=$2 AND state='PLANNED'",[now_epoch,collection_id])
         if type(cancelled) == "error" || cancelled != 1 { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_FINALIZE_FAILED",{}) }
         return cluster_blob_result(true,"EMAIL_CLUSTER_BLOB_ORPHAN_COLLECTION_CANCELLED",{"collection_id":collection_id,"tenant_id":tenant,"digest":digest,"size":size,"state":"CANCELLED","evidence_ref":"evidence:cluster-blob-collection:" + collection_id})
@@ -240,11 +250,14 @@ export func cluster_blob_collection(db, root, now_epoch, retention_seconds, max_
         if action["action"] == "RELEASE_REFERENCE" {
             let released := db_execute(db,"UPDATE email_cluster_blob_references SET state='RELEASED',released_at=$1 WHERE submission_id=$2 AND kind=$3 AND ordinal=$4 AND tenant_id=$5 AND digest=$6 AND state='ACTIVE'",[now_epoch,action["submission_id"],action["kind"],action["ordinal"],action["tenant_id"],action["digest"]])
             if type(released) == "error" || released != 1 { db_rollback(db); cluster_blob_guard_unlock(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_APPLY_REFERENCE_CHANGED",{"applied":false}) }
+        } else if action["action"] == "RELEASE_FEEDBACK_REFERENCE" {
+            let released := db_execute(db,"UPDATE email_cluster_feedback_blob_references SET state='RELEASED',released_at=$1 WHERE artifact_id=$2 AND tenant_id=$3 AND digest=$4 AND state='ACTIVE'",[now_epoch,action["artifact_id"],action["tenant_id"],action["digest"]])
+            if type(released) == "error" || released != 1 { db_rollback(db); cluster_blob_guard_unlock(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_APPLY_REFERENCE_CHANGED",{"applied":false}) }
         }
     }
     for action in built["plan"]["actions"] {
         if action["action"] == "DELETE_OBJECT" {
-            let next_generation := db_query(db,"UPDATE email_cluster_blob_objects SET state='COLLECTION_PENDING',collection_generation=collection_generation+1 WHERE tenant_id=$1 AND digest=$2 AND state='ACTIVE' AND NOT EXISTS (SELECT 1 FROM email_cluster_blob_references WHERE tenant_id=$1 AND digest=$2 AND state='ACTIVE') RETURNING collection_generation",[action["tenant_id"],action["digest"]])
+            let next_generation := db_query(db,"UPDATE email_cluster_blob_objects SET state='COLLECTION_PENDING',collection_generation=collection_generation+1 WHERE tenant_id=$1 AND digest=$2 AND state='ACTIVE' AND NOT EXISTS (SELECT 1 FROM email_cluster_blob_references WHERE tenant_id=$1 AND digest=$2 AND state='ACTIVE') AND NOT EXISTS (SELECT 1 FROM email_cluster_feedback_blob_references WHERE tenant_id=$1 AND digest=$2 AND state='ACTIVE') RETURNING collection_generation",[action["tenant_id"],action["digest"]])
             if type(next_generation) == "error" || len(next_generation) != 1 { db_rollback(db); cluster_blob_guard_unlock(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_APPLY_REFERENCE_CHANGED",{"applied":false}) }
             action["collection_generation"] := next_generation[0]["collection_generation"]
             let collection_id := stable_id("cluster_blob_collection",action["tenant_id"] + ":" + action["digest"] + ":" + to_string(action["collection_generation"]))
@@ -311,7 +324,7 @@ export func cluster_blob_backup(db, source_root, backup_root, now_epoch, request
     if type(now_epoch) != "int" || now_epoch < 1 || source_root == backup_root { return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_BACKUP_INPUT_INVALID",{}) }
     let locked := cluster_blob_guard_lock(db)
     if locked["ok"] == false { return locked }
-    let rows := db_query(db,"SELECT o.tenant_id,o.digest,o.size,COUNT(r.submission_id) AS reference_count FROM email_cluster_blob_objects o JOIN email_cluster_blob_references r ON r.tenant_id=o.tenant_id AND r.digest=o.digest AND r.state='ACTIVE' WHERE o.state='ACTIVE' GROUP BY o.tenant_id,o.digest,o.size ORDER BY o.tenant_id,o.digest LIMIT $1",[CLUSTER_BLOB_MAX_BACKUP_OBJECTS + 1])
+    let rows := db_query(db,"SELECT o.tenant_id,o.digest,o.size,((SELECT COUNT(*) FROM email_cluster_blob_references r WHERE r.tenant_id=o.tenant_id AND r.digest=o.digest AND r.state='ACTIVE') + (SELECT COUNT(*) FROM email_cluster_feedback_blob_references f WHERE f.tenant_id=o.tenant_id AND f.digest=o.digest AND f.state='ACTIVE'))::BIGINT AS reference_count FROM email_cluster_blob_objects o WHERE o.state='ACTIVE' AND (EXISTS (SELECT 1 FROM email_cluster_blob_references r WHERE r.tenant_id=o.tenant_id AND r.digest=o.digest AND r.state='ACTIVE') OR EXISTS (SELECT 1 FROM email_cluster_feedback_blob_references f WHERE f.tenant_id=o.tenant_id AND f.digest=o.digest AND f.state='ACTIVE')) ORDER BY o.tenant_id,o.digest LIMIT $1",[CLUSTER_BLOB_MAX_BACKUP_OBJECTS + 1])
     let configs := db_query(db,"SELECT version,digest FROM email_cluster_configs WHERE state='ACTIVE'",[])
     if type(rows) == "error" || type(configs) == "error" || len(configs) != 1 || len(rows) > CLUSTER_BLOB_MAX_BACKUP_OBJECTS { cluster_blob_guard_unlock(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_BACKUP_LIMIT",{}) }
     mut objects := []
@@ -367,7 +380,7 @@ export func cluster_blob_restore(db, active_root, backup_root, backup_id, now_ep
     if type(requested_plan_hash) != "string" || requested_plan_hash != plan_hash { cluster_blob_guard_unlock(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_RESTORE_PLAN_MISMATCH",{"applied":false,"plan":plan,"plan_hash":plan_hash}) }
     let active_ready := blob_store_initialize(active_root)
     if active_ready["ok"] == false { cluster_blob_guard_unlock(db); return active_ready }
-    let active := db_query(db,"SELECT o.tenant_id,o.digest,o.size FROM email_cluster_blob_objects o WHERE o.state='ACTIVE' AND EXISTS (SELECT 1 FROM email_cluster_blob_references r WHERE r.tenant_id=o.tenant_id AND r.digest=o.digest AND r.state='ACTIVE') ORDER BY o.tenant_id,o.digest LIMIT $1",[CLUSTER_BLOB_MAX_BACKUP_OBJECTS + 1])
+    let active := db_query(db,"SELECT o.tenant_id,o.digest,o.size FROM email_cluster_blob_objects o WHERE o.state='ACTIVE' AND (EXISTS (SELECT 1 FROM email_cluster_blob_references r WHERE r.tenant_id=o.tenant_id AND r.digest=o.digest AND r.state='ACTIVE') OR EXISTS (SELECT 1 FROM email_cluster_feedback_blob_references f WHERE f.tenant_id=o.tenant_id AND f.digest=o.digest AND f.state='ACTIVE')) ORDER BY o.tenant_id,o.digest LIMIT $1",[CLUSTER_BLOB_MAX_BACKUP_OBJECTS + 1])
     if type(active) == "error" || len(active) > CLUSTER_BLOB_MAX_BACKUP_OBJECTS { cluster_blob_guard_unlock(db); return cluster_blob_result(false,"EMAIL_CLUSTER_BLOB_RESTORE_VERIFY_FAILED",{}) }
     mut restored := 0
     mut reused := 0

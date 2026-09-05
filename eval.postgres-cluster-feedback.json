@@ -1,0 +1,15 @@
+{
+  "name": "kujo-email-postgresql-cluster-feedback-authority",
+  "description": "PostgreSQL-authoritative feedback, suppression and provider evidence across independent Kujo Email nodes.",
+  "version": "1.0.0",
+  "stop_on_failure": true,
+  "tests": [
+    {"name":"Cross-node feedback authority","check":"command_succeeds","params":{"command":"KUJO=$KUJO_BIN bash tests/postgres_cluster_feedback.sh"},"timeout_seconds":180},
+    {"name":"Feedback raw-evidence lifecycle","check":"command_succeeds","params":{"command":"KUJO=$KUJO_BIN bash tests/postgres_cluster_blob_lifecycle.sh"},"timeout_seconds":180},
+    {"name":"Cluster HTTP acceptance remains compatible","check":"command_succeeds","params":{"command":"KUJO=$KUJO_BIN bash tests/postgres_cluster_http.sh"},"timeout_seconds":180},
+    {"name":"Single-node feedback compatibility","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/feedback_api_integration.sh && KUJO_BIN=$KUJO_BIN bash tests/provider_feedback_integration.sh"},"timeout_seconds":180},
+    {"name":"Feedback status schema exists","check":"file_exists","params":{"path":"schemas/cluster-feedback-status.schema.json"}},
+    {"name":"Schema v8 traceability is recorded","check":"file_contains","params":{"path":"docs/TRACEABILITY.md","expected":"schema v8"}},
+    {"name":"Evidence boundary is documented","check":"file_contains","params":{"path":"evidence/postgres-cluster-feedback/README.md","expected":"shared-CAS"}}
+  ]
+}

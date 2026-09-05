@@ -41,7 +41,7 @@ export KUJO_EMAIL_NOW=2026-09-05T00:00:00Z
 export KUJO_EMAIL_NOW_EPOCH=1700000100
 
 "${kujo_bin}" run "${repo_dir}/tests/cluster_http_setup.kujo" --allow-fs --allow-env --allow-db >"${fixture_dir}/cluster-setup.json"
-python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); assert v["ok"] and v["schema_version"] == 7' "${fixture_dir}/cluster-setup.json"
+python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); assert v["ok"] and v["schema_version"] == 8' "${fixture_dir}/cluster-setup.json"
 
 export KUJO_EMAIL_STATE_DIR="${fixture_dir}/base-state"
 env -u KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE -u KUJO_EMAIL_CLUSTER_CONFIG_VERSION -u KUJO_EMAIL_CLUSTER_CONFIG_DIGEST "${repo_dir}/bin/kujo-email" init example.com >/dev/null

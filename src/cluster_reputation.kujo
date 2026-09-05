@@ -64,7 +64,7 @@ export func cluster_reputation_current(db, tenant, domain, destination, kind) {
 
 export func cluster_reputation_observed(db, tenant, domain, destination, kind, since_epoch, until_epoch) {
     if cluster_reputation_identifier(tenant) == false || cluster_reputation_domain(domain) == false || cluster_reputation_scope(destination,kind) == false || type(since_epoch) != "int" || type(until_epoch) != "int" || since_epoch < 0 || until_epoch <= since_epoch || until_epoch - since_epoch > 2678400 { return cluster_reputation_result(false,"EMAIL_REPUTATION_WINDOW_INVALID",{}) }
-    mut signals := {"attempted":0,"accepted":0,"deferred":0,"hard_bounces":0,"complaints":0,"auth_failures":0,"prior_baseline_attempted":0,"healthy_windows":0,"freshness":"unavailable"}
+    mut signals := {"attempted":0,"accepted":0,"deferred":0,"hard_bounces":0,"complaints":0,"auth_failures":0,"unsubscribes":0,"prior_baseline_attempted":0,"healthy_windows":0,"freshness":"unavailable"}
     let rows := db_query(db,"SELECT signal_type,SUM(signal_count)::BIGINT AS total,MAX(observed_epoch)::BIGINT AS freshest FROM email_cluster_reputation_signals WHERE tenant_id=$1 AND domain=$2 AND observed_epoch>=$3 AND observed_epoch<$4 AND ($5='all' OR destination=$5) AND ($6='all' OR message_kind=$6) GROUP BY signal_type ORDER BY signal_type",[tenant,domain,since_epoch,until_epoch,destination,kind])
     if type(rows) == "error" { return cluster_reputation_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
     mut freshest := 0

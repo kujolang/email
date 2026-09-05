@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/cluster-feedback-status.schema.json",
+  "title": "Kujo Email PostgreSQL feedback authority status",
+  "type": "object",
+  "required": ["ok", "code", "schema", "authority", "secret_material_included", "raw_included", "bounces", "complaints", "dmarc_failure_reports", "tls_reports", "tls_failures", "dmarc_reports", "artifacts", "unsubscribe_actions"],
+  "properties": {
+    "ok": {"const": true},
+    "code": {"const": "EMAIL_CLUSTER_FEEDBACK_STATUS_READY"},
+    "schema": {"const": "dev.kujolang.email.cluster-feedback.v1"},
+    "authority": {"const": "postgresql"},
+    "secret_material_included": {"const": false},
+    "raw_included": {"const": false},
+    "bounces": {"type": "array", "items": {"$ref": "#/$defs/bounce"}},
+    "complaints": {"type": "array", "items": {"$ref": "#/$defs/complaint"}},
+    "dmarc_failure_reports": {"type": "array", "items": {"$ref": "#/$defs/dmarcFailure"}},
+    "tls_reports": {"type": "array", "items": {"$ref": "#/$defs/tlsReport"}},
+    "tls_failures": {"type": "array", "items": {"$ref": "#/$defs/tlsFailure"}},
+    "dmarc_reports": {"type": "array", "items": {"$ref": "#/$defs/dmarcReport"}},
+    "artifacts": {"type": "array", "items": {"$ref": "#/$defs/artifact"}},
+    "unsubscribe_actions": {"type": "array", "items": {"$ref": "#/$defs/unsubscribeAction"}}
+  },
+  "$defs": {
+    "id": {"type": "string", "minLength": 3, "maxLength": 128},
+    "epoch": {"type": "integer", "minimum": 1},
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "evidence": {"type": "string", "pattern": "^evidence:", "maxLength": 512},
+    "bounce": {
+      "type": "object",
+      "required": ["id", "message_id", "recipient", "action", "status", "category", "permanent", "reason_code", "suppression_action", "observed_epoch"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "message_id": {"$ref": "#/$defs/id"}, "recipient": {"type": "string", "format": "email"},
+        "action": {"type": "string"}, "status": {"type": "string"}, "category": {"type": "string"}, "permanent": {"type": "boolean"},
+        "reason_code": {"type": "string", "pattern": "^[A-Z0-9_]+$"}, "suppression_action": {"type": "string"}, "observed_epoch": {"$ref": "#/$defs/epoch"}
+      }, "additionalProperties": false
+    },
+    "complaint": {
+      "type": "object",
+      "required": ["id", "message_id", "source", "feedback_type", "recipient_hash", "sending_domain", "sender_ip", "provider", "suppression_action", "observed_epoch"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "message_id": {"$ref": "#/$defs/id"}, "source": {"type": "string"}, "feedback_type": {"type": "string"},
+        "recipient_hash": {"$ref": "#/$defs/digest"}, "sending_domain": {"type": "string", "format": "hostname"}, "sender_ip": {"type": "string"},
+        "provider": {"type": "string"}, "suppression_action": {"type": "string"}, "observed_epoch": {"$ref": "#/$defs/epoch"}
+      }, "additionalProperties": false
+    },
+    "dmarcFailure": {
+      "type": "object", "required": ["id", "reported_domain", "source_ip", "identity_alignment_json", "observed_epoch"],
+      "properties": {"id": {"$ref": "#/$defs/id"}, "reported_domain": {"type": "string"}, "source_ip": {"type": "string"}, "identity_alignment_json": {"type": "string", "minLength": 2}, "observed_epoch": {"$ref": "#/$defs/epoch"}},
+      "additionalProperties": false
+    },
+    "tlsReport": {
+      "type": "object", "required": ["id", "external_report_id", "organization_name", "contact_info", "starts_at", "ends_at", "successful_sessions", "failed_sessions", "observed_epoch"],
+      "properties": {"id": {"$ref": "#/$defs/id"}, "external_report_id": {"type": "string"}, "organization_name": {"type": "string"}, "contact_info": {"type": "string"}, "starts_at": {"type": "string"}, "ends_at": {"type": "string"}, "successful_sessions": {"type": "integer", "minimum": 0}, "failed_sessions": {"type": "integer", "minimum": 0}, "observed_epoch": {"$ref": "#/$defs/epoch"}},
+      "additionalProperties": false
+    },
+    "tlsFailure": {
+      "type": "object", "required": ["id", "report_id", "policy_index", "policy_type", "policy_domain", "result_type", "raw_result_type", "failed_sessions"],
+      "properties": {"id": {"$ref": "#/$defs/id"}, "report_id": {"$ref": "#/$defs/id"}, "policy_index": {"type": "integer", "minimum": 0}, "policy_type": {"type": "string"}, "policy_domain": {"type": "string"}, "result_type": {"type": "string"}, "raw_result_type": {"type": "string"}, "failed_sessions": {"type": "integer", "minimum": 0}},
+      "additionalProperties": false
+    },
+    "dmarcReport": {
+      "type": "object", "required": ["id", "external_report_id", "organization_name", "contact_email", "domain", "begin_at", "end_at", "artifact_format", "archive_entry", "observed_epoch"],
+      "properties": {"id": {"$ref": "#/$defs/id"}, "external_report_id": {"type": "string"}, "organization_name": {"type": "string"}, "contact_email": {"type": "string"}, "domain": {"type": "string", "format": "hostname"}, "begin_at": {"type": "integer", "minimum": 0}, "end_at": {"type": "integer", "minimum": 0}, "artifact_format": {"enum": ["xml", "gzip", "zip"]}, "archive_entry": {"type": "string"}, "observed_epoch": {"$ref": "#/$defs/epoch"}},
+      "additionalProperties": false
+    },
+    "artifact": {
+      "type": "object", "required": ["id", "report_type", "digest", "size", "evidence_ref", "observed_epoch"],
+      "properties": {"id": {"$ref": "#/$defs/id"}, "report_type": {"enum": ["dsn", "arf", "dmarc-failure", "dmarc", "tls-rpt", "provider"]}, "digest": {"$ref": "#/$defs/digest"}, "size": {"type": "integer", "minimum": 1, "maximum": 4194304}, "evidence_ref": {"$ref": "#/$defs/evidence"}, "observed_epoch": {"$ref": "#/$defs/epoch"}},
+      "additionalProperties": false
+    },
+    "unsubscribeAction": {
+      "type": "object", "required": ["id", "message_id", "evidence_ref", "observed_epoch"],
+      "properties": {"id": {"$ref": "#/$defs/id"}, "message_id": {"$ref": "#/$defs/id"}, "evidence_ref": {"$ref": "#/$defs/evidence"}, "observed_epoch": {"$ref": "#/$defs/epoch"}},
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

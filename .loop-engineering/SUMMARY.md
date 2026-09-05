@@ -2,21 +2,21 @@
 
 ## Verdict
 
-partial
+failed
 
 ## Completed
 
-- configured loop run completed through iteration 1
+- configured loop run completed through iteration 2
 
 ## Verification
 
-- passed: cluster_service, cluster_scheduler_service, cluster_scheduler_service_race, cluster_service_muzzle_evidence, cluster_service_eval_evidence, repository_check, spec_validate, packwrite_validate, diff_check
+- passed: cluster_feedback, cluster_feedback_blob_lifecycle, repository_check, spec_validate, packwrite_validate, diff_check
 - blocked: none
-- failed: none
+- failed: cluster_feedback_muzzle_evidence, cluster_feedback_eval_evidence
 
 ## Commits
 
-- Loop engineering: Make PostgreSQL schema v7 authoritative for service control, worker health and per-peer connection/rate admission across scheduler, webhook, SMTP and HTTPS cluster nodes.
+- Loop engineering: Make PostgreSQL schema v8 authoritative for normalized feedback mutation and ensure every raw feedback artifact participates in deterministic shared-CAS retention, backup and restore.
 
 ## Remaining
 
@@ -33,4 +33,4 @@ partial
 
 ## Next Start
 
-- remaining checklist items require another iteration or external action
+- required gate failed

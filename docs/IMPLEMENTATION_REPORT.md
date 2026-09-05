@@ -148,8 +148,7 @@ snapshots authorize domains, scoped credentials, send-limit policies, DKIM
 public identities, relay credential fingerprints and IP pools. PostgreSQL
 schema v5 now coordinates shared-CAS references, grace-bounded orphan recovery,
 collection and verified content backup/restore. HA remains unclaimed because
-complete cluster feedback mutation is not globally coordinated, the filesystem
-CAS is not a certified production object store and sustained failover/load
+the filesystem CAS is not a certified production object store and sustained failover/load
 evidence is absent.
 Schema v6 makes dynamic Reputation Guard and warmup policy
 PostgreSQL-authoritative, including atomic multi-node capacity reservation,
@@ -162,7 +161,7 @@ submission, outbound delivery and service operations: nodes converge on the
 PostgreSQL/CAS acceptance identity, queue leases, network boundaries, attempts,
 results and event state. Immutable control snapshots, dynamic reputation/
 warmup state and schema-v7 control generations, health and admission leases are
-PostgreSQL-authoritative. Complete feedback mutation remains node-local.
+PostgreSQL-authoritative. Schema v8 also makes feedback mutation authoritative.
 
 PostgreSQL schema v6 adds immutable destination/message-kind reputation
 snapshots, warmup states/evaluations, normalized provider observations,
@@ -187,6 +186,17 @@ resolved the generic nested-runtime PostgreSQL boundary exposed by this slice.
 Focused Eval passed 6/6 in 184,740 ms and Muzzle passed in 187,182 ms; RunLedger
 receipt `2026-09-05-gpt-5-implement-postgresql-authoritative-service-control-and-health-for-kujo-email-cluster-services-001`
 records the passing slice.
+
+PostgreSQL schema v8 adds canonical feedback artifacts, DSN bounces, ARF
+complaints, DMARC aggregate/failure reports, TLS-RPT and one-click unsubscribe
+actions. These mutations atomically update shared suppression, queue/recipient
+state, immutable events and Reputation Guard signals. Provider observations
+retain bounded raw input in shared CAS rather than node-local state. Dedicated
+PostgreSQL references keep those artifacts in deterministic retention, content
+backup and restore until expiry. The two-node fixture proves concurrent
+idempotency, cross-node rejection,
+cross-tenant denial, poisoned-local-state independence and schema-valid
+body/secret-free status.
 
 ## Standards and providers
 
@@ -281,7 +291,7 @@ macOS without systemd and its Docker daemon is unavailable; real Linux
 `systemd-analyze`, activation, restart/reboot and soak evidence remains
 incomplete and is not represented as passing.
 
-All production-critical limitations are listed in `docs/PRODUCTION_READINESS.md` and mapped in `docs/TRACEABILITY.md`. Reusable Kujo TLS/STARTTLS/certificate, DNS including stable negative-response identity, TCP peer/timeout/source-binding/endpoint metadata, IP classification/bind probing, bounded compression, bounded private spooling, preflight-authorized HTTP upload routing, atomic no-replace file adoption, bounded transfer decoding/inspection and bounded namespace-aware XML primitives plus the first durable queue, supervised single-node scheduling and webhook dispatch, direct/relay execution, signed external open-relay readiness, DKIM signing/lifecycle, scoped API/SDK/MCP clients, complete outbound submission shapes, recursive SPF, RFC 9989 DMARC enforcement, RFC 9990 aggregate normalization, RFC 9991 failure-report normalization, scoped feedback ingestion, one-click, managed webhook/unsubscribe signing-key rotation, retained outbound and inbound/provider artifact collection, bounded concurrent inbound/submission services, bounded native HTTPS, process-kill/ambiguous-outbound recovery, PostgreSQL-coordinated shared-CAS lifecycle, PostgreSQL-authoritative dynamic reputation/warmup scheduling, PostgreSQL-authoritative service control/health/admission and a fail-closed Kujo-native ClamAV INSTREAM adapter are resolved. The most important remaining blockers are complete cluster feedback mutation, a production object-storage adapter, full PostgreSQL disaster recovery, real current-signature ClamAV deployment evidence, live Linux/public deployment, a live public-listener relay receipt, DKIM live lifecycle proof, live SPF authorization proof, public provider-origin adapters, provider enrollments and sustained fuzz/load/live evidence.
+All production-critical limitations are listed in `docs/PRODUCTION_READINESS.md` and mapped in `docs/TRACEABILITY.md`. Reusable Kujo TLS/STARTTLS/certificate, DNS including stable negative-response identity, TCP peer/timeout/source-binding/endpoint metadata, IP classification/bind probing, bounded compression, bounded private spooling, preflight-authorized HTTP upload routing, atomic no-replace file adoption, bounded transfer decoding/inspection and bounded namespace-aware XML primitives plus the first durable queue, supervised single-node scheduling and webhook dispatch, direct/relay execution, signed external open-relay readiness, DKIM signing/lifecycle, scoped API/SDK/MCP clients, complete outbound submission shapes, recursive SPF, RFC 9989 DMARC enforcement, RFC 9990 aggregate normalization, RFC 9991 failure-report normalization, scoped feedback ingestion, one-click, managed webhook/unsubscribe signing-key rotation, retained outbound and inbound/provider artifact collection, bounded concurrent inbound/submission services, bounded native HTTPS, process-kill/ambiguous-outbound recovery, PostgreSQL-coordinated shared-CAS lifecycle, PostgreSQL-authoritative dynamic reputation/warmup scheduling, PostgreSQL-authoritative service control/health/admission, PostgreSQL-authoritative feedback mutation and a fail-closed Kujo-native ClamAV INSTREAM adapter are resolved. The most important remaining blockers are a production object-storage adapter, full PostgreSQL disaster recovery, real current-signature ClamAV deployment evidence, live Linux/public deployment, a live public-listener relay receipt, DKIM live lifecycle proof, live SPF authorization proof, public provider-origin adapters, provider enrollments and sustained fuzz/load/live evidence.
 
 The SDK-packaging limitation in the preceding baseline is superseded. The
 repository now builds deterministic Python wheel/source and npm artifacts in
@@ -315,7 +325,7 @@ outside the repository build and remains an operator release action.
   `schemas/cluster-control-snapshot.schema.json` prove exact local drift
   detection, revocation, DKIM identity and secret-free status. Shared dynamic
   reputation/warmup policy is covered by schema-v6 evidence and service state by
-  schema-v7 evidence. Complete cluster feedback mutation remains incomplete; CAS lifecycle is
+  schema-v7 evidence and feedback authority by schema-v8 evidence. CAS lifecycle is
   covered by the schema-v5 evidence below.
 
 ### Canonical PostgreSQL control authority update
@@ -328,8 +338,9 @@ fingerprints and IP-pool definitions. Production API, SMTP and scheduler paths
 require an exact active snapshot and block local drift. Node-local DKIM private
 keys must pass owner-only file checks and a cryptographic challenge against the
 canonical public identity. Dynamic reputation/warmup scheduling is now
-PostgreSQL-authoritative. Shared service control is schema-v7 authoritative.
-Complete feedback mutation, production object storage and sustained multi-node load remain incomplete, so
+PostgreSQL-authoritative. Shared service control is schema-v7 authoritative and
+feedback mutation is schema-v8 authoritative. Production object storage and
+sustained multi-node load remain incomplete, so
 HA remains unclaimed.
 
 See `evidence/INDEX.md`, `.loop-engineering/`, `.eval-results/` (local generated), Muzzle reports (local generated), Workcell receipts (local generated), and RunLedger run `2026-08-31-codex-kujo-email-v1-foundation-001`.

@@ -1,0 +1,265 @@
+from src.core import stable_id
+from src.cluster_reputation import cluster_reputation_signal_add_message
+
+func feedback_result(ok, code, data) {
+    mut result := {"ok":ok,"code":code,"schema":"dev.kujolang.email.cluster-feedback.v1","authority":"postgresql","secret_material_included":false}
+    for key in keys(data) { result[key] := data[key] }
+    return result
+}
+
+func bounded_text(value, minimum, maximum) {
+    return type(value) == "string" && len(value) >= minimum && len(value) <= maximum && contains(value,"\r") == 0 && contains(value,"\n") == 0
+}
+
+func artifact_valid(artifact, report_type) {
+    if type(artifact) != "dict" || get(artifact,"report_type","") != report_type || bounded_text(get(artifact,"artifact_id",""),3,128) == false || bounded_text(get(artifact,"digest",""),64,64) == false || bounded_text(get(artifact,"storage_ref",""),20,512) == false || bounded_text(get(artifact,"evidence_ref",""),10,512) == false || type(get(artifact,"size",null)) != "int" || artifact["size"] < 1 || artifact["size"] > 4194304 { return false }
+    mut index := 0
+    while index < 64 {
+        if index_of("0123456789abcdef",substring(artifact["digest"],index,index + 1)) < 0 { return false }
+        index += 1
+    }
+    if artifact["storage_ref"] != "blob:sha256:" + artifact["digest"] { return false }
+    return true
+}
+
+func artifact_store(db, tenant, artifact, observed_epoch) {
+    let object := db_execute(db,"INSERT INTO email_cluster_blob_objects (tenant_id,digest,size,state,collection_generation,created_at,last_referenced_at,last_verified_at,deleted_at) VALUES ($1,$2,$3,'ACTIVE',0,$4,$4,$4,NULL) ON CONFLICT (tenant_id,digest) DO UPDATE SET last_referenced_at=GREATEST(email_cluster_blob_objects.last_referenced_at,EXCLUDED.last_referenced_at),last_verified_at=GREATEST(email_cluster_blob_objects.last_verified_at,EXCLUDED.last_verified_at)",[tenant,artifact["digest"],artifact["size"],observed_epoch])
+    if type(object) == "error" { return false }
+    let inserted := db_execute(db,"INSERT INTO email_cluster_feedback_artifacts (artifact_id,tenant_id,report_type,digest,size,storage_ref,evidence_ref,observed_epoch) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (artifact_id) DO NOTHING",[artifact["artifact_id"],tenant,artifact["report_type"],artifact["digest"],artifact["size"],artifact["storage_ref"],artifact["evidence_ref"],observed_epoch])
+    if type(inserted) == "error" { return false }
+    let rows := db_query(db,"SELECT tenant_id,report_type,digest,size,storage_ref,evidence_ref FROM email_cluster_feedback_artifacts WHERE artifact_id=$1",[artifact["artifact_id"]])
+    if type(rows) == "error" || len(rows) != 1 { return false }
+    if rows[0]["tenant_id"] != tenant || rows[0]["report_type"] != artifact["report_type"] || rows[0]["digest"] != artifact["digest"] || rows[0]["size"] != artifact["size"] || rows[0]["storage_ref"] != artifact["storage_ref"] || rows[0]["evidence_ref"] != artifact["evidence_ref"] { return false }
+    let reference := db_execute(db,"INSERT INTO email_cluster_feedback_blob_references (artifact_id,tenant_id,digest,state,created_at,released_at) VALUES ($1,$2,$3,'ACTIVE',$4,NULL) ON CONFLICT (artifact_id) DO NOTHING",[artifact["artifact_id"],tenant,artifact["digest"],observed_epoch])
+    if type(reference) == "error" { return false }
+    let references := db_query(db,"SELECT tenant_id,digest,state FROM email_cluster_feedback_blob_references WHERE artifact_id=$1",[artifact["artifact_id"]])
+    return type(references) != "error" && len(references) == 1 && references[0]["tenant_id"] == tenant && references[0]["digest"] == artifact["digest"] && references[0]["state"] == "ACTIVE"
+}
+
+export func cluster_feedback_provider_artifact_apply(db, tenant, artifact, observed_epoch) {
+    if artifact_valid(artifact,"provider") == false || type(observed_epoch) != "int" || observed_epoch < 1 { return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_ARTIFACT_INVALID",{}) }
+    db_begin(db)
+    let locked := db_query(db,"SELECT pg_advisory_xact_lock(hashtext($1)) AS locked",[tenant + ":" + artifact["artifact_id"]])
+    if type(locked) == "error" || artifact_store(db,tenant,artifact,observed_epoch) == false { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_ARTIFACT_WRITE_FAILED",{}) }
+    db_commit(db)
+    return feedback_result(true,"EMAIL_CLUSTER_PROVIDER_ARTIFACT_APPLIED",{"artifact_id":artifact["artifact_id"],"evidence_ref":artifact["evidence_ref"]})
+}
+
+func control_snapshot(db) {
+    let rows := db_query(db,"SELECT s.document_json FROM email_cluster_control_snapshots s JOIN email_cluster_configs c ON c.version=s.version AND c.digest=s.digest WHERE c.state='ACTIVE'",[])
+    if type(rows) == "error" || len(rows) != 1 { return null }
+    mut parsed := null
+    try { parsed = parse_json(rows[0]["document_json"]) }
+    except error { return null }
+    if type(parsed) != "dict" { return null }
+    return parsed
+}
+
+func domain_owned(db, tenant, domain) {
+    let snapshot := control_snapshot(db)
+    if snapshot == null || type(get(snapshot,"domains",null)) != "array" { return false }
+    mut matches := 0
+    for row in snapshot["domains"] { if row["tenant_id"] == tenant && row["domain"] == domain && row["state"] == "ACTIVE" { matches += 1 } }
+    return matches == 1
+}
+
+func source_owned(db, tenant, address) {
+    let snapshot := control_snapshot(db)
+    if snapshot == null || type(get(snapshot,"ip_pools",null)) != "array" { return false }
+    mut matches := 0
+    for pool in snapshot["ip_pools"] {
+        if pool["tenant_id"] == tenant && pool["state"] == "ACTIVE" {
+            for row in pool["addresses"] { if row["address"] == address && row["state"] == "ACTIVE" { matches += 1 } }
+        }
+    }
+    return matches > 0
+}
+
+func message_binding(db, tenant, message_id) {
+    return db_query(db,"SELECT r.message_id,r.recipient,r.state,s.sender,s.message_kind,r.destination_group FROM email_cluster_recipients r JOIN email_cluster_submissions s ON s.submission_id=r.submission_id WHERE r.message_id=$1 AND r.tenant_id=$2",[message_id,tenant])
+}
+
+func event_add(db, tenant, subject_id, event_type, reason_code, observed_epoch) {
+    let event_id := stable_id("cluster_feedback_event",tenant + ":" + subject_id + ":" + event_type + ":" + reason_code)
+    return db_execute(db,"INSERT INTO email_cluster_events (event_id,message_id,node_id,event_type,reason_code,occurred_at,metadata_json) VALUES ($1,$2,NULL,$3,$4,$5,'{}') ON CONFLICT (event_id) DO NOTHING",[event_id,subject_id,event_type,reason_code,observed_epoch])
+}
+
+export func cluster_feedback_dsn_apply(db, tenant, parsed, artifact, observed_epoch) {
+    if type(parsed) != "dict" || type(get(parsed,"bounces",null)) != "array" || len(parsed["bounces"]) < 1 || len(parsed["bounces"]) > 1000 { return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_REPORT_INVALID",{}) }
+    if artifact_valid(artifact,"dsn") == false { return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_ARTIFACT_INVALID",{}) }
+    if type(observed_epoch) != "int" || observed_epoch < 1 { return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_OBSERVED_EPOCH_INVALID",{}) }
+    db_begin(db)
+    let locked := db_query(db,"SELECT pg_advisory_xact_lock(hashtext($1)) AS locked",[tenant + ":" + artifact["artifact_id"]])
+    if type(locked) == "error" || artifact_store(db,tenant,artifact,observed_epoch) == false { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_ARTIFACT_WRITE_FAILED",{}) }
+    mut inserted := 0
+    mut suppressed := 0
+    for bounce in parsed["bounces"] {
+        let messages := message_binding(db,tenant,get(bounce,"original_message_id",""))
+        if type(messages) == "error" || len(messages) != 1 || messages[0]["recipient"] != get(bounce,"recipient","") { db_rollback(db); return feedback_result(false,"EMAIL_FEEDBACK_MESSAGE_BINDING_INVALID",{"subject_id":get(bounce,"bounce_id","")}) }
+        let existing := db_query(db,"SELECT message_id,artifact_id FROM email_cluster_bounces WHERE bounce_id=$1",[bounce["bounce_id"]])
+        if type(existing) == "error" { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+        if len(existing) == 0 {
+            let stored := db_execute(db,"INSERT INTO email_cluster_bounces (bounce_id,tenant_id,message_id,recipient,action,status,category,permanent,reason_code,suppression_action,artifact_id,observed_epoch) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",[bounce["bounce_id"],tenant,bounce["original_message_id"],bounce["recipient"],bounce["action"],bounce["status"],bounce["category"],bounce["permanent"],bounce["reason_code"],bounce["suppression_action"],artifact["artifact_id"],observed_epoch])
+            if type(stored) == "error" { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_WRITE_FAILED",{}) }
+            mut next_state := "DEFERRED"
+            mut event_type := "email.deferred"
+            if bounce["permanent"] { next_state = "BOUNCED"; event_type = "email.bounced" }
+            let queue_changed := db_execute(db,"UPDATE email_cluster_queue SET state=$1,lease_owner=NULL,lease_until=NULL,guard_reserved=FALSE,reason_code=$2,updated_at=$3 WHERE message_id=$4",[next_state,bounce["reason_code"],observed_epoch,bounce["original_message_id"]])
+            let recipient_changed := db_execute(db,"UPDATE email_cluster_recipients SET state=$1 WHERE message_id=$2",[next_state,bounce["original_message_id"]])
+            if type(queue_changed) == "error" || type(recipient_changed) == "error" || type(event_add(db,tenant,bounce["original_message_id"],event_type,bounce["reason_code"],observed_epoch)) == "error" { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_WRITE_FAILED",{}) }
+            if bounce["permanent"] {
+                let signal := cluster_reputation_signal_add_message(db,bounce["original_message_id"],"hard_bounces",1,"dsn_bounce",bounce["bounce_id"],observed_epoch,artifact["evidence_ref"])
+                if signal["ok"] == false { db_rollback(db); return signal }
+            }
+            if bounce["suppression_action"] == "suppress_recipient" {
+                let suppression := db_execute(db,"INSERT INTO email_cluster_suppressions (tenant_id,recipient,scope,reason,evidence_ref,created_at) VALUES ($1,$2,'tenant','hard_bounce',$3,$4) ON CONFLICT (tenant_id,recipient,scope) DO UPDATE SET reason='hard_bounce',evidence_ref=EXCLUDED.evidence_ref,created_at=EXCLUDED.created_at",[tenant,bounce["recipient"],artifact["evidence_ref"],observed_epoch])
+                if type(suppression) == "error" || type(event_add(db,tenant,bounce["original_message_id"],"email.suppressed","EMAIL_SUPPRESSION_CREATED",observed_epoch)) == "error" { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_WRITE_FAILED",{}) }
+                suppressed += 1
+            }
+            inserted += 1
+        } else if existing[0]["message_id"] != bounce["original_message_id"] || existing[0]["artifact_id"] != artifact["artifact_id"] { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_IDENTITY_CONFLICT",{}) }
+    }
+    db_commit(db)
+    return feedback_result(true,"EMAIL_CLUSTER_DSN_APPLIED",{"inserted":inserted,"suppressed":suppressed,"idempotent_replay":inserted == 0,"evidence_ref":artifact["evidence_ref"],"report":parsed})
+}
+
+export func cluster_feedback_arf_apply(db, tenant, complaint, artifact, observed_epoch) {
+    if type(complaint) != "dict" || artifact_valid(artifact,"arf") == false || type(observed_epoch) != "int" || observed_epoch < 1 { return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_INPUT_INVALID",{}) }
+    let messages := message_binding(db,tenant,get(complaint,"original_message_id",""))
+    if type(messages) == "error" || len(messages) != 1 || get(complaint,"recipient_hash","") == "" || sha256(messages[0]["recipient"]) != complaint["recipient_hash"] { return feedback_result(false,"EMAIL_FEEDBACK_MESSAGE_BINDING_INVALID",{"subject_id":get(complaint,"complaint_id","")}) }
+    db_begin(db)
+    let locked := db_query(db,"SELECT pg_advisory_xact_lock(hashtext($1)) AS locked",[tenant + ":" + artifact["artifact_id"]])
+    if type(locked) == "error" || artifact_store(db,tenant,artifact,observed_epoch) == false { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_ARTIFACT_WRITE_FAILED",{}) }
+    let existing := db_query(db,"SELECT message_id,artifact_id FROM email_cluster_complaints WHERE complaint_id=$1",[complaint["complaint_id"]])
+    if type(existing) == "error" { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    if len(existing) == 1 {
+        db_commit(db)
+        if existing[0]["message_id"] != complaint["original_message_id"] || existing[0]["artifact_id"] != artifact["artifact_id"] { return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_IDENTITY_CONFLICT",{}) }
+        return feedback_result(true,"EMAIL_CLUSTER_COMPLAINT_APPLIED",{"complaint":complaint,"inserted":0,"suppressed":0,"idempotent_replay":true,"recipient_address_included":false,"evidence_ref":artifact["evidence_ref"]})
+    }
+    let stored := db_execute(db,"INSERT INTO email_cluster_complaints (complaint_id,tenant_id,message_id,source,feedback_type,recipient_hash,sending_domain,sender_ip,provider,suppression_action,artifact_id,observed_epoch) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",[complaint["complaint_id"],tenant,complaint["original_message_id"],complaint["source"],complaint["feedback_type"],complaint["recipient_hash"],complaint["sending_domain"],complaint["sender_ip"],complaint["provider"],complaint["suppression_action"],artifact["artifact_id"],observed_epoch])
+    let suppression := db_execute(db,"INSERT INTO email_cluster_suppressions (tenant_id,recipient,scope,reason,evidence_ref,created_at) VALUES ($1,$2,'tenant','complaint',$3,$4) ON CONFLICT (tenant_id,recipient,scope) DO UPDATE SET reason='complaint',evidence_ref=EXCLUDED.evidence_ref,created_at=EXCLUDED.created_at",[tenant,messages[0]["recipient"],artifact["evidence_ref"],observed_epoch])
+    let queue_changed := db_execute(db,"UPDATE email_cluster_queue SET state='SUPPRESSED',lease_owner=NULL,lease_until=NULL,guard_reserved=FALSE,reason_code='EMAIL_COMPLAINT_RECEIVED',updated_at=$1 WHERE message_id=$2",[observed_epoch,complaint["original_message_id"]])
+    let recipient_changed := db_execute(db,"UPDATE email_cluster_recipients SET state='SUPPRESSED' WHERE message_id=$1",[complaint["original_message_id"]])
+    let signal := cluster_reputation_signal_add_message(db,complaint["original_message_id"],"complaints",1,"complaint_report",complaint["complaint_id"],observed_epoch,artifact["evidence_ref"])
+    if type(stored) == "error" || type(suppression) == "error" || type(queue_changed) == "error" || type(recipient_changed) == "error" || signal["ok"] == false || type(event_add(db,tenant,complaint["original_message_id"],"email.complained","EMAIL_COMPLAINT_RECEIVED",observed_epoch)) == "error" || type(event_add(db,tenant,complaint["original_message_id"],"email.suppressed","EMAIL_SUPPRESSION_CREATED",observed_epoch)) == "error" { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_WRITE_FAILED",{}) }
+    db_commit(db)
+    return feedback_result(true,"EMAIL_CLUSTER_COMPLAINT_APPLIED",{"complaint":complaint,"inserted":1,"suppressed":1,"idempotent_replay":false,"recipient_address_included":false,"evidence_ref":artifact["evidence_ref"]})
+}
+
+export func cluster_feedback_dmarc_failure_apply(db, tenant, report, artifact, observed_epoch) {
+    if type(report) != "dict" || artifact_valid(artifact,"dmarc-failure") == false || type(observed_epoch) != "int" || observed_epoch < 1 { return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_INPUT_INVALID",{}) }
+    if get(report,"reported_domain","") != "" && domain_owned(db,tenant,report["reported_domain"]) == false { return feedback_result(false,"EMAIL_DMARC_FAILURE_DOMAIN_BINDING_INVALID",{"reported_domain":report["reported_domain"]}) }
+    db_begin(db)
+    let locked := db_query(db,"SELECT pg_advisory_xact_lock(hashtext($1)) AS locked",[tenant + ":" + artifact["artifact_id"]])
+    if type(locked) == "error" || artifact_store(db,tenant,artifact,observed_epoch) == false { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_ARTIFACT_WRITE_FAILED",{}) }
+    let existing := db_query(db,"SELECT tenant_id,parsed_json,artifact_id FROM email_cluster_dmarc_failure_reports WHERE failure_report_id=$1",[report["failure_report_id"]])
+    if type(existing) == "error" { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    if len(existing) == 1 {
+        db_commit(db)
+        if existing[0]["tenant_id"] != tenant || existing[0]["parsed_json"] != to_json(report) || existing[0]["artifact_id"] != artifact["artifact_id"] { return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_IDENTITY_CONFLICT",{}) }
+        return feedback_result(true,"EMAIL_CLUSTER_DMARC_FAILURE_APPLIED",{"failure_report":report,"inserted":0,"idempotent_replay":true,"suppression_action":"none","evidence_ref":artifact["evidence_ref"]})
+    }
+    let inserted := db_execute(db,"INSERT INTO email_cluster_dmarc_failure_reports (failure_report_id,tenant_id,reported_domain,source_ip,identity_alignment_json,parsed_json,artifact_id,observed_epoch) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",[report["failure_report_id"],tenant,report["reported_domain"],report["source_ip"],to_json(report["identity_alignment"]),to_json(report),artifact["artifact_id"],observed_epoch])
+    if type(inserted) == "error" || type(event_add(db,tenant,report["failure_report_id"],"email.dmarc_failure_report_received","EMAIL_DMARC_FAILURE_REPORT_NORMALIZED",observed_epoch)) == "error" { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_WRITE_FAILED",{}) }
+    db_commit(db)
+    return feedback_result(true,"EMAIL_CLUSTER_DMARC_FAILURE_APPLIED",{"failure_report":report,"inserted":inserted,"idempotent_replay":inserted == 0,"suppression_action":"none","evidence_ref":artifact["evidence_ref"]})
+}
+
+export func cluster_feedback_tls_apply(db, tenant, report, artifact, observed_epoch) {
+    if type(report) != "dict" || type(get(report,"policies",null)) != "array" || artifact_valid(artifact,"tls-rpt") == false || type(observed_epoch) != "int" || observed_epoch < 1 { return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_INPUT_INVALID",{}) }
+    for policy in report["policies"] { if domain_owned(db,tenant,policy["policy_domain"]) == false { return feedback_result(false,"EMAIL_TLS_REPORT_DOMAIN_BINDING_INVALID",{"policy_domain":policy["policy_domain"]}) } }
+    db_begin(db)
+    let locked := db_query(db,"SELECT pg_advisory_xact_lock(hashtext($1)) AS locked",[tenant + ":" + artifact["artifact_id"]])
+    if type(locked) == "error" || artifact_store(db,tenant,artifact,observed_epoch) == false { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_ARTIFACT_WRITE_FAILED",{}) }
+    let existing := db_query(db,"SELECT tenant_id,parsed_json,artifact_id FROM email_cluster_tls_reports WHERE report_id=$1",[report["report_id"]])
+    if type(existing) == "error" { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    if len(existing) == 1 {
+        db_commit(db)
+        if existing[0]["tenant_id"] != tenant || existing[0]["parsed_json"] != to_json(report) || existing[0]["artifact_id"] != artifact["artifact_id"] { return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_IDENTITY_CONFLICT",{}) }
+        return feedback_result(true,"EMAIL_CLUSTER_TLS_REPORT_APPLIED",{"report":report,"inserted":0,"failure_details_inserted":0,"idempotent_replay":true,"evidence_ref":artifact["evidence_ref"]})
+    }
+    let inserted := db_execute(db,"INSERT INTO email_cluster_tls_reports (report_id,tenant_id,external_report_id,organization_name,contact_info,starts_at,ends_at,successful_sessions,failed_sessions,parsed_json,artifact_id,observed_epoch) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",[report["report_id"],tenant,report["external_report_id"],report["organization_name"],report["contact_info"],report["starts_at"],report["ends_at"],report["total_successful_session_count"],report["total_failed_session_count"],to_json(report),artifact["artifact_id"],observed_epoch])
+    if type(inserted) == "error" { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_WRITE_FAILED",{}) }
+    mut failures := 0
+    if inserted == 1 {
+        for policy in report["policies"] {
+            for failure in policy["failure_details"] {
+                let stored := db_execute(db,"INSERT INTO email_cluster_tls_report_failures (failure_id,report_id,policy_index,policy_type,policy_domain,result_type,raw_result_type,failed_sessions,normalized_json) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",[failure["failure_id"],report["report_id"],policy["policy_index"],policy["policy_type"],policy["policy_domain"],failure["result_type"],failure["raw_result_type"],failure["failed_session_count"],to_json(failure)])
+                if type(stored) == "error" { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_WRITE_FAILED",{}) }
+                failures += 1
+            }
+        }
+    }
+    if type(event_add(db,tenant,report["report_id"],"email.tls_report_received","EMAIL_TLS_REPORT_NORMALIZED",observed_epoch)) == "error" { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_WRITE_FAILED",{}) }
+    db_commit(db)
+    return feedback_result(true,"EMAIL_CLUSTER_TLS_REPORT_APPLIED",{"report":report,"inserted":inserted,"failure_details_inserted":failures,"idempotent_replay":inserted == 0,"evidence_ref":artifact["evidence_ref"]})
+}
+
+export func cluster_feedback_dmarc_apply(db, tenant, parsed, artifact, artifact_format, archive_entry, observed_epoch) {
+    if type(parsed) != "dict" || type(get(parsed,"records",null)) != "array" || artifact_valid(artifact,"dmarc") == false || domain_owned(db,tenant,get(parsed,"domain","")) == false || type(artifact_format) != "string" || type(archive_entry) != "string" || type(observed_epoch) != "int" || observed_epoch < 1 { return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_INPUT_INVALID",{}) }
+    db_begin(db)
+    let locked := db_query(db,"SELECT pg_advisory_xact_lock(hashtext($1)) AS locked",[tenant + ":" + artifact["artifact_id"]])
+    if type(locked) == "error" || artifact_store(db,tenant,artifact,observed_epoch) == false { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_ARTIFACT_WRITE_FAILED",{}) }
+    let existing := db_query(db,"SELECT tenant_id,normalized_sha256,artifact_format,archive_entry,artifact_id FROM email_cluster_dmarc_reports WHERE report_id=$1",[parsed["report_id"]])
+    if type(existing) == "error" { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    if len(existing) == 1 {
+        db_commit(db)
+        if existing[0]["tenant_id"] != tenant || existing[0]["normalized_sha256"] != parsed["raw_sha256"] || existing[0]["artifact_format"] != artifact_format || existing[0]["archive_entry"] != archive_entry || existing[0]["artifact_id"] != artifact["artifact_id"] { return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_IDENTITY_CONFLICT",{}) }
+        return feedback_result(true,"EMAIL_CLUSTER_DMARC_REPORT_APPLIED",{"report_id":parsed["report_id"],"inserted":0,"records_inserted":0,"idempotent_replay":true,"evidence_ref":artifact["evidence_ref"]})
+    }
+    let inserted := db_execute(db,"INSERT INTO email_cluster_dmarc_reports (report_id,tenant_id,external_report_id,organization_name,contact_email,domain,begin_at,end_at,policy_json,summary_json,normalized_sha256,artifact_format,archive_entry,artifact_id,observed_epoch) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",[parsed["report_id"],tenant,parsed["external_report_id"],parsed["organization_name"],parsed["contact_email"],parsed["domain"],parsed["begin"],parsed["end"],to_json(parsed["policy"]),to_json(parsed["summary"]),parsed["raw_sha256"],artifact_format,archive_entry,artifact["artifact_id"],observed_epoch])
+    if type(inserted) == "error" { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_WRITE_FAILED",{}) }
+    mut records_inserted := 0
+    if inserted == 1 {
+        for record in parsed["records"] {
+            let record_id := stable_id("cluster_dmarc_record",parsed["report_id"] + ":" + to_string(record["index"]))
+            let stored := db_execute(db,"INSERT INTO email_cluster_dmarc_report_records (record_id,report_id,record_index,source_ip,source_scope,message_count,header_from,disposition,dkim_result,spf_result,normalized_json) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",[record_id,parsed["report_id"],record["index"],record["source_ip"],record["source_scope"],record["count"],record["header_from"],record["disposition"],record["dkim"],record["spf"],to_json(record)])
+            if type(stored) == "error" { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_WRITE_FAILED",{}) }
+            if record["dkim"] == "fail" && record["spf"] == "fail" && source_owned(db,tenant,record["source_ip"]) {
+                let signal_id := stable_id("cluster_reputation_signal",tenant + ":" + parsed["domain"] + ":all:all:auth_failures:dmarc_record:" + record_id)
+                let signal := db_execute(db,"INSERT INTO email_cluster_reputation_signals (signal_id,tenant_id,domain,destination,message_kind,signal_type,signal_count,source_type,source_id,observed_epoch,evidence_ref) VALUES ($1,$2,$3,'all','all','auth_failures',$4,'dmarc_record',$5,$6,$7) ON CONFLICT (signal_id) DO NOTHING",[signal_id,tenant,parsed["domain"],record["count"],record_id,parsed["end"],artifact["evidence_ref"]])
+                if type(signal) == "error" { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_WRITE_FAILED",{}) }
+            }
+            records_inserted += 1
+        }
+    }
+    if type(event_add(db,tenant,parsed["report_id"],"email.dmarc_report_received","EMAIL_DMARC_AGGREGATE_NORMALIZED",observed_epoch)) == "error" { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_WRITE_FAILED",{}) }
+    db_commit(db)
+    return feedback_result(true,"EMAIL_CLUSTER_DMARC_REPORT_APPLIED",{"report_id":parsed["report_id"],"inserted":inserted,"records_inserted":records_inserted,"idempotent_replay":inserted == 0,"evidence_ref":artifact["evidence_ref"]})
+}
+
+export func cluster_feedback_unsubscribe_apply(db, token_hash, observed_epoch) {
+    if bounded_text(token_hash,64,64) == false || type(observed_epoch) != "int" || observed_epoch < 1 { return feedback_result(false,"EMAIL_CLUSTER_UNSUBSCRIBE_INPUT_INVALID",{}) }
+    db_begin(db)
+    let locked := db_query(db,"SELECT pg_advisory_xact_lock(hashtext($1)) AS locked",[token_hash])
+    let rows := db_query(db,"SELECT message_id,tenant_id,recipient,used_epoch FROM email_cluster_unsubscribe_links WHERE token_hash=$1 FOR UPDATE",[token_hash])
+    if type(locked) == "error" || type(rows) == "error" { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    if len(rows) != 1 { db_rollback(db); return feedback_result(false,"EMAIL_UNSUBSCRIBE_TOKEN_UNKNOWN",{}) }
+    let row := rows[0]
+    let action_id := stable_id("cluster_unsubscribe",row["tenant_id"] + ":" + row["message_id"])
+    let evidence := "evidence:unsubscribe:" + action_id
+    let replay := row["used_epoch"] != null
+    if replay == false {
+        let suppression := db_execute(db,"INSERT INTO email_cluster_suppressions (tenant_id,recipient,scope,reason,evidence_ref,created_at) VALUES ($1,$2,'tenant','unsubscribe',$3,$4) ON CONFLICT (tenant_id,recipient,scope) DO NOTHING",[row["tenant_id"],row["recipient"],evidence,observed_epoch])
+        let used := db_execute(db,"UPDATE email_cluster_unsubscribe_links SET used_epoch=$1 WHERE token_hash=$2 AND used_epoch IS NULL",[observed_epoch,token_hash])
+        let action := db_execute(db,"INSERT INTO email_cluster_unsubscribe_actions (action_id,token_hash,message_id,tenant_id,recipient,evidence_ref,observed_epoch) VALUES ($1,$2,$3,$4,$5,$6,$7)",[action_id,token_hash,row["message_id"],row["tenant_id"],row["recipient"],evidence,observed_epoch])
+        let signal := cluster_reputation_signal_add_message(db,row["message_id"],"unsubscribes",1,"unsubscribe",action_id,observed_epoch,evidence)
+        if type(suppression) == "error" || type(used) == "error" || type(action) == "error" || signal["ok"] == false || type(event_add(db,row["tenant_id"],row["message_id"],"email.unsubscribed","EMAIL_UNSUBSCRIBE_ONE_CLICK",observed_epoch)) == "error" || type(event_add(db,row["tenant_id"],row["message_id"],"email.suppressed","EMAIL_SUPPRESSION_CREATED",observed_epoch)) == "error" { db_rollback(db); return feedback_result(false,"EMAIL_CLUSTER_FEEDBACK_WRITE_FAILED",{}) }
+    }
+    db_commit(db)
+    return feedback_result(true,"EMAIL_UNSUBSCRIBE_APPLIED",{"message_id":row["message_id"],"tenant_id":row["tenant_id"],"suppressed":true,"idempotent_replay":replay,"evidence_ref":evidence})
+}
+
+export func cluster_feedback_status(db, tenant) {
+    let bounces := db_query(db,"SELECT bounce_id AS id,message_id,recipient,action,status,category,permanent,reason_code,suppression_action,observed_epoch FROM email_cluster_bounces WHERE tenant_id=$1 ORDER BY observed_epoch,bounce_id",[tenant])
+    let complaints := db_query(db,"SELECT complaint_id AS id,message_id,source,feedback_type,recipient_hash,sending_domain,sender_ip,provider,suppression_action,observed_epoch FROM email_cluster_complaints WHERE tenant_id=$1 ORDER BY observed_epoch,complaint_id",[tenant])
+    let dmarc_failures := db_query(db,"SELECT failure_report_id AS id,reported_domain,source_ip,identity_alignment_json,observed_epoch FROM email_cluster_dmarc_failure_reports WHERE tenant_id=$1 ORDER BY observed_epoch,failure_report_id",[tenant])
+    let tls_reports := db_query(db,"SELECT report_id AS id,external_report_id,organization_name,contact_info,starts_at,ends_at,successful_sessions,failed_sessions,observed_epoch FROM email_cluster_tls_reports WHERE tenant_id=$1 ORDER BY starts_at,report_id",[tenant])
+    let tls_failures := db_query(db,"SELECT f.failure_id AS id,f.report_id,f.policy_index,f.policy_type,f.policy_domain,f.result_type,f.raw_result_type,f.failed_sessions FROM email_cluster_tls_report_failures f JOIN email_cluster_tls_reports r ON r.report_id=f.report_id WHERE r.tenant_id=$1 ORDER BY f.report_id,f.policy_index,f.failure_id",[tenant])
+    let dmarc_reports := db_query(db,"SELECT report_id AS id,external_report_id,organization_name,contact_email,domain,begin_at,end_at,artifact_format,archive_entry,observed_epoch FROM email_cluster_dmarc_reports WHERE tenant_id=$1 ORDER BY begin_at,report_id",[tenant])
+    let artifacts := db_query(db,"SELECT artifact_id AS id,report_type,digest,size,evidence_ref,observed_epoch FROM email_cluster_feedback_artifacts WHERE tenant_id=$1 ORDER BY observed_epoch,artifact_id",[tenant])
+    let unsubscribe_actions := db_query(db,"SELECT action_id AS id,message_id,evidence_ref,observed_epoch FROM email_cluster_unsubscribe_actions WHERE tenant_id=$1 ORDER BY observed_epoch,action_id",[tenant])
+    if type(bounces) == "error" || type(complaints) == "error" || type(dmarc_failures) == "error" || type(tls_reports) == "error" || type(tls_failures) == "error" || type(dmarc_reports) == "error" || type(artifacts) == "error" || type(unsubscribe_actions) == "error" { return feedback_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    return feedback_result(true,"EMAIL_CLUSTER_FEEDBACK_STATUS_READY",{"bounces":bounces,"complaints":complaints,"dmarc_failure_reports":dmarc_failures,"tls_reports":tls_reports,"tls_failures":tls_failures,"dmarc_reports":dmarc_reports,"artifacts":artifacts,"unsubscribe_actions":unsubscribe_actions,"raw_included":false})
+}

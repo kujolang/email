@@ -1,0 +1,17 @@
+{
+  "cancelled": false,
+  "command": "run",
+  "display_truncated": false,
+  "duration_ms": 194744,
+  "error_excerpt": null,
+  "exit_code": 0,
+  "finished_at": "2026-09-05T18:39:37Z",
+  "log_path": ".muzzle/logs/postgres-cluster-feedback-1788633382621-b8b482e9b2184fd9a68ac26d04ba3285.log",
+  "report_path": ".muzzle/reports/postgres-cluster-feedback-1788633382621-b8b482e9b2184fd9a68ac26d04ba3285.md",
+  "schema_version": "muzzle.run/v1",
+  "started_at": "2026-09-05T18:36:22Z",
+  "status": "success",
+  "summary": "The workflow completed successfully.",
+  "timed_out": false,
+  "workflow": "postgres-cluster-feedback"
+}

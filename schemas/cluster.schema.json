@@ -33,6 +33,7 @@
     },
     "blob_objects": { "$ref": "#/$defs/stateCountsWithBytes" },
     "blob_references": { "$ref": "#/$defs/stateCounts" },
+    "feedback_blob_references": { "$ref": "#/$defs/stateCounts" },
     "blob_collection_receipts": { "$ref": "#/$defs/stateCounts" }
     ,"reputation_snapshots": { "$ref": "#/$defs/stateCounts" }
     ,"warmup_states": { "$ref": "#/$defs/stateCounts" }

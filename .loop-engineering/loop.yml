@@ -1,4 +1,4 @@
-objective: "Make PostgreSQL schema v7 authoritative for service control, worker health and per-peer connection/rate admission across scheduler, webhook, SMTP and HTTPS cluster nodes."
+objective: "Make PostgreSQL schema v8 authoritative for normalized feedback mutation and ensure every raw feedback artifact participates in deterministic shared-CAS retention, backup and restore."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -17,24 +17,20 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: cluster_service
-    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_service.sh >/dev/null"
+  - id: cluster_feedback
+    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_feedback.sh >/dev/null"
     required: true
 
-  - id: cluster_scheduler_service
-    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler.sh >/dev/null"
+  - id: cluster_feedback_blob_lifecycle
+    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_blob_lifecycle.sh >/dev/null"
     required: true
 
-  - id: cluster_scheduler_service_race
-    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler_race.sh >/dev/null"
+  - id: cluster_feedback_muzzle_evidence
+    command: "jq -e '.exit_code == 0 and .timed_out == false and .workflow == \"postgres-cluster-feedback\"' evidence/postgres-cluster-feedback/muzzle-result.json >/dev/null"
     required: true
 
-  - id: cluster_service_muzzle_evidence
-    command: "jq -e '.exit_code == 0 and .timed_out == false' evidence/postgres-cluster-service/muzzle-result.json >/dev/null"
-    required: true
-
-  - id: cluster_service_eval_evidence
-    command: "jq -e '.passed == 6 and .failed == 0' eval_results/postgres-cluster-service/summary.json >/dev/null"
+  - id: cluster_feedback_eval_evidence
+    command: "jq -e '.passed == 7 and .failed == 0 and .status == \"PASS\"' eval_results/postgres-cluster-feedback/summary.json >/dev/null"
     required: true
 
   - id: repository_check
@@ -57,7 +53,7 @@ commit:
   enabled: true
   strategy: small_meaningful
   push: true
-  message: "Loop engineering: Make PostgreSQL schema v7 authoritative for cluster service control and health."
+  message: "Loop engineering: Make PostgreSQL schema v8 authoritative for cluster feedback and raw-evidence lifecycle."
 
 memory:
   enabled: false

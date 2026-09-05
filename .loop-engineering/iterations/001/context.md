@@ -1,7 +1,7 @@
 # Context
 
-- objective: Make PostgreSQL schema v7 authoritative for service control, worker health and per-peer connection/rate admission across scheduler, webhook, SMTP and HTTPS cluster nodes.
-- git_head: b64cc43
+- objective: Make PostgreSQL schema v8 authoritative for normalized feedback mutation and ensure every raw feedback artifact participates in deterministic shared-CAS retention, backup and restore.
+- git_head: 5a7dbdb
 - changed_files:
   - .loop-engineering/loop.yml
   - Makefile
@@ -13,19 +13,19 @@
   - docs/KUJO_CAPABILITY_GAPS.md
   - docs/OPERATIONS.md
   - docs/PRODUCTION_READINESS.md
+  - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - evidence/INDEX.md
+  - schemas/cluster-blob-lifecycle.schema.json
+  - schemas/cluster.schema.json
   - specs/email-v1.spec.json
   - src/cluster.kujo
+  - src/cluster_blob_lifecycle.kujo
+  - src/cluster_reputation.kujo
   - src/main.kujo
-  - src/scheduler.kujo
-  - src/smtp_server.kujo
-  - src/webhook_service.kujo
   - tests/cluster_blob_lifecycle_setup.kujo
   - tests/cluster_http_setup.kujo
   - tests/postgres_cluster_blob_lifecycle.sh
   - tests/postgres_cluster_control.sh
   - tests/postgres_cluster_http.sh
-  - tests/postgres_cluster_scheduler.sh
-  - tests/postgres_cluster_scheduler_race.sh
 - checklist_classification: checklist.tsv

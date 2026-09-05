@@ -1,23 +1,23 @@
 
-## gate: cluster_service
-$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_service.sh >/dev/null
-gate cluster_service: pass
+## gate: cluster_feedback
+$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_feedback.sh >/dev/null
+gate cluster_feedback: pass
 
-## gate: cluster_scheduler_service
-$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler.sh >/dev/null
-gate cluster_scheduler_service: pass
+## gate: cluster_feedback_blob_lifecycle
+$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_blob_lifecycle.sh >/dev/null
+gate cluster_feedback_blob_lifecycle: pass
 
-## gate: cluster_scheduler_service_race
-$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler_race.sh >/dev/null
-gate cluster_scheduler_service_race: pass
+## gate: cluster_feedback_muzzle_evidence
+$ jq -e '.exit_code == 0 and .timed_out == false and .workflow == \"postgres-cluster-feedback\"' evidence/postgres-cluster-feedback/muzzle-result.json >/dev/null
+jq: error: syntax error, unexpected INVALID_CHARACTER (Unix shell quoting issues?) at <top-level>, line 1:
+.exit_code == 0 and .timed_out == false and .workflow == \"postgres-cluster-feedback\"                                                         
+jq: 1 compile error
 
-## gate: cluster_service_muzzle_evidence
-$ jq -e '.exit_code == 0 and .timed_out == false' evidence/postgres-cluster-service/muzzle-result.json >/dev/null
-gate cluster_service_muzzle_evidence: pass
-
-## gate: cluster_service_eval_evidence
-$ jq -e '.passed == 6 and .failed == 0' eval_results/postgres-cluster-service/summary.json >/dev/null
-gate cluster_service_eval_evidence: pass
+## gate: cluster_feedback_eval_evidence
+$ jq -e '.passed == 7 and .failed == 0 and .status == \"PASS\"' eval_results/postgres-cluster-feedback/summary.json >/dev/null
+jq: error: syntax error, unexpected INVALID_CHARACTER (Unix shell quoting issues?) at <top-level>, line 1:
+.passed == 7 and .failed == 0 and .status == \"PASS\"                                             
+jq: 1 compile error
 
 ## gate: repository_check
 $ make check KUJO=../kujo/target/debug/kujo >/dev/null
@@ -54,13 +54,14 @@ Compiler optimization: 3 constants folded, 205 dead instructions removed, 0 peep
 Compiler optimization: 6 constants folded, 448 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 49 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 25 dead instructions removed, 0 peephole optimizations
-Compiler optimization: 0 constants folded, 498 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 507 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 142 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 1 constants folded, 110 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 27 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 142 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 2 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 46 dead instructions removed, 0 peephole optimizations
-Compiler optimization: 0 constants folded, 184 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 189 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 82 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 64 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 3 dead instructions removed, 0 peephole optimizations

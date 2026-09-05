@@ -736,8 +736,11 @@ admission are authoritative in PostgreSQL schema v7. Use `cluster service status
 --plan-hash <hash>`. Registration preserves an existing `PAUSED` or `DRAINING`
 state, and scheduler, webhook, SMTP and HTTPS paths fail closed if active node or
 exact configuration authority is lost. Node-local service rows have no authority
-in cluster mode. The complete DSN/ARF/unsubscribe cluster mutation path is not
-yet PostgreSQL-authoritative. Node-local streaming-upload
+in cluster mode. PostgreSQL schema v8 is authoritative for DSN/ARF complaints,
+unsubscribe, DMARC/TLS reports, provider evidence, suppressions and
+feedback-derived Reputation Guard signals. `feedback list --tenant <id>` emits
+the body-free machine projection while bounded raw reports remain in shared CAS.
+Node-local streaming-upload
 references fail closed until their metadata is shared, global blob retention is
 incomplete, and the combined path has not passed a sustained production load
 campaign.

@@ -31,13 +31,14 @@ Compiler optimization: 3 constants folded, 205 dead instructions removed, 0 peep
 Compiler optimization: 6 constants folded, 448 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 49 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 25 dead instructions removed, 0 peephole optimizations
-Compiler optimization: 0 constants folded, 498 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 507 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 142 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 1 constants folded, 110 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 27 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 142 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 2 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 46 dead instructions removed, 0 peephole optimizations
-Compiler optimization: 0 constants folded, 184 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 189 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 82 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 64 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 3 dead instructions removed, 0 peephole optimizations

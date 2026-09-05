@@ -2,6 +2,17 @@
 
 Verdict: **NOT READY FOR PRODUCTION OR INTERNET EXPOSURE**.
 
+The 2026-09-05 feedback-authority slice adds PostgreSQL schema v8. DSN hard
+bounces, ARF complaints and one-click unsubscribe atomically persist normalized
+facts, suppression state, queue/recipient transitions, immutable events and
+Reputation Guard signals. DMARC aggregate/failure reports, TLS-RPT and provider
+observations bind to the immutable tenant/domain control snapshot. Raw bounded
+reports use shared-CAS references that participate in deterministic retention,
+content backup and restore. A two-node fixture proves concurrent replay,
+cross-node suppression before queueing, tenant denial and local SQLite poisoning
+resistance. This closes shared feedback mutation, not production object storage,
+database disaster recovery or sustained capacity.
+
 The 2026-09-05 service-authority slice adds PostgreSQL schema v7. Monotonic,
 plan-hash-bound service controls survive registration without overwriting
 `PAUSED` or `DRAINING`; shared worker heartbeats expose freshness across nodes;
@@ -36,8 +47,9 @@ normalized feedback signals are immutable and idempotent, fresh bounded Google
 Postmaster or Microsoft SNDS observations can tighten destination policy, and
 node-local SQLite poisoning cannot alter the decision. The focused fixture,
 canonical scheduler and eight-message two-node authenticated-relay race pass.
-This does not yet make DSN/ARF/unsubscribe HTTP mutation cluster-canonical or
-prove sustained load. Shared service-control state is closed by schema v7.
+Schema v8 subsequently makes DSN/ARF/unsubscribe and report mutation
+cluster-canonical. Sustained load remains unproven. Shared service-control state
+is closed by schema v7.
 
 The 2026-09-05 PostgreSQL slice closes the generic typed-parameter and nested
 runtime gaps and establishes a tested multi-process coordination contract.
@@ -62,8 +74,8 @@ collection, reconciles interrupted deletion and verifies content backup/
 restore. PostgreSQL schema v6 now owns destination/message-kind reputation
 snapshots, warmup ceilings, provider observations, immutable feedback/delivery
 signals and atomic pre-network guard reservations. Schema v7 owns service
-control, health and admission. The complete cluster feedback mutation path
-remains local, the only shared body
+control, health and admission, while schema v8 owns cluster feedback mutation.
+The only shared body
 backend is a filesystem CAS, and no sustained production multi-node load
 campaign exists.
 
@@ -175,8 +187,9 @@ acceptance, authenticated SMTP replay, scheduler/delivery and immutable static
 control authority plus PostgreSQL-coordinated content reference accounting,
 collection and backup/restore. Schema v6 closes shared dynamic reputation and
 warmup authority with guarded two-node scheduler evidence. Schema v7 closes
-shared service control, health and admission. Complete cluster feedback ingestion, a production object-storage
-adapter and sustained multi-node load remain release blockers.
+shared service control, health and admission, and schema v8 closes shared
+feedback mutation. A production object-storage adapter and sustained multi-node
+load remain release blockers.
 
 DNS plan/apply now has provider-neutral desired state and an official
 Cloudflare HTTPS adapter. Deterministic diff/action ordering, unmanaged-record

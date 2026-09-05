@@ -31,6 +31,7 @@ from src.cluster_blob_lifecycle import cluster_blob_guard_lock, cluster_blob_gua
 from src.cluster_reputation import cluster_reputation_current, cluster_reputation_observed, cluster_reputation_snapshot_apply, cluster_reputation_guard_reserve, cluster_reputation_status, cluster_warmup_status, cluster_warmup_apply, cluster_provider_observation_apply
 from src.cluster_service import cluster_service_control_plan, cluster_service_control_apply, cluster_service_control_status, cluster_service_register, cluster_service_heartbeat, cluster_service_connection_reserve, cluster_service_connection_release
 from src.cluster_service_runtime import cluster_service_runtime_enabled, cluster_service_runtime_register, cluster_service_runtime_status, cluster_service_runtime_heartbeat, cluster_service_runtime_reserve, cluster_service_runtime_release
+from src.cluster_feedback import cluster_feedback_dsn_apply, cluster_feedback_arf_apply, cluster_feedback_dmarc_failure_apply, cluster_feedback_tls_apply, cluster_feedback_dmarc_apply, cluster_feedback_unsubscribe_apply, cluster_feedback_provider_artifact_apply, cluster_feedback_status
 
 mut emit_capture_enabled := false
 mut emit_capture_value := null
@@ -2449,8 +2450,40 @@ func feedback_evidence_store(directory_name, artifact_hash, extension, artifact,
     return {"ok":true,"path":artifact_path,"existing":false}
 }
 
+func cluster_feedback_prepare(tenant, report_type, content) {
+    let root := env_or("KUJO_EMAIL_SHARED_BLOB_DIR","")
+    if root == "" { return {"ok":false,"status":503,"data":{"code":"EMAIL_CLUSTER_SHARED_BLOB_STORE_REQUIRED","authority":"postgresql","production_mutation_blocked":true}} }
+    let stored := blob_store_put_bytes(root,tenant,content)
+    if stored["ok"] == false { return {"ok":false,"status":503,"data":{"code":stored["code"],"authority":"postgresql","production_mutation_blocked":true}} }
+    let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
+    if connected["ok"] == false { return {"ok":false,"status":503,"data":{"code":connected["code"],"authority":"postgresql","production_mutation_blocked":true}} }
+    let artifact_id := stable_id("cluster_feedback_artifact",tenant + ":" + report_type + ":" + stored["sha256"])
+    return {"ok":true,"db":connected["db"],"artifact":{"artifact_id":artifact_id,"report_type":report_type,"digest":stored["sha256"],"size":stored["size"],"storage_ref":stored["ref"],"evidence_ref":"evidence:cluster-feedback:" + artifact_id}}
+}
+
+func cluster_feedback_finish(prepared, result) {
+    db_close(prepared["db"])
+    mut status := 503
+    if result["ok"] {
+        status = 200
+        if get(result,"inserted",0) > 0 { status = 201 }
+    } else if result["code"] == "EMAIL_UNSUBSCRIBE_TOKEN_UNKNOWN" { status = 404 }
+    else if ends_with(result["code"],"IDENTITY_CONFLICT") { status = 409 }
+    else if contains(result["code"],"INPUT_INVALID") || contains(result["code"],"BINDING_INVALID") || result["code"] == "EMAIL_DOMAIN_UNKNOWN" { status = 422 }
+    result["raw_included"] := false
+    result["secret_material_included"] := false
+    return feedback_ingest_result(result["ok"],status,result)
+}
+
 func feedback_ingest_dmarc_decoded(db, tenant, decoded, at) {
     if decoded["ok"] == false { return feedback_ingest_result(false,422,decoded) }
+    if cluster_submission_enabled() {
+        let prepared := cluster_feedback_prepare(tenant,"dmarc",decoded["artifact"])
+        if prepared["ok"] == false { return feedback_ingest_result(false,prepared["status"],prepared["data"]) }
+        let parsed_cluster := dmarc_aggregate_parse(decoded["text"])
+        if parsed_cluster["ok"] == false { db_close(prepared["db"]); return feedback_ingest_result(false,422,parsed_cluster) }
+        return cluster_feedback_finish(prepared,cluster_feedback_dmarc_apply(prepared["db"],tenant,parsed_cluster,prepared["artifact"],decoded["format"],decoded["entry_name"],submission_observed_epoch()))
+    }
     let parsed := dmarc_aggregate_parse(decoded["text"])
     if parsed["ok"] == false { return feedback_ingest_result(false,422,parsed) }
     let domains := db_query(db,"SELECT domain FROM domains WHERE tenant_id=? AND domain=?",[tenant,parsed["domain"]])
@@ -2491,6 +2524,13 @@ func feedback_ingest_dmarc_decoded(db, tenant, decoded, at) {
 func feedback_ingest_tls_report(db, tenant, raw, at) {
     let raw_hash := sha256(raw)
     let evidence := "evidence:tls-rpt:" + raw_hash
+    if cluster_submission_enabled() {
+        let prepared := cluster_feedback_prepare(tenant,"tls-rpt",raw)
+        if prepared["ok"] == false { return feedback_ingest_result(false,prepared["status"],prepared["data"]) }
+        let parsed_cluster := tls_report_parse(raw,tenant,prepared["artifact"]["evidence_ref"])
+        if parsed_cluster["ok"] == false { db_close(prepared["db"]); return feedback_ingest_result(false,422,parsed_cluster) }
+        return cluster_feedback_finish(prepared,cluster_feedback_tls_apply(prepared["db"],tenant,parsed_cluster["report"],prepared["artifact"],submission_observed_epoch()))
+    }
     let parsed := tls_report_parse(raw,tenant,evidence)
     if parsed["ok"] == false { return feedback_ingest_result(false,422,parsed) }
     let report := parsed["report"]
@@ -2522,6 +2562,13 @@ func feedback_ingest_tls_report(db, tenant, raw, at) {
 func feedback_ingest_dsn_report(db, tenant, raw, observed_epoch, at) {
     let raw_hash := sha256(raw)
     let evidence := "evidence:feedback:" + raw_hash
+    if cluster_submission_enabled() {
+        let prepared := cluster_feedback_prepare(tenant,"dsn",raw)
+        if prepared["ok"] == false { return feedback_ingest_result(false,prepared["status"],prepared["data"]) }
+        let parsed_cluster := dsn_parse(raw,tenant,prepared["artifact"]["evidence_ref"])
+        if parsed_cluster["ok"] == false { db_close(prepared["db"]); return feedback_ingest_result(false,422,parsed_cluster) }
+        return cluster_feedback_finish(prepared,cluster_feedback_dsn_apply(prepared["db"],tenant,parsed_cluster,prepared["artifact"],observed_epoch))
+    }
     let parsed := dsn_parse(raw,tenant,evidence)
     if parsed["ok"] == false { return feedback_ingest_result(false,422,parsed) }
     for bounce in parsed["bounces"] {
@@ -2561,6 +2608,15 @@ func feedback_ingest_dsn_report(db, tenant, raw, observed_epoch, at) {
 func feedback_ingest_arf_report(db, tenant, raw, observed_epoch, at, provider_name) {
     let raw_hash := sha256(raw)
     let evidence := "evidence:feedback:" + raw_hash
+    if cluster_submission_enabled() {
+        let prepared := cluster_feedback_prepare(tenant,"arf",raw)
+        if prepared["ok"] == false { return feedback_ingest_result(false,prepared["status"],prepared["data"]) }
+        let parsed_cluster := arf_parse(raw,tenant,prepared["artifact"]["evidence_ref"])
+        if parsed_cluster["ok"] == false { db_close(prepared["db"]); return feedback_ingest_result(false,422,parsed_cluster) }
+        mut complaint_cluster := parsed_cluster["complaint"]
+        if provider_name != "" { complaint_cluster["provider"] := provider_name }
+        return cluster_feedback_finish(prepared,cluster_feedback_arf_apply(prepared["db"],tenant,complaint_cluster,prepared["artifact"],observed_epoch))
+    }
     let parsed := arf_parse(raw,tenant,evidence)
     if parsed["ok"] == false { return feedback_ingest_result(false,422,parsed) }
     mut complaint := parsed["complaint"]
@@ -2586,6 +2642,13 @@ func feedback_ingest_arf_report(db, tenant, raw, observed_epoch, at, provider_na
 func feedback_ingest_dmarc_failure_report(db, tenant, raw, at) {
     let raw_hash := sha256(raw)
     let evidence := "evidence:dmarc-failure:" + raw_hash
+    if cluster_submission_enabled() {
+        let prepared := cluster_feedback_prepare(tenant,"dmarc-failure",raw)
+        if prepared["ok"] == false { return feedback_ingest_result(false,prepared["status"],prepared["data"]) }
+        let parsed_cluster := dmarc_failure_parse(raw,tenant,prepared["artifact"]["evidence_ref"])
+        if parsed_cluster["ok"] == false { db_close(prepared["db"]); return feedback_ingest_result(false,422,parsed_cluster) }
+        return cluster_feedback_finish(prepared,cluster_feedback_dmarc_failure_apply(prepared["db"],tenant,parsed_cluster["failure_report"],prepared["artifact"],submission_observed_epoch()))
+    }
     let parsed := dmarc_failure_parse(raw,tenant,evidence)
     if parsed["ok"] == false { return feedback_ingest_result(false,422,parsed) }
     let report := parsed["failure_report"]
@@ -2658,6 +2721,13 @@ func cmd_feedback(db, argv) {
         emit(result["ok"],"feedback.ingest-inbound",response_data); return
     }
     if len(argv) >= 2 && argv[1] == "list" {
+        if cluster_submission_enabled() {
+            let connected := cluster_dynamic_connect()
+            if connected["ok"] == false { emit(false,"feedback.list",{"code":connected["code"],"authority":"postgresql"}); return }
+            let status := cluster_feedback_status(connected["db"],tenant_arg)
+            db_close(connected["db"])
+            emit(status["ok"],"feedback.list",status); return
+        }
         let bounces := db_query(db,"SELECT id,message_id,recipient,action,status,category,permanent,reason_code,suppression_action,raw_evidence_ref,created_at FROM bounces WHERE tenant_id=? ORDER BY created_at,id",[tenant_arg])
         let complaints := db_query(db,"SELECT id,message_id,source,feedback_type,recipient_hash,sending_domain,sender_ip,provider,raw_evidence_ref,suppression_action,created_at FROM complaints WHERE tenant_id=? ORDER BY created_at,id",[tenant_arg])
         let tls_reports := db_query(db,"SELECT id,external_report_id,organization_name,contact_info,starts_at,ends_at,successful_sessions,failed_sessions,raw_evidence_ref,created_at FROM tls_reports WHERE tenant_id=? ORDER BY starts_at,id",[tenant_arg])
@@ -2734,6 +2804,19 @@ func cmd_feedback(db, argv) {
 func unsubscribe_apply(db, token, content_type, body, at) {
     let request := unsubscribe_request_validate(token,content_type,body)
     if request["ok"] == false { return {"ok":false,"status":400,"data":{"code":request["code"]}} }
+    if cluster_submission_enabled() {
+        let connected := cluster_dynamic_connect()
+        if connected["ok"] == false { return {"ok":false,"status":503,"data":{"code":connected["code"],"authority":"postgresql","production_mutation_blocked":true}} }
+        mut result := cluster_feedback_unsubscribe_apply(connected["db"],request["token_hash"],submission_observed_epoch())
+        db_close(connected["db"])
+        mut status := 503
+        if result["ok"] { status = 200 }
+        else if result["code"] == "EMAIL_UNSUBSCRIBE_TOKEN_UNKNOWN" { status = 404 }
+        else if contains(result["code"],"INPUT_INVALID") { status = 400 }
+        result["state"] := "SUPPRESSED"
+        result["recipient_included"] := false
+        return {"ok":result["ok"],"status":status,"data":result}
+    }
     let rows := db_query(db,"SELECT message_id,tenant_id,recipient,used_at FROM unsubscribe_links WHERE token_hash=?",[request["token_hash"]])
     if len(rows) != 1 { return {"ok":false,"status":404,"data":{"code":"EMAIL_UNSUBSCRIBE_TOKEN_UNKNOWN"}} }
     let row := rows[0]
@@ -3627,6 +3710,22 @@ func cmd_provider(db, argv) {
     }
     if action == "status" {
         let integration := db_query(db,"SELECT id,tenant_id,provider,domain,credential_fingerprint,state,created_at,updated_at FROM provider_integrations WHERE tenant_id=? AND provider=? AND domain=?",[tenant,provider,domain])
+        if cluster_submission_enabled() {
+            let connected := cluster_dynamic_connect()
+            if connected["ok"] == false { emit(false,"provider.status",{"code":connected["code"],"authority":"postgresql"}); return }
+            let observations := db_query(connected["db"],"SELECT observation_id AS id,provider,domain,observed_epoch,fresh_until_epoch,normalized_json,evidence_ref FROM email_cluster_provider_observations WHERE tenant_id=$1 AND provider=$2 AND domain=$3 ORDER BY observed_epoch DESC,observation_id DESC LIMIT 10",[tenant,provider,domain])
+            db_close(connected["db"])
+            if type(observations) == "error" { emit(false,"provider.status",{"code":"EMAIL_CLUSTER_DATABASE_READ_FAILED","authority":"postgresql"}); return }
+            mut latest_reputation := "UNAVAILABLE"
+            mut latest_date := ""
+            if len(observations) > 0 {
+                let normalized := parse_json(observations[0]["normalized_json"])
+                for stat in normalized["stats"] { if stat["date"] > latest_date { latest_date = stat["date"]; latest_reputation = stat["domain_reputation"] } }
+            }
+            mut guard_prefix := "REPUTATION_GOOGLE_POSTMASTER_"
+            if provider == "microsoft-snds" { guard_prefix = "REPUTATION_MICROSOFT_SNDS_" }
+            emit(true,"provider.status",{"configured":len(integration) == 1,"integration":integration,"observations":observations,"latest_external_reputation":latest_reputation,"latest_external_date":latest_date,"guard_reason_code":guard_prefix + latest_reputation,"raw_included":false,"secret_material_included":false,"authority":"postgresql"}); return
+        }
         let observations := db_query(db,"SELECT id,provider,domain,observed_epoch,fresh_until_epoch,stat_count,raw_evidence_ref,created_at FROM provider_reputation_observations WHERE tenant_id=? AND provider=? AND domain=? ORDER BY observed_epoch DESC,id DESC LIMIT 10",[tenant,provider,domain])
         let normalized_rows := db_query(db,"SELECT normalized_json FROM provider_reputation_observations WHERE tenant_id=? AND provider=? AND domain=? ORDER BY observed_epoch DESC,id DESC LIMIT 1",[tenant,provider,domain])
         mut latest_reputation := "UNAVAILABLE"
@@ -3685,13 +3784,17 @@ func cmd_provider(db, argv) {
         if provider == "microsoft-snds" { normalized = microsoft_snds_normalize(payload,domain,observed_epoch) }
         if normalized["ok"] == false { emit(false,"provider.sync",normalized); return }
         let observation_id := stable_id("provider_observation",tenant + ":" + normalized["normalization_id"])
-        let evidence := "evidence:provider:" + observation_id
+        mut evidence := "evidence:provider:" + observation_id
         if cluster_submission_enabled() {
-            let cluster_connected := cluster_dynamic_connect()
-            if cluster_connected["ok"] == false { emit(false,"provider.sync",{"code":cluster_connected["code"],"authority":"postgresql"}); return }
-            let shared := cluster_provider_observation_apply(cluster_connected["db"],observation_id,tenant,provider,domain,observed_epoch,normalized["fresh_until_epoch"],normalized,evidence)
-            db_close(cluster_connected["db"])
+            let prepared := cluster_feedback_prepare(tenant,"provider",to_json(payload))
+            if prepared["ok"] == false { emit(false,"provider.sync",prepared["data"]); return }
+            evidence = prepared["artifact"]["evidence_ref"]
+            let artifact_applied := cluster_feedback_provider_artifact_apply(prepared["db"],tenant,prepared["artifact"],observed_epoch)
+            if artifact_applied["ok"] == false { db_close(prepared["db"]); emit(false,"provider.sync",artifact_applied); return }
+            let shared := cluster_provider_observation_apply(prepared["db"],observation_id,tenant,provider,domain,observed_epoch,normalized["fresh_until_epoch"],normalized,evidence)
+            db_close(prepared["db"])
             if shared["ok"] == false { emit(false,"provider.sync",shared); return }
+            emit(true,"provider.sync",{"code":"EMAIL_PROVIDER_OBSERVATION_RECORDED","id":observation_id,"idempotent_replay":shared["idempotent_replay"],"provider":provider,"domain":domain,"observed_epoch":observed_epoch,"fresh_until_epoch":normalized["fresh_until_epoch"],"stat_count":normalized["stat_count"],"pages":pages,"evidence_ref":evidence,"raw_included":false,"secret_material_included":false,"authority":"postgresql"}); return
         }
         let existing := db_query(db,"SELECT id FROM provider_reputation_observations WHERE id=?",[observation_id])
         if len(existing) == 1 { emit(true,"provider.sync",{"code":"EMAIL_PROVIDER_OBSERVATION_RECORDED","id":observation_id,"idempotent_replay":true,"provider":provider,"domain":domain,"observed_epoch":observed_epoch,"fresh_until_epoch":normalized["fresh_until_epoch"],"stat_count":normalized["stat_count"],"pages":pages,"evidence_ref":evidence,"raw_included":false,"secret_material_included":false}); return }
@@ -4698,7 +4801,7 @@ func cmd_cluster(argv) {
     mut command := "cluster." + section
     if section == "init" {
         command = "cluster.init"
-        let plan := cluster_admin_plan("cluster.init",{"credential_fingerprint":connected["credential_fingerprint"],"target_version":7})
+        let plan := cluster_admin_plan("cluster.init",{"credential_fingerprint":connected["credential_fingerprint"],"target_version":8})
         if cluster_plan_authorized(argv,plan) { result = cluster_initialize(cluster_db,now_epoch); result["mutation_applied"] := result["ok"] }
         else if has_arg(argv,"--apply") { result = {"ok":false,"code":"EMAIL_CLUSTER_PLAN_HASH_MISMATCH","schema":"dev.kujolang.email.cluster.v1","mutation_applied":false} }
         else { result = plan; command = "cluster.init.plan" }

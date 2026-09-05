@@ -83,8 +83,10 @@ content backup/restore. Schema v6 makes Reputation Guard snapshots, warmup
 ceilings, provider observations, signals and pre-network capacity reservations
 authoritative across scheduler nodes. Schema v7 makes scheduler, SMTP, HTTPS and
 webhook control generations, worker health and per-peer admission leases
-PostgreSQL-authoritative across nodes. Complete cluster feedback mutation, an
-object-storage adapter and sustained multi-node load remain incomplete. See
+PostgreSQL-authoritative across nodes. Schema v8 makes DSN, ARF, unsubscribe,
+DMARC, TLS-RPT and provider feedback mutation atomic across nodes, retains raw
+evidence in shared CAS, and updates shared suppression/Reputation Guard state.
+A production object-storage adapter and sustained multi-node load remain incomplete. See
 `docs/OPERATIONS.md` and run `make cluster`.
 
 Every tenant, sending domain and API/SMTP credential receives a versioned

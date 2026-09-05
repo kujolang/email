@@ -1,4 +1,4 @@
-objective: "Add and execute bounded coverage-guided native binary fuzz targets for the reusable gzip and single-file ZIP primitives used by hostile inbound attachment processing."
+objective: "Broaden real process-kill recovery evidence across partial inbound header/body spooling and ambiguous post-DATA direct and authenticated-relay delivery."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -17,16 +17,20 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: native_binary_fuzz_contract
-    command: "FUZZ_SECONDS=15 bash tests/native_binary_fuzz.sh"
+  - id: inbound_process_kill_contract
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/inbound_process_kill.sh"
     required: true
 
-  - id: native_binary_fuzz_muzzle
-    command: "FUZZ_SECONDS=10 ../muzzle/muzzle run native-binary-fuzz --timeout 900000 --json"
+  - id: outbound_ambiguity_contract
+    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/delivery_ambiguity_campaign.sh"
     required: true
 
-  - id: native_binary_fuzz_eval
-    command: "FUZZ_SECONDS=5 KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run ../eval/main.kujo -- run eval.json --filter 'Native binary attachment decompression fuzz targets' --output-dir eval_results/native-binary-fuzz --summary-only"
+  - id: process_kill_muzzle
+    command: "KUJO_BIN=../kujo/target/debug/kujo ../muzzle/muzzle run process-kill-recovery --timeout 900000 --json"
+    required: true
+
+  - id: process_kill_eval
+    command: "KUJO_BIN=../kujo/target/debug/kujo ../kujo/target/debug/kujo run ../eval/main.kujo -- run eval.json --filter 'process-kill' --output-dir eval_results/process-kill --summary-only"
     required: true
 
   - id: spec_validate

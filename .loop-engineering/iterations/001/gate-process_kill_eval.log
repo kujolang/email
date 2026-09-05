@@ -1,0 +1,4 @@
+Compiler optimization: 2 constants folded, 81 dead instructions removed, 0 peephole optimizations
+Running eval suite: eval.json
+
+Summary: PASS | suite=kujo-email-v1-foundation | passed=3 | failed=0 | skipped=124 | total=127 | pass_rate=2% | duration_ms=319851

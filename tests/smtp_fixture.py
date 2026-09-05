@@ -32,6 +32,8 @@ def main():
     parser.add_argument("--auth-username")
     parser.add_argument("--auth-password")
     parser.add_argument("--hang-before-mail-response")
+    parser.add_argument("--hang-before-data-response")
+    parser.add_argument("--hang-before-message-response")
     parser.add_argument("--hang-seconds", type=int, default=60)
     args = parser.parse_args()
 
@@ -130,6 +132,12 @@ def main():
     if read_line(reader).upper() != b"DATA\r\n":
         raise RuntimeError("expected DATA")
     transcript.append("DATA")
+    if args.hang_before_data_response:
+        if args.hang_seconds < 1 or args.hang_seconds > 300:
+            raise RuntimeError("hang seconds must be between 1 and 300")
+        Path(args.hang_before_data_response).write_text("DATA\n", encoding="ascii")
+        time.sleep(args.hang_seconds)
+        raise RuntimeError("hang fixture unexpectedly resumed")
     secure.sendall(b"354 End data with <CR><LF>.<CR><LF>\r\n")
 
     digest = hashlib.sha256()
@@ -175,6 +183,25 @@ def main():
         if "unsubscribe: http" in normalized or ">unsubscribe</a>" in normalized:
             visible_unsubscribe_present = True
     transcript.append("MESSAGE_DATA")
+    if args.hang_before_message_response:
+        if args.hang_seconds < 1 or args.hang_seconds > 300:
+            raise RuntimeError("hang seconds must be between 1 and 300")
+        Path(args.hang_before_message_response).write_text(
+            json.dumps(
+                {
+                    "stage": "MESSAGE_DATA",
+                    "wire_sha256": digest.hexdigest(),
+                    "wire_bytes": total,
+                    "envelope_from": envelope_from,
+                    "envelope_to": envelope_to,
+                },
+                sort_keys=True,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        time.sleep(args.hang_seconds)
+        raise RuntimeError("hang fixture unexpectedly resumed")
     secure.sendall(b"250 2.0.0 Message accepted\r\n")
 
     if read_line(reader).upper() != b"QUIT\r\n":

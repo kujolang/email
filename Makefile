@@ -150,6 +150,8 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/routing_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/relay_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/delivery_crash_recovery.sh
+	KUJO_BIN=$(KUJO) bash tests/delivery_ambiguity_campaign.sh
+	KUJO_BIN=$(KUJO) bash tests/inbound_process_kill.sh
 	KUJO_BIN=$(KUJO) bash tests/dmarc_report_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/dmarc_failure_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/compressed_dmarc_integration.sh

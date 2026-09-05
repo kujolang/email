@@ -337,6 +337,13 @@
       "params": {
         "command": "FUZZ_SECONDS=10 bash tests/native_binary_fuzz.sh"
       }
+    },
+    {
+      "description": "Real process kills during partial inbound headers and bodies retain bounded private spools that are deterministically quarantined before restart, while post-DATA direct and relay kills preserve one interrupted execution and prohibit blind replay",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "bash tests/inbound_process_kill.sh && bash tests/delivery_ambiguity_campaign.sh"
+      }
     }
   ],
   "risks": [

@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: native_binary_fuzz_contract, native_binary_fuzz_muzzle, native_binary_fuzz_eval, spec_validate, packwrite_validate, diff_check
+- passed: inbound_process_kill_contract, outbound_ambiguity_contract, process_kill_muzzle, process_kill_eval, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Add and execute bounded coverage-guided native binary fuzz targets for the reusable gzip and single-file ZIP primitives used by hostile inbound attachment processing.
+- Loop engineering: Broaden real process-kill recovery evidence across partial inbound header/body spooling and ambiguous post-DATA direct and authenticated-relay delivery.
 
 ## Remaining
 

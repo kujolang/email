@@ -1,14 +1,15 @@
 # Context
 
-- objective: Add and execute bounded coverage-guided native binary fuzz targets for the reusable gzip and single-file ZIP primitives used by hostile inbound attachment processing.
-- git_head: b220579
+- objective: Broaden real process-kill recovery evidence across partial inbound header/body spooling and ambiguous post-DATA direct and authenticated-relay delivery.
+- git_head: bfebdd9
 - changed_files:
   - .loop-engineering/loop.yml
-  - docs/DEPENDENCIES_LICENSES.md
-  - docs/FUZZING.md
+  - Makefile
   - docs/IMPLEMENTATION_REPORT.md
   - docs/PRODUCTION_READINESS.md
+  - docs/SECURITY.md
   - docs/TRACEABILITY.md
   - eval.json
   - specs/email-v1.spec.json
+  - tests/smtp_fixture.py
 - checklist_classification: checklist.tsv

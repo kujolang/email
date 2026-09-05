@@ -79,9 +79,11 @@ mode-0600 DKIM private key against the canonical public identity before signing.
 Scheduler nodes use PostgreSQL leases/results and verified shared-CAS
 materialization. PostgreSQL schema v5 atomically records every manifest/body/
 attachment reference and provides bounded exact-plan collection plus verified
-content backup/restore. Shared dynamic reputation/warmup/service controls,
-an object-storage adapter and sustained multi-node load remain incomplete. See
-`docs/OPERATIONS.md` and run `make cluster`.
+content backup/restore. Schema v6 makes Reputation Guard snapshots, warmup
+ceilings, provider observations, signals and pre-network capacity reservations
+authoritative across scheduler nodes. Shared service controls, complete cluster
+feedback mutation, an object-storage adapter and sustained multi-node load
+remain incomplete. See `docs/OPERATIONS.md` and run `make cluster`.
 
 Every tenant, sending domain and API/SMTP credential receives a versioned
 conservative 5-minute and hourly recipient ceiling. Submission atomically

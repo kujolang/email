@@ -1,19 +1,23 @@
 
-## gate: cluster_blob_lifecycle
-$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_blob_lifecycle.sh >/dev/null
-gate cluster_blob_lifecycle: pass
+## gate: cluster_reputation
+$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_reputation.sh >/dev/null
+gate cluster_reputation: pass
 
-## gate: cluster_http_content_guard
-$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_http.sh >/dev/null
-gate cluster_http_content_guard: pass
+## gate: cluster_scheduler_guard
+$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler.sh >/dev/null
+gate cluster_scheduler_guard: pass
 
-## gate: cluster_blob_muzzle_evidence
-$ jq -e '.exit_code == 0 and .timed_out == false' .muzzle/reports/postgres-cluster-blob-lifecycle-1788619278749-0b63e32ca4ea48898ad741c347441f51.json >/dev/null
-gate cluster_blob_muzzle_evidence: pass
+## gate: cluster_scheduler_guard_race
+$ KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler_race.sh >/dev/null
+gate cluster_scheduler_guard_race: pass
 
-## gate: cluster_blob_eval_evidence
-$ jq -e '.passed == 5 and .failed == 0' eval_results/postgres-cluster-blob-lifecycle/summary.json >/dev/null
-gate cluster_blob_eval_evidence: pass
+## gate: cluster_reputation_muzzle_evidence
+$ jq -e '.exit_code == 0 and .timed_out == false' .muzzle/reports/postgres-cluster-reputation-1788624218797-c4f996762efb44619e253ae88d4074f8.json >/dev/null
+gate cluster_reputation_muzzle_evidence: pass
+
+## gate: cluster_reputation_eval_evidence
+$ jq -e '.passed == 6 and .failed == 0' eval_results/postgres-cluster-reputation/summary.json >/dev/null
+gate cluster_reputation_eval_evidence: pass
 
 ## gate: repository_check
 $ make check KUJO=../kujo/target/debug/kujo >/dev/null
@@ -50,7 +54,8 @@ Compiler optimization: 3 constants folded, 205 dead instructions removed, 0 peep
 Compiler optimization: 6 constants folded, 444 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 49 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 25 dead instructions removed, 0 peephole optimizations
-Compiler optimization: 0 constants folded, 490 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 495 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 142 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 2 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 46 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 184 dead instructions removed, 0 peephole optimizations

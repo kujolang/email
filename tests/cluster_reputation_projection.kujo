@@ -1,0 +1,13 @@
+from src.cluster import cluster_connect, cluster_status
+from src.cluster_reputation import cluster_reputation_status, cluster_reputation_observed, cluster_warmup_status
+
+let connected := cluster_connect(env("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE"),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
+assert(connected["ok"],"cluster database connects")
+let db := connected["db"]
+let reputation := cluster_reputation_status(db,"default")
+let warmup := cluster_warmup_status(db,"default")
+let observed := cluster_reputation_observed(db,"default","example.com","google","marketing",0,1000)
+let cluster := cluster_status(db)
+assert(reputation["ok"] && warmup["ok"] && observed["ok"] && cluster["ok"],"shared policy projections load")
+db_close(db)
+print(to_json({"ok":true,"schema":"dev.kujolang.email.cluster-reputation-projection.v1","authority":reputation["authority"],"snapshots":reputation["snapshots"],"signals":reputation["signals"],"guard_decisions":reputation["guard_decisions"],"warmup":warmup["states"],"observed":observed,"dynamic_policy_backend":cluster["dynamic_policy_backend"],"secret_material_included":false}))

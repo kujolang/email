@@ -1,4 +1,4 @@
-from src.cluster import cluster_connect, cluster_config_publish, cluster_node_register, cluster_node_heartbeat, cluster_node_drain, cluster_node_activate, cluster_queue_enqueue, cluster_queue_lease, cluster_queue_execution_start, cluster_queue_apply_result, cluster_queue_recover, cluster_status
+from src.cluster import cluster_connect, cluster_config_publish, cluster_control_snapshot_publish, cluster_node_register, cluster_node_heartbeat, cluster_node_drain, cluster_node_activate, cluster_queue_enqueue, cluster_queue_lease, cluster_queue_execution_start, cluster_queue_apply_result, cluster_queue_recover, cluster_status
 
 let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
 assert(connected["ok"],"cluster database connects")
@@ -16,15 +16,16 @@ for row in leased {
 }
 
 let digest_v1 := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-let digest_v2 := "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+let snapshot_v2 := {"schema":"dev.kujolang.email.cluster-control-snapshot.v1","version":2,"domains":[{"tenant_id":"tenant-a","domain":"example.com","host":"mail.example.com","state":"ACTIVE"}],"credentials":[],"dkim_keys":[],"send_limit_policies":[],"relays":[],"ip_pools":[]}
+let digest_v2 := sha256(to_json(snapshot_v2))
 assert(cluster_node_drain(db,"node-1",1210)["code"] == "EMAIL_CLUSTER_NODE_DRAINING","node enters drain state")
 assert(cluster_queue_lease(db,"node-1",1211,60,200)["code"] == "EMAIL_CLUSTER_NODE_DRAINING","draining node cannot claim work")
 assert(cluster_node_activate(db,"node-1",1212)["code"] == "EMAIL_CLUSTER_NODE_ACTIVE","drained node can be explicitly reactivated")
 assert(cluster_node_heartbeat(db,"node-1",1,digest_v1,1213)["ok"],"node heartbeat binds config digest")
 assert(cluster_node_heartbeat(db,"node-1",1,digest_v2,1214)["code"] == "EMAIL_CLUSTER_NODE_CONFIG_MISMATCH","wrong config heartbeat fails closed")
 
-let config_v2 := cluster_config_publish(db,2,digest_v2,1300)
-assert(config_v2["ok"] && config_v2["config"]["state"] == "ACTIVE","rolling config publishes monotonically")
+let config_v2 := cluster_control_snapshot_publish(db,snapshot_v2,1300)
+assert(config_v2["ok"] && config_v2["digest"] == digest_v2,"rolling canonical control publishes monotonically")
 assert(cluster_config_publish(db,1,digest_v1,1301)["code"] == "EMAIL_CLUSTER_CONFIG_VERSION_NOT_MONOTONIC","retired config cannot reactivate")
 assert(cluster_node_register(db,"node-v2",2,digest_v2,1301)["ok"],"new node registers on new config")
 assert(cluster_queue_enqueue(db,"v2-message","tenant-a","blob:sha256:" + sha256("v2-message"),"google",2,1302)["ok"],"new work uses active config")

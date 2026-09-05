@@ -1,0 +1,122 @@
+from src.cluster import cluster_connect, cluster_node_register, cluster_submission_accept, cluster_queue_lease, cluster_queue_execution_start, cluster_queue_apply_delivery_result, cluster_queue_defer_before_execution, cluster_status
+from src.cluster_reputation import cluster_reputation_snapshot_apply, cluster_reputation_guard_reserve, cluster_reputation_observed, cluster_provider_observation_apply, cluster_reputation_signal_add_message, cluster_reputation_status, cluster_warmup_status, cluster_warmup_apply
+from src.provider_feedback import google_postmaster_normalize, microsoft_snds_normalize
+
+func accept_one(db, version, digest, suffix, kind, destination, recipient, accepted_at) {
+    let payload_hash := sha256("verify-payload-" + suffix)
+    let submission := {"submission_id":"verify-submission-" + suffix,"tenant_id":"default","idempotency_key":"verify-idempotency-" + suffix,"request_hash":sha256("verify-request-" + suffix),"payload_ref":"blob:sha256:" + payload_hash,"payload_size":64,"payload_sha256":payload_hash,"message_kind":kind,"sender":"sender@example.com","scheduled_epoch":0}
+    let target := {"message_id":"verify-message-" + suffix,"address":recipient,"recipient_type":"to","ordinal":0,"destination_group":destination,"ip_pool_id":null}
+    let accepted := cluster_submission_accept(db,submission,[target],[],version,digest,accepted_at)
+    assert(accepted["ok"],"canonical verification submission accepts")
+    return target["message_id"]
+}
+
+func healthy_result(rate, concurrency) {
+    return {"ok":true,"code":"REPUTATION_HEALTHY","schema":"dev.kujolang.email.reputation.v1","prior_state":"WARMING","state":"HEALTHY","reason_codes":["REPUTATION_HEALTHY"],"manual_release_required":false,"limits":{"rate_per_hour":rate,"concurrency":concurrency},"metrics":{"attempted":20,"acceptance_ppm":1000000,"complaint_ppm":0,"hard_bounce_ppm":0,"deferral_ppm":0,"velocity_percent":100},"signal_freshness":"fixture"}
+}
+
+let connected := cluster_connect(env("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE"),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
+assert(connected["ok"],"cluster database connects")
+let db := connected["db"]
+let configs := db_query(db,"SELECT version,digest FROM email_cluster_configs WHERE state='ACTIVE'",[])
+assert(len(configs) == 1,"one canonical config is active")
+let version := configs[0]["version"]
+let digest := configs[0]["digest"]
+
+let race_decisions := db_query(db,"SELECT d.message_id,d.node_id,d.allowed,d.reason_code,q.state,q.guard_reserved FROM email_cluster_guard_decisions d JOIN email_cluster_queue q ON q.message_id=d.message_id WHERE d.message_id LIKE 'guard-message-%' ORDER BY d.message_id",[])
+assert(len(race_decisions) == 2,"both racing nodes persist a guard decision")
+mut allowed_count := 0
+mut denied_count := 0
+mut allowed_message := ""
+mut allowed_node := ""
+for row in race_decisions {
+    if row["allowed"] { allowed_count += 1; allowed_message = row["message_id"]; allowed_node = row["node_id"]; assert(row["guard_reserved"],"winning lease owns shared capacity") }
+    else { denied_count += 1; assert(row["reason_code"] == "DELIVERY_CONCURRENCY_CEILING" && row["state"] == "DEFERRED" && row["guard_reserved"] == false,"losing node defers before execution") }
+}
+assert(allowed_count == 1 && denied_count == 1,"atomic shared concurrency ceiling admits exactly one node")
+assert(cluster_queue_execution_start(db,allowed_message,allowed_node,202)["ok"],"guarded network boundary starts")
+let completed := cluster_queue_apply_delivery_result(db,allowed_message,allowed_node,"DELIVERED",0,"EMAIL_SMTP_ACCEPTED",250,"2.0.0","evidence:test:cluster-guard",203)
+assert(completed["ok"],"guarded result commits")
+let signals_after_delivery := db_query(db,"SELECT signal_type,COUNT(*)::BIGINT AS count FROM email_cluster_reputation_signals WHERE source_type='delivery_attempt' GROUP BY signal_type ORDER BY signal_type",[])
+assert(len(signals_after_delivery) == 2 && signals_after_delivery[0]["signal_type"] == "accepted" && signals_after_delivery[1]["signal_type"] == "attempted","accepted delivery emits attempted and accepted facts")
+assert(cluster_queue_apply_delivery_result(db,allowed_message,allowed_node,"DELIVERED",0,"EMAIL_SMTP_ACCEPTED",250,"2.0.0","evidence:test:cluster-guard",204)["code"] == "EMAIL_CLUSTER_QUEUE_LEASE_NOT_OWNED","delivery result replay cannot duplicate")
+assert(len(db_query(db,"SELECT signal_id FROM email_cluster_reputation_signals WHERE source_type='delivery_attempt'",[])) == 2,"result replay creates no duplicate signals")
+
+let unguarded_message := accept_one(db,version,digest,"unguarded","transactional","other","unguarded@example.net",205)
+let unguarded_lease := cluster_queue_lease(db,"guard-node-c",206,60,60)
+assert(unguarded_lease["ok"] && unguarded_lease["entry"]["message_id"] == unguarded_message,"unguarded fixture leases")
+let unguarded_start := cluster_queue_execution_start(db,unguarded_message,"guard-node-c",207)
+assert(unguarded_start["ok"] == false && unguarded_start["code"] == "EMAIL_CLUSTER_REPUTATION_GUARD_REQUIRED","canonical execution cannot bypass shared guard")
+let unguarded_reserve := cluster_reputation_guard_reserve(db,unguarded_message,"guard-node-c",207)
+assert(unguarded_reserve["ok"] && unguarded_reserve["allowed"],"default conservative guard can reserve")
+assert(cluster_queue_defer_before_execution(db,unguarded_message,"guard-node-c",3800,"EMAIL_TEST_RELEASE",208)["ok"],"test releases reserved pre-network lease")
+let complaint_signal := cluster_reputation_signal_add_message(db,unguarded_message,"complaints",1,"complaint_report","complaint-shared-one",208,"evidence:test:shared-complaint")
+assert(complaint_signal["ok"] && complaint_signal["idempotent_replay"] == false,"canonical complaint becomes shared reputation fact")
+assert(cluster_reputation_signal_add_message(db,unguarded_message,"complaints",1,"complaint_report","complaint-shared-one",209,"evidence:test:shared-complaint")["idempotent_replay"],"shared complaint fact is idempotent")
+
+let rate_limited := {"ok":true,"code":"REPUTATION_VELOCITY_SPIKE","schema":"dev.kujolang.email.reputation.v1","prior_state":"HEALTHY","state":"WATCH","reason_codes":["REPUTATION_VELOCITY_SPIKE"],"manual_release_required":false,"limits":{"rate_per_hour":1,"concurrency":4},"metrics":{"attempted":20,"acceptance_ppm":1000000,"complaint_ppm":0,"hard_bounce_ppm":0,"deferral_ppm":0,"velocity_percent":300},"signal_freshness":"fixture"}
+assert(cluster_reputation_snapshot_apply(db,"default","example.com","google","marketing",rate_limited,"rate-one",209)["ok"],"new scoped rate snapshot applies")
+let rate_message := accept_one(db,version,digest,"rate","marketing","google","rate@gmail.com",210)
+let rate_lease := cluster_queue_lease(db,"guard-node-c",211,60,60)
+assert(rate_lease["entry"]["message_id"] == rate_message,"rate fixture leases")
+let rate_guard := cluster_reputation_guard_reserve(db,rate_message,"guard-node-c",212)
+assert(rate_guard["ok"] && rate_guard["allowed"] == false && rate_guard["decision"]["code"] == "DELIVERY_RATE_CEILING","shared attempts enforce hourly rate")
+assert(cluster_queue_defer_before_execution(db,rate_message,"guard-node-c",4000,rate_guard["decision"]["code"],213)["ok"],"rate denial releases before network")
+
+assert(cluster_reputation_snapshot_apply(db,"default","example.com","google","transactional",healthy_result(100,5),"google-local-healthy",220)["ok"],"Google local reputation starts healthy")
+let google_payload := {"domainStats":[{"metric":"spam_rate","date":{"year":2026,"month":9,"day":1},"value":{"doubleValue":0.004}},{"metric":"spf_success_rate","date":{"year":2026,"month":9,"day":1},"value":{"doubleValue":0.99}},{"metric":"dkim_success_rate","date":{"year":2026,"month":9,"day":1},"value":{"doubleValue":0.99}},{"metric":"dmarc_success_rate","date":{"year":2026,"month":9,"day":1},"value":{"doubleValue":0.99}},{"metric":"inbound_tls_rate","date":{"year":2026,"month":9,"day":1},"value":{"doubleValue":1.0}}]}
+let google_observation := google_postmaster_normalize(google_payload,"example.com",221)
+assert(google_observation["ok"] && cluster_provider_observation_apply(db,"google-bad-observation","default","google-postmaster","example.com",221,1000,google_observation,"evidence:test:google")["ok"],"Google observation becomes shared authority")
+let google_message := accept_one(db,version,digest,"google-provider","transactional","google","provider@gmail.com",222)
+let google_lease := cluster_queue_lease(db,"guard-node-c",223,60,60)
+assert(google_lease["entry"]["message_id"] == google_message,"Google provider fixture leases")
+let google_guard := cluster_reputation_guard_reserve(db,google_message,"guard-node-c",224)
+assert(google_guard["ok"] && google_guard["allowed"] == false && google_guard["decision"]["code"] == "DELIVERY_REPUTATION_QUARANTINED" && google_guard["decision"]["external_reputation"] == "BAD","fresh Google evidence quarantines before network")
+assert(cluster_queue_defer_before_execution(db,google_message,"guard-node-c",4000,google_guard["decision"]["code"],225)["ok"],"Google denial releases before network")
+
+assert(cluster_reputation_snapshot_apply(db,"default","example.com","microsoft","transactional",healthy_result(100,5),"microsoft-local-healthy",230)["ok"],"Microsoft local reputation starts healthy")
+let microsoft_payload := {"schema":"microsoft-snds-operator-export.v1","records":[{"date":"2026-09-01","ip":"192.0.2.10","rcpt_commands":100,"data_commands":90,"message_recipients":100,"filtered_recipients":25,"complaints":1,"filter_result":"red","sample_helo":"mail.example.com","sample_mail_from":"bounce@example.com","comments":["fixture"]}]}
+let microsoft_observation := microsoft_snds_normalize(microsoft_payload,"example.com",231)
+assert(microsoft_observation["ok"] && cluster_provider_observation_apply(db,"microsoft-bad-observation","default","microsoft-snds","example.com",231,1000,microsoft_observation,"evidence:test:microsoft")["ok"],"Microsoft observation becomes shared authority")
+let microsoft_message := accept_one(db,version,digest,"microsoft-provider","transactional","microsoft","provider@outlook.com",232)
+let microsoft_lease := cluster_queue_lease(db,"guard-node-c",233,60,60)
+assert(microsoft_lease["entry"]["message_id"] == microsoft_message,"Microsoft provider fixture leases")
+let microsoft_guard := cluster_reputation_guard_reserve(db,microsoft_message,"guard-node-c",234)
+assert(microsoft_guard["ok"] && microsoft_guard["allowed"] == false && microsoft_guard["decision"]["code"] == "DELIVERY_REPUTATION_QUARANTINED" && microsoft_guard["decision"]["external_reputation"] == "BAD","fresh Microsoft evidence quarantines before network")
+assert(cluster_queue_defer_before_execution(db,microsoft_message,"guard-node-c",4000,microsoft_guard["decision"]["code"],235)["ok"],"Microsoft denial releases before network")
+
+db_execute(db,"INSERT INTO email_cluster_provider_observations (observation_id,tenant_id,provider,domain,observed_epoch,fresh_until_epoch,normalized_json,evidence_ref) VALUES ('google-corrupt-observation','default','google-postmaster','example.com',300,1000,'{','evidence:test:corrupt-google')",[])
+let corrupt_provider_message := accept_one(db,version,digest,"corrupt-provider","transactional","google","corrupt@gmail.com",301)
+assert(cluster_node_register(db,"guard-node-c",version,digest,301)["ok"],"verification node heartbeat refreshes")
+let corrupt_provider_lease := cluster_queue_lease(db,"guard-node-c",302,60,60)
+assert(corrupt_provider_lease["entry"]["message_id"] == corrupt_provider_message,"corrupt provider fixture leases")
+let corrupt_provider_guard := cluster_reputation_guard_reserve(db,corrupt_provider_message,"guard-node-c",303)
+assert(corrupt_provider_guard["ok"] == false && corrupt_provider_guard["code"] == "EMAIL_CLUSTER_PROVIDER_OBSERVATION_INVALID","corrupt stored provider evidence fails closed")
+assert(cluster_queue_defer_before_execution(db,corrupt_provider_message,"guard-node-c",4000,corrupt_provider_guard["code"],304)["ok"],"corrupt provider denial releases before network")
+
+let observed := cluster_reputation_observed(db,"default","example.com","all","all",0,1000)
+assert(observed["ok"] && observed["fact_count"] == 3 && observed["signals"]["attempted"] == 1 && observed["signals"]["accepted"] == 1 && observed["signals"]["complaints"] == 1,"shared delivery and feedback facts reconstruct observed reputation")
+let status := cluster_reputation_status(db,"default")
+let warmup_status := cluster_warmup_status(db,"default")
+assert(status["ok"] && status["authority"] == "postgresql" && len(status["snapshots"]) >= 5 && len(status["guard_decisions"]) >= 6,"shared status exposes snapshots, signals and decisions")
+assert(warmup_status["ok"] && len(warmup_status["states"]) == 1 && warmup_status["states"][0]["ceiling_per_hour"] == 10,"shared warmup is canonical")
+let replay_fixture := healthy_result(50,2)
+assert(cluster_reputation_snapshot_apply(db,"default","example.com","all","security",replay_fixture,"corrupt-snapshot-replay",310)["ok"],"snapshot corruption fixture applies")
+db_execute(db,"UPDATE email_cluster_reputation_snapshots SET result_json='{' WHERE source_key='corrupt-snapshot-replay'",[])
+let corrupt_snapshot_replay := cluster_reputation_snapshot_apply(db,"default","example.com","all","security",replay_fixture,"corrupt-snapshot-replay",311)
+assert(corrupt_snapshot_replay["ok"] == false && corrupt_snapshot_replay["code"] == "EMAIL_CLUSTER_REPUTATION_SNAPSHOT_INVALID","corrupt snapshot replay fails closed")
+let warmup_replay_fixture := {"ok":true,"code":"WARMUP_HOLD","schema":"dev.kujolang.email.reputation.v1","state":"WARMING","current_ceiling":10,"ceiling_per_hour":10,"policy_ceiling":100,"healthy":true,"next_criteria":{"healthy_windows_required":2}}
+assert(cluster_warmup_apply(db,"default","example.com",warmup_replay_fixture,1,"corrupt-warmup-replay",312)["ok"],"warmup corruption fixture applies")
+db_execute(db,"UPDATE email_cluster_warmup_evaluations SET result_json='{' WHERE source_key='corrupt-warmup-replay'",[])
+let corrupt_warmup_replay := cluster_warmup_apply(db,"default","example.com",warmup_replay_fixture,1,"corrupt-warmup-replay",313)
+assert(corrupt_warmup_replay["ok"] == false && corrupt_warmup_replay["code"] == "EMAIL_CLUSTER_WARMUP_STATE_INVALID","corrupt warmup replay fails closed")
+let decision_rows := db_query(db,"SELECT decision_json FROM email_cluster_guard_decisions ORDER BY decision_id",[])
+for row in decision_rows {
+    assert(contains(row["decision_json"],"recipient-") == 0,"guard evidence excludes recipient fixtures")
+    assert(contains(row["decision_json"],"provider@") == 0,"guard evidence excludes provider recipients")
+    assert(contains(row["decision_json"],"cluster-password") == 0,"guard evidence excludes credentials")
+}
+let cluster := cluster_status(db)
+assert(cluster["ok"] && cluster["dynamic_policy_backend"] == "postgresql" && len(cluster["reputation_snapshots"]) >= 1 && len(cluster["warmup_states"]) == 1,"cluster status declares PostgreSQL dynamic authority")
+db_close(db)
+print(to_json({"ok":true,"schema":"dev.kujolang.email.cluster-reputation-proof.v1","atomic_concurrency":{"allowed":allowed_count,"denied":denied_count},"signals":observed["signals"],"snapshot_count":len(status["snapshots"]),"guard_decision_count":len(status["guard_decisions"]),"google_external":google_guard["decision"]["external_reputation"],"microsoft_external":microsoft_guard["decision"]["external_reputation"],"dynamic_policy_backend":cluster["dynamic_policy_backend"],"secret_material_included":false}))

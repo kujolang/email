@@ -122,6 +122,7 @@ export func reputation_evaluate(current_state, signals, policy) {
     if complaint_ppm > 0 && primary != "REPUTATION_COMPLAINT_CRITICAL" { reasons = push(reasons,"REPUTATION_COMPLAINT_OBSERVED") }
     if hard_bounce_ppm > 0 && primary != "REPUTATION_NEGATIVE_SIGNAL" { reasons = push(reasons,"REPUTATION_HARD_BOUNCE_OBSERVED") }
     if deferral_ppm > 0 && primary != "REPUTATION_DEFERRAL_SPIKE" { reasons = push(reasons,"REPUTATION_DEFERRAL_OBSERVED") }
+    if len(reasons) == 0 { reasons = push(reasons,primary) }
     let limits := reputation_limits(next,policy["baseline_rate_per_hour"],policy["baseline_concurrency"])
     return {"ok":true,"code":primary,"schema":"dev.kujolang.email.reputation.v1","prior_state":current_state,"state":next,
         "reason_codes":reasons,"manual_release_required":manual_release,"limits":limits,

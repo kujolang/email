@@ -725,8 +725,12 @@ The bounded gates exercise two submission nodes and two outbound scheduler
 nodes. Domain, credential, send-policy, DKIM identity, relay and IP-pool drift
 fails before production work; node-local DKIM private keys are also verified
 cryptographically against the canonical public identity before signing.
-Dynamic reputation/warmup and service controls are not yet authoritative in
-PostgreSQL. Node-local streaming-upload
+Dynamic reputation and warmup state are authoritative in PostgreSQL schema v6;
+`reputation`, `reputation evaluate`, `reputation evaluate-observed`, `warmup
+status` and `warmup evaluate` use the cluster database whenever cluster mode is
+enabled. Scheduler nodes must obtain an atomic shared guard reservation before
+network execution. Service controls and the complete DSN/ARF/unsubscribe
+cluster mutation path are not yet PostgreSQL-authoritative. Node-local streaming-upload
 references fail closed until their metadata is shared, global blob retention is
 incomplete, and the combined path has not passed a sustained production load
 campaign.

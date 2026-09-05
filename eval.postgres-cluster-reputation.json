@@ -1,0 +1,54 @@
+{
+  "name": "kujo-email-postgresql-cluster-reputation-authority",
+  "description": "PostgreSQL-authoritative dynamic Reputation Guard, warmup, provider observations and shared feedback evidence.",
+  "version": "1.0.0",
+  "stop_on_failure": true,
+  "tests": [
+    {
+      "name": "Dynamic authority and atomic guard",
+      "check": "command_succeeds",
+      "params": {
+        "command": "KUJO=$KUJO_BIN bash tests/postgres_cluster_reputation.sh"
+      },
+      "timeout_seconds": 180
+    },
+    {
+      "name": "Canonical scheduler adopts shared guard",
+      "check": "command_succeeds",
+      "params": {
+        "command": "KUJO=$KUJO_BIN bash tests/postgres_cluster_scheduler.sh"
+      },
+      "timeout_seconds": 240
+    },
+    {
+      "name": "Two-node scheduler capacity race",
+      "check": "command_succeeds",
+      "params": {
+        "command": "KUJO=$KUJO_BIN bash tests/postgres_cluster_scheduler_race.sh"
+      },
+      "timeout_seconds": 300
+    },
+    {
+      "name": "Reputation status schema exists",
+      "check": "file_exists",
+      "params": {
+        "path": "schemas/cluster-reputation-status.schema.json"
+      }
+    },
+    {
+      "name": "Warmup status schema exists",
+      "check": "file_exists",
+      "params": {
+        "path": "schemas/cluster-warmup-status.schema.json"
+      }
+    },
+    {
+      "name": "Evidence boundary is documented",
+      "check": "file_contains",
+      "params": {
+        "path": "evidence/postgres-cluster-reputation/README.md",
+        "expected": "reservation and one deterministic pre-network deferral"
+      }
+    }
+  ]
+}

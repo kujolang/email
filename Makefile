@@ -1,7 +1,7 @@
 KUJO ?= kujo
 EVAL_REPO ?= /Users/robertdevore/2026/Kujolang/kujo-repos/eval
 
-.PHONY: check unit test smoke eval verify sdk-packages performance cluster cluster-http cluster-control cluster-blob-lifecycle cluster-tls shared-blobs
+.PHONY: check unit test smoke eval verify sdk-packages performance cluster cluster-http cluster-control cluster-blob-lifecycle cluster-reputation cluster-tls shared-blobs
 check:
 	$(KUJO) check src/core.kujo
 	$(KUJO) check src/imf.kujo
@@ -37,6 +37,7 @@ check:
 	$(KUJO) check src/dns_provider.kujo
 	$(KUJO) check src/abuse_limits.kujo
 	$(KUJO) check src/cluster.kujo
+	$(KUJO) check src/cluster_reputation.kujo
 	$(KUJO) check src/control_snapshot.kujo
 	$(KUJO) check src/cluster_control_runtime.kujo
 	$(KUJO) check src/cluster_blob_lifecycle.kujo
@@ -98,6 +99,10 @@ check:
 	$(KUJO) check tests/cluster_control_runtime_test.kujo
 	$(KUJO) check tests/cluster_blob_lifecycle_setup.kujo
 	$(KUJO) check tests/cluster_blob_loss_fixture.kujo
+	$(KUJO) check tests/cluster_reputation_setup.kujo
+	$(KUJO) check tests/cluster_reputation_guard_worker.kujo
+	$(KUJO) check tests/cluster_reputation_verify.kujo
+	$(KUJO) check tests/cluster_reputation_projection.kujo
 	$(KUJO) check tests/blob_store_unit.kujo
 	$(KUJO) check tests/blob_store_put_worker.kujo
 	$(KUJO) check tests/blob_store_mime_worker.kujo
@@ -200,6 +205,7 @@ test: unit
 	KUJO=$(KUJO) bash tests/postgres_cluster_scheduler_race.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_projection_conflict.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_blob_lifecycle.sh
+	KUJO=$(KUJO) bash tests/postgres_cluster_reputation.sh
 
 performance:
 	KUJO_BIN=$(KUJO) bash tests/performance_load.sh
@@ -214,9 +220,13 @@ cluster:
 	KUJO=$(KUJO) bash tests/postgres_cluster_scheduler_race.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_projection_conflict.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_blob_lifecycle.sh
+	KUJO=$(KUJO) bash tests/postgres_cluster_reputation.sh
 
 cluster-http:
 	KUJO=$(KUJO) bash tests/postgres_cluster_http.sh
+
+cluster-reputation:
+	KUJO=$(KUJO) bash tests/postgres_cluster_reputation.sh
 
 cluster-control:
 	KUJO=$(KUJO) bash tests/postgres_cluster_control.sh

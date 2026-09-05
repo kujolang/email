@@ -1,0 +1,303 @@
+from src.core import stable_id, address_domain
+from src.reputation import delivery_guard
+from src.provider_feedback import google_postmaster_guard, microsoft_snds_guard
+
+func cluster_reputation_result(ok, code, data) {
+    mut result := {"ok":ok,"code":code,"schema":"dev.kujolang.email.cluster-reputation.v1","secret_material_included":false}
+    if type(data) == "dict" { for key in keys(data) { result[key] := data[key] } }
+    return result
+}
+
+func cluster_reputation_identifier(value) {
+    if type(value) != "string" || len(value) < 1 || len(value) > 128 { return false }
+    mut index := 0
+    while index < len(value) {
+        if index_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:-.",substring(value,index,index + 1)) < 0 { return false }
+        index += 1
+    }
+    return true
+}
+
+func cluster_reputation_domain(value) {
+    return type(value) == "string" && len(value) >= 3 && len(value) <= 253 && value == to_lower(value) && contains(value,".") && starts_with(value,".") == false && ends_with(value,".") == false
+}
+
+func cluster_reputation_scope(destination, kind) {
+    return contains(["all","google","microsoft","yahoo","apple","other","generic"],destination) && contains(["all","transactional","critical_transactional","notification","subscription","marketing","security"],kind)
+}
+
+func cluster_provider_normalized_valid(provider, domain, observed_epoch, fresh_until_epoch, normalized) {
+    let normalized_fresh_until := get(normalized,"fresh_until_epoch",null)
+    return type(normalized) == "dict" && get(normalized,"ok",false) && get(normalized,"schema","") == "dev.kujolang.email.provider-feedback.v1" && get(normalized,"provider","") == provider && get(normalized,"domain","") == domain && get(normalized,"observed_epoch",null) == observed_epoch && type(normalized_fresh_until) == "int" && fresh_until_epoch >= observed_epoch && fresh_until_epoch <= normalized_fresh_until && type(get(normalized,"stats",null)) == "array" && len(normalized["stats"]) <= 2562
+}
+
+func cluster_guard_reputation_valid(reputation) {
+    if type(reputation) != "dict" || contains(["NEW","WARMING","HEALTHY","WATCH","THROTTLED","DEGRADED","QUARANTINED"],get(reputation,"state","")) == false || type(get(reputation,"limits",null)) != "dict" || type(get(reputation,"reason_codes",null)) != "array" || len(reputation["reason_codes"]) < 1 || len(reputation["reason_codes"]) > 32 { return false }
+    let rate := get(reputation["limits"],"rate_per_hour",null)
+    let concurrency := get(reputation["limits"],"concurrency",null)
+    return (type(rate) == "int" || type(rate) == "float") && rate >= 0 && to_int(rate) == rate && (type(concurrency) == "int" || type(concurrency) == "float") && concurrency >= 0 && to_int(concurrency) == concurrency
+}
+
+func cluster_reputation_domain_known(db, tenant, domain) {
+    let rows := db_query(db,"SELECT s.document_json FROM email_cluster_control_snapshots s JOIN email_cluster_configs c ON c.version=s.version AND c.digest=s.digest WHERE c.state='ACTIVE'",[])
+    if type(rows) == "error" || len(rows) != 1 { return false }
+    mut snapshot := null
+    try { snapshot = parse_json(rows[0]["document_json"]) } except error { return false }
+    if type(snapshot) != "dict" || type(get(snapshot,"domains",null)) != "array" { return false }
+    for entry in snapshot["domains"] { if get(entry,"tenant_id","") == tenant && get(entry,"domain","") == domain && get(entry,"state","") == "ACTIVE" { return true } }
+    return false
+}
+
+export func cluster_reputation_current(db, tenant, domain, destination, kind) {
+    if cluster_reputation_identifier(tenant) == false || cluster_reputation_domain(domain) == false || cluster_reputation_scope(destination,kind) == false { return cluster_reputation_result(false,"EMAIL_CLUSTER_REPUTATION_SCOPE_INVALID",{}) }
+    if cluster_reputation_domain_known(db,tenant,domain) == false { return cluster_reputation_result(false,"EMAIL_DOMAIN_UNKNOWN",{}) }
+    let rows := db_query(db,"SELECT snapshot_id,state,limits_json,reason_codes_json,destination,message_kind,manual_release_required,created_at FROM email_cluster_reputation_snapshots WHERE tenant_id=$1 AND domain=$2 AND (destination=$3 OR destination='all') AND (message_kind=$4 OR message_kind='all') ORDER BY CASE WHEN destination=$3 THEN 1 ELSE 0 END DESC,CASE WHEN message_kind=$4 THEN 1 ELSE 0 END DESC,created_at DESC,snapshot_id DESC LIMIT 1",[tenant,domain,destination,kind])
+    if type(rows) == "error" { return cluster_reputation_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    if len(rows) == 0 { return cluster_reputation_result(true,"EMAIL_CLUSTER_REPUTATION_DEFAULT_NEW",{"reputation":{"snapshot_id":null,"state":"NEW","limits":{"rate_per_hour":10,"concurrency":1},"reason_codes":["REPUTATION_DEFAULT_NEW"],"destination":"all","message_kind":"all","manual_release_required":false,"created_at":0}}) }
+    let row := rows[0]
+    mut limits := null
+    mut reasons := null
+    try { limits = parse_json(row["limits_json"]); reasons = parse_json(row["reason_codes_json"]) }
+    except error { return cluster_reputation_result(false,"EMAIL_CLUSTER_REPUTATION_SNAPSHOT_INVALID",{}) }
+    return cluster_reputation_result(true,"EMAIL_CLUSTER_REPUTATION_READY",{"reputation":{"snapshot_id":row["snapshot_id"],"state":row["state"],"limits":limits,"reason_codes":reasons,"destination":row["destination"],"message_kind":row["message_kind"],"manual_release_required":row["manual_release_required"],"created_at":row["created_at"]}})
+}
+
+export func cluster_reputation_observed(db, tenant, domain, destination, kind, since_epoch, until_epoch) {
+    if cluster_reputation_identifier(tenant) == false || cluster_reputation_domain(domain) == false || cluster_reputation_scope(destination,kind) == false || type(since_epoch) != "int" || type(until_epoch) != "int" || since_epoch < 0 || until_epoch <= since_epoch || until_epoch - since_epoch > 2678400 { return cluster_reputation_result(false,"EMAIL_REPUTATION_WINDOW_INVALID",{}) }
+    mut signals := {"attempted":0,"accepted":0,"deferred":0,"hard_bounces":0,"complaints":0,"auth_failures":0,"prior_baseline_attempted":0,"healthy_windows":0,"freshness":"unavailable"}
+    let rows := db_query(db,"SELECT signal_type,SUM(signal_count)::BIGINT AS total,MAX(observed_epoch)::BIGINT AS freshest FROM email_cluster_reputation_signals WHERE tenant_id=$1 AND domain=$2 AND observed_epoch>=$3 AND observed_epoch<$4 AND ($5='all' OR destination=$5) AND ($6='all' OR message_kind=$6) GROUP BY signal_type ORDER BY signal_type",[tenant,domain,since_epoch,until_epoch,destination,kind])
+    if type(rows) == "error" { return cluster_reputation_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    mut freshest := 0
+    for row in rows {
+        if has_key(signals,row["signal_type"]) { signals[row["signal_type"]] := row["total"] }
+        if row["freshest"] > freshest { freshest = row["freshest"] }
+    }
+    let window := until_epoch - since_epoch
+    mut prior_since_epoch := since_epoch - window
+    if prior_since_epoch < 0 { prior_since_epoch = 0 }
+    let prior := db_query(db,"SELECT COALESCE(SUM(signal_count),0)::BIGINT AS total FROM email_cluster_reputation_signals WHERE tenant_id=$1 AND domain=$2 AND signal_type='attempted' AND observed_epoch>=$3 AND observed_epoch<$4 AND ($5='all' OR destination=$5) AND ($6='all' OR message_kind=$6)",[tenant,domain,prior_since_epoch,since_epoch,destination,kind])
+    if type(prior) == "error" || len(prior) != 1 { return cluster_reputation_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    signals["prior_baseline_attempted"] := prior[0]["total"]
+    let previous := db_query(db,"SELECT metrics_json FROM email_cluster_reputation_snapshots WHERE tenant_id=$1 AND domain=$2 AND destination=$3 AND message_kind=$4 ORDER BY created_at DESC,snapshot_id DESC LIMIT 3",[tenant,domain,destination,kind])
+    if type(previous) == "error" { return cluster_reputation_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    mut healthy := true
+    mut metrics := null
+    for snapshot in previous {
+        try { metrics = parse_json(snapshot["metrics_json"]) } except error { return cluster_reputation_result(false,"EMAIL_CLUSTER_REPUTATION_SNAPSHOT_INVALID",{}) }
+        if healthy && metrics["complaint_ppm"] < 1000 && metrics["hard_bounce_ppm"] < 20000 && metrics["deferral_ppm"] < 100000 { signals["healthy_windows"] += 1 }
+        else { healthy = false }
+    }
+    if freshest > 0 { signals["freshness"] := "epoch:" + to_string(freshest) }
+    let facts := db_query(db,"SELECT signal_id AS id,signal_type,signal_count,source_type,source_id,observed_epoch,evidence_ref FROM email_cluster_reputation_signals WHERE tenant_id=$1 AND domain=$2 AND observed_epoch>=$3 AND observed_epoch<$4 AND ($5='all' OR destination=$5) AND ($6='all' OR message_kind=$6) ORDER BY observed_epoch,signal_id LIMIT 100",[tenant,domain,since_epoch,until_epoch,destination,kind])
+    let count := db_query(db,"SELECT COUNT(*)::BIGINT AS count FROM email_cluster_reputation_signals WHERE tenant_id=$1 AND domain=$2 AND observed_epoch>=$3 AND observed_epoch<$4 AND ($5='all' OR destination=$5) AND ($6='all' OR message_kind=$6)",[tenant,domain,since_epoch,until_epoch,destination,kind])
+    if type(facts) == "error" || type(count) == "error" || len(count) != 1 { return cluster_reputation_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    return cluster_reputation_result(true,"EMAIL_CLUSTER_REPUTATION_SIGNALS_READY",{"signals":signals,"facts":facts,"fact_count":count[0]["count"],"facts_truncated":count[0]["count"] > len(facts),"since_epoch":since_epoch,"until_epoch":until_epoch})
+}
+
+func cluster_reputation_result_valid(result) {
+    if type(result) != "dict" || get(result,"ok",false) == false || get(result,"schema","") != "dev.kujolang.email.reputation.v1" || contains(["NEW","WARMING","HEALTHY","WATCH","THROTTLED","DEGRADED","QUARANTINED"],get(result,"prior_state","")) == false || contains(["NEW","WARMING","HEALTHY","WATCH","THROTTLED","DEGRADED","QUARANTINED"],get(result,"state","")) == false { return false }
+    let limits := get(result,"limits",null)
+    let metrics := get(result,"metrics",null)
+    let reasons := get(result,"reason_codes",null)
+    return type(limits) == "dict" && (type(get(limits,"rate_per_hour",null)) == "int" || type(get(limits,"rate_per_hour",null)) == "float") && limits["rate_per_hour"] >= 0 && to_int(limits["rate_per_hour"]) == limits["rate_per_hour"] && (type(get(limits,"concurrency",null)) == "int" || type(get(limits,"concurrency",null)) == "float") && limits["concurrency"] >= 0 && to_int(limits["concurrency"]) == limits["concurrency"] && type(metrics) == "dict" && type(reasons) == "array" && len(reasons) >= 1 && len(reasons) <= 32
+}
+
+export func cluster_reputation_snapshot_apply(db, tenant, domain, destination, kind, result, source_key, now_epoch) {
+    if cluster_reputation_identifier(tenant) == false || cluster_reputation_domain(domain) == false || cluster_reputation_scope(destination,kind) == false || cluster_reputation_identifier(source_key) == false || type(now_epoch) != "int" || now_epoch < 1 || cluster_reputation_result_valid(result) == false { return cluster_reputation_result(false,"EMAIL_CLUSTER_REPUTATION_SNAPSHOT_INVALID",{}) }
+    if cluster_reputation_domain_known(db,tenant,domain) == false { return cluster_reputation_result(false,"EMAIL_DOMAIN_UNKNOWN",{}) }
+    let existing := db_query(db,"SELECT snapshot_id,result_json FROM email_cluster_reputation_snapshots WHERE tenant_id=$1 AND domain=$2 AND destination=$3 AND message_kind=$4 AND source_key=$5",[tenant,domain,destination,kind,source_key])
+    if type(existing) == "error" { return cluster_reputation_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    if len(existing) == 1 {
+        mut prior_result := null
+        try { prior_result = parse_json(existing[0]["result_json"]) }
+        except error { return cluster_reputation_result(false,"EMAIL_CLUSTER_REPUTATION_SNAPSHOT_INVALID",{}) }
+        if cluster_reputation_result_valid(prior_result) == false { return cluster_reputation_result(false,"EMAIL_CLUSTER_REPUTATION_SNAPSHOT_INVALID",{}) }
+        return cluster_reputation_result(true,"EMAIL_CLUSTER_REPUTATION_SNAPSHOT_REPLAY",{"snapshot_id":existing[0]["snapshot_id"],"idempotent_replay":true,"result":prior_result,"evidence_ref":"evidence:cluster-reputation:" + existing[0]["snapshot_id"]})
+    }
+    mut normalized_result := result
+    mut normalized_limits := result["limits"]
+    normalized_limits["rate_per_hour"] := to_int(normalized_limits["rate_per_hour"])
+    normalized_limits["concurrency"] := to_int(normalized_limits["concurrency"])
+    normalized_result["limits"] := normalized_limits
+    let snapshot_id := stable_id("cluster_reputation",tenant + ":" + domain + ":" + destination + ":" + kind + ":" + source_key)
+    mut manual_release := 0
+    if normalized_result["manual_release_required"] { manual_release = 1 }
+    db_begin(db)
+    let inserted := db_execute(db,"INSERT INTO email_cluster_reputation_snapshots (snapshot_id,tenant_id,domain,destination,message_kind,prior_state,state,metrics_json,reason_codes_json,limits_json,manual_release_required,source_key,result_json,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,($11::BIGINT = 1),$12,$13,$14)",[snapshot_id,tenant,domain,destination,kind,normalized_result["prior_state"],normalized_result["state"],to_json(normalized_result["metrics"]),to_json(normalized_result["reason_codes"]),to_json(normalized_result["limits"]),manual_release,source_key,to_json(normalized_result),now_epoch])
+    let event_id := stable_id("cluster_event",snapshot_id + ":reputation")
+    let event := db_execute(db,"INSERT INTO email_cluster_events (event_id,message_id,node_id,event_type,reason_code,occurred_at,metadata_json) VALUES ($1,$2,NULL,'email.reputation_changed',$3,$4,$5)",[event_id,snapshot_id,normalized_result["code"],now_epoch,to_json({"tenant_id":tenant,"domain":domain,"destination":destination,"message_kind":kind,"snapshot_id":snapshot_id})])
+    if type(inserted) == "error" || type(event) == "error" { db_rollback(db); return cluster_reputation_result(false,"EMAIL_CLUSTER_REPUTATION_WRITE_FAILED",{}) }
+    db_commit(db)
+    return cluster_reputation_result(true,"EMAIL_CLUSTER_REPUTATION_SNAPSHOT_APPLIED",{"snapshot_id":snapshot_id,"idempotent_replay":false,"result":normalized_result,"evidence_ref":"evidence:cluster-reputation:" + snapshot_id})
+}
+
+func cluster_warmup_result_valid(result) {
+    return type(result) == "dict" && get(result,"ok",false) && get(result,"schema","") == "dev.kujolang.email.reputation.v1" && contains(["WARMING","THROTTLED","HEALTHY"],get(result,"state","")) && (type(get(result,"ceiling_per_hour",null)) == "int" || type(get(result,"ceiling_per_hour",null)) == "float") && result["ceiling_per_hour"] >= 1 && to_int(result["ceiling_per_hour"]) == result["ceiling_per_hour"] && (type(get(result,"policy_ceiling",null)) == "int" || type(get(result,"policy_ceiling",null)) == "float") && result["policy_ceiling"] >= 1 && to_int(result["policy_ceiling"]) == result["policy_ceiling"] && (type(get(result,"current_ceiling",null)) == "int" || type(get(result,"current_ceiling",null)) == "float") && result["current_ceiling"] >= 0 && to_int(result["current_ceiling"]) == result["current_ceiling"]
+}
+
+export func cluster_warmup_status(db, tenant) {
+    if cluster_reputation_identifier(tenant) == false { return cluster_reputation_result(false,"EMAIL_CLUSTER_WARMUP_SCOPE_INVALID",{}) }
+    let rows := db_query(db,"SELECT tenant_id,domain,state,ceiling_per_hour,policy_ceiling,healthy_windows,source_key,updated_at FROM email_cluster_warmup_states WHERE tenant_id=$1 ORDER BY domain",[tenant])
+    if type(rows) == "error" { return cluster_reputation_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    return cluster_reputation_result(true,"EMAIL_CLUSTER_WARMUP_STATUS_READY",{"states":rows,"authority":"postgresql"})
+}
+
+export func cluster_warmup_apply(db, tenant, domain, result, healthy_windows, source_key, now_epoch) {
+    if cluster_reputation_identifier(tenant) == false || cluster_reputation_domain(domain) == false || cluster_reputation_identifier(source_key) == false || type(healthy_windows) != "int" || healthy_windows < 0 || type(now_epoch) != "int" || now_epoch < 1 || cluster_warmup_result_valid(result) == false { return cluster_reputation_result(false,"EMAIL_CLUSTER_WARMUP_INPUT_INVALID",{}) }
+    if cluster_reputation_domain_known(db,tenant,domain) == false { return cluster_reputation_result(false,"EMAIL_DOMAIN_UNKNOWN",{}) }
+    mut normalized_result := result
+    normalized_result["current_ceiling"] := to_int(result["current_ceiling"])
+    normalized_result["ceiling_per_hour"] := to_int(result["ceiling_per_hour"])
+    normalized_result["policy_ceiling"] := to_int(result["policy_ceiling"])
+    let evaluation_id := stable_id("cluster_warmup",tenant + ":" + domain + ":" + source_key)
+    let prior := db_query(db,"SELECT result_json FROM email_cluster_warmup_evaluations WHERE evaluation_id=$1",[evaluation_id])
+    if type(prior) == "error" { return cluster_reputation_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    if len(prior) == 1 {
+        mut prior_result := null
+        try { prior_result = parse_json(prior[0]["result_json"]) }
+        except error { return cluster_reputation_result(false,"EMAIL_CLUSTER_WARMUP_STATE_INVALID",{}) }
+        if cluster_warmup_result_valid(prior_result) == false { return cluster_reputation_result(false,"EMAIL_CLUSTER_WARMUP_STATE_INVALID",{}) }
+        return cluster_reputation_result(true,"EMAIL_CLUSTER_WARMUP_REPLAY",{"evaluation_id":evaluation_id,"idempotent_replay":true,"result":prior_result,"evidence_ref":"evidence:cluster-warmup:" + evaluation_id})
+    }
+    db_begin(db)
+    let evaluation := db_execute(db,"INSERT INTO email_cluster_warmup_evaluations (evaluation_id,tenant_id,domain,prior_ceiling,ceiling_per_hour,policy_ceiling,healthy_windows,state,reason_code,source_key,result_json,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",[evaluation_id,tenant,domain,normalized_result["current_ceiling"],normalized_result["ceiling_per_hour"],normalized_result["policy_ceiling"],healthy_windows,normalized_result["state"],normalized_result["code"],source_key,to_json(normalized_result),now_epoch])
+    let state := db_execute(db,"INSERT INTO email_cluster_warmup_states (tenant_id,domain,state,ceiling_per_hour,policy_ceiling,healthy_windows,source_key,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (tenant_id,domain) DO UPDATE SET state=EXCLUDED.state,ceiling_per_hour=EXCLUDED.ceiling_per_hour,policy_ceiling=EXCLUDED.policy_ceiling,healthy_windows=EXCLUDED.healthy_windows,source_key=EXCLUDED.source_key,updated_at=EXCLUDED.updated_at",[tenant,domain,normalized_result["state"],normalized_result["ceiling_per_hour"],normalized_result["policy_ceiling"],healthy_windows,source_key,now_epoch])
+    let event_id := stable_id("cluster_event",evaluation_id + ":warmup")
+    let event := db_execute(db,"INSERT INTO email_cluster_events (event_id,message_id,node_id,event_type,reason_code,occurred_at,metadata_json) VALUES ($1,$2,NULL,'email.warmup_changed',$3,$4,$5)",[event_id,evaluation_id,normalized_result["code"],now_epoch,to_json({"tenant_id":tenant,"domain":domain,"evaluation_id":evaluation_id})])
+    if type(evaluation) == "error" || type(state) == "error" || type(event) == "error" { db_rollback(db); return cluster_reputation_result(false,"EMAIL_CLUSTER_WARMUP_WRITE_FAILED",{}) }
+    db_commit(db)
+    return cluster_reputation_result(true,"EMAIL_CLUSTER_WARMUP_APPLIED",{"evaluation_id":evaluation_id,"idempotent_replay":false,"result":normalized_result,"evidence_ref":"evidence:cluster-warmup:" + evaluation_id})
+}
+
+export func cluster_provider_observation_apply(db, observation_id, tenant, provider, domain, observed_epoch, fresh_until_epoch, normalized, evidence_ref) {
+    if cluster_reputation_identifier(observation_id) == false || cluster_reputation_identifier(tenant) == false || contains(["google-postmaster","microsoft-snds"],provider) == false || cluster_reputation_domain(domain) == false || type(observed_epoch) != "int" || observed_epoch < 1 || type(fresh_until_epoch) != "int" || fresh_until_epoch < observed_epoch || type(normalized) != "dict" || type(evidence_ref) != "string" || len(evidence_ref) < 1 || len(evidence_ref) > 512 { return cluster_reputation_result(false,"EMAIL_CLUSTER_PROVIDER_OBSERVATION_INVALID",{}) }
+    if cluster_reputation_domain_known(db,tenant,domain) == false { return cluster_reputation_result(false,"EMAIL_DOMAIN_UNKNOWN",{}) }
+    if cluster_provider_normalized_valid(provider,domain,observed_epoch,fresh_until_epoch,normalized) == false { return cluster_reputation_result(false,"EMAIL_CLUSTER_PROVIDER_OBSERVATION_INVALID",{}) }
+    let encoded := to_json(normalized)
+    if len(encoded) > 2097152 { return cluster_reputation_result(false,"EMAIL_CLUSTER_PROVIDER_OBSERVATION_INVALID",{}) }
+    let inserted := db_execute(db,"INSERT INTO email_cluster_provider_observations (observation_id,tenant_id,provider,domain,observed_epoch,fresh_until_epoch,normalized_json,evidence_ref) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (observation_id) DO NOTHING",[observation_id,tenant,provider,domain,observed_epoch,fresh_until_epoch,encoded,evidence_ref])
+    if type(inserted) == "error" { return cluster_reputation_result(false,"EMAIL_CLUSTER_PROVIDER_OBSERVATION_WRITE_FAILED",{}) }
+    return cluster_reputation_result(true,"EMAIL_CLUSTER_PROVIDER_OBSERVATION_APPLIED",{"observation_id":observation_id,"idempotent_replay":inserted == 0,"evidence_ref":evidence_ref})
+}
+
+func cluster_reputation_guard_material(db, message_id, node_id, now_epoch) {
+    let contexts := db_query(db,"SELECT q.message_id,q.attempt,q.lease_owner,q.lease_until,q.guard_reserved,s.tenant_id,s.sender,s.message_kind,r.destination_group,r.ip_pool_id FROM email_cluster_queue q JOIN email_cluster_recipients r ON r.message_id=q.message_id JOIN email_cluster_submissions s ON s.submission_id=r.submission_id WHERE q.message_id=$1 AND q.state='SENDING' AND q.lease_owner=$2 AND q.lease_until>$3 FOR UPDATE OF q",[message_id,node_id,now_epoch])
+    if type(contexts) == "error" || len(contexts) != 1 { return cluster_reputation_result(false,"EMAIL_CLUSTER_QUEUE_LEASE_NOT_OWNED",{}) }
+    let context := contexts[0]
+    let domain := address_domain(context["sender"])
+    let lock_scope := context["tenant_id"] + ":" + domain
+    let locked := db_query(db,"SELECT pg_advisory_xact_lock(hashtextextended($1,0)) AS locked",[lock_scope])
+    if type(locked) == "error" { return cluster_reputation_result(false,"EMAIL_CLUSTER_REPUTATION_LOCK_FAILED",{}) }
+    let current := cluster_reputation_current(db,context["tenant_id"],domain,context["destination_group"],context["message_kind"])
+    if current["ok"] == false { return current }
+    mut reputation := current["reputation"]
+    let destination_scope := reputation["destination"]
+    let kind_scope := reputation["message_kind"]
+    mut external_reputation := "UNAVAILABLE"
+    mut external_evidence := ""
+    mut provider := "google-postmaster"
+    if context["destination_group"] == "microsoft" { provider = "microsoft-snds" }
+    let external := db_query(db,"SELECT observed_epoch,fresh_until_epoch,normalized_json,evidence_ref FROM email_cluster_provider_observations WHERE tenant_id=$1 AND domain=$2 AND provider=$3 AND fresh_until_epoch>=$4 ORDER BY observed_epoch DESC,observation_id DESC LIMIT 1",[context["tenant_id"],domain,provider,now_epoch])
+    if type(external) == "error" { return cluster_reputation_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    mut normalized_external := null
+    if len(external) == 1 {
+        try { normalized_external = parse_json(external[0]["normalized_json"]) }
+        except error { return cluster_reputation_result(false,"EMAIL_CLUSTER_PROVIDER_OBSERVATION_INVALID",{}) }
+        if cluster_provider_normalized_valid(provider,domain,external[0]["observed_epoch"],external[0]["fresh_until_epoch"],normalized_external) == false { return cluster_reputation_result(false,"EMAIL_CLUSTER_PROVIDER_OBSERVATION_INVALID",{}) }
+    }
+    if context["destination_group"] == "google" && len(external) == 1 {
+        let adjusted := google_postmaster_guard(reputation,normalized_external)
+        if type(adjusted) != "dict" || get(adjusted,"ok",false) == false || cluster_guard_reputation_valid(get(adjusted,"reputation",null)) == false { return cluster_reputation_result(false,"EMAIL_CLUSTER_PROVIDER_OBSERVATION_INVALID",{}) }
+        reputation = adjusted["reputation"]; external_reputation = adjusted["external_reputation"]; external_evidence = external[0]["evidence_ref"]
+    } else if context["destination_group"] == "microsoft" && len(external) == 1 {
+        let adjusted := microsoft_snds_guard(reputation,normalized_external)
+        if type(adjusted) != "dict" || get(adjusted,"ok",false) == false || cluster_guard_reputation_valid(get(adjusted,"reputation",null)) == false { return cluster_reputation_result(false,"EMAIL_CLUSTER_PROVIDER_OBSERVATION_INVALID",{}) }
+        reputation = adjusted["reputation"]; external_reputation = adjusted["external_reputation"]; external_evidence = external[0]["evidence_ref"]
+    }
+    let warmups := db_query(db,"SELECT state,ceiling_per_hour FROM email_cluster_warmup_states WHERE tenant_id=$1 AND domain=$2",[context["tenant_id"],domain])
+    if type(warmups) == "error" { return cluster_reputation_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    mut warmup := {"state":"WARMING","ceiling_per_hour":10}
+    if len(warmups) == 1 { warmup = warmups[0] }
+    mut since_epoch := now_epoch - 3600
+    if since_epoch < 0 { since_epoch = 0 }
+    let sent := db_query(db,"SELECT COUNT(*)::BIGINT AS count FROM email_cluster_attempts a JOIN email_cluster_recipients r ON r.message_id=a.message_id JOIN email_cluster_submissions s ON s.submission_id=r.submission_id WHERE s.tenant_id=$1 AND s.sender LIKE $2 AND a.completed_at>$3 AND ($4='all' OR r.destination_group=$4) AND ($5='all' OR s.message_kind=$5)",[context["tenant_id"],"%@" + domain,since_epoch,destination_scope,kind_scope])
+    let inflight := db_query(db,"SELECT COUNT(*)::BIGINT AS count FROM email_cluster_queue q JOIN email_cluster_recipients r ON r.message_id=q.message_id JOIN email_cluster_submissions s ON s.submission_id=r.submission_id WHERE q.guard_reserved=TRUE AND q.state='SENDING' AND q.lease_until>$1 AND q.message_id<>$2 AND s.tenant_id=$3 AND s.sender LIKE $4 AND ($5='all' OR r.destination_group=$5) AND ($6='all' OR s.message_kind=$6)",[now_epoch,message_id,context["tenant_id"],"%@" + domain,destination_scope,kind_scope])
+    if type(sent) == "error" || type(inflight) == "error" || len(sent) != 1 || len(inflight) != 1 { return cluster_reputation_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    mut decision := delivery_guard(reputation,warmup,sent[0]["count"],inflight[0]["count"],false,true)
+    decision["reputation_state"] := reputation["state"]
+    decision["warmup_state"] := warmup["state"]
+    decision["sent_this_hour"] := sent[0]["count"]
+    decision["inflight"] := inflight[0]["count"]
+    decision["ip_pool_id"] := context["ip_pool_id"]
+    decision["external_reputation"] := external_reputation
+    decision["external_reputation_evidence_ref"] := external_evidence
+    decision["destination_scope"] := destination_scope
+    decision["message_kind_scope"] := kind_scope
+    decision["authority"] := "postgresql"
+    return cluster_reputation_result(true,"EMAIL_CLUSTER_REPUTATION_GUARD_READY",{"context":context,"decision":decision})
+}
+
+export func cluster_reputation_guard_reserve(db, message_id, node_id, now_epoch) {
+    if cluster_reputation_identifier(message_id) == false || cluster_reputation_identifier(node_id) == false || type(now_epoch) != "int" || now_epoch < 1 { return cluster_reputation_result(false,"EMAIL_CLUSTER_REPUTATION_GUARD_INPUT_INVALID",{}) }
+    db_begin(db)
+    let material := cluster_reputation_guard_material(db,message_id,node_id,now_epoch)
+    if material["ok"] == false { db_rollback(db); return material }
+    let context := material["context"]
+    let decision := material["decision"]
+    let decision_id := stable_id("cluster_guard",message_id + ":" + to_string(context["attempt"]) + ":" + to_string(now_epoch))
+    mut allowed := 0
+    if decision["allowed"] { allowed = 1 }
+    let inserted := db_execute(db,"INSERT INTO email_cluster_guard_decisions (decision_id,message_id,attempt,node_id,allowed,reason_code,decision_json,observed_at) VALUES ($1,$2,$3,$4,($5::BIGINT = 1),$6,$7,$8) ON CONFLICT (decision_id) DO NOTHING",[decision_id,message_id,context["attempt"],node_id,allowed,decision["code"],to_json(decision),now_epoch])
+    if type(inserted) == "error" { db_rollback(db); return cluster_reputation_result(false,"EMAIL_CLUSTER_REPUTATION_GUARD_WRITE_FAILED",{}) }
+    if decision["allowed"] {
+        let reserved := db_execute(db,"UPDATE email_cluster_queue SET guard_reserved=TRUE,reason_code='EMAIL_CLUSTER_REPUTATION_GUARD_RESERVED',updated_at=$1 WHERE message_id=$2 AND state='SENDING' AND lease_owner=$3 AND lease_until>$1",[now_epoch,message_id,node_id])
+        if type(reserved) == "error" || reserved != 1 { db_rollback(db); return cluster_reputation_result(false,"EMAIL_CLUSTER_QUEUE_LEASE_NOT_OWNED",{}) }
+    }
+    db_commit(db)
+    return cluster_reputation_result(true,"EMAIL_CLUSTER_REPUTATION_GUARD_DECIDED",{"allowed":decision["allowed"],"decision":decision,"decision_id":decision_id,"evidence_ref":"evidence:cluster-guard:" + decision_id})
+}
+
+export func cluster_reputation_record_delivery(db, message_id, attempt_id, response_code, outcome, reason_code, observed_epoch, evidence_ref) {
+    let rows := db_query(db,"SELECT s.tenant_id,s.sender,s.message_kind,r.destination_group FROM email_cluster_recipients r JOIN email_cluster_submissions s ON s.submission_id=r.submission_id WHERE r.message_id=$1",[message_id])
+    if type(rows) == "error" { return false }
+    // Legacy queue-only coordination fixtures have no canonical recipient.
+    // Canonical submissions always resolve exactly one recipient and must fail
+    // closed on any other cardinality.
+    if len(rows) == 0 { return true }
+    if len(rows) != 1 { return false }
+    let row := rows[0]
+    mut signals := ["attempted"]
+    if response_code >= 200 && response_code < 300 { signals = push(signals,"accepted") }
+    else if response_code >= 400 && response_code < 500 { signals = push(signals,"deferred") }
+    else if outcome == "BOUNCED" { signals = push(signals,"hard_bounces") }
+    if reason_code == "EMAIL_RELAY_SECURITY_FAILED" { signals = push(signals,"auth_failures") }
+    for signal in signals {
+        let signal_id := stable_id("cluster_repsig",row["tenant_id"] + ":" + message_id + ":" + attempt_id + ":" + signal)
+        let inserted := db_execute(db,"INSERT INTO email_cluster_reputation_signals (signal_id,tenant_id,domain,destination,message_kind,signal_type,signal_count,source_type,source_id,observed_epoch,evidence_ref) VALUES ($1,$2,$3,$4,$5,$6,1,'delivery_attempt',$7,$8,$9) ON CONFLICT (signal_id) DO NOTHING",[signal_id,row["tenant_id"],address_domain(row["sender"]),row["destination_group"],row["message_kind"],signal,attempt_id,observed_epoch,evidence_ref])
+        if type(inserted) == "error" { return false }
+    }
+    return true
+}
+
+export func cluster_reputation_signal_add_message(db, message_id, signal_type, signal_count, source_type, source_id, observed_epoch, evidence_ref) {
+    let allowed_signals := ["hard_bounces","complaints","auth_failures","unsubscribes"]
+    let allowed_sources := ["dsn_bounce","complaint_report","unsubscribe","dmarc_record","tls_report","provider_feedback"]
+    if cluster_reputation_identifier(message_id) == false || contains(allowed_signals,signal_type) == false || type(signal_count) != "int" || signal_count < 1 || signal_count > 1000000000 || contains(allowed_sources,source_type) == false || cluster_reputation_identifier(source_id) == false || type(observed_epoch) != "int" || observed_epoch < 1 || type(evidence_ref) != "string" || len(evidence_ref) < 1 || len(evidence_ref) > 512 { return cluster_reputation_result(false,"EMAIL_CLUSTER_REPUTATION_SIGNAL_INVALID",{}) }
+    let rows := db_query(db,"SELECT s.tenant_id,s.sender,s.message_kind,r.destination_group FROM email_cluster_recipients r JOIN email_cluster_submissions s ON s.submission_id=r.submission_id WHERE r.message_id=$1",[message_id])
+    if type(rows) == "error" { return cluster_reputation_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    if len(rows) != 1 { return cluster_reputation_result(false,"EMAIL_CLUSTER_MESSAGE_UNKNOWN",{}) }
+    let row := rows[0]
+    let signal_id := stable_id("cluster_repsig",row["tenant_id"] + ":" + message_id + ":" + signal_type + ":" + source_type + ":" + source_id)
+    let inserted := db_execute(db,"INSERT INTO email_cluster_reputation_signals (signal_id,tenant_id,domain,destination,message_kind,signal_type,signal_count,source_type,source_id,observed_epoch,evidence_ref) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (signal_id) DO NOTHING",[signal_id,row["tenant_id"],address_domain(row["sender"]),row["destination_group"],row["message_kind"],signal_type,signal_count,source_type,source_id,observed_epoch,evidence_ref])
+    if type(inserted) == "error" { return cluster_reputation_result(false,"EMAIL_CLUSTER_REPUTATION_SIGNAL_WRITE_FAILED",{}) }
+    return cluster_reputation_result(true,"EMAIL_CLUSTER_REPUTATION_SIGNAL_APPLIED",{"signal_id":signal_id,"idempotent_replay":inserted == 0,"message_id":message_id,"signal_type":signal_type,"signal_count":signal_count,"evidence_ref":evidence_ref})
+}
+
+export func cluster_reputation_status(db, tenant) {
+    if cluster_reputation_identifier(tenant) == false { return cluster_reputation_result(false,"EMAIL_CLUSTER_REPUTATION_SCOPE_INVALID",{}) }
+    let snapshots := db_query(db,"SELECT snapshot_id AS id,domain,destination,message_kind,prior_state,state,metrics_json,reason_codes_json,limits_json,manual_release_required,created_at FROM email_cluster_reputation_snapshots WHERE tenant_id=$1 ORDER BY domain,destination,message_kind,created_at,snapshot_id",[tenant])
+    let signals := db_query(db,"SELECT domain,destination,message_kind,signal_type,SUM(signal_count)::BIGINT AS count,MAX(observed_epoch)::BIGINT AS freshest_epoch FROM email_cluster_reputation_signals WHERE tenant_id=$1 GROUP BY domain,destination,message_kind,signal_type ORDER BY domain,destination,message_kind,signal_type",[tenant])
+    let decisions := db_query(db,"SELECT d.decision_id,d.message_id,d.attempt,d.node_id,d.allowed,d.reason_code,d.observed_at FROM email_cluster_guard_decisions d JOIN email_cluster_recipients r ON r.message_id=d.message_id WHERE r.tenant_id=$1 ORDER BY d.observed_at,d.decision_id LIMIT 100",[tenant])
+    if type(snapshots) == "error" || type(signals) == "error" || type(decisions) == "error" { return cluster_reputation_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    return cluster_reputation_result(true,"EMAIL_CLUSTER_REPUTATION_STATUS_READY",{"snapshots":snapshots,"signals":signals,"guard_decisions":decisions,"reason_codes":true,"authority":"postgresql"})
+}

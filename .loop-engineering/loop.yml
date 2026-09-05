@@ -1,4 +1,4 @@
-objective: "Make PostgreSQL schema v5 authoritative for shared-CAS references, grace-bounded orphan recovery, deterministic collection and verified content backup/restore across Email cluster nodes."
+objective: "Make PostgreSQL schema v6 authoritative for dynamic Reputation Guard, warmup, provider observations, immutable feedback signals and atomic pre-network capacity reservation across Email cluster nodes."
 checklist_file: ""
 max_iterations: 1
 max_no_progress: 2
@@ -17,20 +17,24 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
-  - id: cluster_blob_lifecycle
-    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_blob_lifecycle.sh >/dev/null"
+  - id: cluster_reputation
+    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_reputation.sh >/dev/null"
     required: true
 
-  - id: cluster_http_content_guard
-    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_http.sh >/dev/null"
+  - id: cluster_scheduler_guard
+    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler.sh >/dev/null"
     required: true
 
-  - id: cluster_blob_muzzle_evidence
-    command: "jq -e '.exit_code == 0 and .timed_out == false' .muzzle/reports/postgres-cluster-blob-lifecycle-1788619278749-0b63e32ca4ea48898ad741c347441f51.json >/dev/null"
+  - id: cluster_scheduler_guard_race
+    command: "KUJO=../kujo/target/debug/kujo bash tests/postgres_cluster_scheduler_race.sh >/dev/null"
     required: true
 
-  - id: cluster_blob_eval_evidence
-    command: "jq -e '.passed == 5 and .failed == 0' eval_results/postgres-cluster-blob-lifecycle/summary.json >/dev/null"
+  - id: cluster_reputation_muzzle_evidence
+    command: "jq -e '.exit_code == 0 and .timed_out == false' .muzzle/reports/postgres-cluster-reputation-1788624218797-c4f996762efb44619e253ae88d4074f8.json >/dev/null"
+    required: true
+
+  - id: cluster_reputation_eval_evidence
+    command: "jq -e '.passed == 6 and .failed == 0' eval_results/postgres-cluster-reputation/summary.json >/dev/null"
     required: true
 
   - id: repository_check
@@ -53,7 +57,7 @@ commit:
   enabled: true
   strategy: small_meaningful
   push: true
-  message: "Loop engineering: Coordinate PostgreSQL shared-CAS references, orphan recovery, collection and verified backup restore."
+  message: "Loop engineering: Make PostgreSQL schema v6 authoritative for dynamic Reputation Guard and warmup scheduling."
 
 memory:
   enabled: false

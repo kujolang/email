@@ -1,4 +1,5 @@
 from src.core import stable_id
+from src.cluster_reputation import cluster_reputation_record_delivery
 
 func cluster_result(ok, code, data) {
     mut result := {"ok":ok,"code":code,"schema":"dev.kujolang.email.cluster.v1","secret_material_included":false}
@@ -168,6 +169,17 @@ export func cluster_initialize(db, applied_at) {
         ,"CREATE TABLE IF NOT EXISTS email_cluster_blob_collection_receipts (collection_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, digest TEXT NOT NULL, size BIGINT NOT NULL, reason_code TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('PLANNED','DELETED','CANCELLED')), plan_hash TEXT NOT NULL, planned_at BIGINT NOT NULL, deleted_at BIGINT)"
         ,"INSERT INTO email_cluster_blob_objects (tenant_id,digest,size,state,collection_generation,created_at,last_referenced_at,last_verified_at,deleted_at) SELECT tenant_id,payload_sha256,payload_size,'ACTIVE',0,accepted_at,accepted_at,accepted_at,NULL FROM email_cluster_submissions ON CONFLICT (tenant_id,digest) DO NOTHING"
         ,"INSERT INTO email_cluster_blob_references (submission_id,tenant_id,digest,kind,ordinal,state,created_at,released_at) SELECT submission_id,tenant_id,payload_sha256,'manifest',0,'ACTIVE',accepted_at,NULL FROM email_cluster_submissions ON CONFLICT (submission_id,kind,ordinal) DO NOTHING"
+        ,"ALTER TABLE email_cluster_queue ADD COLUMN IF NOT EXISTS guard_reserved BOOLEAN NOT NULL DEFAULT FALSE"
+        ,"CREATE TABLE IF NOT EXISTS email_cluster_reputation_signals (signal_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, destination TEXT NOT NULL, message_kind TEXT NOT NULL, signal_type TEXT NOT NULL CHECK (signal_type IN ('attempted','accepted','deferred','hard_bounces','complaints','auth_failures')), signal_count BIGINT NOT NULL CHECK (signal_count > 0), source_type TEXT NOT NULL, source_id TEXT NOT NULL, observed_epoch BIGINT NOT NULL, evidence_ref TEXT NOT NULL)"
+        ,"CREATE INDEX IF NOT EXISTS email_cluster_reputation_signals_scope_idx ON email_cluster_reputation_signals (tenant_id,domain,destination,message_kind,observed_epoch,signal_id)"
+        ,"CREATE TABLE IF NOT EXISTS email_cluster_reputation_snapshots (snapshot_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, destination TEXT NOT NULL, message_kind TEXT NOT NULL, prior_state TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('NEW','WARMING','HEALTHY','WATCH','THROTTLED','DEGRADED','QUARANTINED')), metrics_json TEXT NOT NULL, reason_codes_json TEXT NOT NULL, limits_json TEXT NOT NULL, manual_release_required BOOLEAN NOT NULL, source_key TEXT NOT NULL, result_json TEXT NOT NULL, created_at BIGINT NOT NULL, UNIQUE (tenant_id,domain,destination,message_kind,source_key))"
+        ,"CREATE INDEX IF NOT EXISTS email_cluster_reputation_snapshots_scope_idx ON email_cluster_reputation_snapshots (tenant_id,domain,destination,message_kind,created_at,snapshot_id)"
+        ,"CREATE TABLE IF NOT EXISTS email_cluster_warmup_states (tenant_id TEXT NOT NULL, domain TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('WARMING','THROTTLED','HEALTHY')), ceiling_per_hour BIGINT NOT NULL CHECK (ceiling_per_hour > 0), policy_ceiling BIGINT NOT NULL CHECK (policy_ceiling > 0), healthy_windows BIGINT NOT NULL CHECK (healthy_windows >= 0), source_key TEXT NOT NULL, updated_at BIGINT NOT NULL, PRIMARY KEY (tenant_id,domain))"
+        ,"CREATE TABLE IF NOT EXISTS email_cluster_warmup_evaluations (evaluation_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, prior_ceiling BIGINT NOT NULL, ceiling_per_hour BIGINT NOT NULL, policy_ceiling BIGINT NOT NULL, healthy_windows BIGINT NOT NULL, state TEXT NOT NULL, reason_code TEXT NOT NULL, source_key TEXT NOT NULL, result_json TEXT NOT NULL, created_at BIGINT NOT NULL, UNIQUE (tenant_id,domain,source_key))"
+        ,"CREATE TABLE IF NOT EXISTS email_cluster_provider_observations (observation_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, provider TEXT NOT NULL CHECK (provider IN ('google-postmaster','microsoft-snds')), domain TEXT NOT NULL, observed_epoch BIGINT NOT NULL, fresh_until_epoch BIGINT NOT NULL, normalized_json TEXT NOT NULL, evidence_ref TEXT NOT NULL, UNIQUE (tenant_id,provider,domain,observed_epoch))"
+        ,"CREATE INDEX IF NOT EXISTS email_cluster_provider_observations_scope_idx ON email_cluster_provider_observations (tenant_id,domain,provider,observed_epoch,observation_id)"
+        ,"CREATE TABLE IF NOT EXISTS email_cluster_guard_decisions (decision_id TEXT PRIMARY KEY, message_id TEXT NOT NULL REFERENCES email_cluster_queue(message_id), attempt BIGINT NOT NULL, node_id TEXT NOT NULL REFERENCES email_cluster_nodes(node_id), allowed BOOLEAN NOT NULL, reason_code TEXT NOT NULL, decision_json TEXT NOT NULL, observed_at BIGINT NOT NULL)"
+        ,"CREATE INDEX IF NOT EXISTS email_cluster_guard_decisions_message_idx ON email_cluster_guard_decisions (message_id,observed_at,decision_id)"
     ]
     for statement in statements {
         mut applied := null
@@ -191,8 +203,11 @@ export func cluster_initialize(db, applied_at) {
     try { migration = db_execute(db,"INSERT INTO email_cluster_migrations (version,name,applied_at) VALUES ($1,$2,$3) ON CONFLICT (version) DO NOTHING",[5,"shared-blob-reference-lifecycle",applied_at]) }
     except error { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_MIGRATION_FAILED",{}) }
     if type(migration) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_MIGRATION_FAILED",{}) }
+    try { migration = db_execute(db,"INSERT INTO email_cluster_migrations (version,name,applied_at) VALUES ($1,$2,$3) ON CONFLICT (version) DO NOTHING",[6,"shared-reputation-and-warmup-authority",applied_at]) }
+    except error { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_MIGRATION_FAILED",{}) }
+    if type(migration) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_MIGRATION_FAILED",{}) }
     db_commit(db)
-    return cluster_result(true,"EMAIL_CLUSTER_SCHEMA_CURRENT",{"current_version":5,"target_version":5})
+    return cluster_result(true,"EMAIL_CLUSTER_SCHEMA_CURRENT",{"current_version":6,"target_version":6})
 }
 
 func cluster_control_snapshot_validation(snapshot) {
@@ -637,9 +652,11 @@ export func cluster_queue_lease(db, node_id, now_epoch, lease_seconds, heartbeat
 export func cluster_queue_execution_start(db, message_id, node_id, now_epoch) {
     if cluster_identifier_valid(message_id) == false || cluster_identifier_valid(node_id) == false || type(now_epoch) != "int" || now_epoch < 1 { return cluster_result(false,"EMAIL_CLUSTER_EXECUTION_START_INVALID",{}) }
     db_begin(db)
-    let updated := db_query(db,"UPDATE email_cluster_queue SET execution_started=TRUE,reason_code='EMAIL_CLUSTER_EXECUTION_STARTED',updated_at=$1 WHERE message_id=$2 AND state='SENDING' AND lease_owner=$3 AND lease_until>$1 AND execution_started=FALSE RETURNING message_id,state,attempt,lease_owner,lease_until,execution_started,reason_code",[now_epoch,message_id,node_id])
+    let updated := db_query(db,"UPDATE email_cluster_queue SET execution_started=TRUE,reason_code='EMAIL_CLUSTER_EXECUTION_STARTED',updated_at=$1 WHERE message_id=$2 AND state='SENDING' AND lease_owner=$3 AND lease_until>$1 AND execution_started=FALSE AND (guard_reserved=TRUE OR NOT EXISTS (SELECT 1 FROM email_cluster_recipients r WHERE r.message_id=$2)) RETURNING message_id,state,attempt,lease_owner,lease_until,execution_started,reason_code",[now_epoch,message_id,node_id])
     if type(updated) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_EXECUTION_START_FAILED",{}) }
     if len(updated) != 1 {
+        let unguarded := db_query(db,"SELECT q.message_id FROM email_cluster_queue q JOIN email_cluster_recipients r ON r.message_id=q.message_id WHERE q.message_id=$1 AND q.state='SENDING' AND q.lease_owner=$2 AND q.lease_until>$3 AND q.guard_reserved=FALSE",[message_id,node_id,now_epoch])
+        if type(unguarded) != "error" && len(unguarded) == 1 { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_REPUTATION_GUARD_REQUIRED",{"message_id":message_id}) }
         let current := db_query(db,"SELECT message_id,state,attempt,lease_owner,lease_until,execution_started,reason_code FROM email_cluster_queue WHERE message_id=$1 AND state='SENDING' AND lease_owner=$2 AND lease_until>$3 AND execution_started=TRUE",[message_id,node_id,now_epoch])
         db_commit(db)
         if type(current) != "error" && len(current) == 1 { return cluster_result(true,"EMAIL_CLUSTER_EXECUTION_ALREADY_STARTED",{"entry":current[0],"idempotent_replay":true}) }
@@ -666,7 +683,7 @@ export func cluster_delivery_context(db, message_id, node_id, now_epoch) {
 export func cluster_queue_defer_before_execution(db, message_id, node_id, next_attempt_at, reason_code, now_epoch) {
     if cluster_identifier_valid(message_id) == false || cluster_identifier_valid(node_id) == false || cluster_identifier_valid(reason_code) == false || next_attempt_at <= now_epoch { return cluster_result(false,"EMAIL_CLUSTER_RESULT_INVALID",{}) }
     db_begin(db)
-    let updated := db_query(db,"UPDATE email_cluster_queue SET state='DEFERRED',next_attempt_at=$1,lease_owner=NULL,lease_until=NULL,reason_code=$2,updated_at=$3 WHERE message_id=$4 AND state='SENDING' AND lease_owner=$5 AND lease_until>$3 AND execution_started=FALSE RETURNING message_id,tenant_id,state,next_attempt_at,reason_code",[next_attempt_at,reason_code,now_epoch,message_id,node_id])
+    let updated := db_query(db,"UPDATE email_cluster_queue SET state='DEFERRED',next_attempt_at=$1,lease_owner=NULL,lease_until=NULL,guard_reserved=FALSE,reason_code=$2,updated_at=$3 WHERE message_id=$4 AND state='SENDING' AND lease_owner=$5 AND lease_until>$3 AND execution_started=FALSE RETURNING message_id,tenant_id,state,next_attempt_at,reason_code",[next_attempt_at,reason_code,now_epoch,message_id,node_id])
     if type(updated) == "error" || len(updated) != 1 { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_QUEUE_LEASE_NOT_OWNED",{"message_id":message_id}) }
     let recipient := db_execute(db,"UPDATE email_cluster_recipients SET state='DEFERRED' WHERE message_id=$1",[message_id])
     let event_id := stable_id("cluster_event",message_id + ":pre-execution-deferred:" + reason_code + ":" + to_string(now_epoch))
@@ -686,7 +703,7 @@ export func cluster_queue_apply_delivery_result(db, message_id, node_id, outcome
     if cluster_identifier_valid(reason_code) == false || type(response_code) != "int" || response_code < 0 || response_code > 599 || type(enhanced_code) != "string" || len(enhanced_code) > 32 || type(evidence_ref) != "string" || len(evidence_ref) > 512 { return cluster_result(false,"EMAIL_CLUSTER_RESULT_INVALID",{}) }
     let reason := reason_code
     db_begin(db)
-    let updated := db_query(db,"UPDATE email_cluster_queue SET state=$1,attempt=attempt+1,next_attempt_at=$2,lease_owner=NULL,lease_until=NULL,execution_started=FALSE,reason_code=$3,updated_at=$4 WHERE message_id=$5 AND state='SENDING' AND lease_owner=$6 AND lease_until>$4 AND execution_started=TRUE RETURNING message_id,tenant_id,payload_ref,destination_group,state,attempt,next_attempt_at,lease_owner,lease_until,execution_started,config_version,reason_code,updated_at",[outcome,next_attempt_at,reason,now_epoch,message_id,node_id])
+    let updated := db_query(db,"UPDATE email_cluster_queue SET state=$1,attempt=attempt+1,next_attempt_at=$2,lease_owner=NULL,lease_until=NULL,execution_started=FALSE,guard_reserved=FALSE,reason_code=$3,updated_at=$4 WHERE message_id=$5 AND state='SENDING' AND lease_owner=$6 AND lease_until>$4 AND execution_started=TRUE RETURNING message_id,tenant_id,payload_ref,destination_group,state,attempt,next_attempt_at,lease_owner,lease_until,execution_started,config_version,reason_code,updated_at",[outcome,next_attempt_at,reason,now_epoch,message_id,node_id])
     if type(updated) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_RESULT_APPLY_FAILED",{}) }
     if len(updated) != 1 { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_QUEUE_LEASE_NOT_OWNED",{"message_id":message_id}) }
     let recipient_updated := db_execute(db,"UPDATE email_cluster_recipients SET state=$1 WHERE message_id=$2",[outcome,message_id])
@@ -696,7 +713,7 @@ export func cluster_queue_apply_delivery_result(db, message_id, node_id, outcome
     if evidence == "" { evidence = "evidence:cluster-attempt:" + attempt_id }
     let attempt := db_execute(db,"INSERT INTO email_cluster_attempts (attempt_id,message_id,attempt,node_id,outcome,response_code,enhanced_code,reason_code,evidence_ref,completed_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",[attempt_id,message_id,updated[0]["attempt"],node_id,outcome,response_code,enhanced_code,reason,evidence,now_epoch])
     let execution := db_execute(db,"UPDATE email_cluster_executions SET state='COMPLETED',completed_at=$1 WHERE message_id=$2 AND attempt=$3 AND node_id=$4 AND state='STARTED'",[now_epoch,message_id,updated[0]["attempt"],node_id])
-    if type(attempt) == "error" || type(execution) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_RESULT_APPLY_FAILED",{}) }
+    if type(attempt) == "error" || type(execution) == "error" || cluster_reputation_record_delivery(db,message_id,attempt_id,response_code,outcome,reason,now_epoch,evidence) == false { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_RESULT_APPLY_FAILED",{}) }
     if outcome == "BOUNCED" && starts_with(enhanced_code,"5.1.1") {
         let address := db_query(db,"SELECT tenant_id,recipient FROM email_cluster_recipients WHERE message_id=$1",[message_id])
         if type(address) == "error" || len(address) != 1 { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_RESULT_APPLY_FAILED",{}) }
@@ -715,8 +732,8 @@ export func cluster_queue_apply_delivery_result(db, message_id, node_id, outcome
 export func cluster_queue_recover(db, now_epoch) {
     if type(now_epoch) != "int" || now_epoch < 1 { return cluster_result(false,"EMAIL_CLUSTER_RECOVERY_EPOCH_INVALID",{}) }
     db_begin(db)
-    let quarantined := db_query(db,"UPDATE email_cluster_queue SET state='QUARANTINED',lease_owner=NULL,lease_until=NULL,execution_started=FALSE,reason_code='EMAIL_CLUSTER_AMBIGUOUS_EXECUTION_INTERRUPTED',updated_at=$1 WHERE state='SENDING' AND lease_until<=$1 AND execution_started=TRUE RETURNING message_id",[now_epoch])
-    let deferred := db_query(db,"UPDATE email_cluster_queue SET state='DEFERRED',lease_owner=NULL,lease_until=NULL,execution_started=FALSE,next_attempt_at=$1,reason_code='EMAIL_CLUSTER_LEASE_EXPIRED',updated_at=$1 WHERE state='SENDING' AND lease_until<=$1 AND execution_started=FALSE RETURNING message_id",[now_epoch])
+    let quarantined := db_query(db,"UPDATE email_cluster_queue SET state='QUARANTINED',lease_owner=NULL,lease_until=NULL,execution_started=FALSE,guard_reserved=FALSE,reason_code='EMAIL_CLUSTER_AMBIGUOUS_EXECUTION_INTERRUPTED',updated_at=$1 WHERE state='SENDING' AND lease_until<=$1 AND execution_started=TRUE RETURNING message_id",[now_epoch])
+    let deferred := db_query(db,"UPDATE email_cluster_queue SET state='DEFERRED',lease_owner=NULL,lease_until=NULL,execution_started=FALSE,guard_reserved=FALSE,next_attempt_at=$1,reason_code='EMAIL_CLUSTER_LEASE_EXPIRED',updated_at=$1 WHERE state='SENDING' AND lease_until<=$1 AND execution_started=FALSE RETURNING message_id",[now_epoch])
     if type(quarantined) == "error" || type(deferred) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_QUEUE_RECOVERY_FAILED",{}) }
     for row in quarantined {
         let recipient_updated := db_execute(db,"UPDATE email_cluster_recipients SET state='QUARANTINED' WHERE message_id=$1",[row["message_id"]])
@@ -746,12 +763,14 @@ export func cluster_status(db) {
     let blob_objects := db_query(db,"SELECT state,COUNT(*) AS count,COALESCE(SUM(size),0)::BIGINT AS bytes FROM email_cluster_blob_objects GROUP BY state ORDER BY state",[])
     let blob_references := db_query(db,"SELECT state,COUNT(*) AS count FROM email_cluster_blob_references GROUP BY state ORDER BY state",[])
     let blob_receipts := db_query(db,"SELECT state,COUNT(*) AS count FROM email_cluster_blob_collection_receipts GROUP BY state ORDER BY state",[])
-    if type(migrations) == "error" || type(configs) == "error" || type(control_snapshots) == "error" || type(nodes) == "error" || type(queue) == "error" || type(blob_objects) == "error" || type(blob_references) == "error" || type(blob_receipts) == "error" { return cluster_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    let reputation_snapshots := db_query(db,"SELECT state,COUNT(*) AS count FROM email_cluster_reputation_snapshots GROUP BY state ORDER BY state",[])
+    let warmup_states := db_query(db,"SELECT state,COUNT(*) AS count FROM email_cluster_warmup_states GROUP BY state ORDER BY state",[])
+    if type(migrations) == "error" || type(configs) == "error" || type(control_snapshots) == "error" || type(nodes) == "error" || type(queue) == "error" || type(blob_objects) == "error" || type(blob_references) == "error" || type(blob_receipts) == "error" || type(reputation_snapshots) == "error" || type(warmup_states) == "error" { return cluster_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
     mut control_plane_ready := false
     for config in configs {
         if config["state"] == "ACTIVE" {
             for snapshot in control_snapshots { if snapshot["version"] == config["version"] && snapshot["digest"] == config["digest"] { control_plane_ready = true } }
         }
     }
-    return cluster_result(true,"EMAIL_CLUSTER_STATUS_READY",{"migrations":migrations,"configs":configs,"control_snapshots":control_snapshots,"nodes":nodes,"queue":queue,"blob_objects":blob_objects,"blob_references":blob_references,"blob_collection_receipts":blob_receipts,"storage_backend":"postgresql","body_storage_backend":"shared-filesystem-cas","content_lifecycle_backend":"postgresql-reference-ledger","submission_backend":"postgresql","suppression_backend":"postgresql","quota_backend":"postgresql","control_plane_backend":"postgresql-immutable-snapshot","control_plane_ready":control_plane_ready,"multi_node_coordination":true})
+    return cluster_result(true,"EMAIL_CLUSTER_STATUS_READY",{"migrations":migrations,"configs":configs,"control_snapshots":control_snapshots,"nodes":nodes,"queue":queue,"blob_objects":blob_objects,"blob_references":blob_references,"blob_collection_receipts":blob_receipts,"reputation_snapshots":reputation_snapshots,"warmup_states":warmup_states,"storage_backend":"postgresql","body_storage_backend":"shared-filesystem-cas","content_lifecycle_backend":"postgresql-reference-ledger","submission_backend":"postgresql","suppression_backend":"postgresql","quota_backend":"postgresql","control_plane_backend":"postgresql-immutable-snapshot","dynamic_policy_backend":"postgresql","control_plane_ready":control_plane_ready,"multi_node_coordination":true})
 }

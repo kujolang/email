@@ -80,11 +80,14 @@ def main():
     parser.add_argument("--key", required=True)
     parser.add_argument("--transcript", required=True)
     parser.add_argument("--sessions", required=True, type=int)
+    parser.add_argument("--accept-timeout-seconds", type=int, default=60)
     parser.add_argument("--auth-username", required=True)
     parser.add_argument("--auth-password", required=True)
     args = parser.parse_args()
     if args.sessions < 1 or args.sessions > 32:
         raise RuntimeError("sessions must be between 1 and 32")
+    if args.accept_timeout_seconds < 1 or args.accept_timeout_seconds > 300:
+        raise RuntimeError("accept timeout must be between 1 and 300 seconds")
 
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -93,7 +96,7 @@ def main():
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     listener.bind(("127.0.0.1", 0))
     listener.listen(args.sessions)
-    listener.settimeout(60)
+    listener.settimeout(args.accept_timeout_seconds)
     Path(args.port_file).write_text(str(listener.getsockname()[1]), encoding="ascii")
     results = []
     try:

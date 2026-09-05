@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/cluster-warmup-status.schema.json",
+  "title": "Kujo Email PostgreSQL warmup authority status",
+  "type": "object",
+  "required": ["ok", "code", "schema", "secret_material_included", "authority", "states"],
+  "properties": {
+    "ok": {"const": true},
+    "code": {"const": "EMAIL_CLUSTER_WARMUP_STATUS_READY"},
+    "schema": {"const": "dev.kujolang.email.cluster-reputation.v1"},
+    "secret_material_included": {"const": false},
+    "authority": {"const": "postgresql"},
+    "states": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["tenant_id", "domain", "state", "ceiling_per_hour", "policy_ceiling", "healthy_windows", "source_key", "updated_at"],
+        "properties": {
+          "tenant_id": {"type": "string", "minLength": 1, "maxLength": 128},
+          "domain": {"type": "string", "format": "hostname"},
+          "state": {"enum": ["WARMING", "THROTTLED", "HEALTHY"]},
+          "ceiling_per_hour": {"type": "integer", "minimum": 1},
+          "policy_ceiling": {"type": "integer", "minimum": 1},
+          "healthy_windows": {"type": "integer", "minimum": 0},
+          "source_key": {"type": "string", "minLength": 1, "maxLength": 128},
+          "updated_at": {"type": "integer", "minimum": 1}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,9 +1,12 @@
 from src.cluster import cluster_connect, cluster_node_heartbeat, cluster_submission_accept, cluster_queue_lease, cluster_queue_execution_start, cluster_queue_apply_delivery_result, cluster_queue_recover
+from src.cluster_reputation import cluster_reputation_guard_reserve
 
 let connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
 assert(connected["ok"],"cluster database connects")
 let db := connected["db"]
-let digest := "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+let active := db_query(db,"SELECT digest FROM email_cluster_configs WHERE state='ACTIVE'",[])
+assert(len(active) == 1,"one canonical cluster config is active")
+let digest := active[0]["digest"]
 assert(cluster_node_heartbeat(db,"node-v2",2,digest,1350)["ok"],"delivery worker heartbeat refreshes")
 
 let bounce_submission := {"submission_id":"bounce-submission","tenant_id":"tenant-a","idempotency_key":"bounce-1","request_hash":sha256("bounce-request"),"payload_ref":"blob:sha256:" + sha256("bounce-payload"),"payload_size":123,"payload_sha256":sha256("bounce-payload"),"message_kind":"transactional","sender":"sender@example.com","scheduled_epoch":0}
@@ -12,6 +15,8 @@ let accepted_bounce := cluster_submission_accept(db,bounce_submission,[bounce_re
 assert(accepted_bounce["ok"] && accepted_bounce["idempotent_replay"] == false,"canonical bounce fixture accepts")
 let bounce_lease := cluster_queue_lease(db,"node-v2",1351,20,200)
 assert(bounce_lease["ok"] && bounce_lease["entry"]["message_id"] == "bounce-message","bounce fixture leases")
+let bounce_guard := cluster_reputation_guard_reserve(db,"bounce-message","node-v2",1351)
+assert(bounce_guard["ok"] && bounce_guard["allowed"],"shared guard reserves bounce fixture capacity")
 assert(cluster_queue_execution_start(db,"bounce-message","node-v2",1352)["ok"],"bounce execution boundary records")
 let bounced := cluster_queue_apply_delivery_result(db,"bounce-message","node-v2","BOUNCED",0,"EMAIL_REMOTE_RECIPIENT_UNKNOWN",550,"5.1.1","evidence:test:bounce",1353)
 assert(bounced["ok"] && bounced["entry"]["attempt"] == 1,"hard bounce applies exactly once")
@@ -28,6 +33,8 @@ let defer_recipient := {"message_id":"defer-message","address":"delayed@example.
 assert(cluster_submission_accept(db,defer_submission,[defer_recipient],[],2,digest,1360)["ok"],"canonical deferral fixture accepts")
 let defer_lease := cluster_queue_lease(db,"node-v2",1361,20,200)
 assert(defer_lease["ok"] && defer_lease["entry"]["message_id"] == "defer-message","deferral fixture leases")
+let defer_guard := cluster_reputation_guard_reserve(db,"defer-message","node-v2",1361)
+assert(defer_guard["ok"] && defer_guard["allowed"],"shared guard reserves deferral fixture capacity")
 assert(cluster_queue_execution_start(db,"defer-message","node-v2",1362)["ok"],"deferral execution boundary records")
 let deferred := cluster_queue_apply_delivery_result(db,"defer-message","node-v2","DEFERRED",1600,"EMAIL_REMOTE_RATE_LIMITED",421,"4.7.0","evidence:test:deferral",1363)
 assert(deferred["ok"] && deferred["entry"]["state"] == "DEFERRED" && deferred["entry"]["next_attempt_at"] == 1600,"4xx deferral persists exact retry deadline")

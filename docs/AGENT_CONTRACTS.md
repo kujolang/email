@@ -82,6 +82,16 @@ use `code`, node `state`, `config_version`, `config_digest`, lease identity and
 event identity rather than parsing prose. A `DRAINING` or stale node cannot
 claim work, a config mismatch fails closed, and
 `EMAIL_CLUSTER_AMBIGUOUS_EXECUTION_INTERRUPTED` requires privileged review.
+
+In cluster mode, `reputation`, `reputation evaluate`, `reputation
+evaluate-observed`, `warmup status` and `warmup evaluate` use PostgreSQL schema
+v6. Agents validate status `data` against
+`schemas/cluster-reputation-status.schema.json` or
+`schemas/cluster-warmup-status.schema.json` and consume `authority`, `state`,
+`reason_code`, `allowed`, ceilings and evidence references. They must not infer
+capacity from node-local SQLite. A scheduler lease is not network authority:
+only a durable allowed guard decision reserves capacity, while denial requires
+deterministic pre-network deferral.
 `cluster control publish` is the canonical production plan/apply operation. It
 builds the document validated by `schemas/cluster-control-snapshot.schema.json`,
 returns only digest/counts and never emits credential hashes or key material.

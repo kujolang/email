@@ -16,6 +16,17 @@ evidence: worker/authentication/runtime startup, database serialization and
 host process pressure require profiling and optimization before medium or
 high-volume readiness.
 
+The 2026-09-05 PostgreSQL dynamic-policy slice adds schema v6 and closes the
+previously local Reputation Guard/warmup scheduler boundary. Independent nodes
+reserve rate and concurrency capacity under one tenant/domain advisory lock;
+only a reserved canonical lease may start network execution. Delivery and
+normalized feedback signals are immutable and idempotent, fresh bounded Google
+Postmaster or Microsoft SNDS observations can tighten destination policy, and
+node-local SQLite poisoning cannot alter the decision. The focused fixture,
+canonical scheduler and eight-message two-node authenticated-relay race pass.
+This does not yet make DSN/ARF/unsubscribe HTTP mutation cluster-canonical,
+share service-control state, or prove sustained load.
+
 The 2026-09-05 PostgreSQL slice closes the generic typed-parameter and nested
 runtime gaps and establishes a tested multi-process coordination contract.
 Two independent migrators serialize through a transaction advisory lock; eight
@@ -36,9 +47,12 @@ policies, DKIM public identities, relay credential fingerprints and IP pools;
 production nodes block missing/retired identity and exact local drift. Schema
 v5 records canonical content references, serializes admission against
 collection, reconciles interrupted deletion and verifies content backup/
-restore. Dynamic reputation, warmup and service-control state remains local,
-the only shared backend is a filesystem CAS, and no sustained production
-multi-node load campaign exists.
+restore. PostgreSQL schema v6 now owns destination/message-kind reputation
+snapshots, warmup ceilings, provider observations, immutable feedback/delivery
+signals and atomic pre-network guard reservations. Shared service-control and
+the complete cluster feedback mutation path remain local, the only shared body
+backend is a filesystem CAS, and no sustained production multi-node load
+campaign exists.
 
 The 2026-09-05 PostgreSQL TLS slice adds a reusable Kujo database primitive and
 makes it the default cluster connection path. Independent TLS-enabled
@@ -146,9 +160,10 @@ separate PostgreSQL profile now proves concurrent migrations, queue leases,
 node drain, rolling configuration compatibility, canonical two-node HTTP
 acceptance, authenticated SMTP replay, scheduler/delivery and immutable static
 control authority plus PostgreSQL-coordinated content reference accounting,
-collection and backup/restore. Shared dynamic reputation/warmup/service state,
-a production object-storage adapter and sustained multi-node load remain
-release blockers.
+collection and backup/restore. Schema v6 closes shared dynamic reputation and
+warmup authority with guarded two-node scheduler evidence. Shared service
+state, complete cluster feedback ingestion, a production object-storage
+adapter and sustained multi-node load remain release blockers.
 
 DNS plan/apply now has provider-neutral desired state and an official
 Cloudflare HTTPS adapter. Deterministic diff/action ordering, unmanaged-record

@@ -16,6 +16,7 @@
     "body_storage_backend": { "enum": ["external-reference", "shared-filesystem-cas"] },
     "content_lifecycle_backend": { "enum": ["postgresql-reference-ledger"] },
     "control_plane_backend": { "enum": ["postgresql-immutable-snapshot"] },
+    "dynamic_policy_backend": { "enum": ["postgresql"] },
     "control_plane_ready": { "type": "boolean" },
     "control_snapshots": {
       "type": "array",
@@ -33,6 +34,8 @@
     "blob_objects": { "$ref": "#/$defs/stateCountsWithBytes" },
     "blob_references": { "$ref": "#/$defs/stateCounts" },
     "blob_collection_receipts": { "$ref": "#/$defs/stateCounts" }
+    ,"reputation_snapshots": { "$ref": "#/$defs/stateCounts" }
+    ,"warmup_states": { "$ref": "#/$defs/stateCounts" }
   },
   "additionalProperties": true,
   "$defs": {

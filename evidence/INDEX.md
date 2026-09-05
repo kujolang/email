@@ -1,5 +1,16 @@
 # Evidence index
 
+- PostgreSQL-authoritative Reputation Guard and warmup: an isolated schema-v6
+  fixture proves atomic multi-node capacity reservation, pre-network denial,
+  immutable delivery and complaint signals, destination-scoped Google and
+  Microsoft quarantine, node-local poisoning resistance, VM/interpreter
+  projection parity and schema-valid body-free status. The canonical scheduler
+  and an eight-message two-node relay race independently exercise the guard.
+  See `evidence/postgres-cluster-reputation/README.md`,
+  `tests/postgres_cluster_reputation.sh`,
+  `tests/postgres_cluster_scheduler{,_race}.sh`, and
+  `schemas/cluster-{reputation,warmup}-status.schema.json`.
+
 - Complete outbound submission and streaming MIME: `tests/message_test.kujo`
   (24 assertions per engine), `tests/mime_outbound.sh` (15 assertions per
   engine), `tests/api_integration.sh` (102 checks), `tests/sdk_clients_test.sh`

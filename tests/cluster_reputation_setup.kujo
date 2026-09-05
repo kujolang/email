@@ -1,0 +1,53 @@
+from src.cluster import cluster_connect, cluster_node_register, cluster_submission_accept, cluster_queue_lease
+from src.cluster_reputation import cluster_reputation_snapshot_apply, cluster_warmup_apply
+from src.reputation import warmup_evaluate
+
+let connected := cluster_connect(env("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE"),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
+assert(connected["ok"],"cluster database connects")
+let db := connected["db"]
+let configs := db_query(db,"SELECT version,digest FROM email_cluster_configs WHERE state='ACTIVE'",[])
+assert(len(configs) == 1,"one canonical config is active")
+let version := configs[0]["version"]
+let digest := configs[0]["digest"]
+assert(cluster_node_register(db,"guard-node-a",version,digest,190)["ok"],"first guard node registers")
+assert(cluster_node_register(db,"guard-node-b",version,digest,190)["ok"],"second guard node registers")
+assert(cluster_node_register(db,"guard-node-c",version,digest,190)["ok"],"verification node registers")
+
+let scoped_reputation := {
+    "ok":true,"code":"REPUTATION_HEALTHY","schema":"dev.kujolang.email.reputation.v1",
+    "prior_state":"WARMING","state":"HEALTHY","reason_codes":["REPUTATION_HEALTHY"],
+    "manual_release_required":false,"limits":{"rate_per_hour":100,"concurrency":1},
+    "metrics":{"attempted":20,"acceptance_ppm":1000000,"complaint_ppm":0,"hard_bounce_ppm":0,"deferral_ppm":0,"velocity_percent":100},
+    "signal_freshness":"fixture"
+}
+let scoped := cluster_reputation_snapshot_apply(db,"default","example.com","google","marketing",scoped_reputation,"concurrency-one",191)
+assert(scoped["ok"] && scoped["idempotent_replay"] == false,"destination-kind snapshot applies")
+let scoped_replay := cluster_reputation_snapshot_apply(db,"default","example.com","google","marketing",scoped_reputation,"concurrency-one",192)
+assert(scoped_replay["ok"] && scoped_replay["idempotent_replay"],"snapshot apply is idempotent")
+let warmup := warmup_evaluate(10,10,3,{"complaint_ppm":0,"hard_bounce_ppm":0,"deferral_ppm":0})
+assert(warmup["ok"] && warmup["state"] == "HEALTHY","warmup fixture is healthy")
+let warmup_applied := cluster_warmup_apply(db,"default","example.com",warmup,3,"warmup-healthy",193)
+assert(warmup_applied["ok"] && warmup_applied["idempotent_replay"] == false,"shared warmup applies")
+assert(cluster_warmup_apply(db,"default","example.com",warmup,3,"warmup-healthy",194)["idempotent_replay"],"warmup replay is idempotent")
+
+mut index := 0
+mut submission_id := ""
+mut message_id := ""
+mut payload_hash := ""
+mut submission := null
+mut recipient := null
+for suffix in ["a","b"] {
+    submission_id = "guard-submission-" + suffix
+    message_id = "guard-message-" + suffix
+    payload_hash = sha256("guard-payload-" + suffix)
+    submission = {"submission_id":submission_id,"tenant_id":"default","idempotency_key":"guard-idempotency-" + suffix,"request_hash":sha256("guard-request-" + suffix),"payload_ref":"blob:sha256:" + payload_hash,"payload_size":64,"payload_sha256":payload_hash,"message_kind":"marketing","sender":"sender@example.com","scheduled_epoch":0}
+    recipient = {"message_id":message_id,"address":"recipient-" + suffix + "@gmail.com","recipient_type":"to","ordinal":0,"destination_group":"google","ip_pool_id":null}
+    assert(cluster_submission_accept(db,submission,[recipient],[],version,digest,195 + index)["ok"],"race submission accepts")
+    index += 1
+}
+let lease_a := cluster_queue_lease(db,"guard-node-a",200,60,60)
+let lease_b := cluster_queue_lease(db,"guard-node-b",200,60,60)
+assert(lease_a["ok"] && lease_a["leased"] && lease_b["ok"] && lease_b["leased"],"independent nodes lease both race messages")
+assert(lease_a["entry"]["message_id"] != lease_b["entry"]["message_id"],"race leases are unique")
+db_close(db)
+print(to_json({"ok":true,"version":version,"digest":digest,"workers":[{"node_id":"guard-node-a","message_id":lease_a["entry"]["message_id"]},{"node_id":"guard-node-b","message_id":lease_b["entry"]["message_id"]}],"secret_material_included":false}))

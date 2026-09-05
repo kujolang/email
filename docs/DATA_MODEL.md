@@ -67,9 +67,14 @@ released only after every submission recipient is terminal and the retention
 window expires. `ClusterBlobCollectionReceipt` survives the database/filesystem
 boundary so interrupted deletion is safely reconcilable. Backup manifests are
 canonical, hash-bound active-object inventories without message content or
-local paths. Dynamic reputation, warmup and service-control authority,
-production object storage and sustained multi-node proof remain incomplete,
-so the complete product is not yet production multi-node capable.
+local paths. `ClusterReputationSnapshot`, `ClusterReputationSignal`,
+`ClusterWarmupState`, `ClusterProviderObservation` and `ClusterGuardDecision`
+make schema-v6 dynamic delivery policy PostgreSQL-authoritative. Guard capacity
+is reserved under a tenant/domain advisory lock before network execution and
+released on every defer, result or recovery path. Shared service-control
+authority, the complete cluster feedback mutation path, production object
+storage and sustained multi-node proof remain incomplete, so the complete
+product is not yet production multi-node capable.
 
 `SendLimitPolicy` is tenant-bound and selects tenant, credential, sending
 domain or destination scope plus a bounded time window and recipient ceiling.

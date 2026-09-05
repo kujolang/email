@@ -89,6 +89,8 @@ pool_id="$(psql -d "${db_name}" -Atc "SELECT ip_pool_id FROM email_cluster_recip
 test -n "${pool_id}"
 test "$(psql -d "${db_name}" -Atc "SELECT state FROM email_cluster_executions WHERE message_id='${message_id}'")" = "COMPLETED"
 test "$(psql -d "${db_name}" -Atc "SELECT outcome || ':' || response_code FROM email_cluster_attempts WHERE message_id='${message_id}'")" = "DELIVERED:250"
+test "$(psql -d "${db_name}" -Atc "SELECT allowed::int || ':' || reason_code FROM email_cluster_guard_decisions WHERE message_id='${message_id}'")" = "1:DELIVERY_GUARD_ALLOWED"
+test "$(psql -d "${db_name}" -Atc "SELECT string_agg(signal_type,',' ORDER BY signal_type) FROM email_cluster_reputation_signals WHERE source_type='delivery_attempt' AND source_id IN (SELECT attempt_id FROM email_cluster_attempts WHERE message_id='${message_id}')")" = "accepted,attempted"
 test "$(psql -d "${db_name}" -Atc "SELECT COUNT(*) FROM email_cluster_events WHERE message_id='${message_id}'")" = "5"
 test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "SELECT state FROM messages WHERE id='${message_id}'")" = "DELIVERED"
 test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "SELECT ip_pool_id FROM messages WHERE id='${message_id}'")" = "${pool_id}"
@@ -97,6 +99,9 @@ trace="$("${repo_dir}/bin/kujo-email" trace "${message_id}")"
 rg -q 'EMAIL_SMTP_ACCEPTED' <<<"${trace}"
 rg -q '"state": "DELIVERED"' <<<"${trace}"
 if rg -q 'shared-body|cluster-password' <<<"${trace}"; then exit 1; fi
+
+cluster_status="$("${repo_dir}/bin/kujo-email" cluster status --database-url-file "${url_file}")"
+python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["ok"] and v["data"]["dynamic_policy_backend"] == "postgresql" and v["data"]["reputation_snapshots"] == [] and v["data"]["warmup_states"] == []' <<<"${cluster_status}"
 
 printf '%s\n' '{"username":"cluster-worker","password":"changed-password"}' >"${fixture_dir}/relay.json"
 chmod 0600 "${fixture_dir}/relay.json"

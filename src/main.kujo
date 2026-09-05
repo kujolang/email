@@ -28,6 +28,7 @@ from src.blob_store import blob_store_initialize, blob_store_initialize_plan, bl
 from src.control_snapshot import cluster_control_snapshot_build
 from src.cluster_control_runtime import cluster_control_authority_required, cluster_control_local_verify, cluster_control_runtime_authenticate, cluster_control_runtime_domain_authorize, cluster_control_runtime_dkim_authorize, cluster_control_private_key_verify
 from src.cluster_blob_lifecycle import cluster_blob_guard_lock, cluster_blob_guard_unlock, cluster_blob_collection, cluster_blob_backup, cluster_blob_restore
+from src.cluster_reputation import cluster_reputation_current, cluster_reputation_observed, cluster_reputation_snapshot_apply, cluster_reputation_guard_reserve, cluster_reputation_status, cluster_warmup_status, cluster_warmup_apply, cluster_provider_observation_apply
 
 mut emit_capture_enabled := false
 mut emit_capture_value := null
@@ -1643,14 +1644,20 @@ func cmd_queue(db, argv) {
                 db_close(connected["db"])
                 emit(released["ok"],"queue.lease",{"leased":false,"code":projection["code"],"message_id":leased_cluster["entry"]["message_id"],"next_attempt_at":now_epoch + 300}); return
             }
-            let guard := scheduler_delivery_guard(db,projection["message"],now_epoch)
-            if guard["allowed"] == false {
+            let reserved_guard := cluster_reputation_guard_reserve(connected["db"],leased_cluster["entry"]["message_id"],worker,now_epoch)
+            if reserved_guard["ok"] == false {
+                let released := cluster_queue_defer_before_execution(connected["db"],leased_cluster["entry"]["message_id"],worker,now_epoch + 300,reserved_guard["code"],now_epoch)
+                db_close(connected["db"])
+                emit(released["ok"],"queue.lease",{"leased":false,"code":reserved_guard["code"],"message_id":leased_cluster["entry"]["message_id"],"next_attempt_at":now_epoch + 300}); return
+            }
+            let guard := reserved_guard["decision"]
+            if reserved_guard["allowed"] == false {
                 let released := cluster_queue_defer_before_execution(connected["db"],leased_cluster["entry"]["message_id"],worker,now_epoch + 3600,guard["code"],now_epoch)
                 db_close(connected["db"])
-                emit(released["ok"],"queue.lease",{"leased":false,"code":guard["code"],"guard":guard,"message_id":leased_cluster["entry"]["message_id"],"next_attempt_at":now_epoch + 3600}); return
+                emit(released["ok"],"queue.lease",{"leased":false,"code":guard["code"],"guard":guard,"guard_decision_id":reserved_guard["decision_id"],"message_id":leased_cluster["entry"]["message_id"],"next_attempt_at":now_epoch + 3600}); return
             }
             db_close(connected["db"])
-            emit(true,"queue.lease",{"leased":true,"lease":leased_cluster["entry"],"message":projection["message"],"guard":guard,"cluster":true}); return
+            emit(true,"queue.lease",{"leased":true,"lease":leased_cluster["entry"],"message":projection["message"],"guard":guard,"guard_decision_id":reserved_guard["decision_id"],"cluster":true}); return
         }
         let leased := db_query(db, "UPDATE queue SET state='SENDING', lease_owner=?, lease_until=? WHERE message_id=(SELECT message_id FROM queue WHERE state IN ('QUEUED','DEFERRED') AND next_attempt_at<=? AND (lease_until IS NULL OR lease_until<=?) ORDER BY next_attempt_at,message_id LIMIT 1) AND state IN ('QUEUED','DEFERRED') AND (lease_until IS NULL OR lease_until<=?) RETURNING message_id,state,attempt,lease_owner,lease_until,next_attempt_at", [worker,now_epoch + lease_seconds,now_epoch,now_epoch,now_epoch])
         if len(leased) == 0 { emit(true,"queue.lease",{"leased":false,"code":"EMAIL_QUEUE_EMPTY"}); return }
@@ -2125,7 +2132,94 @@ func cmd_scheduler_worker(db, argv) {
     emit(true,"server.scheduler-worker",{"ok":true,"code":"EMAIL_SCHEDULER_WORKER_COMPLETE","last_code":last_code,"worker_id":worker_id,"processed":processed,"restarts":0,"consecutive_failures":0,"drained":false})
 }
 
+func cluster_dynamic_connect() {
+    return cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
+}
+
+func cmd_cluster_reputation(argv) {
+    let connected := cluster_dynamic_connect()
+    if connected["ok"] == false { emit(false,"reputation",{"code":connected["code"],"authority":"postgresql"}); return }
+    let cluster_db := connected["db"]
+    let tenant := arg_value(argv,"--tenant","default")
+    if len(argv) < 2 || (argv[1] != "evaluate" && argv[1] != "evaluate-observed") {
+        let status := cluster_reputation_status(cluster_db,tenant)
+        db_close(cluster_db); emit(status["ok"],"reputation",status); return
+    }
+    let action := argv[1]
+    let domain := canonical_domain(arg_value(argv,"--domain",""))
+    let destination := arg_value(argv,"--destination","all")
+    let kind := arg_value(argv,"--kind","all")
+    let current := cluster_reputation_current(cluster_db,tenant,domain,destination,kind)
+    if current["ok"] == false { db_close(cluster_db); emit(false,"reputation." + action,current); return }
+    mut signals := null
+    mut observed := null
+    mut since_epoch := 0
+    mut until_epoch := 0
+    if action == "evaluate-observed" {
+        since_epoch = parse_int(arg_value(argv,"--since-epoch","0"))
+        until_epoch = parse_int(arg_value(argv,"--until-epoch","0"))
+        observed = cluster_reputation_observed(cluster_db,tenant,domain,destination,kind,since_epoch,until_epoch)
+        if observed["ok"] == false { db_close(cluster_db); emit(false,"reputation.evaluate-observed",observed); return }
+        if observed["fact_count"] == 0 { db_close(cluster_db); emit(false,"reputation.evaluate-observed",{"code":"EMAIL_REPUTATION_SIGNALS_EMPTY","authority":"postgresql"}); return }
+        signals = observed["signals"]
+    } else {
+        signals = {
+            "attempted":parse_int(arg_value(argv,"--attempted","0")),"accepted":parse_int(arg_value(argv,"--accepted","0")),
+            "deferred":parse_int(arg_value(argv,"--deferred","0")),"hard_bounces":parse_int(arg_value(argv,"--hard-bounces","0")),
+            "complaints":parse_int(arg_value(argv,"--complaints","0")),"auth_failures":parse_int(arg_value(argv,"--auth-failures","0")),
+            "prior_baseline_attempted":parse_int(arg_value(argv,"--prior-baseline-attempted","0")),"healthy_windows":parse_int(arg_value(argv,"--healthy-windows","0")),
+            "freshness":arg_value(argv,"--signal-freshness","fixture")
+        }
+    }
+    let baseline_rate := parse_int(arg_value(argv,"--baseline-rate-per-hour","1000"))
+    let baseline_concurrency := parse_int(arg_value(argv,"--baseline-concurrency","20"))
+    let result := reputation_evaluate(current["reputation"]["state"],signals,{"baseline_rate_per_hour":baseline_rate,"baseline_concurrency":baseline_concurrency})
+    if result["ok"] == false { db_close(cluster_db); emit(false,"reputation." + action,result); return }
+    if has_arg(argv,"--apply") == false {
+        mut plan := {"domain":domain,"destination":destination,"message_kind":kind,"result":result,"mutation_required":true,"authority":"postgresql"}
+        if observed != null { plan["window"] := observed }
+        db_close(cluster_db); emit(true,"reputation." + action + ".plan",plan); return
+    }
+    let now_epoch := submission_observed_epoch()
+    mut source_material := "manual:" + to_string(now_epoch) + ":" + to_json(signals)
+    if action == "evaluate-observed" { source_material = "observed:" + to_string(since_epoch) + ":" + to_string(until_epoch) + ":" + to_json(signals) + ":" + to_string(observed["fact_count"]) }
+    let source_key := stable_id("cluster_rep_source",source_material + ":" + to_string(baseline_rate) + ":" + to_string(baseline_concurrency))
+    let applied := cluster_reputation_snapshot_apply(cluster_db,tenant,domain,destination,kind,result,source_key,now_epoch)
+    db_close(cluster_db)
+    emit(applied["ok"],"reputation." + action,{"snapshot_id":get(applied,"snapshot_id",""),"domain":domain,"destination":destination,"message_kind":kind,"result":get(applied,"result",result),"applied":applied["ok"],"idempotent_replay":get(applied,"idempotent_replay",false),"evidence_ref":get(applied,"evidence_ref",""),"authority":"postgresql","code":applied["code"]})
+}
+
+func cmd_cluster_warmup(argv) {
+    let connected := cluster_dynamic_connect()
+    if connected["ok"] == false { emit(false,"warmup",{"code":connected["code"],"authority":"postgresql"}); return }
+    let cluster_db := connected["db"]
+    let tenant := arg_value(argv,"--tenant","default")
+    if len(argv) < 2 || argv[1] == "status" {
+        let status := cluster_warmup_status(cluster_db,tenant)
+        db_close(cluster_db); emit(status["ok"],"warmup.status",status); return
+    }
+    if argv[1] != "evaluate" { db_close(cluster_db); emit(false,"warmup",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND"}); return }
+    let domain := canonical_domain(arg_value(argv,"--domain",""))
+    let known := cluster_reputation_current(cluster_db,tenant,domain,"all","all")
+    if known["ok"] == false { db_close(cluster_db); emit(false,"warmup.evaluate",known); return }
+    let status := cluster_warmup_status(cluster_db,tenant)
+    if status["ok"] == false { db_close(cluster_db); emit(false,"warmup.evaluate",status); return }
+    mut current_ceiling := 0
+    for state in status["states"] { if state["domain"] == domain { current_ceiling = state["ceiling_per_hour"] } }
+    let healthy_windows := parse_int(arg_value(argv,"--healthy-windows","0"))
+    let metrics := {"complaint_ppm":parse_int(arg_value(argv,"--complaint-ppm","0")),"hard_bounce_ppm":parse_int(arg_value(argv,"--hard-bounce-ppm","0")),"deferral_ppm":parse_int(arg_value(argv,"--deferral-ppm","0"))}
+    let result := warmup_evaluate(current_ceiling,parse_int(arg_value(argv,"--policy-ceiling","1000")),healthy_windows,metrics)
+    if result["ok"] == false { db_close(cluster_db); emit(false,"warmup.evaluate",result); return }
+    if has_arg(argv,"--apply") == false { db_close(cluster_db); emit(true,"warmup.evaluate.plan",{"domain":domain,"result":result,"mutation_required":true,"authority":"postgresql"}); return }
+    let now_epoch := submission_observed_epoch()
+    let source_key := stable_id("cluster_warmup_source",to_string(now_epoch) + ":" + to_json(result) + ":" + to_string(healthy_windows))
+    let applied := cluster_warmup_apply(cluster_db,tenant,domain,result,healthy_windows,source_key,now_epoch)
+    db_close(cluster_db)
+    emit(applied["ok"],"warmup.evaluate",{"domain":domain,"result":get(applied,"result",result),"applied":applied["ok"],"idempotent_replay":get(applied,"idempotent_replay",false),"evaluation_id":get(applied,"evaluation_id",""),"evidence_ref":get(applied,"evidence_ref",""),"authority":"postgresql","code":applied["code"]})
+}
+
 func cmd_reputation(db, argv) {
+    if cluster_submission_enabled() { cmd_cluster_reputation(argv); return }
     let tenant := arg_value(argv,"--tenant","default")
     if len(argv) >= 2 && argv[1] == "evaluate-observed" {
         let domain := canonical_domain(arg_value(argv,"--domain",""))
@@ -2181,6 +2275,7 @@ func cmd_reputation(db, argv) {
 }
 
 func cmd_warmup(db, argv) {
+    if cluster_submission_enabled() { cmd_cluster_warmup(argv); return }
     let tenant := arg_value(argv,"--tenant","default")
     if len(argv) < 2 || argv[1] == "status" {
         let rows := db_query(db,"SELECT domain,state,ceiling_per_hour,policy_ceiling,healthy_windows,updated_at FROM warmup_states WHERE tenant_id=? ORDER BY domain",[tenant])
@@ -3579,6 +3674,13 @@ func cmd_provider(db, argv) {
         if normalized["ok"] == false { emit(false,"provider.sync",normalized); return }
         let observation_id := stable_id("provider_observation",tenant + ":" + normalized["normalization_id"])
         let evidence := "evidence:provider:" + observation_id
+        if cluster_submission_enabled() {
+            let cluster_connected := cluster_dynamic_connect()
+            if cluster_connected["ok"] == false { emit(false,"provider.sync",{"code":cluster_connected["code"],"authority":"postgresql"}); return }
+            let shared := cluster_provider_observation_apply(cluster_connected["db"],observation_id,tenant,provider,domain,observed_epoch,normalized["fresh_until_epoch"],normalized,evidence)
+            db_close(cluster_connected["db"])
+            if shared["ok"] == false { emit(false,"provider.sync",shared); return }
+        }
         let existing := db_query(db,"SELECT id FROM provider_reputation_observations WHERE id=?",[observation_id])
         if len(existing) == 1 { emit(true,"provider.sync",{"code":"EMAIL_PROVIDER_OBSERVATION_RECORDED","id":observation_id,"idempotent_replay":true,"provider":provider,"domain":domain,"observed_epoch":observed_epoch,"fresh_until_epoch":normalized["fresh_until_epoch"],"stat_count":normalized["stat_count"],"pages":pages,"evidence_ref":evidence,"raw_included":false,"secret_material_included":false}); return }
         let evidence_dir := env_or("KUJO_EMAIL_STATE_DIR",".email") + "/provider-evidence"
@@ -4516,7 +4618,7 @@ func cmd_cluster(argv) {
     mut command := "cluster." + section
     if section == "init" {
         command = "cluster.init"
-        let plan := cluster_admin_plan("cluster.init",{"credential_fingerprint":connected["credential_fingerprint"],"target_version":5})
+        let plan := cluster_admin_plan("cluster.init",{"credential_fingerprint":connected["credential_fingerprint"],"target_version":6})
         if cluster_plan_authorized(argv,plan) { result = cluster_initialize(cluster_db,now_epoch); result["mutation_applied"] := result["ok"] }
         else if has_arg(argv,"--apply") { result = {"ok":false,"code":"EMAIL_CLUSTER_PLAN_HASH_MISMATCH","schema":"dev.kujolang.email.cluster.v1","mutation_applied":false} }
         else { result = plan; command = "cluster.init.plan" }

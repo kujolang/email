@@ -31,7 +31,8 @@ Compiler optimization: 3 constants folded, 205 dead instructions removed, 0 peep
 Compiler optimization: 6 constants folded, 444 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 49 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 25 dead instructions removed, 0 peephole optimizations
-Compiler optimization: 0 constants folded, 490 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 495 dead instructions removed, 0 peephole optimizations
+Compiler optimization: 0 constants folded, 142 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 2 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 46 dead instructions removed, 0 peephole optimizations
 Compiler optimization: 0 constants folded, 184 dead instructions removed, 0 peephole optimizations

@@ -25,6 +25,7 @@ export KUJO_EMAIL_ENTRY_PATH="${repo_dir}/src/main.kujo"
 export KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE="${url_file}"
 export KUJO_EMAIL_CLUSTER_CONFIG_VERSION=1
 export KUJO_EMAIL_CLUSTER_CONFIG_DIGEST=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+export KUJO_EMAIL_CLUSTER_CONTROL_SETUP=1
 export KUJO_EMAIL_SHARED_BLOB_DIR="${fixture_dir}/shared-cas"
 export KUJO_EMAIL_ENV=test
 export KUJO_EMAIL_ALLOW_INSECURE_LOCAL_POSTGRES_FIXTURE=1
@@ -50,7 +51,7 @@ printf '%s\n' '{"username":"cluster-worker","password":"cluster-password"}' >"${
 chmod 0600 "${fixture_dir}/relay.json"
 python3 "${repo_dir}/tests/smtp_multi_fixture.py" --port-file "${fixture_dir}/port" \
   --cert "${fixture_dir}/cert.pem" --key "${fixture_dir}/key.pem" \
-  --transcript "${fixture_dir}/transcript.json" --sessions 8 \
+  --transcript "${fixture_dir}/transcript.json" --sessions 8 --accept-timeout-seconds 180 \
   --auth-username cluster-worker --auth-password cluster-password &
 fixture_pid="$!"
 for _ in $(seq 1 200); do [[ -s "${fixture_dir}/port" ]] && break; sleep 0.05; done
@@ -58,6 +59,14 @@ test -s "${fixture_dir}/port"
 port="$(<"${fixture_dir}/port")"
 "${repo_dir}/bin/kujo-email" relay add --name cluster-relay --host 127.0.0.1 --port "${port}" \
   --server-name localhost --credential-file "${fixture_dir}/relay.json" --apply >/dev/null
+control_plan="$("${repo_dir}/bin/kujo-email" cluster control publish --database-url-file "${url_file}" --version 1 --now-epoch 101)"
+control_hash="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["plan_hash"])' <<<"${control_plan}")"
+control_receipt="$("${repo_dir}/bin/kujo-email" cluster control publish --database-url-file "${url_file}" --version 1 --now-epoch 101 --plan-hash "${control_hash}" --apply)"
+export KUJO_EMAIL_CLUSTER_CONFIG_DIGEST="$(python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["ok"]; print(v["data"]["digest"])' <<<"${control_receipt}")"
+export KUJO_EMAIL_CLUSTER_CONTROL_AUTHORITY=1
+KUJO_EMAIL_NOW_EPOCH=102 "${repo_dir}/bin/kujo-email" reputation evaluate --domain example.com --destination all --kind all \
+  --attempted 10 --accepted 10 --baseline-rate-per-hour 10 --baseline-concurrency 2 --signal-freshness race --apply >/dev/null
+KUJO_EMAIL_NOW_EPOCH=103 "${repo_dir}/bin/kujo-email" warmup evaluate --domain example.com --healthy-windows 2 --policy-ceiling 10 --apply >/dev/null
 cp -R "${fixture_dir}/base" "${fixture_dir}/node-a"
 cp -R "${fixture_dir}/base" "${fixture_dir}/node-b"
 
@@ -101,5 +110,7 @@ test "$(psql -d "${db_name}" -Atc "SELECT COUNT(*) FROM email_cluster_executions
 test "$(psql -d "${db_name}" -Atc "SELECT COUNT(DISTINCT message_id) FROM email_cluster_attempts")" = "8"
 test "$(psql -d "${db_name}" -Atc "SELECT COUNT(DISTINCT node_id) FROM email_cluster_attempts")" = "2"
 test "$(psql -d "${db_name}" -Atc "SELECT string_agg(deliveries::text,',' ORDER BY deliveries) FROM (SELECT COUNT(*) AS deliveries FROM email_cluster_attempts GROUP BY node_id) counts")" = "4,4"
+test "$(psql -d "${db_name}" -Atc "SELECT COUNT(*) FROM email_cluster_guard_decisions WHERE allowed")" = "8"
+test "$(psql -d "${db_name}" -Atc "SELECT COUNT(*) FROM email_cluster_reputation_signals WHERE source_type='delivery_attempt'")" = "16"
 
 echo "postgres cluster scheduler race: passed"

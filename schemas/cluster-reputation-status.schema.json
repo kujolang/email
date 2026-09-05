@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kujolang.dev/email/v1/cluster-reputation-status.schema.json",
+  "title": "Kujo Email PostgreSQL reputation authority status",
+  "type": "object",
+  "required": ["ok", "code", "schema", "secret_material_included", "authority", "reason_codes", "snapshots", "signals", "guard_decisions"],
+  "properties": {
+    "ok": {"const": true},
+    "code": {"const": "EMAIL_CLUSTER_REPUTATION_STATUS_READY"},
+    "schema": {"const": "dev.kujolang.email.cluster-reputation.v1"},
+    "secret_material_included": {"const": false},
+    "authority": {"const": "postgresql"},
+    "reason_codes": {"const": true},
+    "snapshots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "domain", "destination", "message_kind", "prior_state", "state", "metrics_json", "reason_codes_json", "limits_json", "manual_release_required", "created_at"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1, "maxLength": 128},
+          "domain": {"type": "string", "format": "hostname"},
+          "destination": {"enum": ["all", "google", "microsoft", "yahoo", "apple", "other", "generic"]},
+          "message_kind": {"enum": ["all", "transactional", "critical_transactional", "notification", "subscription", "marketing", "security"]},
+          "prior_state": {"enum": ["NEW", "WARMING", "HEALTHY", "WATCH", "THROTTLED", "DEGRADED", "QUARANTINED"]},
+          "state": {"enum": ["NEW", "WARMING", "HEALTHY", "WATCH", "THROTTLED", "DEGRADED", "QUARANTINED"]},
+          "metrics_json": {"type": "string", "minLength": 2},
+          "reason_codes_json": {"type": "string", "minLength": 2},
+          "limits_json": {"type": "string", "minLength": 2},
+          "manual_release_required": {"type": "boolean"},
+          "created_at": {"type": "integer", "minimum": 1}
+        },
+        "additionalProperties": false
+      }
+    },
+    "signals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["domain", "destination", "message_kind", "signal_type", "count", "freshest_epoch"],
+        "properties": {
+          "domain": {"type": "string", "format": "hostname"},
+          "destination": {"type": "string", "minLength": 1},
+          "message_kind": {"type": "string", "minLength": 1},
+          "signal_type": {"enum": ["attempted", "accepted", "deferred", "hard_bounces", "complaints", "auth_failures", "unsubscribes"]},
+          "count": {"type": "integer", "minimum": 0},
+          "freshest_epoch": {"type": "integer", "minimum": 1}
+        },
+        "additionalProperties": false
+      }
+    },
+    "guard_decisions": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "required": ["decision_id", "message_id", "attempt", "node_id", "allowed", "reason_code", "observed_at"],
+        "properties": {
+          "decision_id": {"type": "string", "minLength": 1, "maxLength": 128},
+          "message_id": {"type": "string", "minLength": 1, "maxLength": 128},
+          "attempt": {"type": "integer", "minimum": 0},
+          "node_id": {"type": "string", "minLength": 1, "maxLength": 128},
+          "allowed": {"type": "boolean"},
+          "reason_code": {"type": "string", "pattern": "^[A-Z0-9_]+$"},
+          "observed_at": {"type": "integer", "minimum": 1}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

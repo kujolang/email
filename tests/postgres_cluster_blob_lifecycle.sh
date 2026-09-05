@@ -33,7 +33,7 @@ export KUJO_EMAIL_SHARED_BLOB_DIR="${fixture_dir}/active-cas"
 backup_root="${fixture_dir}/backup-cas"
 
 "${kujo_bin}" run "${repo_dir}/tests/cluster_blob_lifecycle_setup.kujo" --allow-fs --allow-env --allow-db >"${fixture_dir}/setup.json"
-jq -e '.ok and .schema_version == 5 and (.submissions | length) == 2' "${fixture_dir}/setup.json" >/dev/null
+jq -e '.ok and .schema_version == 6 and (.submissions | length) == 2' "${fixture_dir}/setup.json" >/dev/null
 test "$(psql -d "${db_name}" -Atc "SELECT COUNT(*) FROM email_cluster_blob_objects WHERE state='ACTIVE'")" = "3"
 test "$(psql -d "${db_name}" -Atc "SELECT COUNT(*) FROM email_cluster_blob_references WHERE state='ACTIVE'")" = "4"
 test "$(find "${KUJO_EMAIL_SHARED_BLOB_DIR}/objects" -type f -name '*.blob' | wc -l | tr -d ' ')" = "4"

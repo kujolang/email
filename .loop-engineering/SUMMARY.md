@@ -10,13 +10,13 @@ partial
 
 ## Verification
 
-- passed: cluster_blob_lifecycle, cluster_http_content_guard, cluster_blob_muzzle_evidence, cluster_blob_eval_evidence, repository_check, spec_validate, packwrite_validate, diff_check
+- passed: cluster_reputation, cluster_scheduler_guard, cluster_scheduler_guard_race, cluster_reputation_muzzle_evidence, cluster_reputation_eval_evidence, repository_check, spec_validate, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Make PostgreSQL schema v5 authoritative for shared-CAS references, grace-bounded orphan recovery, deterministic collection and verified content backup/restore across Email cluster nodes.
+- Loop engineering: Make PostgreSQL schema v6 authoritative for dynamic Reputation Guard, warmup, provider observations, immutable feedback signals and atomic pre-network capacity reservation across Email cluster nodes.
 
 ## Remaining
 

@@ -30,6 +30,7 @@ Severity describes the failure under the stated preconditions, not a CVSS score.
 | PH-09 | Low / confirmed | Fence's old directory zones map zero actual flat-layout files, so a passing scan is vacuous. Workcell's shell length/path checks do not exercise product rejection. | Fence now maps all 47 production modules and a temporary forbidden import must fail. Workcell runs actual core, missing-field, relay, MIME and parser tests with `--untrusted`. |
 | PH-10 | Low / confirmed | Scanner fixture reads the clamd command with `recv(32)` and consumes a coalesced first frame; the broad suite fails nondeterministically. | Reads the exact command length. Independent test sends command and frames in one write; real malware integration is retained. |
 | PH-11 | Low / confirmed | Muzzle verify/Eval force a missing debug binary; performance validation reads the historical output even when the campaign writes another path; smoke uses the unsupported Doctor alias. | Release fallback honors explicit runtime selection, validation follows the selected report, and smoke invokes the canonical Doctor profile integration. |
+| PH-12 | Low / confirmed | The broad suite exhausts the SMTP fixture's 300 startup retries before receiving its first connection; the assertion is the startup check, not a protocol or per-IP rejection. | Startup retries now allow a bounded 60-second nominal window. Five-second socket timeouts, the session ceiling and all concurrency/protocol assertions remain unchanged. The resumed test passes all 27 checks. |
 
 ## Performance and context evidence
 
@@ -76,6 +77,21 @@ webhook, routing and crash-recovery suites. Because editing overlapped that
 long run, it is not presented as an immutable before baseline. A fresh full
 run and the affected focused integration workflow are required after the fixes.
 Final run statuses and evidence references are recorded in `receipt.json`.
+
+The fresh broad run then stopped at PH-12 after its earlier suites passed.
+`precert-tail` resumes at that failed SMTP test and executes every remaining
+Makefile test in order. This prefix/tail evidence is disclosed rather than
+mislabeling the failed monolithic `verify` invocation as successful. Product
+Eval runs independently. The first Loop attempt also rejected the new Spec's
+mistyped `in_progress` status; correcting it to `in-progress` passes strict
+validation without relaxing the schema.
+
+Scent's VM preview completed and a 4,000-token-budget context pack selected
+only this report, estimating 2,602 tokens with no redactions. It remains local
+at `.muzzle/reports/precert-scent/`; its snapshot predates this final follow-up.
+The attempted interpreter fallback failed on Scent's `add_argument` method and
+is not used as successful evidence. No Watchdog telemetry or cost was invented
+when the local read-only API request was denied.
 
 Manual source review concentrated on the reproduced source-to-sink paths,
 transport bounds, field guards, leases, result classification, credential

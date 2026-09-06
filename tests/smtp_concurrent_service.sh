@@ -70,13 +70,13 @@ errors = []
 def deliver(index):
     try:
         client = None
-        for _ in range(300):
+        for _ in range(1200):
             try:
                 client = smtplib.SMTP("localhost", port, timeout=5)
                 break
             except OSError:
                 time.sleep(0.05)
-        assert client is not None
+        assert client is not None, "SMTP fixture did not start within the bounded startup window"
         assert client.ehlo(f"client-{index}.example.net")[0] == 250
         assert client.starttls(context=context)[0] == 220
         assert client.ehlo(f"client-{index}.example.net")[0] == 250
@@ -127,13 +127,13 @@ import time
 
 port = int(sys.argv[1])
 first = None
-for _ in range(300):
+for _ in range(1200):
     try:
         first = smtplib.SMTP("127.0.0.1", port, timeout=5)
         break
     except OSError:
         time.sleep(0.05)
-assert first is not None
+assert first is not None, "SMTP limit fixture did not start within the bounded startup window"
 assert first.ehlo("limit-holder.example.net")[0] == 250
 try:
     smtplib.SMTP("127.0.0.1", port, timeout=5)
@@ -180,13 +180,13 @@ errors = []
 def submit(index):
     try:
         client = None
-        for _ in range(300):
+        for _ in range(1200):
             try:
                 client = smtplib.SMTP("localhost", port, timeout=5)
                 break
             except OSError:
                 time.sleep(0.05)
-        assert client is not None
+        assert client is not None, "SMTP submission fixture did not start within the bounded startup window"
         client.ehlo(); client.starttls(context=context); client.ehlo()
         client.login(credential_id, credential_secret)
         barrier.wait(timeout=15)

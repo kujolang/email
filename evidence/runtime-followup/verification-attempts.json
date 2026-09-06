@@ -1,0 +1,41 @@
+{
+  "schema": "email.runtime-followup.verification-attempts.v1",
+  "scope": "Retained unsuccessful attempts; none is a passing final verification receipt.",
+  "attempts": [
+    {
+      "log": ".muzzle/logs/followup-macos-final-verify.log",
+      "outcome": "failed",
+      "reason": "Host process exhaustion: fork/resource temporarily unavailable."
+    },
+    {
+      "log": ".muzzle/logs/followup-macos-final-verify-retry.log",
+      "outcome": "failed",
+      "reason": "Host process exhaustion after integration and SMTP checks; not a repository-wide pass."
+    },
+    {
+      "log": ".muzzle/logs/followup-runtime-eval-final.log",
+      "outcome": "failed",
+      "reason": "Two checks passed; compact-output subprocess failed to fork. Superseded by the Linux 3/3 receipt."
+    },
+    {
+      "log": ".muzzle/logs/followup-linux-uninterrupted-verify.log",
+      "outcome": "failed",
+      "reason": "Inbound DKIM fixture startup failed; focused rerun passed and bounded monotonic startup deadlines were adopted."
+    },
+    {
+      "log": ".muzzle/logs/followup-linux-remaining-tests.log",
+      "outcome": "failed",
+      "reason": "Stale internal-parser-code assertion in persisted DMARC ingestion test; corrected in fe8913a. This was a resumed tail, not a full campaign."
+    },
+    {
+      "log": ".muzzle/logs/followup-linux-remaining-tests-2.log",
+      "outcome": "failed",
+      "reason": "Abuse-limit SMTP fixture startup exceeded its 10-second setup allowance; bounded 60-second startup adopted in d90c573. This was a resumed tail."
+    },
+    {
+      "log": ".muzzle/logs/followup-linux-final-verify.log",
+      "outcome": "failed",
+      "reason": "Debug runtime under build load exceeded SMTP fixture listener accept timeout. An optimized runtime is being prepared; protocol deadlines are unchanged."
+    }
+  ]
+}

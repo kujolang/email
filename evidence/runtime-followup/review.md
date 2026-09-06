@@ -44,6 +44,12 @@ later insertion, including duplicate Subject fields, in both engines.
 acceptance sequencing. The transport result must identify final message
 acceptance; a generic positive reply from an earlier command is insufficient.
 
+[RFC 9991 section 4](https://www.rfc-editor.org/rfc/rfc9991.html#section-4)
+was checked on 2026-09-06 against the DMARC failure-report fixture. The May
+2026 specification defines the updated report fields, including required
+Identity-Alignment. The corrected ingestion test checks the persisted report
+contract rather than expecting an internal parser success code in CLI output.
+
 The [dated provider follow-up](../../docs/PROVIDER_REQUIREMENTS_2026-09-06.md)
 records Google and Microsoft Support checks and Yahoo's cached official text.
 The Microsoft threshold wording is corrected; direct Yahoo refresh returned

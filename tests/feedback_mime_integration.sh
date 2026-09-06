@@ -43,7 +43,7 @@ arf_result="$("${repo_dir}/bin/kujo-email" feedback ingest-inbound inbound-arf -
 [[ "${arf_result}" != *customer@example.net* ]]
 
 dmarc_result="$("${repo_dir}/bin/kujo-email" feedback ingest-inbound inbound-dmarc-failure --type dmarc-failure)"
-[[ "${dmarc_result}" == *DMARC_FAILURE_REPORT_PARSED* ]]
+python3 -c 'import json,sys; result=json.load(sys.stdin); data=result["data"]; report=data["failure_report"]; assert result["ok"] is True and data["inserted"] == 1 and data["idempotent_replay"] is False and data["suppression_action"] == "none" and report["rfc"] == 9991 and report["auth_failure"] == "dmarc" and report["reported_domain"] == "example.com"' <<<"${dmarc_result}"
 [[ "${dmarc_result}" == *FEEDBACK_ORIGIN_AUTHENTICATED* ]]
 [[ "${dmarc_result}" == *'"source_inbound_message_id": "inbound-dmarc-failure"'* ]]
 

@@ -142,7 +142,7 @@ rg -q 'EMAIL_OPEN_RELAY_CHALLENGE_UNKNOWN' <<<"${cross_tenant}"
 
 evidence_file="$(find "${KUJO_EMAIL_STATE_DIR}/evidence/open-relay" -type f -name '*.json')"
 test -n "${evidence_file}"
-test "$(stat -f '%Lp' "${evidence_file}" 2>/dev/null || stat -c '%a' "${evidence_file}")" = "600"
+test "$(python3 "${repo_dir}/tests/file_stat.py" mode "${evidence_file}")" = "600"
 
 probe_port_file="${fixture_dir}/probe-port"
 probe_data_log="${fixture_dir}/probe-data.log"

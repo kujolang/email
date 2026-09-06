@@ -41,9 +41,9 @@ gate was completed in either slice.
    follow-up Eval, Spec, PackWrite, Loop and fuzz receipt after the latest fixes.
    The earlier split run and the process-pressure failure are not clean passes.
 2. **Recheck provider requirements at certification.** Manual protocol review
-   and independent DKIM/SMTP oracles are recorded. Fresh Yahoo/Microsoft source
-   retrieval was incomplete; no comprehensive current provider revalidation is
-   claimed. Deep-security-scan remains skipped at the user's direction.
+   and independent DKIM/SMTP oracles are recorded. The [provider follow-up](PROVIDER_REQUIREMENTS_2026-09-06.md)
+   checks Google/Microsoft and cached Yahoo guidance; direct Yahoo refresh was
+   rate-limited. Deep-security-scan remains skipped at the user's direction.
 3. **Continue profiling and optimization before capacity claims.** The measured
    HTTPS throughput and latency do not demonstrate medium/high-volume capacity.
    Preserve durability, tenant isolation and ambiguous-send protection while

@@ -44,9 +44,10 @@ later insertion, including duplicate Subject fields, in both engines.
 acceptance sequencing. The transport result must identify final message
 acceptance; a generic positive reply from an earlier command is insufficient.
 
-The existing dated provider matrix remains the certification input. Google
-sender guidance and the RFC pages were retrieved during this review. Yahoo and
-Microsoft retrieval was incomplete, so no fresh comprehensive provider-policy
-revalidation is claimed. Operators must recheck primary provider requirements
-at certification time. No enrollment, public DNS, provider credential or live
-Internet-delivery evidence was obtained.
+The [dated provider follow-up](../../docs/PROVIDER_REQUIREMENTS_2026-09-06.md)
+records Google and Microsoft Support checks and Yahoo's cached official text.
+The Microsoft threshold wording is corrected; direct Yahoo refresh returned
+HTTP 429. No comprehensive provider API/enrollment certification is claimed.
+Operators must recheck primary requirements at certification time. No
+enrollment, public DNS, provider credential or live Internet-delivery evidence
+was obtained.

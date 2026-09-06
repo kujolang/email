@@ -99,14 +99,14 @@ secrecy checks. Live public-listener evidence remains incomplete.
 | R12–R16 boundary/architecture/CLI/Doctor | partial | architecture, SQLite CLI, sole canonical `kujo doctor email` workflow-pack profile, explicit readiness and production-send fields, immutable read-only state inspection, forwarded deep intent, signed external relay challenge/receipt status and freshness | `tests/doctor_profile_integration.sh` proves 28 no-config/configured/schema/out-of-repo/human/read-only/no-competing-command checks; Kujo CLI/capability tests; signed-relay integration; remaining live Doctor checks are incomplete |
 | R17–R21 typing/API/SDK/MCP/schemas | partial | message policy, authenticated loopback development API plus native bounded concurrent HTTPS submission/streaming-upload/trace/suppression/feedback and read-only control-plane API, canonical Kujo SDK, zero-runtime-dependency installable Python/TypeScript packages, deterministic package builder and digest receipt, runnable loopback MCP adapter for scoped send/trace/suppression/domain/reputation/queue/events/DNS-plan/Doctor using the same canonical API, public one-click route contract, webhook/delivery/provider-reporter schemas, OpenAPI and JSON schemas, and canonical two-node PostgreSQL HTTP acceptance using the unchanged API contract | 102 API, 49 feedback API, 22 webhook policy, 73 cross-language SDK, 25 byte-reproducible packaging/install/schema checks, 49 MCP runtime/security/pagination/tenant-isolation checks, 18 upload process-kill recovery, 36 concurrent HTTPS checks and `tests/postgres_cluster_http.sh`; live public deployment deferred |
 | R22–R26 SMTP/TLS/DNS/host/routes | partial | versioned inbound/submission state, bounded IMF/MIME contracts, serial and concurrent STARTTLS/AUTH services, socket-derived admission, retained bounded DATA spooling, authenticated SMTP cluster acceptance, reply/signed serializer/source-bound client, direct/relay execution, MX routing/fallback, ambiguity quarantine, DNS desired/verify, MTA-STS and TLS readiness | Existing SMTP/MIME/delivery/DNS suites plus `tests/postgres_cluster_smtp_submission.sh` and the PostgreSQL scheduler gates, which prove shared acceptance and two-node authenticated delivery without duplicate attempts; live Internet evidence remains incomplete |
-| R27–R31 queue/retry/Guard/warmup/feedback | partial | WAL and PostgreSQL queue leases/attempts, deterministic retry, immutable destination/kind signals, explicit Reputation Guard and warmup/IP-pool policy, normalized feedback inputs, supervised direct/relay scheduling, PostgreSQL-backed HTTP/SMTP admission and delivery outcomes, schema-v6 dynamic-policy authority, and schema-v8 DSN/ARF/unsubscribe/DMARC/TLS-RPT/provider mutation authority | Core/Guard/provider/scheduler suites plus two-node HTTP, SMTP acceptance, eight-message scheduler delivery and `tests/postgres_cluster_feedback.sh`; live provider enrollment/interoperability, public readiness and sustained load remain deferred |
+| R27–R31 queue/retry/Guard/warmup/feedback | partial | WAL and PostgreSQL queue leases/attempts, deterministic retry, immutable destination/kind signals, explicit Reputation Guard and warmup/IP-pool policy, normalized feedback inputs, supervised direct/relay scheduling, PostgreSQL-backed HTTP/SMTP admission and delivery outcomes, schema-v6 dynamic-policy authority, and schema-v8 DSN/ARF/unsubscribe/DMARC/TLS-RPT/provider mutation authority | Core/Guard/provider/scheduler suites plus two-node HTTP, SMTP acceptance, 32-message/two-node once-only scheduler delivery and `tests/postgres_cluster_feedback.sh`; live provider enrollment/interoperability, public readiness and production-scale load remain deferred |
 | R32–R38 complaint/suppression/unsubscribe/auth | partial | bounded full-MIME DSN/complaint ARF/RFC 9991 retained-inbound ingestion with trusted aligned origin authentication, exact Yahoo CFL and operator-pinned Microsoft JMRP origins, TLS-RPT, exact RFC 9990 aggregate normalization/persistence, suppression and one-click policy, tenant managed HMAC key lifecycle with immutable per-link key binding, recursive RFC 7208 SPF including macros/PTR/exp, RFC 9989 enforcement, RSA-SHA256 DKIM signing and bounded inbound verification, selector lifecycle and signed SMTP wire | 54 feedback checks in both runtimes, 23 retained-inbound integration checks, 29 provider reporter checks, 30 managed unsubscribe checks plus SMTP rotation interoperability, 30 RFC 9990 checks in each runtime, 17 aggregate persistence checks and 16 RFC 9991 persistence checks plus 46 SPF policy, 36 evaluator, 11 CLI and 22 real SMTP-context checks; live provider enrollment and SPF authorization remain incomplete |
-| R39–R44 hostile inbound/MIME/webhook/bounce/pools | partial | bounded SMTP session/DATA policy, raw-octet-safe loopback listener with receive-time private spooling, body-free file-range MIME transfer and registered-charset inspection with crash-artifact quarantine, bounded MIME/IMF parser including strict RFC 2231 filenames, exact-hash inbound/provider raw-evidence retention, durable tenant event-to-webhook routing, managed active/grace HMAC keys and dual signatures, timestamp/idempotency contract, SSRF/DNS-rebinding/redirect controls, deterministic retry/dead-letter, a bounded supervised webhook dispatcher and IP pools | 31 state, 31 listener interoperability/security, 26 streaming-DATA, 13 streaming-MIME, 38 spool-recovery, 31 evidence-retention, 52 transfer/charset-inspection, 20 inbound-content-policy, 9 relay-negative, 53 MIME adversarial/semantic checks in both runtimes, 25 independent MIME/schema checks, 22 webhook policy, 24 managed-key, 14 webhook-supervisor unit and 29 concurrent/control/killed-child integration checks; live scanner deployment, sustained webhook load/public delivery and broader inbound crash proof remain incomplete |
+| R39–R44 hostile inbound/MIME/webhook/bounce/pools | partial | bounded SMTP session/DATA policy, raw-octet-safe loopback listener with receive-time private spooling, body-free file-range MIME transfer and registered-charset inspection with crash-artifact quarantine, bounded MIME/IMF parser including strict RFC 2231 filenames, exact-hash inbound/provider raw-evidence retention, durable tenant event-to-webhook routing, managed active/grace HMAC keys and dual signatures, timestamp/idempotency contract, SSRF/DNS-rebinding/redirect controls, deterministic retry/dead-letter, a bounded supervised webhook dispatcher and IP pools | 31 state, 31 listener interoperability/security, 26 streaming-DATA, 13 streaming-MIME, 38 spool-recovery, 31 evidence-retention, 52 transfer/charset-inspection, 20 inbound-content-policy, 9 relay-negative, 53 MIME adversarial/semantic checks in both runtimes, 25 independent MIME/schema checks, 22 webhook policy, 24 managed-key, 14 webhook-supervisor unit and 29 concurrent/control/killed-child integration checks, current-signature ClamAV, 20,500 repeated protocol assertions and 120-second native targets; public delivery and sustained public webhook traffic remain incomplete |
 | R45–R51 tenancy/auth/models/events/trace/config | partial | shared tenant-bound bcrypt credential contract across HTTP/SMTP, scopes, revocation/expiry, sender authorization, immutable events and tenant-scoped body-free trace; immutable PostgreSQL control snapshots canonically authorize domains, credentials, send policies, DKIM identities, relay credential fingerprints and IP pools while exact node-local drift blocks API/SMTP/scheduler work; schemas v6-v8 own dynamic policy, service authority and feedback mutation | CLI/API/SMTP/cross-tenant suites plus `tests/postgres_cluster_control.sh`, `tests/postgres_cluster_http.sh`, `tests/postgres_cluster_smtp_submission.sh`, `tests/postgres_cluster_service.sh`, `tests/postgres_cluster_feedback.sh` and canonical scheduler gates; sustained multi-tenant load remains deferred |
-| R52–R61 mutation/research/security/scale/lifecycle | partial | plan/apply DNS, send-limit policy, managed signing-key and provider-reporter lifecycles, DNS-pinned/no-redirect callback/provider transport, dated matrices, threat model, deterministic generated fuzz corpus, bounded native gzip/ZIP fuzzing, exact-hash artifact collection, tenant-partitioned filesystem and S3-compatible CAS backends, contiguous SQLite migrations, PostgreSQL schemas v5-v8, and identity-bound encrypted PostgreSQL metadata backup/empty-target restore with crash reconciliation | Existing fuzz/lifecycle/migration/CAS suites plus PostgreSQL control/HTTP/SMTP/scheduler/service/feedback gates, `tests/s3_store_integration.sh`, `tests/postgres_cluster_blob_lifecycle.sh`, `tests/postgres_cluster_s3_blob_lifecycle.sh` and `tests/postgres_cluster_database_dr.sh`; long fuzz/load, live external-S3 certification and production restore drills remain deferred |
+| R52–R61 mutation/research/security/scale/lifecycle | partial | plan/apply DNS, send-limit policy, managed signing-key and provider-reporter lifecycles, DNS-pinned/no-redirect callback/provider transport, dated matrices, threat model, deterministic generated fuzz corpus, bounded native gzip/ZIP fuzzing, exact-hash artifact collection, tenant-partitioned filesystem and S3-compatible CAS backends, contiguous SQLite migrations, PostgreSQL schemas v5-v8, and identity-bound encrypted PostgreSQL metadata backup/empty-target restore with crash reconciliation | Existing fuzz/lifecycle/migration/CAS suites plus PostgreSQL control/HTTP/SMTP/scheduler/service/feedback gates, 64-message single-node load, 32-message two-node load, repeated dual-runtime protocol corpus, 120-second native targets, `tests/postgres_cluster_database_dr.sh` and live local Ubuntu systemd restart/reboot; continuous fuzz, live external-S3 certification, production capacity and production restore drills remain deferred |
 | R62–R66 secrets/docs/local/replay/examples | partial | local state exclusion, docs, deterministic clock and provider cassettes, ten machine-discoverable offline example scenarios that reuse independently asserted acceptance fixtures and forcibly disable live transport | quickstart, `examples/README.md`, `examples/run-example.sh`, 25 example contract checks; live operator walkthrough remains deferred |
 | R67–R74 acceptance | partial | local fresh-domain, nine relay-negative scenarios, signed external challenge/receipt promotion and expiry, suppression/determinism paths, scoped agent API workflow, logical lease-expiry recovery, real partial-header/body inbound process-kill quarantine, real pre-response and post-DATA direct/relay worker process-kill quarantine, durable direct-MX fixture delivery, safe authenticated-relay fallback and ambiguous-DATA policy | public-listener relay receipt, live direct-delivery and full-agent gates incomplete |
-| R75–R76 deliverables/DoD | incomplete | foundation only | `docs/PRODUCTION_READINESS.md` |
+| R75–R76 deliverables/DoD | incomplete | broad Kujo-native v1 implementation and local evidence package complete; production certification remains fail-closed | `docs/IMPLEMENTATION_REPORT.md`, `evidence/INDEX.md`, `docs/PRODUCTION_READINESS.md`; public infrastructure/provider evidence is missing |
 
 The shared-body portion of R42, R52 and R56 now has local executable evidence:
 `tests/shared_blob_store.sh` races eight mixed-runtime writers, validates one
@@ -144,21 +144,25 @@ capacity reservation. Service control/health/admission use PostgreSQL schema v7
 with exact configuration and plan-hash authority. Feedback mutation uses schema v8. Sustained
 multi-node abuse-control load remain deferred.
 
-The single-node performance portion of R58 is now measured by
+The single-node performance portion of R58 is measured by
 `tests/performance_load.sh`, `tests/load_client.py` and
 `tests/performance_primitives.kujo`. The versioned report covers concurrent
 HTTPS submission, inbound STARTTLS SMTP, durable queue lease/result transitions,
 RSA-SHA256 DKIM signing, deterministic DNS planning, policy/retry decisions,
-peak server RSS, database/raw-content growth and immutable event overhead. A
-bounded eight-message/two-worker optimized-runtime profile is an executable
-Spec/Eval gate preserved through Muzzle. Higher sustained and webhook load and
-Linux/VPS profiles remain separate incomplete requirements.
+peak server RSS, database/raw-content growth and immutable event overhead. The
+current 64-message/four-worker optimized-runtime profile and 32-message/two-node
+PostgreSQL scheduler race are executable Spec/Eval gates retained through
+Muzzle. Both pass without request errors or duplicate attempts. The measured
+0.130 HTTPS messages/s and 68.6-second p95 remain unacceptable for production;
+medium/high-volume, public webhook and production-host profiles remain
+incomplete.
 `tests/postgres_cluster.sh` proves locked migration, eight-process unique
 leasing, drain, exact rolling configuration, atomic events and ambiguity-safe
 recovery. `tests/postgres_cluster_control.sh` proves immutable canonical control
 snapshots, exact node drift detection, revocation and DKIM public/private
 identity. HTTP, SMTP and scheduler gates exercise that authority in their real
-service paths; this still is not a sustained PostgreSQL throughput result.
+service paths. The later 32-message campaign is a bounded sustained correctness
+result, not a production PostgreSQL throughput claim.
 
 ## 2026-09-02 inbound SPF evidence update
 
@@ -191,7 +195,9 @@ daemon with explicit stream, scan, file, time, recursion, file-count, queue and
 worker ceilings returns identical body/path-free clean and EICAR decisions in
 Kujo VM and interpreter modes. Focused Eval passes 7/7 and Muzzle exits 0 in
 25,185 ms. The preceding historical blocker is superseded for local
-interoperability; Linux activation, refresh recovery and soak remain open.
+interoperability. Automatic signature-refresh recovery and production-host
+resource soak remain open; Email's five units separately pass local Ubuntu
+systemd activation/restart/reboot.
 
 ## 2026-09-03 external supervision evidence update
 
@@ -203,8 +209,13 @@ HTTPS, inbound, submission, scheduler and webhook dispatch run unprivileged; onl
 descriptors, restarts, startup rate, production gates and stop deadlines are
 explicit. Stop applies the existing durable control-plane drain and waits for
 the main PID. The webhook dispatcher receives no bind capability. Sixty focused
-supervision checks and 43 webhook-service checks pass. Linux `systemd-analyze`, actual unit activation, reboot/restart storms and soak
-remain release-environment evidence rather than inferred completion.
+supervision checks and 43 webhook-service checks pass. A local x86-64 Ubuntu
+24.04 VM now passes `systemd-analyze verify`, activation of all five units,
+unprivileged identity and working-directory checks, loopback listener checks, a
+130-second soak, automatic recovery after forced webhook `SIGKILL`, and enabled-
+service recovery after VM stop/start. See `evidence/systemd-live/` and Muzzle
+run `systemd-live-certification-1788655247505-b09b37d992454239bf14b8d9ab60ff05`.
+Public production-host activation remains a separate release-environment gate.
 
 ## 2026-09-03 supervised webhook-dispatcher evidence update
 

@@ -2,21 +2,21 @@
 
 ## Verdict
 
-partial
+failed
 
 ## Completed
 
-- configured loop run completed through iteration 1
+- configured loop run completed through iteration 2
 
 ## Verification
 
-- passed: clamav_certification_schema, malware_fixture_regression, clamav_muzzle_evidence, clamav_eval_evidence, repository_check, slice_spec_validate, product_spec_validate, packwrite_validate, diff_check
+- passed: sustained_evidence, systemd_live_evidence, supervised_launcher_contract, systemd_static_contract, focused_eval, repository_check, slice_spec_validate, product_spec_validate, packwrite_validate, diff_check
 - blocked: none
-- failed: none
+- failed: muzzle_component_receipts
 
 ## Commits
 
-- Loop engineering: Certify Kujo Email against a real loopback-only ClamAV daemon with current officially verified signatures, bounded resources, runtime parity and content-free evidence.
+- Loop engineering: Close the Kujo Email sustained-load, protocol/native-fuzz and live local Linux systemd supervision slice with bounded machine evidence and no production-capacity or public-network overclaim.
 
 ## Remaining
 
@@ -33,4 +33,4 @@ partial
 
 ## Next Start
 
-- remaining checklist items require another iteration or external action
+- required gate failed

@@ -15,6 +15,7 @@ Verified against the current local `kujolang/kujo` source, tests and standard-li
 | IPv4/IPv6 CIDR membership | `ip_cidr_contains`; Kujo commit `7733dbb` | resolved generic standard-library gap | capability-free, family-aware, bounded-prefix matching with VM/interpreter parity; Email uses it for deterministic SPF `ip4`, `ip6`, `a` and `mx` evaluation |
 | Fully expanded canonical IP literal | `ip_classify.expanded_address`; Kujo commit `fe67c72` | resolved generic standard-library gap | capability-free deterministic IPv4 dotted form and eight-group lowercase IPv6 form with Rust/security-boundary tests; Email uses the reusable field to produce RFC 7208 IPv6 nibble macros without reimplementing IP parsing |
 | Bounded async interpreter worker runtime | fixed 8 MiB Tokio worker-stack budget plus one shared scheduler thread in Kujo CLI/runtime; Kujo commits `2a5612c`, `ccc114f` | resolved generic runtime gap | the smallest concurrent inbound-SPF fixture reproduced a deterministic stack overflow on the prior 2 MiB default; the HTTPS fixture then exposed host-CPU-derived thread growth near process limits. Fixed non-configurable stack and thread budgets preserve bounded resources while nonblocking tasks interleave and explicitly bounded blocking/Rayon lanes retain parallelism |
+| Explicit externally supervised service lifetime | default `kujo run` terminated healthy long-lived services after 120 seconds; Kujo commit `2c9c9d8` adds `--scheduler-no-timeout`, mutually exclusive with `--scheduler-timeout-ms` | resolved generic runtime gap | the safe default remains a finite 120-second scheduler deadline. Email selects no-deadline mode only for five recognized daemon commands that retain bounded workers, sockets and leases under systemd. CLI/unit/security-contract tests pass, a 64-message run exceeds 120 seconds without termination, and all five units pass a 130-second Ubuntu systemd soak plus forced restart and VM reboot recovery |
 | Imported async Kujo function invocation | minimal module import/call/await fixture plus VM/interpreter parity test; Kujo commit `ccc114f` | resolved generic runtime gap | imported async functions now retain arity, captured environment, capability policy and promise behavior through both VM interpreter-call bridges instead of producing a non-callable fallback value |
 | Nearest lexical capture for duplicate block-local names | captured-dictionary and imported-return callback fixtures with repeated block-local bindings; Kujo commit `a94c63d` | resolved generic VM gap | VM closure capture now selects the nearest active lexical slot rather than the first same-named slot in a large function, preserving interpreter parity for MTA-STS and bounded service callbacks |
 | DNSSEC validation awareness | per-record proof plus envelope status in `kujo.dns.lookup.v1` | available generic primitive | DANE callers must fail closed unless status is `SECURE` |
@@ -56,11 +57,15 @@ suppression, unsubscribe and provider-evidence mutation are now PostgreSQL-
 authoritative and required no new generic Kujo runtime primitive. The
 S3-compatible object-store implementation now supersedes the production
 object-storage code gap. Live external-service certification, provider-side
-encryption/versioning policy, sustained multi-node load and live deployment
-evidence remain.
+encryption/versioning policy, production-scale multi-node load and public
+deployment evidence remain. The older final sentence above is also superseded
+for current-signature ClamAV interoperability, bounded sustained load and local
+Ubuntu systemd activation; each now has retained evidence.
 
 The real-current-signature scanner limitation in the historical baseline is
 also superseded at the local interoperability level. ClamAV 1.5.4, official
 embedded-signature verification, a 48-hour freshness gate and clean/EICAR
-VM/interpreter parity pass without a new generic Kujo runtime primitive. Linux
-deployment-host supervision and refresh soak remain external evidence gates.
+VM/interpreter parity pass without a new generic Kujo runtime primitive. All
+five Email units pass local Ubuntu activation/restart/reboot evidence; ClamAV
+automatic refresh recovery and selected production-host soak remain external
+evidence gates.

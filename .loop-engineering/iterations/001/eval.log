@@ -1,43 +1,38 @@
 
-## gate: clamav_certification_schema
-$ bash tests/clamav_live_evidence.sh
-gate clamav_certification_schema: pass
+## gate: sustained_evidence
+$ bash tests/sustained_hardening_evidence.sh
+sustained hardening evidence contract passed
+gate sustained_evidence: pass
 
-## gate: malware_fixture_regression
-$ KUJO_BIN=../kujo/target/debug/kujo bash tests/malware_scanner.sh >/dev/null
+## gate: systemd_live_evidence
+$ bash tests/systemd_live_evidence.sh
+live systemd evidence contract passed
+gate systemd_live_evidence: pass
+
+## gate: supervised_launcher_contract
+$ bash tests/launcher_scheduler_contract.sh
+launcher scheduler contract passed
+gate supervised_launcher_contract: pass
+
+## gate: systemd_static_contract
+$ KUJO_BIN=../kujo/target/debug/kujo bash tests/systemd_supervision.sh >/dev/null
 Type checking warnings:
   [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
   --> 0:0
    = note: Function must be defined before it is called
 
 
-Type checking warnings:
-  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
-  --> 0:0
-   = note: Function must be defined before it is called
+gate systemd_static_contract: pass
 
+## gate: focused_eval
+$ jq -e '.passed == 12 and .failed == 0 and .skipped == 0' eval_results/sustained-hardening/summary.json >/dev/null
+gate focused_eval: pass
 
-Type checking warnings:
-  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
-  --> 0:0
-   = note: Function must be defined before it is called
-
-
-Type checking warnings:
-  [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
-  --> 0:0
-   = note: Function must be defined before it is called
-
-
-gate malware_fixture_regression: pass
-
-## gate: clamav_muzzle_evidence
-$ WORKFLOW=clamav-live jq -e '.exit_code == 0 and .timed_out == false and .workflow == env.WORKFLOW' evidence/clamav-live/muzzle-result.json >/dev/null
-gate clamav_muzzle_evidence: pass
-
-## gate: clamav_eval_evidence
-$ jq -e '.passed == 7 and .failed == 0 and .skipped == 0' eval_results/clamav-live/summary.json >/dev/null
-gate clamav_eval_evidence: pass
+## gate: muzzle_component_receipts
+$ jq -e '.schema == \"dev.kujolang.email.muzzle-run-index.v1\" and (.runs | length) == 5 and all(.runs[]; .status == \"success\") and .secrets_included == false' evidence/sustained-hardening/muzzle-runs.json >/dev/null && jq -e '.workflow == \"systemd-live-certification\" and .exit_code == 0 and .timed_out == false and .secrets_included == false' evidence/systemd-live/muzzle-result.json >/dev/null
+jq: error: syntax error, unexpected INVALID_CHARACTER (Unix shell quoting issues?) at <top-level>, line 1:
+.schema == \"dev.kujolang.email.muzzle-run-index.v1\" and (.runs | length) == 5 and all(.runs[]; .status == \"success\") and .secrets_included == false           
+jq: 1 compile error
 
 ## gate: repository_check
 $ make check KUJO=../kujo/target/debug/kujo >/dev/null
@@ -90,7 +85,7 @@ Compiler optimization: 0 constants folded, 3 dead instructions removed, 0 peepho
 gate repository_check: pass
 
 ## gate: slice_spec_validate
-$ KUJO_BIN=../kujo/target/debug/kujo ../spec/scripts/spec validate specs/clamav-live-certification.spec.json --strict --json
+$ KUJO_BIN=../kujo/target/debug/kujo ../spec/scripts/spec validate specs/sustained-hardening.spec.json --strict --json
 {"errors": [], "valid": true, "warnings": []}
 gate slice_spec_validate: pass
 

@@ -1,0 +1,1 @@
+{"cancelled":false,"duration_ms":253070,"exit_code":0,"id":"systemd-live-certification-1788655247505-b09b37d992454239bf14b8d9ab60ff05","schema":"dev.kujolang.email.muzzle-run.v1","secrets_included":false,"status":"success","timed_out":false,"workflow":"systemd-live-certification"}

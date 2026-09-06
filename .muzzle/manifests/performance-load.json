@@ -1,0 +1,14 @@
+{
+  "name": "performance-load",
+  "summary": "Run the 64-message HTTPS and SMTP single-node development load profile with four concurrent clients.",
+  "runner": "bash",
+  "script": "workflows/performance-load.sh",
+  "args": [],
+  "quiet_by_default": true,
+  "safety": {
+    "require_git_repo": true,
+    "allow_dirty_tree": true,
+    "requires_network": false,
+    "human_approval_recommended": false
+  }
+}

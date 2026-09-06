@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://email.kujolang.dev/schemas/sustained-hardening.v1.json",
+  "title": "Kujo Email sustained local hardening receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "status",
+    "scope",
+    "duration_seconds",
+    "single_node",
+    "postgres_cluster",
+    "protocol_fuzz",
+    "native_fuzz",
+    "production_capacity_claim"
+  ],
+  "properties": {
+    "schema": {"const": "dev.kujolang.email.sustained-hardening.v1"},
+    "status": {"const": "pass"},
+    "scope": {"const": "local sustained load and fuzz hardening"},
+    "duration_seconds": {"type": "integer", "minimum": 1},
+    "single_node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["messages_per_surface", "concurrency", "api_errors", "smtp_errors", "report_sha256"],
+      "properties": {
+        "messages_per_surface": {"type": "integer", "minimum": 64},
+        "concurrency": {"type": "integer", "minimum": 1},
+        "api_errors": {"const": 0},
+        "smtp_errors": {"const": 0},
+        "report_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
+    "postgres_cluster": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["messages", "nodes", "duplicate_attempts", "report_sha256"],
+      "properties": {
+        "messages": {"type": "integer", "minimum": 32},
+        "nodes": {"const": 2},
+        "duplicate_attempts": {"const": 0},
+        "report_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
+    "protocol_fuzz": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runs_per_runtime", "assertions", "corpus_sha256", "runtime_parity", "report_sha256"],
+      "properties": {
+        "runs_per_runtime": {"type": "integer", "minimum": 5},
+        "assertions": {"type": "integer", "minimum": 20500},
+        "corpus_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "runtime_parity": {"const": true},
+        "report_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
+    "native_fuzz": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["targets", "seconds_per_target", "crash_artifacts", "report_sha256"],
+      "properties": {
+        "targets": {"const": 2},
+        "seconds_per_target": {"type": "integer", "minimum": 120},
+        "crash_artifacts": {"const": 0},
+        "report_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
+    "production_capacity_claim": {"const": false}
+  }
+}

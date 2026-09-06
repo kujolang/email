@@ -17,6 +17,7 @@ StateDirectoryMode=0700
 ConfigurationDirectory=kujo-email
 ConfigurationDirectoryMode=0750
 UMask=0077
+WorkingDirectory=/usr/lib/kujo-email
 ExecStartPre=/usr/bin/kujo-email server control resume --service-id https:${KUJO_EMAIL_HTTPS_HOST}:${KUJO_EMAIL_HTTPS_PORT} --reason systemd-start --apply
 ExecStart=/usr/bin/kujo-email server https-service \
   --host ${KUJO_EMAIL_HTTPS_HOST} --port ${KUJO_EMAIL_HTTPS_PORT} \

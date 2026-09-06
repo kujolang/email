@@ -15,6 +15,11 @@ import time
 from pathlib import Path
 
 
+LOAD_TIMEOUT_SECONDS = int(os.environ.get("KUJO_EMAIL_LOAD_TIMEOUT_SECONDS", "60"))
+if LOAD_TIMEOUT_SECONDS < 1 or LOAD_TIMEOUT_SECONDS > 300:
+    raise SystemExit("KUJO_EMAIL_LOAD_TIMEOUT_SECONDS must be 1..300")
+
+
 def percentile(values, percent):
     ordered = sorted(values)
     index = max(0, min(len(ordered) - 1, (len(ordered) * percent + 99) // 100 - 1))
@@ -60,7 +65,9 @@ def api_request(port, certificate, credential, index):
     def execute():
         context = ssl.create_default_context(cafile=certificate)
         context.minimum_version = ssl.TLSVersion.TLSv1_2
-        client = http.client.HTTPSConnection("localhost", port, context=context, timeout=60)
+        client = http.client.HTTPSConnection(
+            "localhost", port, context=context, timeout=LOAD_TIMEOUT_SECONDS
+        )
         started = time.perf_counter()
         client.request(
             "POST",
@@ -106,7 +113,7 @@ def smtp_request(port, certificate, index):
         context = ssl.create_default_context(cafile=certificate)
         context.minimum_version = ssl.TLSVersion.TLSv1_2
         started = time.perf_counter()
-        client = smtplib.SMTP("localhost", port, timeout=60)
+        client = smtplib.SMTP("localhost", port, timeout=LOAD_TIMEOUT_SECONDS)
         assert client.ehlo(f"load-{index}.remote.test")[0] == 250
         assert client.starttls(context=context)[0] == 220
         assert client.ehlo(f"load-{index}.remote.test")[0] == 250

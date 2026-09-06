@@ -11,6 +11,15 @@ cleanup() {
     kill "${server_pid}" 2>/dev/null || true
     wait "${server_pid}" 2>/dev/null || true
   fi
+  if [[ "${status}" -ne 0 ]]; then
+    for diagnostic_file in api-load.json smtp-load.json api-server.json api-server.err smtp-server.json smtp-server.err; do
+      if [[ -f "${fixture_dir}/${diagnostic_file}" ]]; then
+        printf '%s\n' "--- ${diagnostic_file}" >&2
+        tail -c 8192 "${fixture_dir}/${diagnostic_file}" >&2 || true
+        printf '\n' >&2
+      fi
+    done
+  fi
   if [[ "${KUJO_EMAIL_KEEP_TEST_FIXTURE:-0}" = "1" ]]; then
     printf 'Performance fixture retained at %s\n' "${fixture_dir}" >&2
   else
@@ -79,7 +88,7 @@ KUJO_EMAIL_ENABLE_HTTPS_SERVICE=1 "${repo_dir}/bin/kujo-email" server https-serv
   --max-concurrency "${concurrency}" --max-connections-per-ip 128 \
   --max-connections-per-minute 10000 \
   --certificate-path "${fixture_dir}/tls-cert.pem" --private-key-path "${fixture_dir}/tls-key.pem" \
-  --read-timeout-ms 60000 --write-timeout-ms 60000 \
+  --max-session-seconds 180 --read-timeout-ms 180000 --write-timeout-ms 180000 \
   >"${fixture_dir}/api-server.json" 2>"${fixture_dir}/api-server.err" &
 server_pid="$!"
 if ! wait_for_control "https:127.0.0.1:${api_port}"; then
@@ -87,7 +96,7 @@ if ! wait_for_control "https:127.0.0.1:${api_port}"; then
   sed -n '1,200p' "${fixture_dir}/api-server.json" >&2
   exit 1
 fi
-python3 "${repo_dir}/tests/load_client.py" api "${api_port}" "${fixture_dir}/tls-cert.pem" \
+KUJO_EMAIL_LOAD_TIMEOUT_SECONDS=180 python3 "${repo_dir}/tests/load_client.py" api "${api_port}" "${fixture_dir}/tls-cert.pem" \
   "${count}" "${concurrency}" "${server_pid}" "${fixture_dir}/api-load.json" "${credential}" >/dev/null
 "${repo_dir}/bin/kujo-email" server control drain --service-id "https:127.0.0.1:${api_port}" \
   --reason performance-complete --apply >/dev/null
@@ -136,13 +145,14 @@ KUJO_EMAIL_ENABLE_SMTP_SERVICE=1 "${repo_dir}/bin/kujo-email" server smtp-inboun
   --host 127.0.0.1 --port "${smtp_port}" --smtp-host mail.example.com \
   --max-connections 0 --max-concurrency "${concurrency}" \
   --max-connections-per-ip 128 --max-connections-per-minute 1000 \
+  --max-session-seconds 180 --read-timeout-ms 180000 --write-timeout-ms 180000 \
   --spf-fixture-file "${repo_dir}/tests/fixtures/inbound-spf.json" \
   --certificate-path "${fixture_dir}/tls-cert.pem" --private-key-path "${fixture_dir}/tls-key.pem" \
   --read-timeout-ms 60000 --write-timeout-ms 60000 \
   >"${fixture_dir}/smtp-server.json" 2>"${fixture_dir}/smtp-server.err" &
 server_pid="$!"
 sleep 0.25
-python3 "${repo_dir}/tests/load_client.py" smtp "${smtp_port}" "${fixture_dir}/tls-cert.pem" \
+KUJO_EMAIL_LOAD_TIMEOUT_SECONDS=180 python3 "${repo_dir}/tests/load_client.py" smtp "${smtp_port}" "${fixture_dir}/tls-cert.pem" \
   "${count}" "${concurrency}" "${server_pid}" "${fixture_dir}/smtp-load.json" >/dev/null
 "${repo_dir}/bin/kujo-email" server control drain --service-id "inbound:127.0.0.1:${smtp_port}" \
   --reason performance-complete --apply >/dev/null

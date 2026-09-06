@@ -1,0 +1,14 @@
+{
+  "name": "postgres-cluster-sustained",
+  "summary": "Run a 32-message once-only authenticated relay campaign across two PostgreSQL scheduler nodes.",
+  "runner": "bash",
+  "script": "workflows/postgres-cluster-sustained.sh",
+  "args": [],
+  "quiet_by_default": true,
+  "safety": {
+    "require_git_repo": true,
+    "allow_dirty_tree": true,
+    "requires_network": false,
+    "human_approval_recommended": false
+  }
+}

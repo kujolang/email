@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://email.kujolang.dev/schemas/native-fuzz-soak.v1.json",
+  "title": "Kujo Email native decompression fuzz soak receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "status", "targets", "max_total_time_seconds_per_target", "duration_seconds", "crash_artifact_count", "timeout_or_oom", "content_included"],
+  "properties": {
+    "schema": {"const": "dev.kujolang.email.native-fuzz-soak.v1"},
+    "status": {"const": "pass"},
+    "targets": {"const": ["gzip_bounded", "zip_single_bounded"]},
+    "max_total_time_seconds_per_target": {"type": "integer", "minimum": 120},
+    "duration_seconds": {"type": "integer", "minimum": 240},
+    "crash_artifact_count": {"const": 0},
+    "timeout_or_oom": {"const": false},
+    "content_included": {"const": false}
+  }
+}

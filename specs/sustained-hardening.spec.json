@@ -1,0 +1,55 @@
+{
+  "name": "Kujo Email sustained local load and fuzz hardening",
+  "goal": "Remove the finite-scheduler failure from explicitly supervised services and retain bounded evidence for larger single-node, two-node PostgreSQL, protocol-parser, native decompression and live Linux systemd campaigns.",
+  "version": "1.1",
+  "priority": "high",
+  "status": "completed",
+  "scope": "Reusable Kujo supervised-service scheduler mode, Email launcher selection, 64-message API and SMTP load, 32-message two-node delivery, deterministic parser repetitions, 120-second-per-target native fuzzing, and activation/restart/reboot certification of all five services under Ubuntu systemd.",
+  "non_goals": [
+    "Claiming local macOS results are production capacity",
+    "Removing finite scheduler deadlines from ordinary Kujo programs",
+    "Replacing public listener, DNS, provider or object-storage certification"
+  ],
+  "acceptance_criteria": [
+    "Ordinary Kujo programs retain the default finite scheduler deadline",
+    "Only recognized externally supervised Email service commands select explicit no-deadline scheduling",
+    "The 64-message HTTPS and SMTP loopback campaigns complete without client errors after running beyond the historical 120-second service deadline",
+    "Two PostgreSQL scheduler nodes deliver 32 authenticated-relay messages once with no duplicate attempt",
+    "Five VM and five interpreter parser campaigns produce the identical canonical corpus digest",
+    "Both native decompression targets run for at least 120 seconds each without a crash, timeout or OOM artifact",
+    "All receipts are schema-valid, content-free and explicitly disclaim production-capacity claims",
+    "All five hardened units activate as an unprivileged user, remain live beyond 120 seconds, recover from SIGKILL and recover after a local Ubuntu VM reboot"
+  ],
+  "eval_requirements": [
+    {
+      "description": "Sustained hardening receipt validates",
+      "check_type": "command_succeeds",
+      "params": {"command": "bash tests/sustained_hardening_evidence.sh"}
+    },
+    {
+      "description": "Email launcher selects no-deadline scheduling only for supervised services",
+      "check_type": "command_succeeds",
+      "params": {"command": "bash tests/launcher_scheduler_contract.sh"}
+    },
+    {
+      "description": "Live Linux systemd receipt validates",
+      "check_type": "command_succeeds",
+      "params": {"command": "bash tests/systemd_live_evidence.sh"}
+    }
+  ],
+  "risks": [
+    {
+      "risk": "No-deadline execution can keep a process alive forever",
+      "severity": "high",
+      "mitigation": "The flag is explicit, mutually exclusive with finite deadlines, documented for trusted externally supervised services only, and selected by Email only for recognized daemon commands."
+    },
+    {
+      "risk": "Local loopback load may be mistaken for a production capacity claim",
+      "severity": "high",
+      "mitigation": "Every aggregate receipt sets production_capacity_claim=false and documentation retains external load/deployment gates."
+    }
+  ],
+  "review_expectations": ["Review scheduler safety boundaries, launcher selection, systemd isolation, receipt schemas and raw Muzzle evidence."],
+  "human_approval_points": [],
+  "tags": ["email", "performance", "postgresql", "fuzz", "runtime", "systemd"]
+}

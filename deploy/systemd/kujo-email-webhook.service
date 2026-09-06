@@ -17,6 +17,7 @@ StateDirectoryMode=0700
 ConfigurationDirectory=kujo-email
 ConfigurationDirectoryMode=0750
 UMask=0077
+WorkingDirectory=/usr/lib/kujo-email
 ExecStartPre=/usr/bin/kujo-email server control resume --service-id webhook:${KUJO_EMAIL_WEBHOOK_NAME} --reason systemd-start --apply
 ExecStart=/usr/bin/kujo-email server webhook-service \
   --name ${KUJO_EMAIL_WEBHOOK_NAME} --max-deliveries 0 \

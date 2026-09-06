@@ -17,6 +17,7 @@ StateDirectoryMode=0700
 ConfigurationDirectory=kujo-email
 ConfigurationDirectoryMode=0750
 UMask=0077
+WorkingDirectory=/usr/lib/kujo-email
 ExecStartPre=/usr/bin/kujo-email server control resume --service-id submission:${KUJO_EMAIL_SMTP_SUBMISSION_HOST}:${KUJO_EMAIL_SMTP_SUBMISSION_PORT} --reason systemd-start --apply
 ExecStart=/usr/bin/kujo-email server smtp-submission-service \
   --host ${KUJO_EMAIL_SMTP_SUBMISSION_HOST} --port ${KUJO_EMAIL_SMTP_SUBMISSION_PORT} \

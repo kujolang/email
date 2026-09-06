@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://email.kujolang.dev/schemas/protocol-fuzz-soak.v1.json",
+  "title": "Kujo Email deterministic protocol fuzz soak receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "status", "runs_per_runtime", "assertions", "corpus_sha256", "runtime_parity", "duration_seconds", "content_included"],
+  "properties": {
+    "schema": {"const": "dev.kujolang.email.protocol-fuzz-soak.v1"},
+    "status": {"const": "pass"},
+    "runs_per_runtime": {"type": "integer", "minimum": 5},
+    "assertions": {"type": "integer", "minimum": 20500},
+    "corpus_sha256": {"const": "8733e1d78309f50c017a7a56b7534ca4634f1b7bf9bcba14fa355ecf91987e93"},
+    "runtime_parity": {"const": true},
+    "duration_seconds": {"type": "integer", "minimum": 1},
+    "content_included": {"const": false}
+  }
+}

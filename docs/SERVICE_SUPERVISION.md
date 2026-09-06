@@ -12,7 +12,9 @@ also pass.
 
 Install the Kujo runtime and launcher as `/usr/bin/kujo` and
 `/usr/bin/kujo-email`, and install this repository's runtime source read-only at
-`/usr/lib/kujo-email`. Install:
+`/usr/lib/kujo-email`. Every unit sets that directory as its explicit working
+directory so Kujo's root-relative `src.*` imports resolve identically after
+boot. Install:
 
 ```text
 deploy/systemd/*.service -> /etc/systemd/system/
@@ -60,6 +62,15 @@ Each unit:
 - resumes its deterministic control record before startup;
 - applies a durable drain request on stop and waits for the main PID to exit
   before systemd sends its final termination signal.
+
+The `kujo-email` launcher selects Kujo's explicit `--scheduler-no-timeout`
+mode only for the recognized long-lived server commands used by these units.
+Ordinary commands and finite fixture servers retain Kujo's fail-closed
+120-second top-level scheduler deadline. No-deadline mode is safe here only
+because systemd supplies restart-rate, task, file-descriptor, stop, kill and
+drain boundaries, while each Email service independently bounds connections,
+workers, socket operations, child processes and leases. Never use this mode to
+run arbitrary or untrusted Kujo programs.
 
 The stop helper accepts only bounded service identifiers, numeric PIDs and a
 1..600 second deadline. It executes no shell expression from those values.
@@ -113,7 +124,21 @@ environment references, gates, capability separation, target membership,
 versioned manifest/schema, drain argument rejection, successful drain waiting,
 and bounded drain timeout behavior. The webhook-specific suite additionally
 proves bounded simultaneous signed dispatch, pause/resume/drain, strict result
-schemas and killed-child lease-expiry recovery. The current macOS development host has no
-systemd and its Docker daemon is unavailable, so `systemd-analyze verify`,
-actual unit activation, restart storms, host reboot recovery and sustained
-Linux soak evidence remain target-environment release gates.
+schemas and killed-child lease-expiry recovery.
+
+`tests/systemd_live_colima.sh` installs the current Linux Kujo binary, launcher,
+read-only Email source, environment, ephemeral TLS fixture and all five units
+into a local x86-64 Ubuntu 24.04 systemd VM. It runs `systemd-analyze verify`,
+checks unprivileged identities, working directories and loopback listeners,
+soaks every service for 130 seconds, forces and observes an automatic webhook
+restart, stops/starts the VM and verifies enabled-service recovery. The
+schema-valid content-free receipt is `evidence/systemd-live/receipt.json`; raw
+output remains in Muzzle run
+`systemd-live-certification-1788655247505-b09b37d992454239bf14b8d9ab60ff05`.
+
+This clears the local Linux activation/restart/reboot gate. It does not prove a
+public listener, production certificates, DNS/PTR, ClamAV unit ordering,
+provider-host reboot semantics or Internet traffic. Those remain explicit
+target-environment gates. The larger campaign in
+`evidence/sustained-hardening/` separately proves the selected service mode can
+run beyond the former top-level 120-second deadline.

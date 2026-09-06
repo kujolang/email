@@ -24,3 +24,11 @@
 ## Evidence
 - [ ] Spec, Eval, RunLedger, benchmark, fuzz, interoperability, repeatability, and recovery artifacts are indexed.
 - [ ] Every incomplete feature is explicit in production readiness.
+
+## Current hardening slice
+
+- [x] Explicit supervised-service lifetime preserves the finite ordinary-program default.
+- [x] Sixty-four-message single-node and 32-message/two-node receipts validate.
+- [x] Repeated protocol and native decompression fuzz receipts validate.
+- [x] All five units pass local Ubuntu activation, soak, forced restart and VM reboot recovery.
+- [x] Focused Eval passes 12/12 without making a production-capacity or public-network claim.

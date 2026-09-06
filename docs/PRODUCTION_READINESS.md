@@ -2,6 +2,27 @@
 
 Verdict: **NOT READY FOR PRODUCTION OR INTERNET EXPOSURE**.
 
+The 2026-09-05 sustained-hardening slice removes the default 120-second Kujo
+scheduler deadline only for the five explicitly recognized, externally
+supervised Email services. Ordinary programs retain the fail-closed deadline.
+A 64-message/four-client HTTPS and SMTP profile completes with zero request
+errors; two PostgreSQL scheduler nodes deliver 32 messages exactly once with
+zero duplicate attempts; five VM plus five interpreter parser campaigns agree
+across 20,500 assertions; and two native decompression targets run for 120
+seconds each without crash, timeout or OOM artifacts. The combined Eval passes
+12/12. This clears the bounded local sustained-development gate, not the
+production-capacity gate: HTTPS achieved only 0.130 accepted messages/s with
+68.6-second p95 latency.
+
+All five hardened service units also activate under an x86-64 Ubuntu 24.04
+systemd VM as the unprivileged `kujo-email` user, from the installed read-only
+source directory, with loopback listeners. They remain active for a 130-second
+soak, recover automatically after a forced webhook-service `SIGKILL`, and
+recover after the VM is stopped and started. This clears local Linux
+activation/restart/reboot evidence. It does not prove a public listener,
+production certificates, public DNS/PTR, ClamAV service ordering, Internet
+delivery or a host-reboot campaign on the selected production provider.
+
 The 2026-09-05 feedback-authority slice adds PostgreSQL schema v8. DSN hard
 bounces, ARF complaints and one-click unsubscribe atomically persist normalized
 facts, suppression state, queue/recipient transitions, immutable events and
@@ -37,18 +58,12 @@ Kujo core commit `fe68318` makes synchronous PostgreSQL connect, query, execute,
 transaction and destruction safe inside `parallel_map` workers. This closes
 shared service control, not sustained capacity or database disaster recovery.
 
-The 2026-09-05 bounded performance slice supplies the first schema-validated
-end-to-end measurement, but it confirms rather than clears the load blocker.
-On the recorded 12-logical-CPU x86-64 macOS host, eight HTTPS submissions at
-concurrency two achieved 0.192 accepted messages/s with 10.88-second p95
-latency and 165,392 KiB peak service RSS; inbound STARTTLS SMTP achieved 0.815
-messages/s with 874 ms p95 and 115,576 KiB peak RSS. Eight durable queue
-lease/result pairs, including two fresh CLI processes per pair, achieved 0.133
-pairs/s. All operations and persisted cardinalities were correct with zero
-request errors, and Muzzle/Eval passed. An exploratory 32-message run exceeded
-the fixed 120-second scheduler bound. These results are not production-capacity
-evidence: worker/authentication/runtime startup, database serialization and
-host process pressure require profiling and optimization before medium or
+The earlier eight-message performance baseline is superseded by the sustained
+result above. Its exact current report is
+`evidence/sustained-hardening/single-node.json`; raw output remains in Muzzle
+run `performance-load-1788653867162-6d448776490a4a40932a303f9d3d0371`.
+Worker/authentication/runtime startup, SQLite mutation serialization and host
+process pressure still require profiling and optimization before medium or
 high-volume readiness.
 
 The 2026-09-05 PostgreSQL dynamic-policy slice adds schema v6 and closes the
@@ -60,8 +75,9 @@ Postmaster or Microsoft SNDS observations can tighten destination policy, and
 node-local SQLite poisoning cannot alter the decision. The focused fixture,
 canonical scheduler and eight-message two-node authenticated-relay race pass.
 Schema v8 subsequently makes DSN/ARF/unsubscribe and report mutation
-cluster-canonical. Sustained load remains unproven. Shared service-control state
-is closed by schema v7.
+cluster-canonical. A bounded 32-message/two-node scheduler campaign now passes,
+while production-scale load remains unproven. Shared service-control state is
+closed by schema v7.
 
 The 2026-09-05 PostgreSQL slice closes the generic typed-parameter and nested
 runtime gaps and establishes a tested multi-process coordination contract.
@@ -87,9 +103,9 @@ restore. PostgreSQL schema v6 now owns destination/message-kind reputation
 snapshots, warmup ceilings, provider observations, immutable feedback/delivery
 signals and atomic pre-network guard reservations. Schema v7 owns service
 control, health and admission, while schema v8 owns cluster feedback mutation.
-The only shared body
-backend is a filesystem CAS, and no sustained production multi-node load
-campaign exists.
+Both shared-filesystem and S3-compatible content backends are implemented. A
+bounded 32-message/two-node scheduler campaign exists, but no production-scale
+multi-node campaign or live external S3 certification exists.
 
 The 2026-09-05 PostgreSQL TLS slice adds a reusable Kujo database primitive and
 makes it the default cluster connection path. Independent TLS-enabled
@@ -200,9 +216,11 @@ control authority plus PostgreSQL-coordinated content reference accounting,
 collection and backup/restore. Schema v6 closes shared dynamic reputation and
 warmup authority with guarded two-node scheduler evidence. Schema v7 closes
 shared service control, health and admission, and schema v8 closes shared
-feedback mutation. The S3-compatible adapter is implemented; live external-S3
-certification, full PostgreSQL disaster recovery and sustained multi-node load
-remain release blockers.
+feedback mutation. The S3-compatible adapter and bounded two-node sustained
+campaign are implemented; live external-S3 certification and production-scale
+multi-node load remain release blockers. PostgreSQL disaster-recovery process-
+kill and encrypted backup/restore evidence is complete locally, while a real
+production database/vendor recovery drill is not.
 
 DNS plan/apply now has provider-neutral desired state and an official
 Cloudflare HTTPS adapter. Deterministic diff/action ordering, unmanaged-record
@@ -212,19 +230,30 @@ approval and body/secret-free durable receipts pass 22 unit and 38 integration
 checks. This is offline request-contract evidence, not live API mutation or DNS
 propagation evidence; Route 53 is not implemented.
 
-Blocking incomplete work: deploy and supervise a real ClamAV instance and retain current-signature interoperability evidence; activate, validate, reboot-test and soak the provided hardened systemd services on Linux; produce live public-listener evidence; run the external relay probe against that listener and retain its signed receipt; deploy the scoped feedback API through the implemented HTTPS service and add provider-specific origin adapters; add live DKIM propagation/backup/restore proof; add live SPF authorization proof; sustain-load and publicly exercise the SSRF-safe webhook dispatcher; complete multi-node storage and remaining long-soak fuzz/load/live DNS/direct-delivery evidence. The Kujo-native ClamAV INSTREAM adapter and fail-closed SMTP/MIME policy integration are complete with deterministic protocol fixtures; this is not evidence that an installed production scanner has current signatures or safe operational limits. Hardened external systemd definitions, least-privilege boundaries, versioned inventory, explicit gates and bounded drain/wait helper are complete with 60 static/behavioral checks across five services; this is not live Linux activation evidence. The supervised single-node webhook dispatcher adds 14 deterministic unit checks and 29 integration/crash checks covering simultaneous signed delivery, bounded child capabilities/output, persistent health, plan/apply pause/resume/drain and killed-child lease-expiry retry. This is not sustained-load or live public-destination evidence. Canonical `kujo doctor email` profile integration and supervised single-node destination scheduling are complete, while remaining live infrastructure/provider checks are still bounded by missing public evidence. Complete multi-recipient submission, private blob persistence, bounded deterministic multipart/Base64 generation, streaming DKIM signing, immutable retryable SMTP DATA, retained outbound and inbound/provider evidence plan/apply collection with crash reconciliation, bounded streaming attachment upload, native concurrent HTTPS and independent MIME/OpenSSL verification are implemented and tested. Real `SIGKILL` campaigns now cover partial inbound headers, a multi-line partial body, direct post-DATA ambiguity and authenticated-relay post-DATA ambiguity; retained mode-0600 inbound spools are plan/apply quarantined and outbound executions become body-free `INTERRUPTED` evidence with no blind retry. RFC 9990 aggregate and RFC 9991 failure-report interoperability, socket-bound pre-accept SPF, bounded MIME transfer decoding/content quarantine, inbound DKIM verification, RFC 9989 enforcement, recursive SPF, inbound/outbound `8BITMIME`, certificate reload and durable drain/resume are implemented and tested.
+Blocking incomplete work now requires selected external infrastructure or
+provider authority: certify a real S3-compatible vendor and bucket; deploy a
+public host with a stable IP; configure public DNS and provider-controlled PTR;
+apply and verify live SPF, DKIM, DMARC, MTA-STS and TLS-RPT; expose public SMTP
+and HTTPS endpoints; obtain a fresh signed external open-relay receipt; exercise
+real direct-to-MX delivery and relay fallback; exercise public inbound SMTP,
+unsubscribe and SSRF-safe signed webhooks; and ingest real provider feedback
+from enrolled Google, Yahoo and Microsoft accounts. The local ClamAV 1.5.4
+interoperability, five-unit Ubuntu systemd activation/restart/reboot, bounded
+sustained load, two-node scheduler race, protocol soak and native fuzz evidence
+are complete. None substitutes for the listed public/provider certification.
 
 In that baseline blocker paragraph, “complete multi-node storage” now means
 live external-service certification, operational encryption/versioning policy
 and sustained failure/load proof; the S3-compatible implementation and offline
 PostgreSQL lifecycle/disaster-recovery contract are complete.
 
-The ClamAV items in that historical blocker paragraph are now superseded at
+The ClamAV items in the historical baseline are now superseded at
 the local interoperability level. A separately installed ClamAV 1.5.4 daemon
 passes clean/EICAR tests in both Kujo runtimes using officially verified CVD
 databases with a less-than-48-hour daily signature set and explicit resource
-ceilings. Linux unit activation, automatic refresh recovery and soak remain
-deployment evidence rather than passing claims.
+ceilings. Automatic signature-refresh recovery and production-host resource
+soak remain deployment evidence rather than passing claims. The Email units
+themselves now have local Ubuntu systemd activation/restart/reboot evidence.
 
 The provider-adapter items in the preceding baseline blocker list are now
 superseded at the local-contract level. Yahoo CFL exact published reporter
@@ -256,9 +285,11 @@ The scheduling items in that baseline list are now complete for the SQLite
 single-node profile: bounded long-lived worker processes, destination/kind
 snapshot specificity, direct/relay execution, durable health/restart evidence,
 pause/resume/drain control, restart budgets and interrupted-execution quarantine
-are implemented and tested. Remaining service-supervision work means external
-parent-process deployment units, multi-node coordination, sustained load and
-live public evidence; it no longer means operator-invoked one-message outbound
+are implemented and tested. Hardened parent-process units, PostgreSQL service
+coordination, a bounded two-node scheduler campaign, and local Ubuntu
+activation/restart/reboot are now proven. Remaining supervision work is the
+selected production host, public endpoints, provider integrations and
+production-scale load; it no longer means operator-invoked one-message outbound
 delivery.
 
 SMTP and HTTPS listener certificate/key files are reloaded and validated for each accepted connection; independent tests rotate between two certificates and prove a mismatched rotation fails closed. Durable plan/apply drain/resume state is polled by nonblocking accept workers; tests prove new accepts stop, active workers exit, leases clear and a drained service cannot restart until explicitly resumed. The deterministic MTA-STS policy and DNS id pass local HTTP interoperability checks. Live public HTTPS hosting and policy-fetch proof remain release blockers.
@@ -273,12 +304,14 @@ same content-bound digest per runtime. Coverage-guided AddressSanitizer targets
 now also exercise arbitrary binary input against the exact bounded gzip and
 single-file ZIP runtime primitives, with reviewed valid-path seeds, 64 KiB input
 and 256 KiB expansion ceilings, and no crash, timeout or OOM artifact in the
-bounded evidence runs. Long-duration continuous fuzz soak, sustained load and
-live infrastructure evidence remain incomplete.
+bounded evidence runs. Five VM and five interpreter corpus repetitions plus
+120 seconds per native target now pass. Continuous/nightly campaigns and public
+infrastructure evidence remain incomplete.
 
 The older generic cross-tenant campaign blocker is also superseded for the
 canonical HTTP API. Two independently authenticated tenants are fixture-proven
 not to enumerate or reuse one another's domains, health, traces, queue counts,
 events, reputation, DNS plans, Doctor state, suppressions, sender identities or
-uploaded blobs. Sustained multi-tenant load and multi-node isolation remain
+uploaded blobs. Cross-tenant multi-node functional isolation is covered by the
+PostgreSQL fixtures; sustained high-volume multi-tenant load remains
 incomplete.

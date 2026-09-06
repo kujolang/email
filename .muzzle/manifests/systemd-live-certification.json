@@ -1,0 +1,14 @@
+{
+  "name": "systemd-live-certification",
+  "summary": "Activate, soak, crash-restart, reboot and verify the five hardened Kujo Email services in a local Ubuntu systemd VM.",
+  "runner": "bash",
+  "script": "workflows/systemd-live-certification.sh",
+  "args": [],
+  "quiet_by_default": true,
+  "safety": {
+    "require_git_repo": true,
+    "allow_dirty_tree": true,
+    "requires_network": false,
+    "human_approval_recommended": false
+  }
+}

@@ -1,0 +1,1 @@
+{"content_included":false,"crash_artifact_count":0,"duration_seconds":719,"max_total_time_seconds_per_target":120,"schema":"dev.kujolang.email.native-fuzz-soak.v1","status":"pass","targets":["gzip_bounded","zip_single_bounded"],"timeout_or_oom":false}

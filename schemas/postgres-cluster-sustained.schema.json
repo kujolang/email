@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://email.kujolang.dev/schemas/postgres-cluster-sustained.v1.json",
+  "title": "Kujo Email local sustained PostgreSQL cluster receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "status",
+    "scope",
+    "message_count",
+    "node_count",
+    "concurrency_per_node",
+    "duration_seconds",
+    "delivered_once",
+    "duplicate_attempts",
+    "distinct_nodes_observed",
+    "guard_decisions_allowed",
+    "body_or_secret_included",
+    "production_capacity_claim"
+  ],
+  "properties": {
+    "schema": {"const": "dev.kujolang.email.postgres-cluster-sustained.v1"},
+    "status": {"const": "pass"},
+    "scope": {"const": "local PostgreSQL two-node scheduler and loopback authenticated SMTP relay"},
+    "message_count": {"type": "integer", "minimum": 8, "maximum": 128, "multipleOf": 2},
+    "node_count": {"const": 2},
+    "concurrency_per_node": {"type": "integer", "minimum": 1, "maximum": 8},
+    "duration_seconds": {"type": "integer", "minimum": 1},
+    "delivered_once": {"type": "integer", "minimum": 8},
+    "duplicate_attempts": {"const": 0},
+    "distinct_nodes_observed": {"const": 2},
+    "guard_decisions_allowed": {"type": "integer", "minimum": 8},
+    "body_or_secret_included": {"const": false},
+    "production_capacity_claim": {"const": false}
+  }
+}

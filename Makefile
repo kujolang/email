@@ -1,7 +1,7 @@
 KUJO ?= kujo
 EVAL_REPO ?= /Users/robertdevore/2026/Kujolang/kujo-repos/eval
 
-.PHONY: check unit test smoke eval verify sdk-packages performance cluster cluster-http cluster-control cluster-blob-lifecycle cluster-database-dr cluster-reputation cluster-service cluster-feedback cluster-tls shared-blobs s3-object-store
+.PHONY: check unit test smoke eval verify sdk-packages performance sustained-hardening systemd-live-certification cluster cluster-http cluster-control cluster-blob-lifecycle cluster-database-dr cluster-reputation cluster-service cluster-feedback cluster-tls shared-blobs s3-object-store
 check:
 	$(KUJO) check src/core.kujo
 	$(KUJO) check src/imf.kujo
@@ -194,6 +194,9 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/inbound_mime_policy.sh
 	KUJO_BIN=$(KUJO) bash tests/malware_scanner.sh
 	KUJO_BIN=$(KUJO) bash tests/systemd_supervision.sh
+	bash tests/launcher_scheduler_contract.sh
+	bash tests/systemd_live_evidence.sh
+	bash tests/sustained_hardening_evidence.sh
 	KUJO_BIN=$(KUJO) bash tests/smtp_spool_recovery.sh
 	KUJO_BIN=$(KUJO) bash tests/mime_outbound.sh
 	KUJO_BIN=$(KUJO) bash tests/artifact_lifecycle.sh
@@ -220,6 +223,12 @@ test: unit
 
 performance:
 	KUJO_BIN=$(KUJO) bash tests/performance_load.sh
+
+sustained-hardening:
+	KUJO_BIN=$(KUJO) bash tests/sustained_hardening.sh
+
+systemd-live-certification:
+	bash tests/systemd_live_colima.sh
 
 cluster:
 	KUJO=$(KUJO) bash tests/postgres_cluster.sh

@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://email.kujolang.dev/schemas/systemd-live-certification.v1.json",
+  "title": "Kujo Email live Linux systemd certification receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "status",
+    "platform",
+    "services",
+    "working_directory_verified",
+    "unprivileged_user_verified",
+    "loopback_listeners_verified",
+    "soak_seconds",
+    "setup_passed",
+    "soak_passed",
+    "forced_restart_passed",
+    "vm_reboot_recovery_passed",
+    "duration_seconds",
+    "public_network_claim",
+    "secrets_included",
+    "message_content_included"
+  ],
+  "properties": {
+    "schema": {"const": "dev.kujolang.email.systemd-live-certification.v1"},
+    "status": {"const": "pass"},
+    "platform": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["distribution", "architecture", "init", "environment"],
+      "properties": {
+        "distribution": {"const": "Ubuntu 24.04 LTS"},
+        "architecture": {"const": "x86_64"},
+        "init": {"const": "systemd"},
+        "environment": {"const": "local-colima-vm"}
+      }
+    },
+    "services": {"const": 5},
+    "working_directory_verified": {"const": true},
+    "unprivileged_user_verified": {"const": true},
+    "loopback_listeners_verified": {"const": true},
+    "soak_seconds": {"type": "integer", "minimum": 130},
+    "setup_passed": {"const": true},
+    "soak_passed": {"const": true},
+    "forced_restart_passed": {"const": true},
+    "vm_reboot_recovery_passed": {"const": true},
+    "duration_seconds": {"type": "integer", "minimum": 130},
+    "public_network_claim": {"const": false},
+    "secrets_included": {"const": false},
+    "message_content_included": {"const": false}
+  }
+}

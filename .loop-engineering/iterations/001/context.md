@@ -1,8 +1,31 @@
 # Context
 
-- objective: Certify Kujo Email against a real loopback-only ClamAV daemon with current officially verified signatures, bounded resources, runtime parity and content-free evidence.
-- git_head: b08016f
+- objective: Close the Kujo Email sustained-load, protocol/native-fuzz and live local Linux systemd supervision slice with bounded machine evidence and no production-capacity or public-network overclaim.
+- git_head: 6718b8e
 - changed_files:
   - .loop-engineering/loop.yml
-  - .muzzle/workflows/clamav-live.sh
+  - .muzzle/workflows/performance-load.sh
+  - Makefile
+  - README.md
+  - agent/HANDOFF.md
+  - agent/REVIEW_CHECKLIST.md
+  - agent/TODO.md
+  - bin/kujo-email
+  - deploy/systemd/kujo-email-https.service
+  - deploy/systemd/kujo-email-scheduler.service
+  - deploy/systemd/kujo-email-smtp-inbound.service
+  - deploy/systemd/kujo-email-smtp-submission.service
+  - deploy/systemd/kujo-email-webhook.service
+  - docs/IMPLEMENTATION_REPORT.md
+  - docs/KUJO_CAPABILITY_GAPS.md
+  - docs/PERFORMANCE_PLAN.md
+  - docs/PRODUCTION_READINESS.md
+  - docs/SERVICE_SUPERVISION.md
+  - docs/TRACEABILITY.md
+  - evidence/INDEX.md
+  - tests/load_client.py
+  - tests/native_binary_fuzz.sh
+  - tests/performance_load.sh
+  - tests/postgres_cluster_scheduler_race.sh
+  - tests/systemd_supervision.sh
 - checklist_classification: checklist.tsv

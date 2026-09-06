@@ -1,0 +1,14 @@
+{
+  "name": "sustained-hardening",
+  "summary": "Run bounded sustained single-node, two-node PostgreSQL, deterministic protocol and coverage-guided native fuzz campaigns.",
+  "runner": "bash",
+  "script": "workflows/sustained-hardening.sh",
+  "args": [],
+  "quiet_by_default": true,
+  "safety": {
+    "require_git_repo": true,
+    "allow_dirty_tree": true,
+    "requires_network": false,
+    "human_approval_recommended": false
+  }
+}

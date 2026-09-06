@@ -4,6 +4,24 @@
 
 An evidence-backed Kujo-native foundation was built and pushed to `kujolang/email`. It is deliberately local-only and **not production-ready**. The full mandate remains the target contract; difficult unimplemented protocol/security work is explicit rather than silently deferred.
 
+The final 2026-09-05 local-hardening slice adds Kujo core's explicit
+externally-supervised service mode at commit `2c9c9d8`. The Email launcher uses
+it only for five recognized daemon commands; ordinary Kujo programs retain the
+fail-closed 120-second scheduler deadline. A schema-valid sustained campaign
+passes 64 HTTPS submissions and 64 inbound STARTTLS sessions at concurrency
+four, 32 exactly-once deliveries across two PostgreSQL scheduler nodes, 20,500
+dual-runtime protocol assertions, and 120 seconds for each of two native
+decompression fuzz targets with no crash artifacts. Focused Eval passes 12/12.
+The measured HTTPS rate is only 0.130 messages/s with 68.6-second p95 latency,
+so production capacity remains explicitly unclaimed.
+
+All five hardened systemd units also pass live local activation in an x86-64
+Ubuntu 24.04 VM. The evidence verifies unprivileged identity, installed working
+directory, loopback listeners, a 130-second soak, automatic recovery after a
+forced webhook-service `SIGKILL`, and recovery after VM stop/start. This closes
+local Linux activation/restart/reboot. It does not close public-host, DNS/PTR,
+provider, external object-storage or Internet-delivery certification.
+
 The 2026-09-04 abuse-control slice adds versioned conservative credential,
 tenant, sending-domain and independent destination-domain recipient windows to
 CLI, HTTP API and SMTP AUTH submission. Reservations are atomic across
@@ -67,7 +85,17 @@ Forty-seven IMF and 53 MIME assertions pass in both runtimes; 14 IMF, 25 MIME,
 
 ## Architecture and repositories
 
-`kujolang/email`, `kujolang/kujo` and `kujolang/workcell` changed. Kujo core commits `5d9fdc2`, `32df023`, `7e3cd9d`, `bd1fdd0`, `eaff4f3`, `d8882b2`, `f0b7c6a`, `389b554`, `ea4f173` and `12b07f2` add reusable capability-gated DNS, verified TLS/STARTTLS, bounded inbound HTTP handling, deterministic socket-derived TCP endpoint/timeout/source-binding controls, fail-closed IP-scope classification, structured ephemeral bind probing, bounded gzip/exact-single-file ZIP readers, immutable read-only SQLite inspection and bounded Doctor-profile composition with stable envelopes, certificate fingerprints, strict key permissions, bounded I/O and boundary/round-trip/security tests. Workcell commits `6ec2c9d` and `0f8a806` canonicalize existing host workspace mounts and document macOS shared-temp requirements discovered while isolating hostile Email fixtures. Control-plane tables and data-plane policy share canonical event/reason contracts. Live transport remains disabled by default. It can satisfy the open-relay gate only with a fresh immutable RSA-signed receipt from an operator-pinned external probe; no real public-listener receipt is claimed.
+`kujolang/email`, `kujolang/kujo` and `kujolang/workcell` changed. In addition
+to the reusable capabilities catalogued in `docs/KUJO_CAPABILITY_GAPS.md`, Kujo
+core commit `2c9c9d8` adds explicit no-deadline scheduling for trusted,
+externally supervised long-lived services while retaining the finite default.
+Workcell commits `6ec2c9d` and `0f8a806` canonicalize existing host workspace
+mounts and document macOS shared-temp requirements discovered while isolating
+hostile Email fixtures. Control-plane tables and data-plane policy share
+canonical event/reason contracts. Live transport remains disabled by default.
+It can satisfy the open-relay gate only with a fresh immutable RSA-signed
+receipt from an operator-pinned external probe; no real public-listener receipt
+is claimed.
 
 ## Kujo and external components
 
@@ -91,6 +119,12 @@ Kujo core commit `12b07f2` supplies the reusable Doctor composition and immutabl
 Doctor emits explicit states and blocks production on TLS/DNS/DKIM/readiness. Email exposes live `dns verify` and implicit-TLS `host check` commands backed by Kujo core, while the canonical Doctor profile reads their durable observations without mutation. Direct orchestration of the remaining live network, provider, and authentication probes is still incomplete.
 
 Reputation Guard now normalizes acceptance/complaint/bounce/deferral/velocity inputs, preserves freshness, emits all deterministic reason codes, applies NEW/WARMING/WATCH/THROTTLED/DEGRADED/QUARANTINED rate and concurrency ceilings, requires manual quarantine release, and recovers conservatively only after healthy windows. Warmup advances at most twofold under stricter health thresholds and regresses immediately. An immutable deduplicated signal ledger records delivery attempts/outcomes, permanent DSNs, ARF complaints and owned-source DMARC authentication failures by tenant, sending domain, destination group and message kind. `reputation evaluate-observed` deterministically bounds windows to 31 days, exposes capped evidence facts, calculates prior volume and healthy windows, persists scoped snapshots only with `--apply`, and leaves the global domain state unchanged for destination/kind-specific decisions. Queue leasing selects the latest applicable scoped snapshot, so a Google quarantine does not halt Yahoo traffic. CLI plan/apply also persists warmup state and tenant-scoped IP pools with validated addresses and deterministic domain/kind/criticality/priority assignment. Message acceptance records the selected pool and immutable route event; queue leasing enforces quarantine, hourly rate, concurrency and warmup ceilings with stable deferral evidence. `ip-pool verify` records separate active local-bind and public-routability facts, and direct delivery repeats the bind proof immediately before execution. The selected active address is bound to the actual outbound TCP socket and independently observed in signed SMTP fixtures. A bounded single-node scheduler now executes this policy through supervised capability-restricted Kujo children with durable heartbeat/restart evidence and explicit pause/resume/drain control. Yahoo/Microsoft provider APIs, multi-node scheduling, sustained load, and external deployment supervision remain incomplete.
+
+The final sentence in the preceding Reputation Guard paragraph is superseded:
+PostgreSQL-backed multi-node scheduling now passes a 32-message/two-node once-
+only campaign, and all five units pass local Ubuntu systemd supervision. Live
+provider enrollments, public deployment and production-scale load remain
+incomplete.
 
 Suppression is enforced before queue insertion. Hard-bounce feedback creates a suppression; a second send is rejected with stable evidence. Complaint and unsubscribe paths create scoped suppression. Marketing/subscription acceptance derives a recipient/message-bound HMAC capability URL from a tenant managed key; the RFC 8058 headers and human-readable URL are DKIM-signed and independently observed on SMTP wire, and the exact bounded POST creates immediate idempotent suppression plus trace events without returning recipient data. Accepted links bind the exact key identifier, remain reproducible after active-key rotation, and block grace-key retirement while queue work references them. Public HTTPS deployment remains incomplete. HTTP suppression checks are tenant-scoped. Removal requires the dedicated `email:suppression:remove` scope and a bounded audit reason, denies ordinary send credentials, atomically records immutable actor/action/target/reason evidence and is non-mutating on replay.
 
@@ -214,6 +248,13 @@ RFC/provider status is in `docs/RFC_MATRIX.md` and `docs/PROVIDER_REQUIREMENTS_2
 
 Threat/abuse models, relay-negative logic, fail-closed policy, hashed/tenant-bound/revocable scoped credentials, bounded HTTP requests, sender-domain enforcement, disabled-by-default live transport, security limits and an isolated no-network Workcell policy-fixture test exist. Webhook SSRF, DNS-rebinding mitigation, redirect refusal, signature/replay, bounded-response, retry and inbound-route fixtures pass. Direct and relay worker process-kill recovery passes both before MAIL acknowledgement and after the independent fixture has received complete DATA but before its final acceptance reply; the latter preserves one interrupted execution, no completed attempt and no blind replay. Real inbound kills during partial headers and a multi-line body retain bounded mode-0600 spools with no accepted row, then require exact recovery quarantine. The bounded native HTTPS profile passes simultaneous API/upload requests, strict parser cases, slow-header and absolute session-deadline enforcement against trickle traffic, TLS 1.2+ enforcement, certificate reload/mismatch refusal, per-IP active/rate denial, durable drain/resume and expired lease recovery after a process kill. The bounded XML primitive completed 6,213 AddressSanitizer/libFuzzer executions in 21 seconds with 2,586 edges, 4,659 features, 432 MiB peak RSS and no crash, timeout or OOM artifact. Native binary coverage-guided targets now also exercise the bounded gzip and single-file ZIP decompression primitives with arbitrary bytes, reviewed valid-path seeds, 64 KiB input ceilings and 256 KiB expanded-output ceilings; the evidence runs produced no crash, timeout or OOM artifact. Sustained fuzz soak and load benchmarks are incomplete. No performance number or enterprise scale claim is made.
 
+The final two sentences above are superseded by the sustained campaign: five
+VM and five interpreter protocol-corpus runs agree across 20,500 assertions,
+both native decompression targets run for 120 seconds without crash artifacts,
+and the bounded single-/two-node load profiles pass. Exact performance numbers
+are now published, but their low HTTPS throughput explicitly prevents an
+enterprise-capacity claim.
+
 ## Verification
 
 - PackWrite: valid, zero warnings.
@@ -239,6 +280,14 @@ Threat/abuse models, relay-negative logic, fail-closed policy, hashed/tenant-bou
 - Eval: all 92 expanded foundation gates pass in 1,800,779 ms, including the canonical `kujo doctor email` profile/schema contract, bounded concurrent HTTPS and its security/recovery suite, the bounded attachment-upload and interruption-recovery contract, exact RFC 9990 aggregate and RFC 9991 failure-report normalization/persistence, RFC 9989 DMARC VM/interpreter and end-to-end enforcement, receive-time SMTP DATA streaming, deterministic crash-spool recovery, bounded concurrent SMTP, bounded MIME transfer inspection, signed external open-relay readiness, authenticated tenant-bound feedback ingestion, bounded compressed DMARC extraction, independent DKIM verification, destination-aware observed reputation signals, Reputation Guard/warmup/IP-pool source verification, DSN/ARF normalization, SPF, one-click unsubscribe, inbound SMTP and durable direct/relay execution.
 - Fence: 0 violations.
 - Muzzle: the reproducible SDK packaging workflow succeeded in 50,835 ms with byte-identical Python/npm artifacts, isolated installs, client regressions, schemas and strict Spec evidence; its focused Eval gate passed among 116 current checks. The streaming MIME body charset workflow succeeded in 70,272 ms and the RFC 2047/RFC 2231 charset workflow in 70,827 ms. The prior full verification workflow succeeded in 3,547,265 ms with `make verify`, all 92 then-current Eval gates, PackWrite validation and strict Spec validation; the focused bounded-upload workflow succeeded in 161,205 ms, and the release webhook integration also passed 25 consecutive isolated runs. Runnable MCP evidence is `tests/mcp_server_integration.sh` with 34 scoped runtime, idempotency, malformed-input, cross-site/DNS-rebinding denial, scope-denial, tenant-isolation and secret-redaction checks.
+- Sustained hardening: 12/12 focused Eval gates pass. Successful component
+  Muzzle runs cover 64-message/four-client HTTPS and SMTP, 32-message/two-node
+  PostgreSQL scheduling, five protocol-corpus repetitions per runtime and two
+  120-second native decompression targets. The aggregate content-free receipt
+  is `evidence/sustained-hardening/receipt.json`.
+- Linux supervision: `systemd-live-certification` passes in 253.070 seconds;
+  `evidence/systemd-live/receipt.json` records all five units, the 130-second
+  soak, forced restart and VM reboot recovery without secrets or message data.
 - Workcell: no-network hostile SMTP/MIME run `wc-21f3915ee14545d28b06f94c5d57e127` passed 6 policy checks, 9 open-relay negatives and 19 MIME adversarial checks; its five-file manifest verified offline.
 - Loop Engineering: product gates passed, but the harness reached `blocked` after its generated evidence contained trailing whitespace and the diff gate failed three times; those evidence files were normalized afterward. The earlier recorded SSH blocker is resolved and the repository is pushed.
 
@@ -314,18 +363,27 @@ drills remain deployment evidence rather than implementation claims.
 
 ## Known limitations and deferred items
 
-Hardened systemd units now supervise HTTPS, inbound SMTP, authenticated
-submission, the outbound scheduler and the webhook dispatcher as an unprivileged service account.
+Hardened systemd units supervise HTTPS, inbound SMTP, authenticated submission,
+the outbound scheduler and the webhook dispatcher as an unprivileged service account.
 They grant listener processes only `CAP_NET_BIND_SERVICE`, isolate writable
 state, set explicit production gates, restart unexpected exits, and use a
 bounded helper that applies the canonical drain contract and waits for the main
 PID before systemd termination. A versioned, secret-free deployment manifest
-and 60 focused checks cover these contracts. The current host is
-macOS without systemd and its Docker daemon is unavailable; real Linux
-`systemd-analyze`, activation, restart/reboot and soak evidence remains
-incomplete and is not represented as passing.
+and 60 focused checks cover these contracts. A local Ubuntu 24.04 systemd VM
+now passes `systemd-analyze verify`, all five activations, a 130-second soak,
+forced-service restart and VM stop/start recovery. Public production-host
+activation, real certificates, DNS/PTR, ClamAV unit ordering and Internet
+traffic remain incomplete and are not represented as passing.
 
 All production-critical limitations are listed in `docs/PRODUCTION_READINESS.md` and mapped in `docs/TRACEABILITY.md`. Reusable Kujo TLS/STARTTLS/certificate, DNS including stable negative-response identity, TCP peer/timeout/source-binding/endpoint metadata, IP classification/bind probing, bounded compression, bounded private spooling, preflight-authorized HTTP upload routing, strict streaming file HTTP policy, atomic no-replace file adoption, bounded transfer decoding/inspection and bounded namespace-aware XML primitives plus the first durable queue, supervised single-node scheduling and webhook dispatch, direct/relay execution, signed external open-relay readiness, DKIM signing/lifecycle, scoped API/SDK/MCP clients, complete outbound submission shapes, recursive SPF, RFC 9989 DMARC enforcement, RFC 9990 aggregate normalization, RFC 9991 failure-report normalization, scoped feedback ingestion, one-click, managed webhook/unsubscribe signing-key rotation, retained outbound and inbound/provider artifact collection, bounded concurrent inbound/submission services, bounded native HTTPS, process-kill/ambiguous-outbound recovery, PostgreSQL-coordinated shared-CAS lifecycle, PostgreSQL-authoritative dynamic reputation/warmup scheduling, PostgreSQL-authoritative service control/health/admission, PostgreSQL-authoritative feedback mutation, an S3-compatible object-storage adapter and a fail-closed Kujo-native ClamAV INSTREAM adapter are resolved. The most important remaining blockers are live external object-storage certification and policy evidence, full PostgreSQL disaster recovery, real current-signature ClamAV deployment evidence, live Linux/public deployment, a live public-listener relay receipt, DKIM live lifecycle proof, live SPF authorization proof, public provider-origin adapters, provider enrollments and sustained fuzz/load/live evidence.
+
+That historical blocker list is superseded for PostgreSQL disaster-recovery
+implementation, current-signature ClamAV interoperability, bounded sustained
+load/fuzz and local Linux systemd activation. Remaining blockers are selected-
+vendor object-storage and database recovery drills, production-host scanner
+refresh/soak, public SMTP/HTTPS/DNS/PTR/authentication evidence, a fresh signed
+public open-relay receipt, real direct/relay/inbound/webhook flows and enrolled
+provider feedback.
 
 The full-PostgreSQL-disaster-recovery blocker in the preceding baseline is
 superseded at the implementation/offline-contract level. Schema-v8 metadata is
@@ -359,13 +417,19 @@ outside the repository build and remains an operator release action.
 
 ## Evidence index
 
-- Bounded single-node performance: `tests/performance_load.sh`,
-  `schemas/performance-report.schema.json`, Muzzle run
-  `performance-load-1788571671068-0baeb0f4ef5143c7a232566cacec2cd9`, and
-  `eval_results/performance-load/`. The eight-message/two-worker optimized
-  profile passed with zero request errors and exact persisted cardinalities;
-  the measured throughput and latency remain below production targets and do
-  not close sustained-load or multi-node readiness.
+- Sustained hardening: `evidence/sustained-hardening/`,
+  `schemas/sustained-hardening.schema.json`, Muzzle run
+  `performance-load-1788653867162-6d448776490a4a40932a303f9d3d0371`,
+  component runs indexed in `evidence/INDEX.md`, and
+  `eval_results/sustained-hardening/`. The 64-message/four-client network
+  profile, 32-message/two-node scheduler race, repeated dual-runtime protocol
+  corpus and 120-second native targets pass. The measured throughput and
+  latency remain below production targets.
+- Local Linux systemd: `evidence/systemd-live/`,
+  `schemas/systemd-live-certification.schema.json`, and Muzzle run
+  `systemd-live-certification-1788655247505-b09b37d992454239bf14b8d9ab60ff05`.
+  Five units pass activation, soak, forced restart and VM reboot recovery; no
+  public-network claim is made.
 - PostgreSQL coordination: `src/cluster.kujo`,
   `tests/postgres_cluster.sh`, `tests/postgres_cluster_tls.sh`,
   `schemas/cluster.schema.json`, and Kujo commits
@@ -396,9 +460,9 @@ require an exact active snapshot and block local drift. Node-local DKIM private
 keys must pass owner-only file checks and a cryptographic challenge against the
 canonical public identity. Dynamic reputation/warmup scheduling is now
 PostgreSQL-authoritative. Shared service control is schema-v7 authoritative and
-feedback mutation is schema-v8 authoritative. Production object storage and
-sustained multi-node load remain incomplete, so
-HA remains unclaimed.
+feedback mutation is schema-v8 authoritative. A bounded 32-message two-node
+campaign passes, but production-scale multi-node capacity and live external
+object storage remain incomplete, so HA remains unclaimed.
 
 See `evidence/INDEX.md`, `.loop-engineering/`, `.eval-results/` (local generated), Muzzle reports (local generated), Workcell receipts (local generated), and RunLedger run `2026-08-31-codex-kujo-email-v1-foundation-001`.
 ## 2026-09-04 DNS plan/apply slice

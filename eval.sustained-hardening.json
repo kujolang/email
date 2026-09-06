@@ -1,0 +1,21 @@
+{
+  "name": "kujo-email-sustained-hardening",
+  "description": "Validate larger bounded local load and fuzz evidence without re-running the long campaign.",
+  "version": "1.0.0",
+  "output_dir": "eval_results/sustained-hardening",
+  "stop_on_failure": false,
+  "tests": [
+    {"name": "aggregate receipt exists", "check": "file_exists", "params": {"path": "evidence/sustained-hardening/receipt.json"}},
+    {"name": "campaign passed", "check": "json_value_equals", "params": {"path": "evidence/sustained-hardening/receipt.json", "json_path": "status", "expected": "pass"}},
+    {"name": "single-node API errors are zero", "check": "json_value_equals", "params": {"path": "evidence/sustained-hardening/receipt.json", "json_path": "single_node.api_errors", "expected": 0}},
+    {"name": "single-node SMTP errors are zero", "check": "json_value_equals", "params": {"path": "evidence/sustained-hardening/receipt.json", "json_path": "single_node.smtp_errors", "expected": 0}},
+    {"name": "cluster duplicate attempts are zero", "check": "json_value_equals", "params": {"path": "evidence/sustained-hardening/receipt.json", "json_path": "postgres_cluster.duplicate_attempts", "expected": 0}},
+    {"name": "parser runtime parity passed", "check": "json_value_equals", "params": {"path": "evidence/sustained-hardening/receipt.json", "json_path": "protocol_fuzz.runtime_parity", "expected": true}},
+    {"name": "native crash artifacts are zero", "check": "json_value_equals", "params": {"path": "evidence/sustained-hardening/receipt.json", "json_path": "native_fuzz.crash_artifacts", "expected": 0}},
+    {"name": "systemd certification passed", "check": "json_value_equals", "params": {"path": "evidence/systemd-live/receipt.json", "json_path": "status", "expected": "pass"}},
+    {"name": "systemd reboot recovery passed", "check": "json_value_equals", "params": {"path": "evidence/systemd-live/receipt.json", "json_path": "vm_reboot_recovery_passed", "expected": true}},
+    {"name": "evidence contract passes", "check": "command_succeeds", "params": {"command": "bash tests/sustained_hardening_evidence.sh"}},
+    {"name": "launcher contract passes", "check": "command_succeeds", "params": {"command": "bash tests/launcher_scheduler_contract.sh"}},
+    {"name": "systemd evidence contract passes", "check": "command_succeeds", "params": {"command": "bash tests/systemd_live_evidence.sh"}}
+  ]
+}

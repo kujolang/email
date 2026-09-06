@@ -1,5 +1,31 @@
 # Evidence index
 
+- Sustained local hardening: 64 HTTPS submissions and 64 inbound STARTTLS SMTP
+  sessions pass at concurrency four; two PostgreSQL scheduler nodes deliver 32
+  messages once with zero duplicate attempts; five parser campaigns in each
+  runtime agree across 20,500 assertions; and both native decompression fuzz
+  targets run for 120 seconds without crash artifacts. The aggregate receipt,
+  component receipts and 12/12 Eval are under
+  `evidence/sustained-hardening/` and `eval_results/sustained-hardening/`.
+  Successful raw runs are Muzzle IDs
+  `performance-load-1788653867162-6d448776490a4a40932a303f9d3d0371`,
+  `postgres-cluster-sustained-1788650279687-a5b28af23648411680a079a1fdfe8b9d`,
+  `protocol-fuzz-soak-1788653004039-b684505d4b5444ae97d4317ed808faa6`,
+  `native-binary-fuzz-1788650659197-eee839bb1c49475b887b15662fbdc126`
+  and aggregate
+  `sustained-hardening-1788654548795-0cbca9aa8310412d938a3dbaca9a0279`.
+  The HTTPS result is only 0.130 messages/s at 68.6-second p95, so this is
+  bounded-development evidence, not production capacity.
+
+- Live Linux systemd certification: all five units activate as the
+  unprivileged `kujo-email` user in a local x86-64 Ubuntu 24.04 VM, use the
+  installed working directory, expose only loopback fixture listeners, remain
+  active for 130 seconds, recover after forced `SIGKILL`, and recover after a
+  VM stop/start. See `evidence/systemd-live/`,
+  `tests/systemd_live_{colima,guest,evidence}.sh`, and Muzzle run
+  `systemd-live-certification-1788655247505-b09b37d992454239bf14b8d9ab60ff05`.
+  This is not a public-network or production-host claim.
+
 - PostgreSQL-authoritative Reputation Guard and warmup: an isolated schema-v6
   fixture proves atomic multi-node capacity reservation, pre-network denial,
   immutable delivery and complaint signals, destination-scoped Google and
@@ -98,7 +124,7 @@
 | RunLedger | in progress | `2026-08-31-codex-kujo-email-v1-foundation-001` |
 | Fail-closed malware scanning | 17 integration/security checks prove exact ClamAV `zINSTREAM` framing, scanner-only clean release, malware detection quarantine, independent executable quarantine, malformed-response fail-closed behavior, private-file/symlink/locality validation and body/path-free evidence | `src/malware.kujo`, `tests/malware_scanner.sh`, `tests/fixtures/clamd_fixture.py`, `schemas/malware-scan.schema.json` |
 | Current-signature ClamAV interoperability | A separately installed ClamAV 1.5.4 daemon verifies official `main.cvd`, `daily.cvd` and `bytecode.cvd`, refuses a daily database older than 48 hours, binds loopback with explicit resource ceilings, and produces identical body/path-free clean and EICAR outcomes in Kujo VM and interpreter modes. Focused Eval passes 7/7 and Muzzle exits 0 in 25,185 ms. | `tests/clamav_live_interop.sh`, `ops/clamav/`, `schemas/clamav-certification.schema.json`, `eval.clamav-live.json`, `eval_results/clamav-live/`, `evidence/clamav-live/`, Muzzle run `clamav-live-1788644042109-c4418d6b259447e7b6a120042d5ee4c5` |
-| Hardened external supervision | 60 focused checks cover five systemd services, manifest/schema, installed launcher override, least privilege, explicit gates, configuration references, capability separation, restart policy, target membership, successful drain waiting and bounded timeout failure; live Linux activation remains a release gate | `deploy/systemd/`, `tests/systemd_supervision.sh`, `tests/deployment_systemd_schema.kujo`, `schemas/deployment-systemd.schema.json`, `docs/SERVICE_SUPERVISION.md` |
+| Hardened external supervision | 60 focused checks cover five systemd services, manifest/schema, installed launcher override and working directory, least privilege, explicit gates, configuration references, capability separation, restart policy, target membership, successful drain waiting and bounded timeout failure. A separate local Ubuntu run proves five-unit activation, 130-second soak, forced restart and VM reboot recovery. Public production-host activation remains a release gate. | `deploy/systemd/`, `tests/systemd_supervision.sh`, `tests/systemd_live_{colima,guest,evidence}.sh`, `schemas/deployment-systemd.schema.json`, `schemas/systemd-live-certification.schema.json`, `evidence/systemd-live/`, `docs/SERVICE_SUPERVISION.md` |
 | Supervised webhook dispatcher | 14 deterministic unit and 29 independent integration checks prove bounded configuration, capability-restricted children without ambient environment inheritance, simultaneous signed delivery, persistent body-free health, strict schemas, plan/apply pause/resume/drain, disabled fixture escape in production, and same-identity lease-expiry retry after killing a child only after receiver observation | `src/webhook_service.kujo`, `tests/webhook_service_test.kujo`, `tests/webhook_service.sh`, `tests/webhook_service_fixture.py`, `schemas/webhook-service*.json`, `deploy/systemd/kujo-email-webhook.service` |
 | Ordered restartable SQLite migrations | 32 focused checks prove exact 1–39 version/name history, stable schema-valid status, atomic forced-interruption rollback preserving queue/suppression/reputation data, exact restart with legacy webhook-key import, transactional shared-blob metadata rebuild, two concurrent migrators under the bounded busy window, future/gap/name-tamper rejection and VM/interpreter legacy-reader parity | `src/main.kujo`, `tests/migrations.sh`, `tests/migration_legacy_probe.kujo`, `schemas/migration-status.schema.json`, `docs/MIGRATIONS.md` |
 | S3-compatible content-addressed storage | Kujo-native AWS SigV4, streaming PUT/GET, strict public-HTTPS destination policy, private tenant-hashed exact-hash cache, DELETE, remote readiness and bounded deterministic pagination preserve the blob contract. An independent fixture verifies signatures and a 1,001-object inventory. PostgreSQL evidence proves pre-admission orphan collection, registered/feedback retention, S3-to-filesystem backup, injected remote loss and filesystem-to-S3 restore without path, credential or body exposure. | `src/s3_store.kujo`, `src/blob_store.kujo`, `src/cluster_blob_lifecycle.kujo`, `tests/s3_store_integration.sh`, `tests/postgres_cluster_s3_blob_lifecycle.sh`, `schemas/s3-store-config.schema.json`, `eval.s3-object-store.json`, `evidence/s3-object-store/README.md` |
@@ -114,4 +140,11 @@
 | PostgreSQL service control, health and admission | Schema v7 makes service generations, pause/resume/drain state, worker heartbeats and per-peer connection/rate leases authoritative. Real two-node evidence proves deterministic plan equality, wrong-hash denial, control preservation during registration, explicit resume, cross-node health, one-winner concurrent capacity admission, expired-lease recovery, local-SQLite poisoning resistance, exact-config denial and VM/interpreter projection parity. Scheduler fixtures exercise the authority in supervised one- and two-node paths. Focused Eval passes 6/6 and Muzzle exits 0. | `src/cluster_service.kujo`, `src/cluster_service_runtime.kujo`, `src/cluster.kujo`, `src/main.kujo`, `src/scheduler.kujo`, `src/smtp_server.kujo`, `src/webhook_service.kujo`, `tests/postgres_cluster_service.sh`, `tests/postgres_cluster_scheduler.sh`, `tests/postgres_cluster_scheduler_race.sh`, `schemas/cluster-service-status.schema.json`, `eval.postgres-cluster-service.json`, `evidence/postgres-cluster-service/README.md`, Muzzle run `postgres-cluster-service-1788629185865-a75e7a9f2dea4e2387fd6e80dc55c9b2`, RunLedger `2026-09-05-gpt-5-implement-postgresql-authoritative-service-control-and-health-for-kujo-email-cluster-services-001`; Kujo commit `fe68318` |
 | PostgreSQL feedback mutation authority | Schema v8 atomically owns normalized DSN bounces, ARF complaints, DMARC aggregate/failure reports, TLS-RPT, one-click unsubscribe actions, provider observations, shared-CAS raw evidence references, suppression and feedback-derived Reputation Guard signals. A real two-node fixture proves concurrent single-write replay, cross-node pre-queue suppression, complaint-address hashing, provider evidence sharing, active lifecycle references, local SQLite poisoning resistance, cross-tenant denial and schema-valid body/secret-free status. Focused Eval passes 7/7 and Muzzle exits 0 in 194,744 ms. | `src/cluster_feedback.kujo`, `src/cluster_blob_lifecycle.kujo`, `src/cluster.kujo`, `src/main.kujo`, `tests/postgres_cluster_feedback.sh`, `tests/postgres_cluster_blob_lifecycle.sh`, `schemas/cluster-feedback-status.schema.json`, `eval.postgres-cluster-feedback.json`, `eval_results/postgres-cluster-feedback/`, `evidence/postgres-cluster-feedback/README.md`, Muzzle run `postgres-cluster-feedback-1788633382621-b8b482e9b2184fd9a68ac26d04ba3285` |
 
-The Workcell fixture now executes the actual deterministic SMTP open-relay and hostile MIME suites with no network, bounded CPU/memory/PIDs/time and a read-only root. This is adversarial fixture evidence, not coverage-guided fuzzing. Live Email DNS/TLS commands and the loopback API consume tested Kujo runtime primitives. Logical queue lease-expiry recovery plus direct and relay process-kill quarantine are tested, but public production SMTP, coverage-guided fuzzing, live deliverability and performance evidence do not exist and are explicitly incomplete in `docs/PRODUCTION_READINESS.md`.
+The Workcell fixture executes the deterministic SMTP open-relay and hostile MIME
+suites with no network, bounded CPU/memory/PIDs/time and a read-only root. This
+is adversarial fixture evidence, while coverage-guided native decompression and
+repeated dual-runtime protocol corpus evidence are retained separately above.
+Logical queue lease-expiry recovery plus direct and relay process-kill
+quarantine are tested. Public production SMTP, live DNS/provider deliverability
+and acceptable production-capacity evidence remain explicitly incomplete in
+`docs/PRODUCTION_READINESS.md`.

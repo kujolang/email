@@ -12,35 +12,46 @@ Current evidence proves the HTTP attachment route accepts more than 8 MiB throug
 
 The API measurement includes a bcrypt credential verification, sender authorization, abuse reservations, policy, persistence and response for every new TLS connection. Queue latency intentionally includes two fresh Kujo CLI processes as well as the durable lease, attempt, reputation, event and state transitions. The SMTP measurement includes a fresh STARTTLS connection and full inbound processing for every message. These boundaries make the reported figures conservative end-to-end development measurements, not isolated socket microbenchmarks.
 
-The canonical output is kept under Muzzle and cited below after each evidence run. The eight-message/two-worker profile is both the current local evidence run and the executable Eval gate. Results must always be interpreted with their captured operating-system, CPU-count, concurrency and error fields. No arbitrary marketing threshold is a release gate; zero errors, correct persisted cardinalities, positive timings and schema validity are gates. Higher sustained-load profiles remain incomplete.
+The canonical output is retained in `evidence/sustained-hardening/` and the raw
+process output remains under Muzzle. The current bounded profile uses 64
+messages per network surface with four clients, plus a 32-message two-node
+PostgreSQL scheduler race. Results must always be interpreted with their
+captured operating-system, CPU-count, concurrency and error fields. No
+arbitrary marketing threshold is a release gate; zero errors, correct
+persisted cardinalities, positive timings and schema validity are gates. A
+medium-business or high-volume capacity profile remains incomplete.
 
-## 2026-09-05 measured result
+## 2026-09-05 sustained result
 
-The optimized-runtime Muzzle run
-`performance-load-1788571671068-0baeb0f4ef5143c7a232566cacec2cd9`
-passed in 151.909 seconds on Darwin 25.3.0, x86-64, 12 logical CPUs. The
-complete report is in its 2.8 KiB Muzzle log; the summary below is deliberately
-small.
+Muzzle run `performance-load-1788653867162-6d448776490a4a40932a303f9d3d0371`
+passed in 656.683 seconds on Darwin 25.3.0, x86-64, 12 logical CPUs. The exact
+schema-valid report is `evidence/sustained-hardening/single-node.json`.
 
 | Surface | Configuration | Result | p95 latency | Peak server RSS |
 |---|---:|---:|---:|---:|
-| Native HTTPS submission | 8 new TLS connections, concurrency 2 | 0.192 accepted messages/s, 0 errors | 10,880.031 ms | 165,392 KiB |
-| Inbound STARTTLS SMTP | 8 new TLS connections, concurrency 2 | 0.815 messages/s, 0 errors | 874.081 ms | 115,576 KiB |
-| Durable queue transition | 8 sequential lease/result pairs, two fresh CLI processes each | 0.133 pairs/s, 0 errors | 10,490.163 ms | included in process boundary |
-| RSA-2048 DKIM | 32 signatures | 11.845 signatures/s | n/a | in-process |
-| Deterministic DNS plan | 200 plans | 28.065 plans/s | n/a | in-process |
-| Policy plus retry | 1,000 pairs | 210.648 pairs/s | n/a | in-process |
+| Native HTTPS submission | 64 new TLS connections, concurrency 4 | 0.130 accepted messages/s, 0 errors | 68,616.592 ms | 221,064 KiB |
+| Inbound STARTTLS SMTP | 64 new TLS connections, concurrency 4 | 1.939 messages/s, 0 errors | 1,284.330 ms | 143,260 KiB |
+| Durable queue transition | 8 sequential lease/result pairs, two fresh CLI processes each | 0.120 pairs/s, 0 errors | 8,911.203 ms | included in process boundary |
+| RSA-2048 DKIM | 32 signatures | 9.108 signatures/s | n/a | in-process |
+| Deterministic DNS plan | 200 plans | 20.218 plans/s | n/a | in-process |
+| Policy plus retry | 1,000 pairs | 147.182 pairs/s | n/a | in-process |
 
-The resulting SQLite database was 770,048 bytes for eight outbound messages,
-eight inbound messages, eight attempts and 89 immutable events. No raw content
-remained after the fixture lifecycle. A separate Eval run passed the same gate
-in 86.604 seconds and is preserved in `eval_results/performance-load/`.
+The resulting SQLite database was 1,433,600 bytes for 64 outbound messages, 64
+inbound messages, eight attempts and 593 immutable events. No raw content
+remained after the fixture lifecycle. The combined hardening Eval passes 12/12
+in `eval_results/sustained-hardening/`.
 
-These numbers are far below a production ESP target. An exploratory
-32-message/eight-worker run exceeded the service's 120-second scheduler bound,
-and repeated high-process-pressure runs encountered operating-system fork
-exhaustion in the development host before the bounded eight-message profile
-passed with a reduced shell stack. This is evidence of a performance/resource
-amplification limitation, not an acceptable capacity result. Authentication
-cost, per-request worker startup, VM/process startup and database serialization
-must be profiled and optimized before any medium/high-volume claim.
+The two-node PostgreSQL campaign delivered 32 messages exactly once through
+two scheduler nodes and an authenticated STARTTLS relay fixture in 160 seconds,
+with 32 allowed Guard decisions and zero duplicate attempts. Muzzle run
+`postgres-cluster-sustained-1788650279687-a5b28af23648411680a079a1fdfe8b9d`
+retains its raw output; the content-free receipt is
+`evidence/sustained-hardening/postgres-cluster.json`.
+
+These numbers remain far below a production ESP target. HTTPS mutations are
+currently serialized through the single-node SQLite safety lease, producing
+68.6-second p95 latency under four-client host pressure. Authentication cost,
+per-request worker startup, VM/process startup and database serialization must
+be profiled and optimized before any medium/high-volume claim. The successful
+campaign proves boundedness, durability and long-lived scheduler behavior; it
+does not clear production capacity.

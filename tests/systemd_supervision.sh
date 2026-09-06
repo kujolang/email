@@ -46,6 +46,7 @@ for raw in (root / "kujo-email.env.example").read_text().splitlines():
 
 common = {
     "User=kujo-email", "Group=kujo-email", "UMask=0077",
+    "WorkingDirectory=/usr/lib/kujo-email",
     "StateDirectory=kujo-email", "StateDirectoryMode=0700",
     "Restart=always", "KillMode=mixed", "NoNewPrivileges=true",
     "PrivateDevices=true", "PrivateTmp=true", "ProtectSystem=strict",

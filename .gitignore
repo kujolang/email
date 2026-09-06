@@ -14,3 +14,5 @@ __pycache__/
 *.py[cod]
 /dist/
 /.mcp/
+# Raw Loop patches must not become input to the next generated patch.
+.loop-engineering/iterations/*/diff.patch

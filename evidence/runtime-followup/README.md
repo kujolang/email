@@ -20,6 +20,7 @@ No external production gate has been closed by this work.
 | RF-09 | Medium / source-confirmed and independently tested | DKIM verifier rejected absent/oversigned header names and other DKIM signature headers, rejecting valid protective signatures. | RFC 6376 header selection corrected; sixteen OpenSSL-generated cases pass across both engines, including insertion negatives and a cryptographically valid signature lacking mandatory From. |
 | RF-10 | Low / test portability | Database DR fixture hard-coded Homebrew executable paths, preventing Linux verification. | Discover the selected PostgreSQL installation and resolve exact executable paths; production tool validation remains unchanged. |
 | RF-11 | Low / reproduced test-contract mismatch | Inbound DMARC integration asserted an internal parser code absent from the persisted ingestion response. | Assert successful insertion, report RFC/type/domain and non-suppression using parsed JSON; preserve authentication, database-state and unsafe-source negatives. |
+| RF-12 | Low / reproduced evidence growth | Loop redirected `git diff` into a tracked patch, causing later evidence to include its own predecessor. The tracked artifact reached 8,981,878 bytes. | Stop tracking generated iteration patches; retain raw patches locally and keep compact gate logs in Git. The next Loop run verifies the exclusion. |
 
 [Manual review scope and limits](review.md) records the reviewed boundaries,
 test entry points and standards checks.
@@ -45,6 +46,12 @@ runtime builds and the final Email campaign are tracked separately below.
 
 Raw build, test and profile output lives under `.muzzle/logs` and
 `.muzzle/reports`. Cancelled and superseded builds are not passing tests.
+The superseded 8,981,878-byte Loop patch is retained at
+`.muzzle/reports/followup-loop-self-diff-archive.patch`, SHA-256
+`b16820124cc5c74387ddfb2bb44e1817f9380d04180f8e842b7ff9e43f93e9a2`,
+and in Git at `88ed3f2:.loop-engineering/iterations/001/diff.patch`.
+Generated iteration patches remain local evidence and are now ignored, so
+they cannot recursively enter subsequent committed diffs.
 The initial eight-message load run overlapped runtime compilation; it cannot
 establish an uncontended capacity baseline. Linux debug and macOS release
 measurements must never be compared as a before/after pair.

@@ -1,0 +1,63 @@
+{
+  "schema": "dev.kujolang.email.precert-hardening.v1",
+  "status": "partial",
+  "date": "2026-09-06",
+  "email_baseline_commit": "acb3d4f746c0415a0e971f60c7dedbc4f9cd9164",
+  "kujo_source_commit": "de6928914c3dbf96ce34b2b367f6c60f39989679",
+  "production_ready": false,
+  "exhaustive_review_complete": false,
+  "deep_security_scan": "skipped_by_user_after_startup_block",
+  "open_findings": [
+    "PH-08"
+  ],
+  "focused_eval": {
+    "passed": 2,
+    "failed": 0,
+    "skipped": 0,
+    "summary": "eval_results/precert-hardening/summary.json",
+    "muzzle_run": "precert-eval-1788706427116-2655c0d1a46d4c21ac05c4ed16a6d439"
+  },
+  "focused_contracts": {
+    "status": "pass",
+    "muzzle_run": "precert-contracts-1788706001979-1c34e78046e34fd28dfa227ee9115fb8"
+  },
+  "protocol_fuzz": {
+    "status": "pass",
+    "assertions": 20500,
+    "receipt": "protocol-fuzz.json"
+  },
+  "native_fuzz": {
+    "status": "pass",
+    "seconds_per_target": 15,
+    "crash_artifacts": 0,
+    "receipt": "native-fuzz.json"
+  },
+  "compact_output": {
+    "exact_json_parity": true,
+    "repeatable": true,
+    "unit": "bytes",
+    "queue": {
+      "before": 301,
+      "after": 245
+    },
+    "dns_plan": {
+      "before": 2926,
+      "after": 2032
+    }
+  },
+  "repository_verify": {
+    "status": "running",
+    "muzzle_run": "verify-1788705427879-88de8626b39b46079e33b9d05715c80b"
+  },
+  "workcell": {
+    "status": "pending_clean_snapshot"
+  },
+  "loop": {
+    "status": "pending"
+  },
+  "watchdog": {
+    "telemetry_created": false,
+    "read_only_probe": "HTTP request denied; no credentials sought or upstream called"
+  },
+  "external_certification_gates_completed": 0
+}

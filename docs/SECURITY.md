@@ -1,5 +1,11 @@
 # Security model
 
+The [2026-09-06 hardening ledger](../evidence/precert-hardening/README.md)
+records reproduced missing-field worker failures, HTTPS lease starvation,
+SDK redirect and response-intake defects, and unsafe probe challenge input.
+Their regression evidence is bounded; it is not exhaustive security clearance.
+The imported VM callback defect remains open in the capability-gap report.
+
 ## Threat model
 
 Normalized feedback ingestion rejects unknown or cross-tenant message bindings and recipient/hash mismatches before opening its mutation transaction. The loopback HTTP entry point requires a dedicated tenant-bound `email:feedback:ingest` bearer scope, rejects tenant overrides and unknown fields, requires canonical base64, caps both encoded and decoded artifacts, and uses intrinsic report identities for replay safety. Retained inbound ingestion additionally requires an exact tenant-owned mode-0600 source with matching size/hash, strict bounded `multipart/report` structure, a null RFC 3464 DSN return path and persisted aligned passing DMARC, DKIM or SPF authentication; raw authentication and evidence MIME bodies are never returned. Complaint persistence and normal machine output omit plaintext recipient addresses; report-derived evidence identifiers contain only SHA-256 digests. Yahoo CFL adds its provider-published exact envelope/DKIM identity and Microsoft JMRP adds operator-pinned enrolled envelope/From/DKIM identities; both bind the configured recipient and owned sending domain before mutation. Live enrollment evidence remains required before accepting production Internet reports.

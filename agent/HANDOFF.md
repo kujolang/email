@@ -1,6 +1,12 @@
 # Handoff
 
 ## Current Status
+Current follow-up: review `evidence/precert-hardening/README.md` and its receipt
+before using historical completion statements below. The 2026-09-06 fixes
+cover input guards, SDK transports, HTTPS mutation admission and executable
+validation. Imported VM callbacks remain unresolved; their minimal reproduction
+and root cause are in `docs/KUJO_CAPABILITY_GAPS.md`. External gates stay open.
+
 Pack remains valid and implementation is advancing through bounded Loop
 Engineering slices. PostgreSQL schema v8 feedback authority is committed. The
 S3-compatible storage is closed. Encrypted identity-bound PostgreSQL database

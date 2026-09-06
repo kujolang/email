@@ -1,5 +1,14 @@
 # Requirement traceability
 
+## 2026-09-06 boundary hardening
+
+R07–R11 now include non-vacuous Fence/Workcell checks; R17–R21 include SDK
+redirect and streaming bounds plus opt-in compact CLI JSON; R22–R31 include
+probe challenge validation, malformed SMTP result rejection and HTTPS lease
+admission. `tests/precert_fast.sh` and `eval.precert-hardening.json` execute
+the focused regressions. [Evidence and limitations](../evidence/precert-hardening/README.md)
+retain the unresolved imported-callback VM defect and all external gates.
+
 ## 2026-09-04 RFC 2047/RFC 2231 charset and parameter evidence update
 
 R22–R26 and R39–R44 now include strict bounded legacy charset conversion for

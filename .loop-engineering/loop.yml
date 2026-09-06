@@ -1,4 +1,4 @@
-objective: "Package the remaining Kujo Email external production-certification gates as a reviewable, agent-executable handoff without changing production state or readiness claims."
+objective: "Verify reproduced Email boundary hardening fixes and retain explicit runtime and external certification blockers."
 checklist_file: "agent/TODO.md"
 max_iterations: 1
 max_no_progress: 2
@@ -37,7 +37,7 @@ eval_gates:
     required: true
 
   - id: focused_eval
-    command: "jq -e '.passed == 12 and .failed == 0 and .skipped == 0' eval_results/sustained-hardening/summary.json >/dev/null"
+    command: "jq -e '.passed == 2 and .failed == 0 and .skipped == 0' eval_results/precert-hardening/summary.json >/dev/null"
     required: true
 
   - id: muzzle_component_receipts
@@ -49,7 +49,7 @@ eval_gates:
     required: true
 
   - id: slice_spec_validate
-    command: "KUJO_BIN=../kujo/target/release/kujo ../spec/scripts/spec validate specs/sustained-hardening.spec.json --strict --json"
+    command: "KUJO_BIN=../kujo/target/release/kujo ../spec/scripts/spec validate specs/precert-hardening.spec.json --strict --json"
     required: true
 
   - id: product_spec_validate
@@ -68,7 +68,7 @@ commit:
   enabled: true
   strategy: small_meaningful
   push: true
-  message: "Document remaining production certification gates"
+  message: "Record pre-certification hardening evidence and remaining blockers"
 
 memory:
   enabled: false

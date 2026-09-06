@@ -1,5 +1,11 @@
 # Performance and load evidence
 
+The [2026-09-06 paired development measurements](../evidence/precert-hardening/README.md)
+retain eight-message before/after runs, the stalled-body admission regression
+and compact CLI byte counts. HTTPS p95 worsened in the small paired sample;
+no throughput improvement is claimed. The demonstrated fix removes body
+intake from the mutation lease. Historical sustained receipts below are intact.
+
 No production capacity claim is made. The first measured profile is an optimized Kujo runtime on one local loopback node. Required future profiles remain a tiny Linux VPS, medium business node, high-throughput multi-domain node and PostgreSQL multi-node deployment.
 
 Measure SMTP connections/sec, messages/sec, enqueue/dequeue latency, memory per connection and metadata row, streaming body memory, API/webhook throughput, DKIM signing throughput, DNS cache behavior, storage growth, trace overhead and crash recovery. Record hardware/runtime/config, percentiles, saturation, errors and RunLedger/Eval evidence.

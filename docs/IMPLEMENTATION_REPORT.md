@@ -2,6 +2,12 @@
 
 ## Executive verdict
 
+The 2026-09-06 [hardening ledger](../evidence/precert-hardening/README.md)
+supersedes any implication that only external work remains: imported VM
+callbacks are a reproduced unresolved runtime defect. Safe Email input,
+SDK, admission and verification fixes are committed with regression evidence.
+The broader exhaustive-review mandate is not claimed complete.
+
 An evidence-backed Kujo-native foundation was built and pushed to `kujolang/email`. It is deliberately local-only and **not production-ready**. The full mandate remains the target contract; difficult unimplemented protocol/security work is explicit rather than silently deferred.
 
 The final 2026-09-05 local-hardening slice adds Kujo core's explicit

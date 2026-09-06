@@ -1,5 +1,11 @@
 # Architecture
 
+Native HTTPS workers finish bounded body intake before acquiring the service
+mutation lease. Raw uploads still authorize metadata before spooling, then
+recheck authorization during adoption under the lease. A stalled body consumes
+only its bounded connection slot; it no longer serializes other mutations.
+Caught dispatch errors roll back an open transaction and release the lease.
+
 Outbound acceptance binds each idempotency key to a canonical request digest,
 atomically creates one parent plus independently queued recipient identities,
 and stores body/attachment blobs privately. Large HTTP attachments first pass

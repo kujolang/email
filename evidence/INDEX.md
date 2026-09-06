@@ -1,5 +1,10 @@
 # Evidence index
 
+- [2026-09-06 pre-certification hardening](precert-hardening/README.md):
+  findings ledger, SDK/input/lease regressions, paired local load, compact
+  output measurements, parser/native fuzz and explicit incomplete claims.
+  The imported VM callback reproduction remains an open runtime defect.
+
 - Sustained local hardening: 64 HTTPS submissions and 64 inbound STARTTLS SMTP
   sessions pass at concurrency four; two PostgreSQL scheduler nodes deliver 32
   messages once with zero duplicate attempts; five parser campaigns in each

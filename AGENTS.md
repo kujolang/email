@@ -4,7 +4,9 @@ Read `MEGA_PROMPT.md`, `agent/MASTER.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY
 
 Kujo is the canonical implementation language. Protocol, policy, authentication, suppression, retries, reputation, and readiness are deterministic and fail closed. Local mode never opens external delivery. Do not claim standards or production readiness without linked evidence.
 
-Canonical diagnostics are `kujo doctor email`; the external project exposes `kujo-email doctor` only as a compatibility request to the same Doctor model and does not define a second readiness contract.
+Canonical diagnostics are `kujo doctor email`; `kujo-email doctor` is deliberately unsupported. Do not introduce a second readiness contract.
+
+Append `--compact` to Email CLI commands for one-line JSON with the same fields and schemas. Preserve detailed evidence under Muzzle. Kujo `has_key` returns integer 0/1: test absence with `== 0`, not `== false`.
 
 Validate with `make check`, `make test`, `make eval`, and `make verify`. Use bounded Loop Engineering iterations and update `evidence/INDEX.md` and `docs/TRACEABILITY.md`.
 

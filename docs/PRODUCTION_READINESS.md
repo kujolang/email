@@ -2,6 +2,11 @@
 
 Verdict: **NOT READY FOR PRODUCTION OR INTERNET EXPOSURE**.
 
+The 2026-09-06 local hardening sweep also identifies an unresolved Kujo
+imported-callback VM defect. See the [hardening ledger](../evidence/precert-hardening/README.md)
+for fixes, fresh evidence and review limitations. Earlier local gate passes
+below do not imply complete runtime parity or exhaustive security review.
+
 The 2026-09-05 sustained-hardening slice removes the default 120-second Kujo
 scheduler deadline only for the five explicitly recognized, externally
 supervised Email services. Ordinary programs retain the fail-closed deadline.

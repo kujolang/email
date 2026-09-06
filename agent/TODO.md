@@ -17,6 +17,12 @@ Trace every R01–R76 row in `docs/TRACEABILITY.md`; never mark completion witho
 
 ## Remaining production-certification gates
 
+Local/runtime follow-up: resolve PH-08's imported VM callback bridge with
+capture, capability, error and recursion parity tests; see
+`docs/KUJO_CAPABILITY_GAPS.md`. Complete the broader exhaustive review before
+claiming the entire pre-certification sweep is finished. These items are
+additional to the ten external gates below.
+
 Execution details, required operator inputs, safety stops and evidence contracts
 are in `agent/PRODUCTION_CERTIFICATION_HANDOFF.md`.
 

@@ -1,0 +1,10 @@
+{
+  "assertions": 20500,
+  "content_included": false,
+  "corpus_sha256": "8733e1d78309f50c017a7a56b7534ca4634f1b7bf9bcba14fa355ecf91987e93",
+  "duration_seconds": 189,
+  "runs_per_runtime": 5,
+  "runtime_parity": true,
+  "schema": "dev.kujolang.email.protocol-fuzz-soak.v1",
+  "status": "pass"
+}

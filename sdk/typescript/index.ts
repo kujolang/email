@@ -52,17 +52,59 @@ const canonicalAddress = (value: string): string => {
   return at > 0 && at < cleaned.length - 1 ? cleaned.slice(0, at) + "@" + cleaned.slice(at + 1).toLowerCase() : cleaned;
 };
 
+// Bound the default transport during intake, including chunked responses.
+const boundedFetch: Transport = async (url, init) => {
+  const controller = new AbortController();
+  const deadline = setTimeout(() => controller.abort(), 30000);
+  try {
+    const response = await fetch(url, {...init, redirect: "manual", signal: controller.signal});
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel();
+      throw new KujoEmailError("EMAIL_SDK_REDIRECT_DENIED", response.status);
+    }
+    const reader = response.body?.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    if (reader) {
+      while (true) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        size += value.byteLength;
+        if (size > 8 * 1024 * 1024) {
+          await reader.cancel();
+          throw new KujoEmailError("EMAIL_SDK_RESPONSE_TOO_LARGE", response.status);
+        }
+        chunks.push(value);
+      }
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return {status: response.status, async text() { return new TextDecoder().decode(bytes); }};
+  } catch (error) {
+    if (error instanceof KujoEmailError) throw error;
+    throw new KujoEmailError("EMAIL_SDK_TRANSPORT_ERROR");
+  } finally {
+    clearTimeout(deadline);
+  }
+};
+
 export class KujoEmailClient {
   private readonly baseUrl: string;
-  constructor(baseUrl: string, private readonly credential: string, private readonly transport: Transport = fetch) {
+  constructor(baseUrl: string, private readonly credential: string, private readonly transport: Transport = boundedFetch) {
     this.baseUrl = baseUrl.replace(/\/$/, "");
-    if (!(this.baseUrl.startsWith("https://") || this.baseUrl.startsWith("http://127.0.0.1:") || this.baseUrl.startsWith("http://localhost:")) || !credential) {
+    let parsed: URL;
+    try { parsed = new URL(this.baseUrl); } catch { throw new KujoEmailError("EMAIL_SDK_CLIENT_INVALID"); }
+    const safe = parsed.protocol === "https:" || (parsed.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname));
+    if (!safe || parsed.username || parsed.password || parsed.search || parsed.hash || /[\x00-\x20\x7f\\]/.test(this.baseUrl) || !credential) {
       throw new KujoEmailError("EMAIL_SDK_CLIENT_INVALID");
     }
   }
 
   private async call(path: string, init: RequestInit): Promise<Record<string, unknown>> {
-    const response = await this.transport(this.baseUrl + path, init);
+    const response = await this.transport(this.baseUrl + path, {...init, redirect: "manual"});
+    if (response.status >= 300 && response.status < 400) throw new KujoEmailError("EMAIL_SDK_REDIRECT_DENIED", response.status);
     const text = await response.text();
     if (new TextEncoder().encode(text).length > 8 * 1024 * 1024) throw new KujoEmailError("EMAIL_SDK_RESPONSE_TOO_LARGE", response.status);
     let payload: any;

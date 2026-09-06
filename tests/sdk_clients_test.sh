@@ -18,9 +18,11 @@ export KUJO_EMAIL_STATE_DIR="${fixture_dir}/state"
 export KUJO_EMAIL_NOW="2026-08-31T00:00:00Z"
 
 python3 "${repo_dir}/tests/sdk_python_test.py"
+python3 "${repo_dir}/tests/sdk_transport_security.py"
 tsc --strict --target ES2020 --module commonjs --lib ES2020,DOM --rootDir "${repo_dir}" --outDir "${fixture_dir}/typescript" \
   "${repo_dir}/sdk/typescript/index.ts" "${repo_dir}/tests/sdk_typescript_test.ts"
 node "${fixture_dir}/typescript/tests/sdk_typescript_test.js"
+node "${repo_dir}/tests/sdk_transport_security.cjs" "${fixture_dir}/typescript/sdk/typescript/index.js"
 "${KUJO_BIN}" run --interpreter "${repo_dir}/tests/sdk_kujo_test.kujo"
 
 "${repo_dir}/bin/kujo-email" init example.com >/dev/null

@@ -20,6 +20,11 @@ class KujoEmailError(RuntimeError):
         self.response = response
 
 
+class _DenyRedirect(request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def _canonical_address(value: str) -> str:
     cleaned = value.strip()
     local, separator, domain = cleaned.rpartition("@")
@@ -84,7 +89,13 @@ FileTransport = Callable[[str, str, Dict[str, str], BinaryIO, int], tuple[int, b
 class Client:
     def __init__(self, base_url: str, credential: str, transport: Optional[Transport] = None, file_transport: Optional[FileTransport] = None):
         base = base_url.rstrip("/")
-        if not (base.startswith("https://") or base.startswith("http://127.0.0.1:") or base.startswith("http://localhost:")) or not credential:
+        try:
+            parsed = urlsplit(base)
+            valid_port = parsed.port is None or 1 <= parsed.port <= 65535
+            safe = parsed.scheme == "https" or (parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "localhost", "::1"})
+        except ValueError:
+            raise KujoEmailError("EMAIL_SDK_CLIENT_INVALID") from None
+        if not safe or not parsed.hostname or not valid_port or parsed.username or parsed.password or parsed.query or parsed.fragment or any(ord(char) < 33 or ord(char) == 127 or char == "\\" for char in base) or not credential:
             raise KujoEmailError("EMAIL_SDK_CLIENT_INVALID")
         self._base_url = base
         self._credential = credential
@@ -95,10 +106,15 @@ class Client:
     def _urllib_transport(url: str, method: str, headers: Dict[str, str], body: bytes) -> tuple[int, bytes]:
         req = request.Request(url, data=body or None, headers=headers, method=method)
         try:
-            with request.urlopen(req, timeout=30) as response:
+            with request.build_opener(_DenyRedirect()).open(req, timeout=30) as response:
                 return response.status, response.read(8 * 1024 * 1024 + 1)
         except error.HTTPError as exc:
-            return exc.code, exc.read(8 * 1024 * 1024 + 1)
+            with exc:
+                if 300 <= exc.code < 400:
+                    raise KujoEmailError("EMAIL_SDK_REDIRECT_DENIED", exc.code) from None
+                return exc.code, exc.read(8 * 1024 * 1024 + 1)
+        except (OSError, http.client.HTTPException):
+            raise KujoEmailError("EMAIL_SDK_TRANSPORT_ERROR") from None
 
     @staticmethod
     def _http_file_transport(url: str, method: str, headers: Dict[str, str], body: BinaryIO, size: int) -> tuple[int, bytes]:
@@ -114,19 +130,21 @@ class Client:
             connection.request(method, path, body=body, headers={**headers, "Content-Length": str(size)})
             response = connection.getresponse()
             return response.status, response.read(8 * 1024 * 1024 + 1)
-        except (OSError, http.client.HTTPException) as exc:
-            raise KujoEmailError("EMAIL_SDK_TRANSPORT_ERROR") from exc
+        except (OSError, http.client.HTTPException):
+            raise KujoEmailError("EMAIL_SDK_TRANSPORT_ERROR") from None
         finally:
             connection.close()
 
     @staticmethod
     def _decode_response(status: int, response_body: bytes) -> Dict[str, Any]:
+        if 300 <= status < 400:
+            raise KujoEmailError("EMAIL_SDK_REDIRECT_DENIED", status)
         if len(response_body) > 8 * 1024 * 1024:
             raise KujoEmailError("EMAIL_SDK_RESPONSE_TOO_LARGE", status)
         try:
             payload = json.loads(response_body)
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise KujoEmailError("EMAIL_SDK_RESPONSE_INVALID", status) from exc
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise KujoEmailError("EMAIL_SDK_RESPONSE_INVALID", status) from None
         if not isinstance(payload, dict) or payload.get("schema") != "dev.kujolang.email.api.v1":
             raise KujoEmailError("EMAIL_SDK_RESPONSE_SCHEMA_INVALID", status, payload if isinstance(payload, dict) else None)
         if status < 200 or status >= 300 or not payload.get("ok"):

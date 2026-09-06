@@ -1,6 +1,20 @@
 # Kujo capability-gap report
 
-Verified against the current local `kujolang/kujo` source, tests and standard-library inventory through 2026-09-05.
+Verified against the current local `kujolang/kujo` source, tests and standard-library inventory through 2026-09-06.
+
+Open runtime defect: a VM-defined callback passed into an imported function
+returns integer `0` instead of the callback's dictionary. Run
+`kujo run evidence/capability-gaps/imported-callback.kujo` from Email and repeat
+with `--interpreter`: expected `{"status":202}`, observed VM `0` and interpreter
+`{"status":202}`. Kujo `src/vm.rs::call_interpreter_callable` passes a
+`BytecodeFunction` into the interpreter; the interpreter's `Expr::Call` match
+does not handle that variant and falls through to `Value::Int(0)`.
+The existing imported-function parity tests cover scalar arguments and imported
+async functions, not this reverse callback boundary. A reusable bridge must
+preserve lexical captures, globals, capability policy, errors and bounded
+recursion; an Email-specific Rust workaround would not resolve the defect.
+This remains unresolved. Injected Kujo SDK transports retain their explicit
+interpreter tests; default network transports are separately tested in VM.
 
 | Capability | Evidence | Classification | Disposition |
 |---|---|---|---|

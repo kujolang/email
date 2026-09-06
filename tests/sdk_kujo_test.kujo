@@ -34,4 +34,8 @@ assert(email_trace_with_transport(client,"bad",trace_transport)["code"] == "EMAI
 let invalid_response_client := email_client("https://email.example.test","secret")
 assert(email_send_with_transport(invalid_response_client,transactional,"key",func(url,options){ return {"_status":200,"_body":"{}"} })["code"] == "EMAIL_SDK_RESPONSE_SCHEMA_INVALID", "response schema checked")
 
-print("Kujo SDK tests: 21 passed")
+assert(email_client("http://localhost:80@outside.invalid","fixture-secret")["code"] == "EMAIL_SDK_CLIENT_INVALID", "URL userinfo cannot bypass loopback policy")
+assert(request["options"]["redirects"] == "none" && request["options"]["max_response_bytes"] == 1048576, "send transport bounds explicit")
+assert(upload_request["options"]["redirects"] == "none", "upload redirects refused")
+assert(email_send_with_transport(client,transactional,"key",func(url,options){ return {"_status":302,"_body":""} })["code"] == "EMAIL_SDK_REDIRECT_DENIED", "redirect reason stable")
+print("Kujo SDK tests: 25 passed")

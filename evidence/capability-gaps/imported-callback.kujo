@@ -1,0 +1,4 @@
+from tests.sdk_callback_fixture import callback_fixture
+
+let callback := func(url,options) { return {"status":202} }
+print(to_json(callback_fixture(callback)))

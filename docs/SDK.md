@@ -79,6 +79,23 @@ forbidden-header policy.
 
 ## Failure contract
 
+The default transports refuse redirects with `EMAIL_SDK_REDIRECT_DENIED`.
+Python and TypeScript validate the parsed base URL, permitting plaintext HTTP
+only for exact loopback hosts and rejecting userinfo, query strings, fragments
+and control characters. Kujo rejects those ambiguous URL components as well.
+TypeScript bounds response intake to 8 MiB with a 30-second deadline through
+the end of the stream; Python bounds reads to 8 MiB and uses socket timeouts.
+Kujo requests explicitly cap responses at 1 MiB and disable redirects.
+Custom transports remain trusted caller code and must honor these constraints.
+
+Kujo callback injection (`*_with_transport`) currently requires interpreter
+execution when the callback is defined by the importing program. A minimal
+VM/interpreter discrepancy is retained in
+`evidence/capability-gaps/imported-callback.kujo`; see
+`docs/KUJO_CAPABILITY_GAPS.md`. The default network transport still runs in
+the VM and has a separate live loopback integration test. Interpreter fixture
+success is not evidence of callback VM parity.
+
 Python and TypeScript raise `KujoEmailError` with `code`, `status` and an optional canonical response. The Kujo SDK returns a dictionary with `ok`, `code`, `status` and `response`. All clients reject invalid message/header shapes locally, require the `dev.kujolang.email.api.v1` response schema and cap response bodies at 8 MiB where their transport exposes bytes directly.
 
 Credentials are held in memory only and sent in the Authorization header. Do not place them in command-line arguments, source files, logs or test snapshots. The contract tests use fixture values and additionally exercise a real loopback API call through the Kujo VM without printing the credential.

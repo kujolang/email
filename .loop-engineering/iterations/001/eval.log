@@ -30,7 +30,7 @@ Type checking warnings:
 gate systemd_static_contract: pass
 
 ## gate: focused_eval
-$ jq -e '.passed == 12 and .failed == 0 and .skipped == 0' eval_results/sustained-hardening/summary.json >/dev/null
+$ jq -e '.passed == 2 and .failed == 0 and .skipped == 0' eval_results/precert-hardening/summary.json >/dev/null
 gate focused_eval: pass
 
 ## gate: muzzle_component_receipts
@@ -43,9 +43,8 @@ $ make check KUJO=../kujo/target/release/kujo >/dev/null
 gate repository_check: pass
 
 ## gate: slice_spec_validate
-$ KUJO_BIN=../kujo/target/release/kujo ../spec/scripts/spec validate specs/sustained-hardening.spec.json --strict --json
-{"errors": [], "valid": true, "warnings": []}
-gate slice_spec_validate: pass
+$ KUJO_BIN=../kujo/target/release/kujo ../spec/scripts/spec validate specs/precert-hardening.spec.json --strict --json
+{"errors": ["Invalid status: in_progress (use draft/ready/in-progress/review/completed/archived)"], "valid": false, "warnings": []}
 
 ## gate: product_spec_validate
 $ KUJO_BIN=../kujo/target/release/kujo ../spec/scripts/spec validate specs/email-v1.spec.json --strict --json

@@ -89,7 +89,8 @@ evidence in shared CAS, and updates shared suppression/Reputation Guard state.
 The same content contract can use the Kujo-native S3-compatible adapter with
 streaming SigV4 transfer, bounded pagination, strict HTTPS/SSRF controls,
 tenant-hashed keys and PostgreSQL-coordinated backup/restore and collection.
-Live external-S3 certification and sustained multi-node load remain incomplete.
+Live external-S3 certification and production-scale multi-node capacity remain
+incomplete; a bounded 32-message/two-node scheduler campaign passes.
 The cluster metadata plane also provides identity-bound, plan/apply PostgreSQL
 logical backup and empty-target restore with streaming authenticated encryption,
 exact schema/count verification and explicit post-commit crash reconciliation.

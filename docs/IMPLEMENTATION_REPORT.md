@@ -213,7 +213,8 @@ lock before the network boundary. Defer, result and recovery transitions clear
 the reservation. Independent tests prove an exact one-winner concurrency race,
 rate enforcement from shared attempts, provider-driven Google/Microsoft
 quarantine, idempotent complaint facts, local SQLite poisoning resistance and
-an eight-message guarded two-node relay race. Machine status is governed by
+a bounded 32-message/two-node scheduler campaign with zero duplicate attempts.
+Machine status is governed by
 `schemas/cluster-reputation-status.schema.json` and
 `schemas/cluster-warmup-status.schema.json`.
 

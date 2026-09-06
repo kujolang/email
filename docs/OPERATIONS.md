@@ -690,8 +690,9 @@ cannot reverse an unknown tenant hash. Require tenant creation before object
 admission and monitor the bucket prefix for unexpected top-level hashes.
 Use a separate filesystem CAS as the current backup root; this supports tested
 S3-to-filesystem backup and filesystem-to-S3 restore. Live service validation,
-provider-side encryption/versioning policy and sustained multi-node load remain
-production gates.
+provider-side encryption/versioning policy and production-scale multi-node
+capacity remain production gates; a bounded 32-message/two-node scheduler
+campaign is retained as development correctness evidence.
 
 ## PostgreSQL coordination profile
 

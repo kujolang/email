@@ -45,6 +45,10 @@ partial
 - checklist-external-blocked-line-25: Resolve the external dependency, then rerun checklist mode.
 - checklist-external-blocked-line-28: Resolve the external dependency, then rerun checklist mode.
 - checklist-external-blocked-line-30: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-23: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-25: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-28: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-30: Resolve the external dependency, then rerun checklist mode.
 
 ## Next Start
 

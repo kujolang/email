@@ -2,10 +2,119 @@
 
 Verdict: **NOT READY FOR PRODUCTION OR INTERNET EXPOSURE**.
 
-The 2026-09-06 local hardening sweep also identifies an unresolved Kujo
-imported-callback VM defect. See the [hardening ledger](../evidence/precert-hardening/README.md)
-for fixes, fresh evidence and review limitations. Earlier local gate passes
-below do not imply complete runtime parity or exhaustive security review.
+Last assessed: **2026-09-06**, against the hardening evidence committed through
+`3ce5857`. This is the current readiness summary. The dated implementation
+history below records earlier bounded evidence; it does not override the open
+items here. Canonical read-only diagnostics remain `kujo doctor email`.
+
+## Current verification status
+
+The latest slice fixed 11 reproduced issues in input validation, HTTPS mutation
+admission, SDK transport boundaries, SMTP result handling, compact output and
+test integrity. The overall sweep remains **partial**.
+
+| Evidence | Latest result | Limit |
+| --- | --- | --- |
+| Product Eval | 136/136 passed, zero skips | Local fixtures; not external certification |
+| Focused hardening Eval | 2/2 passed | Covers the selected regressions |
+| Configured Loop gates | 12/12 passed, including strict product/slice Spec and PackWrite | Overall verdict partial; Workcell and exhaustive review are not covered by these passes |
+| Repository tests | Successful prefix plus corrected, successful resumed tail cover all Makefile tests | The monolithic `verify` invocation failed on SMTP fixture startup; do not report it as passed |
+| Protocol/parser soak | 20,500 assertions, matching VM/interpreter digest | Does not establish general runtime callback parity |
+| Native decompression fuzz | Fresh 15 seconds per target, no crash artifacts | Earlier 120-second campaigns remain separate dated evidence |
+| Isolated Workcell workload | Not passed in this slice | Local Colima VM was stopped at the last attempt; receipt integrity alone is not a workload pass |
+| Comprehensive security/review coverage | Incomplete | Manual review focused on reproduced paths; deep-security-scan was skipped at the user's direction |
+
+Results, raw-run references and scope limits are in the
+[hardening ledger](../evidence/precert-hardening/README.md),
+[machine receipt](../evidence/precert-hardening/receipt.json) and
+[product Eval summary](../evidence/precert-hardening/product-eval-summary.json).
+No new public certification gate was completed in this slice.
+
+## Work remaining before a complete pre-certification claim
+
+1. **Fix PH-08 in Kujo.** Imported calls can silently return integer zero when
+   passed a VM-defined callback. Implement a reusable runtime bridge and prove
+   capture, capability, error and recursion parity. The default live SDK network
+   path passed in VM; injected callback transports are not generally VM-safe.
+   Start with the [capability gap](KUJO_CAPABILITY_GAPS.md) and
+   [minimal reproduction](../evidence/capability-gaps/imported-callback.kujo).
+2. **Complete isolated hostile-fixture verification.** Restore the existing
+   local container environment and rerun Workcell against a clean checkout,
+   using a shared temporary directory and the command retained in the hardening
+   ledger. Verify both workload success and receipt integrity. The stopped-VM
+   observation is dated evidence, not a claim about current daemon availability.
+3. **Finish the remaining review scope.** Close coverage gaps across state
+   transitions, source-to-sink security, operational failure paths and dated
+   standards/provider requirements. The deep-security-scan workflow remains
+   skipped; this document does not make it a mandatory dependency. Record
+   evidence for whatever review method is used. Broad fixture passes alone do
+   not establish an exhaustive audit.
+4. **Revalidate the final code state.** After the runtime fix or further behavior
+   changes, run the affected regressions and complete repository verification,
+   parity, Spec, Eval and configured Loop gates. Retain a fresh end-to-end
+   `make verify` receipt rather than carrying forward this slice's split run as
+   a future clean-run claim.
+5. **Continue profiling and optimization before capacity claims.** The measured
+   HTTPS throughput and latency do not demonstrate medium/high-volume capacity.
+   Preserve durability, tenant isolation and ambiguous-send protection while
+   investigating startup, authentication and database contention.
+
+The actionable checklist is [agent/TODO.md](../agent/TODO.md). A clean working
+tree and passing configured gates do not close these items.
+
+## Performance and agent-output limits
+
+The retained 2026-09-05 sustained profile used 64 messages at concurrency four:
+HTTPS achieved **0.130 accepted messages/s with 68.6-second p95**. It remains the
+sustained local baseline, not a production-capacity result.
+
+The 2026-09-06 paired eight-message/concurrency-four measurements were on a
+different local environment with other verification active:
+
+| Metric | Before | After |
+| --- | ---: | ---: |
+| HTTPS accepted messages/s | 0.362 | 0.393 |
+| HTTPS p95 milliseconds | 14,016.225 | 18,006.349 |
+| SMTP messages/s | 1.183 | 1.501 |
+| Queue transition pairs/s | 0.349 | 0.379 |
+
+HTTPS p95 worsened. These small runs do not establish a throughput improvement
+or supersede the sustained baseline. The separate stalled-body regression
+does demonstrate that a slow request body no longer holds the mutation lease.
+See the paired receipts in the hardening ledger.
+
+Opt-in `--compact` preserves exact JSON and repeatability while reducing the
+sampled queue response from 301 to 245 bytes (18.6%) and DNS plan from 2,926 to
+2,032 bytes (30.6%). These are **byte measurements**, not tokenizer counts or
+evidence of bounded output on every agent-facing surface.
+
+## External certification: all ten gates remain open
+
+| Gate | Required evidence |
+| --- | --- |
+| 1. Selected S3-compatible service | Real vendor/bucket certification, including operational storage policy |
+| 2. Production PostgreSQL | Selected-service backup/restore and disaster-recovery drill |
+| 3. Public Linux host and TLS | Stable public IP, production certificates and deployed service evidence |
+| 4. DNS and PTR/rDNS | Authorized public record application, propagation and provider-controlled reverse DNS |
+| 5. External open-relay probe | Fresh independently signed receipt bound to the real public listener |
+| 6. Mail authentication and transport | Live SPF, DKIM, DMARC, MTA-STS and TLS-RPT proof |
+| 7. Outbound delivery | Controlled direct-to-MX delivery and configured relay fallback |
+| 8. Public inbound flows | SMTP, one-click unsubscribe and signed webhook evidence |
+| 9. Provider feedback | Real Google, Yahoo and Microsoft enrollment and ingestion |
+| 10. Production capacity and soak | Defined medium/high-volume thresholds and production-host soak/failure evidence |
+
+Use the [production-certification handoff](../agent/PRODUCTION_CERTIFICATION_HANDOFF.md)
+for operator inputs, execution order, safety stops and acceptance criteria.
+Local implementation, loopback interoperability, historical systemd evidence
+and fixture escape hatches cannot substitute for these receipts. No public
+deployment, DNS mutation, Internet send or production credential use is
+authorized merely by this readiness assessment.
+
+## Dated implementation and evidence history
+
+The following records describe what individual slices established at the time.
+Read claims such as “closes” or “complete” within their stated local contract;
+current blockers and limits above remain authoritative.
 
 The 2026-09-05 sustained-hardening slice removes the default 120-second Kujo
 scheduler deadline only for the five explicitly recognized, externally
@@ -63,8 +172,8 @@ Kujo core commit `fe68318` makes synchronous PostgreSQL connect, query, execute,
 transaction and destruction safe inside `parallel_map` workers. This closes
 shared service control, not sustained capacity or database disaster recovery.
 
-The earlier eight-message performance baseline is superseded by the sustained
-result above. Its exact current report is
+The pre-2026-09-05 eight-message performance baseline was superseded by the
+2026-09-05 sustained result. That sustained report is
 `evidence/sustained-hardening/single-node.json`; raw output remains in Muzzle
 run `performance-load-1788653867162-6d448776490a4a40932a303f9d3d0371`.
 Worker/authentication/runtime startup, SQLite mutation serialization and host
@@ -235,7 +344,7 @@ approval and body/secret-free durable receipts pass 22 unit and 38 integration
 checks. This is offline request-contract evidence, not live API mutation or DNS
 propagation evidence; Route 53 is not implemented.
 
-Blocking incomplete work now requires selected external infrastructure or
+The external portion of the remaining work requires selected infrastructure or
 provider authority: certify a real S3-compatible vendor and bucket; deploy a
 public host with a stable IP; configure public DNS and provider-controlled PTR;
 apply and verify live SPF, DKIM, DMARC, MTA-STS and TLS-RPT; expose public SMTP
@@ -247,7 +356,7 @@ interoperability, five-unit Ubuntu systemd activation/restart/reboot, bounded
 sustained load, two-node scheduler race, protocol soak and native fuzz evidence
 are complete. None substitutes for the listed public/provider certification.
 
-In that baseline blocker paragraph, “complete multi-node storage” now means
+In the historical baseline, “complete multi-node storage” subsequently meant
 live external-service certification, operational encryption/versioning policy
 and sustained failure/load proof; the S3-compatible implementation and offline
 PostgreSQL lifecycle/disaster-recovery contract are complete.

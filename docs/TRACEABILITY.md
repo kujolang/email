@@ -2,6 +2,10 @@
 
 ## 2026-09-06 boundary hardening
 
+The [current readiness assessment](PRODUCTION_READINESS.md) separates verified
+local results from the runtime callback defect, Workcell verification, remaining
+review scope, performance limits and ten open external certification gates.
+
 R07–R11 now include non-vacuous Fence/Workcell checks; R17–R21 include SDK
 redirect and streaming bounds plus opt-in compact CLI JSON; R22–R31 include
 probe challenge validation, malformed SMTP result rejection and HTTPS lease

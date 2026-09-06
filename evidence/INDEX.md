@@ -1,5 +1,9 @@
 # Evidence index
 
+Current interpretation and remaining acceptance work are summarized in
+[Production readiness](../docs/PRODUCTION_READINESS.md). Dated evidence below
+does not independently establish production readiness.
+
 - [2026-09-06 pre-certification hardening](precert-hardening/README.md):
   findings ledger, SDK/input/lease regressions, paired local load, compact
   output measurements, parser/native fuzz and explicit incomplete claims.

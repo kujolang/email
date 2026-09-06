@@ -17,9 +17,26 @@ wrong_key_url_file="${fixture_dir}/wrong-key.url"
 backup_root="${fixture_dir}/backups"
 key_file="${fixture_dir}/backup-key.json"
 wrong_key_file="${fixture_dir}/wrong-backup-key.json"
-pg_dump_bin="$(python3 -c 'import os; print(os.path.realpath("/usr/local/bin/pg_dump"))')"
-pg_restore_bin="$(python3 -c 'import os; print(os.path.realpath("/usr/local/bin/pg_restore"))')"
-psql_bin="$(python3 -c 'import os; print(os.path.realpath("/usr/local/bin/psql"))')"
+# Resolve the selected installation, including Debian's multi-version wrappers.
+# Production still receives exact, non-symlink executable paths.
+postgres_tool() {
+  python3 - "$1" <<'PY'
+import os, shutil, subprocess, sys
+name = sys.argv[1]
+path = shutil.which(name)
+if shutil.which("pg_config"):
+    bindir = subprocess.check_output(["pg_config", "--bindir"], text=True).strip()
+    candidate = os.path.join(bindir, name)
+    if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+        path = candidate
+if path is None:
+    raise SystemExit("Missing PostgreSQL fixture tool: " + name)
+print(os.path.realpath(path))
+PY
+}
+pg_dump_bin="$(postgres_tool pg_dump)"
+pg_restore_bin="$(postgres_tool pg_restore)"
+psql_bin="$(postgres_tool psql)"
 source_service_file="${fixture_dir}/source.pg_service.conf"
 target_service_file="${fixture_dir}/target.pg_service.conf"
 tamper_service_file="${fixture_dir}/tamper.pg_service.conf"

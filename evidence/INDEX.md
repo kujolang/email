@@ -8,6 +8,10 @@ does not independently establish production readiness.
   callback fix, DNS approval/deletion, SMTP acceptance, Unicode storage, DKIM
   oversigning, isolated Workcell, paired byte-count performance and final-run
   status. [Manual review scope](runtime-followup/review.md) records limitations.
+  [Runtime builds](runtime-followup/runtime-builds.json),
+  [isolated receipt](runtime-followup/workcell.json) and
+  [unsuccessful attempts](runtime-followup/verification-attempts.json) preserve
+  the exact scope of each result. The S3-specific follow-up Eval passes 7/7.
 
 - [2026-09-06 pre-certification hardening](precert-hardening/README.md):
   findings ledger, SDK/input/lease regressions, paired local load, compact

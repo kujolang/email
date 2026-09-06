@@ -41,6 +41,16 @@
       "log": ".muzzle/logs/followup-linux-optimized-final-verify.log",
       "outcome": "failed",
       "reason": "Open-relay permission assertion combined GNU stat filesystem output with the mode. Exact 600-mode checking moved to the existing portable helper in 4089f45; diagnostic output is retained separately."
+    },
+    {
+      "log": ".muzzle/logs/followup-linux-optimized-final-retry-verify.log",
+      "outcome": "cancelled",
+      "reason": "Stopped only this test process tree after the parallel remaining-tests sweep found a PostgreSQL TLS fixture portability issue, so final verification can start from one unchanged test snapshot."
+    },
+    {
+      "log": ".muzzle/logs/followup-linux-optimized-remaining-tests.log",
+      "outcome": "failed",
+      "reason": "PostgreSQL TLS fixture inherited Ubuntu's unwritable shared Unix-socket directory. A private fixture socket directory fixes startup; reproduction is in followup-linux-pg-socket-reproduction.log. This was a resumed tail, not a full campaign."
     }
   ]
 }

@@ -21,6 +21,7 @@ blocked. See the [follow-up ledger](../evidence/runtime-followup/README.md).
 | Product Eval | Prior 136/136 pass; current 137-test campaign pending | Prior results do not verify the new code |
 | Focused hardening Eval | 2/2 passed | Covers the selected regressions |
 | Runtime follow-up Eval | 3/3 passed at `88ed3f2` | Includes 16 independent DKIM cases, DNS replay negatives and compact output parity |
+| S3-specific Eval | 7/7 passed | Unicode/SigV4, local PostgreSQL lifecycle and recovery; no external vendor certification |
 | Configured Loop gates | 14/14 passed at `8d7bfb4` | Includes strict product/slice Spec and PackWrite; overall Loop status remains partial |
 | Repository tests | Fresh uninterrupted run pending | Initial follow-up run failed when the host could not fork; bounded-worker rerun retained separately |
 | Protocol/parser soak | Fresh 20,500 matching assertions passed, five runs per engine | Bounded deterministic corpus; [receipt](../evidence/runtime-followup/protocol-fuzz.json) |

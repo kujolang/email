@@ -18,7 +18,7 @@ No external production gate has been closed by this work.
 | RF-07 | Medium / reproduced | Filesystem and S3 byte writers counted Unicode characters in string input, then compared that count with stored octets. `é😀` failed filesystem integrity validation. | Exact native byte counts adopted; filesystem string/octet identity and round-trip tests pass. The S3-specific Eval passes 7/7, including Unicode/SigV4 interoperability and PostgreSQL lifecycle recovery. External vendor certification remains open. |
 | RF-08 | Low / hardening | Explicit S3 fixture gates still allowed arbitrary endpoint authorities. | Configuration now requires a literal IPv4/IPv6 loopback endpoint and bounded port; eight configuration-only checks pass without network access. |
 | RF-09 | Medium / source-confirmed and independently tested | DKIM verifier rejected absent/oversigned header names and other DKIM signature headers, rejecting valid protective signatures. | RFC 6376 header selection corrected; sixteen OpenSSL-generated cases pass across both engines, including insertion negatives and a cryptographically valid signature lacking mandatory From. |
-| RF-10 | Low / reproduced test portability | Database DR fixture hard-coded Homebrew paths; BSD `stat` usage and a mixed-platform fallback broke Linux metadata assertions. | Discover exact PostgreSQL executable paths and use `os.lstat` through the shared fixture helper. Exact permission/size assertions and production tool validation remain unchanged. Open-relay fallback reproduction is retained in the diagnostic log. |
+| RF-10 | Low / reproduced test portability | Database DR fixture hard-coded Homebrew paths; BSD `stat` usage broke Linux metadata assertions; PostgreSQL TLS inherited an unwritable shared socket directory. | Discover exact PostgreSQL tools, use the shared `os.lstat` helper and isolate fixture sockets. Exact permission/size assertions and TLS rejection checks remain intact. The remaining-tests sweep passes through database disaster recovery. |
 | RF-11 | Low / reproduced test-contract mismatch | Inbound DMARC integration asserted an internal parser code absent from the persisted ingestion response. | Assert successful insertion, report RFC/type/domain and non-suppression using parsed JSON; preserve authentication, database-state and unsafe-source negatives. |
 | RF-12 | Low / reproduced evidence growth | Loop redirected `git diff` into a tracked patch, causing later evidence to include its own predecessor. The tracked artifact reached 8,981,878 bytes. | Stop tracking generated iteration patches; retain raw patches locally and keep compact gate logs in Git. The next Loop run verifies the exclusion. |
 
@@ -120,6 +120,15 @@ actual execution date. No comparison between Linux debug and macOS release
 numbers is used. The historical 64-message sustained baseline remains separate.
 
 ## Final verification attempts
+
+The optimized Linux runtime build passes, with all eight callback/native-byte
+contracts passing against SHA-256
+`9e67be6b761e33eb30739d7895ff4feb30d6c97ff2a7eca31201417f907ec81c`.
+[Build provenance](runtime-builds.json) records the compiler profile and raw
+logs. The remaining-tests sweep passes after fixture portability corrections;
+that resumed coverage is not an uninterrupted repository-wide pass.
+[Unsuccessful attempts](verification-attempts.json) remain explicit. A final
+uninterrupted campaign is being run from the corrected source snapshot.
 
 Multiple host verification attempts failed with process-exhaustion errors. The
 desktop Codex parent temporarily accumulated over 1,500 unreaped children;

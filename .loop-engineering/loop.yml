@@ -37,7 +37,7 @@ eval_gates:
     required: true
 
   - id: muzzle_component_receipts
-    command: "jq -e '.schema == \"dev.kujolang.email.muzzle-run-index.v1\" and (.runs | length) == 5 and all(.runs[]; .status == \"success\") and .secrets_included == false' evidence/sustained-hardening/muzzle-runs.json >/dev/null && jq -e '.workflow == \"systemd-live-certification\" and .exit_code == 0 and .timed_out == false and .secrets_included == false' evidence/systemd-live/muzzle-result.json >/dev/null"
+    command: 'jq -e ''.schema == "dev.kujolang.email.muzzle-run-index.v1" and (.runs | length) == 5 and all(.runs[]; .status == "success") and .secrets_included == false'' evidence/sustained-hardening/muzzle-runs.json >/dev/null && jq -e ''.workflow == "systemd-live-certification" and .exit_code == 0 and .timed_out == false and .secrets_included == false'' evidence/systemd-live/muzzle-result.json >/dev/null'
     required: true
 
   - id: repository_check

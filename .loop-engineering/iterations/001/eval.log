@@ -29,10 +29,9 @@ $ jq -e '.passed == 12 and .failed == 0 and .skipped == 0' eval_results/sustaine
 gate focused_eval: pass
 
 ## gate: muzzle_component_receipts
-$ jq -e '.schema == \"dev.kujolang.email.muzzle-run-index.v1\" and (.runs | length) == 5 and all(.runs[]; .status == \"success\") and .secrets_included == false' evidence/sustained-hardening/muzzle-runs.json >/dev/null && jq -e '.workflow == \"systemd-live-certification\" and .exit_code == 0 and .timed_out == false and .secrets_included == false' evidence/systemd-live/muzzle-result.json >/dev/null
-jq: error: syntax error, unexpected INVALID_CHARACTER (Unix shell quoting issues?) at <top-level>, line 1:
-.schema == \"dev.kujolang.email.muzzle-run-index.v1\" and (.runs | length) == 5 and all(.runs[]; .status == \"success\") and .secrets_included == false           
-jq: 1 compile error
+$ jq -e ''.schema == "dev.kujolang.email.muzzle-run-index.v1" and (.runs | length) == 5 and all(.runs[]; .status == "success") and .secrets_included == false'' evidence/sustained-hardening/muzzle-runs.json >/dev/null && jq -e ''.workflow == "systemd-live-certification" and .exit_code == 0 and .timed_out == false and .secrets_included == false'' evidence/systemd-live/muzzle-result.json >/dev/null
+bash: -c: line 0: syntax error near unexpected token `('
+bash: -c: line 0: `jq -e ''.schema == "dev.kujolang.email.muzzle-run-index.v1" and (.runs | length) == 5 and all(.runs[]; .status == "success") and .secrets_included == false'' evidence/sustained-hardening/muzzle-runs.json >/dev/null && jq -e ''.workflow == "systemd-live-certification" and .exit_code == 0 and .timed_out == false and .secrets_included == false'' evidence/systemd-live/muzzle-result.json >/dev/null'
 
 ## gate: repository_check
 $ make check KUJO=../kujo/target/debug/kujo >/dev/null

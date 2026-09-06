@@ -12,6 +12,7 @@ with tempfile.TemporaryDirectory(prefix="email-compact-") as state:
         return subprocess.check_output([str(repo / "bin/kujo-email"), *args], env=env)
     run("init", "example.com")
     measurements = []
+    budgets = {"queue": 512, "dns": 4096}
     for arguments in [("queue", "status"), ("dns", "plan", "--domain", "example.com")]:
         pretty = run(*arguments)
         compact = run(*arguments, "--compact")
@@ -20,6 +21,7 @@ with tempfile.TemporaryDirectory(prefix="email-compact-") as state:
         assert compact == run(*arguments, "--compact")
         assert compact.count(b"\n") == 1
         assert len(compact) < len(pretty) * 0.85, "compact envelope regressed"
+        assert len(compact) <= budgets[arguments[0]], "agent context byte budget exceeded"
         measurements.append({"command": arguments[0], "pretty_bytes": len(pretty), "compact_bytes": len(compact)})
     print(json.dumps({"schema": "email.compact-output-test.v1", "passed": True,
                       "exact_json_parity": True, "repeatable": True, "measurements": measurements}))

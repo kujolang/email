@@ -13,3 +13,9 @@ kujo run --untrusted tests/missing_fields_test.kujo
 kujo run --untrusted tests/open_relay_test.kujo
 kujo run --untrusted tests/mime_test.kujo
 kujo run --untrusted tests/protocol_fuzz_test.kujo
+kujo run --untrusted tests/dns_provider_test.kujo
+kujo run --untrusted tests/routing_test.kujo
+kujo run --untrusted tests/sdk_kujo_test.kujo
+kujo run --untrusted --interpreter tests/dns_provider_test.kujo
+kujo run --untrusted --interpreter tests/routing_test.kujo
+kujo run --untrusted --interpreter tests/sdk_kujo_test.kujo

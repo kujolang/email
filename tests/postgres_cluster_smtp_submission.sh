@@ -77,7 +77,8 @@ submit() {
   python3 - "${port}" "${fixture_dir}/cert.pem" "${smtp_id}" "${smtp_secret}" <<'PY'
 import smtplib,ssl,sys,time
 port=int(sys.argv[1]); context=ssl.create_default_context(cafile=sys.argv[2])
-for _ in range(300):
+deadline = time.monotonic() + 60
+while time.monotonic() < deadline:
     try:
         client=smtplib.SMTP("localhost",port,timeout=5); break
     except OSError: time.sleep(0.05)

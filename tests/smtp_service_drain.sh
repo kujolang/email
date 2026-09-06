@@ -44,7 +44,8 @@ import smtplib
 import sys
 import time
 port = int(sys.argv[1])
-for _ in range(300):
+deadline = time.monotonic() + 60
+while time.monotonic() < deadline:
     try:
         client = smtplib.SMTP("127.0.0.1", port, timeout=5)
         assert client.quit()[0] == 221

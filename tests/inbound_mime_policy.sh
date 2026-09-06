@@ -55,7 +55,8 @@ def encoded(payload):
 
 def deliver(payload, expected, body_option=None):
     client = None
-    for _ in range(300):
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
         try:
             client = smtplib.SMTP("localhost", port, timeout=5)
             break

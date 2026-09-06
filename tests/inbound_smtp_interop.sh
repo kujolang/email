@@ -61,7 +61,8 @@ def recv_reply(sock):
     return data
 
 raw = None
-for _ in range(300):
+deadline = time.monotonic() + 60
+while time.monotonic() < deadline:
     try:
         raw = socket.create_connection(("localhost", port), timeout=15)
         break
@@ -88,7 +89,8 @@ assert recv_reply(raw).startswith(b"221 ")
 raw.close()
 
 client = None
-for _ in range(300):
+deadline = time.monotonic() + 60
+while time.monotonic() < deadline:
     try:
         client = smtplib.SMTP("localhost", port, timeout=15)
         break

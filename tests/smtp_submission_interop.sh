@@ -57,7 +57,8 @@ primary_id, primary_secret, limited_id, limited_secret = sys.argv[3:]
 context = ssl.create_default_context(cafile=cert)
 
 def connect():
-    for _ in range(300):
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
         try:
             return smtplib.SMTP("localhost", port, timeout=5)
         except OSError:

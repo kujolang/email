@@ -54,7 +54,8 @@ context = ssl.create_default_context(cafile=sys.argv[2])
 
 def connect(helo):
     client = None
-    for _ in range(300):
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
         try:
             client = smtplib.SMTP("localhost", port, timeout=15)
             break

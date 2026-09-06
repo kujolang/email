@@ -62,7 +62,8 @@ context = ssl.create_default_context(cafile=sys.argv[2])
 credential_id, credential_secret = sys.argv[3:]
 
 plain = None
-for _ in range(300):
+deadline = time.monotonic() + 60
+while time.monotonic() < deadline:
     try:
         plain = socket.create_connection(("localhost", port), timeout=15)
         break
@@ -79,7 +80,8 @@ assert not leaked.startswith(b"220 "), leaked
 plain.close()
 
 client = None
-for _ in range(300):
+deadline = time.monotonic() + 60
+while time.monotonic() < deadline:
     try:
         client = smtplib.SMTP_SSL("localhost", port, timeout=15, context=context)
         break
@@ -130,7 +132,8 @@ python3 - "${service_port}" "${fixture_dir}/cert.pem" "${credential_id}" "${cred
 import smtplib, ssl, sys, time
 port = int(sys.argv[1]); context = ssl.create_default_context(cafile=sys.argv[2])
 client = None
-for _ in range(300):
+deadline = time.monotonic() + 60
+while time.monotonic() < deadline:
     try:
         client = smtplib.SMTP_SSL("localhost", port, timeout=15, context=context)
         break

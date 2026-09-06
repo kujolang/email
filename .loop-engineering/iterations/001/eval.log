@@ -33,6 +33,16 @@ gate systemd_static_contract: pass
 $ jq -e '.passed == 2 and .failed == 0 and .skipped == 0' eval_results/precert-hardening/summary.json >/dev/null
 gate focused_eval: pass
 
+## gate: runtime_followup_eval
+$ jq -e '.passed == 3 and .failed == 0 and .skipped == 0' eval_results/runtime-followup/summary.json >/dev/null
+gate runtime_followup_eval: pass
+
+## gate: isolated_workcell_receipt
+$ jq -e '.workload_passed and .exit_code == 0 and .verification and .cleanup_status == \"complete\" and .receipt_integrity_passed and .network_mode == \"none\"' evidence/runtime-followup/workcell.json >/dev/null
+jq: error: syntax error, unexpected INVALID_CHARACTER (Unix shell quoting issues?) at <top-level>, line 1:
+.workload_passed and .exit_code == 0 and .verification and .cleanup_status == \"complete\" and .receipt_integrity_passed and .network_mode == \"none\"                                                                              
+jq: 1 compile error
+
 ## gate: muzzle_component_receipts
 $ bash tests/sustained_muzzle_evidence.sh
 sustained Muzzle evidence contract passed

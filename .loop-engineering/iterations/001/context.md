@@ -1,11 +1,7 @@
 # Context
 
-- objective: Verify reproduced Email boundary hardening fixes and retain explicit runtime and external certification blockers.
-- git_head: c78f97e
+- objective: Verify Email runtime, DNS, SMTP, storage and DKIM hardening with isolated execution and honest external certification limits.
+- git_head: e9e579d
 - changed_files:
-  - agent/PRODUCTION_CERTIFICATION_HANDOFF.md
-  - agent/TODO.md
-  - evidence/precert-hardening/README.md
-  - evidence/precert-hardening/receipt.json
-  - tests/production_certification_handoff.sh
+  - none
 - checklist_classification: checklist.tsv

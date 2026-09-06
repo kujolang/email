@@ -33,10 +33,9 @@ def main() -> None:
         for _ in range(arguments.connections):
             connection, _peer = listener.accept()
             connection.settimeout(5)
-            command = bytearray()
-            while not command.endswith(b"\0"):
-                command.extend(connection.recv(32))
-            if bytes(command) != b"zINSTREAM\0":
+            # TCP may coalesce the command and the first length-prefixed frame.
+            # Consume exactly the command bytes so the frame remains unread.
+            if receive_exact(connection, len(b"zINSTREAM\0")) != b"zINSTREAM\0":
                 raise RuntimeError("unexpected clamd command")
             body = bytearray()
             while True:

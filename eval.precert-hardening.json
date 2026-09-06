@@ -1,0 +1,25 @@
+{
+  "name": "kujo-email-precert-hardening",
+  "description": "Executable focused regressions; does not certify the open VM callback gap or production.",
+  "version": "1.0.0",
+  "output_dir": "eval_results/precert-hardening",
+  "stop_on_failure": false,
+  "tests": [
+    {
+      "name": "Focused boundary regressions",
+      "check": "command_succeeds",
+      "params": {
+        "command": "bash tests/precert_fast.sh"
+      },
+      "timeout_seconds": 300
+    },
+    {
+      "name": "External certification handoff remains explicit",
+      "check": "command_succeeds",
+      "params": {
+        "command": "bash tests/production_certification_handoff.sh"
+      },
+      "timeout_seconds": 120
+    }
+  ]
+}

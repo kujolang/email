@@ -1,0 +1,55 @@
+{
+  "name": "Kujo Email pre-certification boundary hardening",
+  "goal": "Fix reproduced Email input, SDK transport, HTTPS admission and validation defects while retaining explicit runtime and external-certification limitations.",
+  "version": "1.0",
+  "priority": "high",
+  "status": "in_progress",
+  "scope": "Malformed field guards, probe challenge validation, SMTP result classification, SDK redirect and response bounds, HTTPS mutation admission, compact JSON and executable verification boundaries.",
+  "non_goals": [
+    "Public infrastructure, Internet mail or provider certification",
+    "Claiming production throughput or exhaustive security clearance",
+    "Implementing an unsafe Email-specific VM callback bridge"
+  ],
+  "acceptance_criteria": [
+    "Missing required fields return stable failures rather than map-index exceptions",
+    "A stalled HTTPS body does not hold the mutation lease",
+    "Intermediate SMTP status codes cannot mark messages delivered",
+    "Default SDK transports refuse redirects and bound response intake",
+    "Compact CLI JSON preserves all fields and deterministic ordering",
+    "Fence maps all production modules and rejects a prohibited dependency",
+    "Regression, parser, SDK and repository evidence records actual results",
+    "The imported callback VM defect and external gates remain explicitly open"
+  ],
+  "eval_requirements": [
+    {
+      "description": "Focused deterministic regressions",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "bash tests/precert_fast.sh"
+      }
+    }
+  ],
+  "risks": [
+    {
+      "risk": "Small contended loopback runs overstate performance",
+      "severity": "high",
+      "mitigation": "Retain paired raw measurements and avoid throughput or capacity claims."
+    },
+    {
+      "risk": "Interpreter fixtures hide VM callback failure",
+      "severity": "high",
+      "mitigation": "Keep a minimal failing VM reproduction and explicit capability-gap documentation; test the default network path separately."
+    }
+  ],
+  "review_expectations": [
+    "Review source-to-sink regressions and evidence limits."
+  ],
+  "human_approval_points": [],
+  "tags": [
+    "email",
+    "security",
+    "performance",
+    "agents",
+    "regression"
+  ]
+}

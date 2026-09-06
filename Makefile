@@ -3,6 +3,7 @@ EVAL_REPO ?= /Users/robertdevore/2026/Kujolang/kujo-repos/eval
 
 .PHONY: check unit test smoke eval verify sdk-packages performance sustained-hardening systemd-live-certification cluster cluster-http cluster-control cluster-blob-lifecycle cluster-database-dr cluster-reputation cluster-service cluster-feedback cluster-tls shared-blobs s3-object-store
 check:
+	$(KUJO) check tests/missing_fields_test.kujo
 	$(KUJO) check src/core.kujo
 	$(KUJO) check src/imf.kujo
 	$(KUJO) check src/smtp.kujo
@@ -117,6 +118,7 @@ check:
 	$(KUJO) check tools/open_relay_probe.kujo
 
 unit:
+	$(KUJO) run tests/missing_fields_test.kujo
 	$(KUJO) run tests/core_test.kujo
 	$(KUJO) run tests/smtp_test.kujo
 	$(KUJO) run tests/imf_test.kujo
@@ -144,6 +146,8 @@ unit:
 	$(KUJO) run tests/dns_provider_test.kujo
 
 test: unit
+	python3 tests/clamd_fixture_framing.py
+	KUJO_BIN=$(KUJO) python3 tests/compact_output.py
 	KUJO_BIN=$(KUJO) bash tests/migrations.sh
 	KUJO_BIN=$(KUJO) bash tests/unsubscribe_key_rotation.sh
 	KUJO_BIN=$(KUJO) bash tests/dns_provider_integration.sh
@@ -204,6 +208,7 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/evidence_retention.sh
 	KUJO_BIN=$(KUJO) bash tests/https_service_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/https_service_security_integration.sh
+	KUJO_BIN=$(KUJO) python3 tests/https_mutation_admission.py
 	KUJO_BIN=$(KUJO) bash tests/doctor_profile_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/scheduler_destination.sh
 	KUJO_BIN=$(KUJO) bash tests/scheduler_service.sh
@@ -273,7 +278,7 @@ cluster-tls:
 
 smoke:
 	KUJO_EMAIL_STATE_DIR=.email-test KUJO_EMAIL_NOW=2026-08-31T00:00:00Z $(KUJO) run src/main.kujo -- init example.com
-	KUJO_EMAIL_STATE_DIR=.email-test KUJO_EMAIL_NOW=2026-08-31T00:00:00Z $(KUJO) run src/main.kujo -- doctor --domain example.com
+	KUJO_BIN=$(KUJO) bash tests/doctor_profile_integration.sh
 
 eval:
 	KUJO_BIN=$(KUJO) $(KUJO) run $(EVAL_REPO)/main.kujo run eval.json --output-dir .eval-results --json

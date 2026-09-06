@@ -24,7 +24,10 @@ chmod 600 "${TMP_ROOT}/server.key" "${TMP_ROOT}/ca.pem"
 printf 'postgresql://%s:cluster-secret@localhost:%s/postgres?hostaddr=127.0.0.1&connect_timeout=3&sslmode=disable\n' "$(id -un)" "${PORT}" >"${URL_FILE}"
 chmod 600 "${URL_FILE}"
 
-pg_ctl -D "${DATA_DIR}" -o "-h 127.0.0.1 -p ${PORT} -c ssl=on -c ssl_cert_file='${TMP_ROOT}/server.pem' -c ssl_key_file='${TMP_ROOT}/server.key'" -w start >/dev/null
+if ! pg_ctl -D "${DATA_DIR}" -l "${TMP_ROOT}/postgres.log" -o "-h 127.0.0.1 -k '${TMP_ROOT}' -p ${PORT} -c ssl=on -c ssl_cert_file='${TMP_ROOT}/server.pem' -c ssl_key_file='${TMP_ROOT}/server.key'" -w start >/dev/null; then
+    cat "${TMP_ROOT}/postgres.log" >&2
+    exit 1
+fi
 SERVER_RUNNING=1
 
 export KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE="${URL_FILE}"

@@ -2,17 +2,17 @@
 
 ## Verdict
 
-failed
+partial
 
 ## Completed
 
-- configured loop run completed through iteration 2
+- configured loop run completed through iteration 1
 
 ## Verification
 
-- passed: sustained_evidence, systemd_live_evidence, supervised_launcher_contract, systemd_static_contract, focused_eval, repository_check, slice_spec_validate, product_spec_validate, packwrite_validate, diff_check
+- passed: sustained_evidence, systemd_live_evidence, supervised_launcher_contract, systemd_static_contract, focused_eval, muzzle_component_receipts, repository_check, slice_spec_validate, product_spec_validate, packwrite_validate, diff_check
 - blocked: none
-- failed: muzzle_component_receipts
+- failed: none
 
 ## Commits
 
@@ -33,4 +33,4 @@ failed
 
 ## Next Start
 
-- required gate failed
+- remaining checklist items require another iteration or external action

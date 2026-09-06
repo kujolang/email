@@ -197,6 +197,7 @@ test: unit
 	bash tests/launcher_scheduler_contract.sh
 	bash tests/systemd_live_evidence.sh
 	bash tests/sustained_hardening_evidence.sh
+	bash tests/sustained_muzzle_evidence.sh
 	KUJO_BIN=$(KUJO) bash tests/smtp_spool_recovery.sh
 	KUJO_BIN=$(KUJO) bash tests/mime_outbound.sh
 	KUJO_BIN=$(KUJO) bash tests/artifact_lifecycle.sh

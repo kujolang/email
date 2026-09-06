@@ -9,7 +9,7 @@
 | Total Tests | 2 |
 | Passed | 2 |
 | Failed | 0 |
-| Duration | 61207ms |
+| Duration | 92204ms |
 | Parallel Requested | false |
 | Parallel Used | false |
 | Parallel Mode | serial |

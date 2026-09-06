@@ -89,10 +89,10 @@ export func delivery_route_plan(message_id, destination_domain, mode, mx_records
 }
 
 export func route_fallback_decision(stage, status_code, remote_acceptance_unknown, has_more_direct, relay_available) {
-    if remote_acceptance_unknown || (stage == "MESSAGE_DATA" && status_code == 0) {
+    if remote_acceptance_unknown || (stage == "MESSAGE_DATA" && (status_code < 400 || status_code >= 600)) || (stage == "REMOTE_ACCEPTED" && (status_code < 200 || status_code >= 300)) {
         return {"action":"quarantine","code":"EMAIL_ROUTE_REMOTE_ACCEPTANCE_AMBIGUOUS","duplicate_risk":true}
     }
-    if stage == "REMOTE_ACCEPTED" || (status_code >= 200 && status_code < 300) {
+    if stage == "REMOTE_ACCEPTED" && status_code >= 200 && status_code < 300 {
         return {"action":"complete","code":"EMAIL_ROUTE_REMOTE_ACCEPTED","duplicate_risk":false}
     }
     if status_code >= 500 {
@@ -109,10 +109,12 @@ export func route_fallback_decision(stage, status_code, remote_acceptance_unknow
 
 export func route_delivery_outcome(message_id, prior_attempt, result, now_epoch) {
     if type(result) != "dict" || has_key(result,"stage") == 0 || has_key(result,"code") == 0 || type(result["code"]) != "int" { return routing_error("EMAIL_ROUTE_RESULT_INVALID") }
-    if result["stage"] == "MESSAGE_DATA" && result["code"] == 0 {
+    if (result["stage"] == "MESSAGE_DATA" && (result["code"] < 400 || result["code"] >= 600)) || (result["stage"] == "REMOTE_ACCEPTED" && (result["code"] < 200 || result["code"] >= 300 || get(result,"ok",true) == false)) {
         return {"ok":true,"state":"QUARANTINED","event_type":"email.quarantined","code":"EMAIL_ROUTE_REMOTE_ACCEPTANCE_AMBIGUOUS","attempt":prior_attempt + 1,"next_attempt_at":0,"duplicate_risk":true}
     }
     mut status := result["code"]
+    let premature_positive := result["stage"] != "REMOTE_ACCEPTED" && status >= 200 && status < 300
+    if premature_positive { status = 451 }
     if status == 0 { status = 451 }
     if status < 200 || status > 599 { return routing_error("EMAIL_ROUTE_RESULT_INVALID") }
     mut decision := queue_result_decision(message_id,prior_attempt,status,get(result,"enhanced_code",""),now_epoch)
@@ -120,5 +122,6 @@ export func route_delivery_outcome(message_id, prior_attempt, result, now_epoch)
     decision["observed_status"] := result["code"]
     decision["duplicate_risk"] := false
     if result["code"] == 0 { decision["code"] := "EMAIL_ROUTE_TRANSPORT_DEFERRED" }
+    if premature_positive { decision["code"] := "EMAIL_ROUTE_PROTOCOL_REPLY_INVALID" }
     return decision
 }

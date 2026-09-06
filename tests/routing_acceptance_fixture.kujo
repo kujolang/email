@@ -1,0 +1,7 @@
+from src.smtp import smtp_client_deliver
+from src.routing import route_delivery_outcome, route_fallback_decision
+
+let port := parse_int(env_or("KUJO_EMAIL_ROUTING_FIXTURE_PORT","0"))
+assert(port > 0 && port <= 65535,"explicit loopback fixture port")
+let result := smtp_client_deliver("127.0.0.1",port,"localhost",{"envelope_from":"sender@example.com","envelope_to":"recipient@example.net","wire":"Subject: fixture\r\n\r\nfixture\r\n.\r\n"},false,"")
+print(to_json({"transport":result,"decision":route_delivery_outcome("fixture",0,result,100),"fallback":route_fallback_decision(result["stage"],result["code"],false,true,true)}))

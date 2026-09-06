@@ -82,6 +82,7 @@ check:
 	$(KUJO) check tests/webhook_test.kujo
 	$(KUJO) check tests/webhook_service_test.kujo
 	$(KUJO) check tests/routing_test.kujo
+	$(KUJO) check tests/routing_acceptance_fixture.kujo
 	$(KUJO) check tests/smtp_relay_fixture.kujo
 	$(KUJO) check tests/relay_test.kujo
 	$(KUJO) check tests/dmarc_report_test.kujo
@@ -183,6 +184,7 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/webhook_key_rotation.sh
 	KUJO_BIN=$(KUJO) bash tests/webhook_service.sh
 	KUJO_BIN=$(KUJO) bash tests/routing_integration.sh
+	KUJO_BIN=$(KUJO) python3 tests/routing_acceptance_interop.py
 	KUJO_BIN=$(KUJO) bash tests/relay_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/delivery_crash_recovery.sh
 	KUJO_BIN=$(KUJO) bash tests/delivery_ambiguity_campaign.sh

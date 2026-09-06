@@ -38,4 +38,18 @@ assert(connect_failure["state"] == "DEFERRED" && connect_failure["observed_statu
 let accepted := route_delivery_outcome("msg_1",0,{"stage":"REMOTE_ACCEPTED","code":250,"enhanced_code":"2.0.0"},100)
 assert(accepted["state"] == "DELIVERED" && accepted["duplicate_risk"] == false,"accepted result delivered")
 
-print("routing tests: 21 passed")
+mut premature := {}
+for stage in ["CONNECT","GREETING","EHLO","EHLO_TLS","STARTTLS","AUTH","MAIL_FROM","RCPT_TO","DATA"] {
+    premature = route_delivery_outcome("msg_1",0,{"ok":false,"stage":stage,"code":220,"enhanced_code":"2.0.0"},100)
+    assert(premature["state"] == "DEFERRED" && premature["observed_status"] == 220,"pre-DATA positive reply cannot deliver mail")
+    assert(route_fallback_decision(stage,220,false,true,true)["action"] == "next_direct","pre-DATA positive reply cannot complete routing")
+}
+mut unknown := {}
+for status in [0,199,220,250,354,600] {
+    unknown = route_delivery_outcome("msg_1",0,{"ok":false,"stage":"MESSAGE_DATA","code":status,"enhanced_code":""},100)
+    assert(unknown["state"] == "QUARANTINED" && unknown["duplicate_risk"],"unconfirmed DATA response cannot be retried")
+    assert(route_fallback_decision("MESSAGE_DATA",status,false,true,true)["action"] == "quarantine","unconfirmed DATA response cannot fall back")
+}
+assert(route_delivery_outcome("msg_1",0,{"ok":false,"stage":"REMOTE_ACCEPTED","code":250},100)["state"] == "QUARANTINED","contradictory acceptance fails closed")
+assert(route_fallback_decision("REMOTE_ACCEPTED",550,false,true,true)["action"] == "quarantine","contradictory acceptance cannot complete")
+print("routing acceptance regressions passed")

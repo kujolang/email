@@ -3,7 +3,7 @@
   "goal": "Fix reproduced Email input, SDK transport, HTTPS admission and validation defects while retaining explicit runtime and external-certification limitations.",
   "version": "1.0",
   "priority": "high",
-  "status": "in_progress",
+  "status": "in-progress",
   "scope": "Malformed field guards, probe challenge validation, SMTP result classification, SDK redirect and response bounds, HTTPS mutation admission, compact JSON and executable verification boundaries.",
   "non_goals": [
     "Public infrastructure, Internet mail or provider certification",

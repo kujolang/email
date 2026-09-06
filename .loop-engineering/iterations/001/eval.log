@@ -44,7 +44,8 @@ gate repository_check: pass
 
 ## gate: slice_spec_validate
 $ KUJO_BIN=../kujo/target/release/kujo ../spec/scripts/spec validate specs/precert-hardening.spec.json --strict --json
-{"errors": ["Invalid status: in_progress (use draft/ready/in-progress/review/completed/archived)"], "valid": false, "warnings": []}
+{"errors": [], "valid": true, "warnings": []}
+gate slice_spec_validate: pass
 
 ## gate: product_spec_validate
 $ KUJO_BIN=../kujo/target/release/kujo ../spec/scripts/spec validate specs/email-v1.spec.json --strict --json

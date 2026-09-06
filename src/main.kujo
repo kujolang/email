@@ -44,6 +44,7 @@ func envelope(ok, command, data) {
 func emit(ok, command, data) {
     let value := envelope(ok,command,data)
     if emit_capture_enabled { emit_capture_value = value }
+    else if has_arg(args(),"--compact") { print(to_json(value)) }
     else { print(to_json_pretty(value)) }
 }
 
@@ -760,7 +761,7 @@ func cmd_host_relay(db, argv) {
         let loaded := open_relay_receipt_read(arg_value(argv,"--receipt-file",""))
         if loaded["ok"] == false { emit(false,"host.relay-verify",loaded); return }
         let receipt := loaded["receipt"]
-        if type(receipt) != "dict" || has_key(receipt,"challenge_id") == false || has_key(receipt,"probe_id") == false || type(receipt["challenge_id"]) != "string" || type(receipt["probe_id"]) != "string" { emit(false,"host.relay-verify",{"code":"EMAIL_OPEN_RELAY_RECEIPT_SHAPE_INVALID","secret_material_included":false}); return }
+        if type(receipt) != "dict" || has_key(receipt,"challenge_id") == 0 || has_key(receipt,"probe_id") == 0 || type(receipt["challenge_id"]) != "string" || type(receipt["probe_id"]) != "string" { emit(false,"host.relay-verify",{"code":"EMAIL_OPEN_RELAY_RECEIPT_SHAPE_INVALID","secret_material_included":false}); return }
         let rows := db_query(db,"SELECT c.*,k.public_key_pem,k.fingerprint,k.state AS probe_state FROM open_relay_challenges c JOIN relay_probe_keys k ON k.probe_id=c.probe_id WHERE c.id=? AND c.tenant_id=? AND c.domain=?",[receipt["challenge_id"],tenant,domain])
         if len(rows) != 1 { emit(false,"host.relay-verify",{"code":"EMAIL_OPEN_RELAY_CHALLENGE_UNKNOWN","secret_material_included":false}); return }
         let row := rows[0]
@@ -1555,7 +1556,7 @@ func cluster_delivery_materialize(db, cluster_db, message_id, worker, now_epoch)
     }
     mut target_found := false
     for recipient in manifest["recipients"] {
-        if type(recipient) != "dict" || type(get(recipient,"message_id",null)) != "string" || type(get(recipient,"address",null)) != "string" || type(get(recipient,"recipient_type",null)) != "string" || type(get(recipient,"ordinal",null)) != "int" || type(get(recipient,"destination_group",null)) != "string" || has_key(recipient,"ip_pool_id") == false { return {"ok":false,"code":"EMAIL_CLUSTER_MANIFEST_INVALID"} }
+        if type(recipient) != "dict" || type(get(recipient,"message_id",null)) != "string" || type(get(recipient,"address",null)) != "string" || type(get(recipient,"recipient_type",null)) != "string" || type(get(recipient,"ordinal",null)) != "int" || type(get(recipient,"destination_group",null)) != "string" || has_key(recipient,"ip_pool_id") == 0 { return {"ok":false,"code":"EMAIL_CLUSTER_MANIFEST_INVALID"} }
         if recipient["message_id"] == message_id {
             if target_found || recipient["address"] != context["recipient"] || recipient["recipient_type"] != context["recipient_type"] || recipient["ordinal"] != context["recipient_ordinal"] || recipient["destination_group"] != context["destination_group"] || recipient["ip_pool_id"] != context["ip_pool_id"] { return {"ok":false,"code":"EMAIL_CLUSTER_MANIFEST_CONTEXT_MISMATCH"} }
             target_found = true
@@ -1731,7 +1732,7 @@ func cmd_queue(db, argv) {
         let status_code := parse_int(arg_value(argv,"--status-code","0"))
         let enhanced_code := arg_value(argv,"--enhanced-code","")
         let now_epoch := parse_int(arg_value(argv,"--now-epoch","0"))
-        if status_code < 200 || status_code > 599 {
+        if status_code < 200 || status_code > 599 || (status_code >= 300 && status_code < 400) {
             emit(false,"queue.apply-result",{"code":"EMAIL_SMTP_RESULT_INVALID"}); return
         }
         let rows := db_query(db,"SELECT q.*,m.tenant_id,m.recipient FROM queue q JOIN messages m ON m.id=q.message_id WHERE q.message_id=?",[message_id])
@@ -2130,7 +2131,7 @@ func cmd_scheduler_worker(db, argv) {
         ca_path = arg_value(argv,"--ca-pem-path","")
         if ca_path != "" { delivery_args = push(delivery_args,"--ca-pem-path"); delivery_args = push(delivery_args,ca_path) }
         delivered = scheduler_queue_invoke(db,delivery_args)
-        if type(delivered) != "dict" || has_key(get(delivered,"data",{}),"decision") == false {
+        if type(delivered) != "dict" || has_key(get(delivered,"data",{}),"decision") == 0 {
             last_code = "EMAIL_SCHEDULER_DELIVERY_CONTRACT_FAILED"
             if type(delivered) == "dict" { last_code = get(get(delivered,"data",{}),"code",last_code) }
             scheduler_worker_event(db,service_id,worker_id,generation,processed + 1,last_code,last_message_id,now_epoch)
@@ -2441,7 +2442,7 @@ func feedback_evidence_store(directory_name, artifact_hash, extension, artifact,
     if path_exists(artifact_path) {
         if path_is_symlink(artifact_path) || file_size(artifact_path) < 1 || file_size(artifact_path) > 4194304 { return {"ok":false,"code":failure_code} }
         let metadata := io_file_metadata(artifact_path)
-        if type(metadata) == "error" || has_key(metadata,"mode") == false || metadata["mode"] != 384 { return {"ok":false,"code":failure_code} }
+        if type(metadata) == "error" || has_key(metadata,"mode") == 0 || metadata["mode"] != 384 { return {"ok":false,"code":failure_code} }
         let existing := io_read_bytes(artifact_path,file_size(artifact_path))
         if type(existing) == "error" || sha256(existing) != artifact_hash { return {"ok":false,"code":failure_code} }
         return {"ok":true,"path":artifact_path,"existing":true}
@@ -3465,7 +3466,7 @@ func cmd_route(db, argv) {
 }
 
 func api_request_header(req, name) {
-    if has_key(req,"headers") == false { return "" }
+    if has_key(req,"headers") == 0 { return "" }
     let headers := req["headers"]
     if has_key(headers,name) { return headers[name] }
     let lower := to_lower(name)
@@ -3587,7 +3588,7 @@ func api_parse_json(body) {
 
 func api_feedback_artifact(payload, report_type) {
     if type(payload) != "dict" || api_object_keys_allowed(payload,["artifact_base64","format","observed_epoch"]) == false { return {"ok":false,"status":422,"code":"EMAIL_FEEDBACK_INPUT_INVALID"} }
-    if has_key(payload,"artifact_base64") == false || has_key(payload,"format") == false || type(payload["artifact_base64"]) != "string" || type(payload["format"]) != "string" { return {"ok":false,"status":422,"code":"EMAIL_FEEDBACK_INPUT_INVALID"} }
+    if has_key(payload,"artifact_base64") == 0 || has_key(payload,"format") == 0 || type(payload["artifact_base64"]) != "string" || type(payload["format"]) != "string" { return {"ok":false,"status":422,"code":"EMAIL_FEEDBACK_INPUT_INVALID"} }
     let encoded := payload["artifact_base64"]
     let format := to_lower(payload["format"])
     if encoded == "" || len(encoded) > 5592408 { return {"ok":false,"status":413,"code":"EMAIL_FEEDBACK_ARTIFACT_LIMIT"} }
@@ -4032,7 +4033,7 @@ func api_dispatch_result(db, req, mta_sts) {
         let parsed := api_parse_json(req["body"])
         if parsed["ok"] == false { return api_json_result(400,"api.messages.submit",false,{"code":parsed["code"]},request_id) }
         let payload := parsed["value"]
-        if type(payload) != "dict" || has_key(payload,"kind") == false { return api_json_result(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_REQUIRED_FIELD"},request_id) }
+        if type(payload) != "dict" || has_key(payload,"kind") == 0 { return api_json_result(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_REQUIRED_FIELD"},request_id) }
         if api_object_keys_allowed(payload,["kind","from","to","cc","bcc","reply_to","subject","text","html","headers","attachments","tags","metadata","consent_ref","scheduled_epoch","route","ip_pool"]) == false { return api_json_result(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_FIELD_UNKNOWN"},request_id) }
         if type(payload["kind"]) != "string" { return api_json_result(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_REQUIRED_FIELD"},request_id) }
         mut required_scope := "email:send:transactional"
@@ -4081,7 +4082,7 @@ func api_dispatch_result(db, req, mta_sts) {
         let parsed := api_parse_json(req["body"])
         if parsed["ok"] == false { return api_json_result(400,"api.suppression.check",false,{"code":parsed["code"]},request_id) }
         let payload := parsed["value"]
-        if type(payload) != "dict" || api_object_keys_allowed(payload,["recipient"]) == false || has_key(payload,"recipient") == false || type(payload["recipient"]) != "string" { return api_json_result(422,"api.suppression.check",false,{"code":"EMAIL_RECIPIENT_REQUIRED"},request_id) }
+        if type(payload) != "dict" || api_object_keys_allowed(payload,["recipient"]) == false || has_key(payload,"recipient") == 0 || type(payload["recipient"]) != "string" { return api_json_result(422,"api.suppression.check",false,{"code":"EMAIL_RECIPIENT_REQUIRED"},request_id) }
         let recipient := canonical_address(payload["recipient"])
         let result := suppression_backend_check(db,auth["tenant_id"],recipient)
         return api_json_result(result["status"],"api.suppression.check",result["ok"],result["data"],request_id)
@@ -4093,7 +4094,7 @@ func api_dispatch_result(db, req, mta_sts) {
         let parsed := api_parse_json(req["body"])
         if parsed["ok"] == false { return api_json_result(400,"api.suppression.remove",false,{"code":parsed["code"]},request_id) }
         let payload := parsed["value"]
-        if type(payload) != "dict" || api_object_keys_allowed(payload,["recipient","audit_reason"]) == false || has_key(payload,"recipient") == false || has_key(payload,"audit_reason") == false || type(payload["recipient"]) != "string" || type(payload["audit_reason"]) != "string" { return api_json_result(422,"api.suppression.remove",false,{"code":"EMAIL_SUPPRESSION_REMOVE_INPUT_INVALID"},request_id) }
+        if type(payload) != "dict" || api_object_keys_allowed(payload,["recipient","audit_reason"]) == false || has_key(payload,"recipient") == 0 || has_key(payload,"audit_reason") == 0 || type(payload["recipient"]) != "string" || type(payload["audit_reason"]) != "string" { return api_json_result(422,"api.suppression.remove",false,{"code":"EMAIL_SUPPRESSION_REMOVE_INPUT_INVALID"},request_id) }
         let recipient := canonical_address(payload["recipient"])
         let reason := trim(payload["audit_reason"])
         if recipient == "" || contains(recipient,"@") == false || reason == "" || len(reason) > 500 || contains(reason,"\r") || contains(reason,"\n") { return api_json_result(422,"api.suppression.remove",false,{"code":"EMAIL_SUPPRESSION_REMOVE_INPUT_INVALID"},request_id) }
@@ -4112,7 +4113,7 @@ func api_https_claim_mutation(db, config, connection_id, deadline) {
     mut observed_epoch := to_int(now())
     mut inserted := 0
     mut leases := []
-    while observed_epoch <= deadline {
+    while observed_epoch < deadline {
         leases = db_query(db,"SELECT connection_id,expires_at FROM https_mutation_leases WHERE service_id=?",[config["service_id"]])
         if len(leases) == 0 {
             inserted = db_execute(db,"INSERT OR IGNORE INTO https_mutation_leases (service_id,connection_id,expires_at) VALUES (?,?,?)",[config["service_id"],connection_id,deadline + 300])
@@ -4129,6 +4130,23 @@ func api_https_claim_mutation(db, config, connection_id, deadline) {
 func api_https_connection_step(db, config, connection_id, peer, code) {
     let observed_epoch := to_int(now())
     db_execute(db,"INSERT OR IGNORE INTO https_connection_events (id,service_id,peer_ip,peer_address,admitted,reason_code,observed_epoch) VALUES (?,?,?,?,?,?,?)",[stable_id("https_connection_step",connection_id + ":" + code),config["service_id"],peer["peer_ip"],peer["peer_address"],true,code,observed_epoch])
+}
+
+func api_https_dispatch_ready(db, request, config, connection_id, peer, deadline_epoch) {
+    if request["method"] == "GET" { return api_dispatch_result(db,request,config["mta_sts"]) }
+    if api_https_claim_mutation(db,config,connection_id,deadline_epoch) == false {
+        return https_error_response(503,"HTTPS_MUTATION_ADMISSION_TIMED_OUT")
+    }
+    api_https_connection_step(db,config,connection_id,peer,"HTTPS_MUTATION_LEASE_ACQUIRED")
+    mut result := null
+    try { result = api_dispatch_result(db,request,config["mta_sts"]) }
+    except dispatch_error {
+        try { db_rollback(db) } except rollback_error {}
+        result = https_error_response(500,"HTTPS_REQUEST_DISPATCH_FAILED")
+    }
+    db_execute(db,"DELETE FROM https_mutation_leases WHERE service_id=? AND connection_id=?",[config["service_id"],connection_id])
+    api_https_connection_step(db,config,connection_id,peer,"HTTPS_MUTATION_LEASE_RELEASED")
+    return result
 }
 
 func api_https_handle_connection(db, client, config, connection_id) {
@@ -4151,16 +4169,6 @@ func api_https_handle_connection(db, client, config, connection_id) {
     if head["ok"] == false { https_send_response(secure,https_error_response(head["status"],head["code"])); tls_close(secure); return {"ok":false,"code":head["code"],"handled":true,"peer_address":peer["peer_address"]} }
     api_https_connection_step(db,config,connection_id,peer,"HTTPS_REQUEST_HEAD_READY")
     mut result := null
-    mut mutation_claimed := false
-    if head["method"] != "GET" {
-        mutation_claimed = api_https_claim_mutation(db,config,connection_id,deadline_epoch)
-        if mutation_claimed == false {
-            https_send_response(secure,https_error_response(503,"HTTPS_MUTATION_ADMISSION_TIMED_OUT"))
-            tls_close(secure)
-            return {"ok":false,"code":"HTTPS_MUTATION_ADMISSION_TIMED_OUT","handled":true,"peer_address":peer["peer_address"]}
-        }
-        api_https_connection_step(db,config,connection_id,peer,"HTTPS_MUTATION_LEASE_ACQUIRED")
-    }
     if head["method"] == "PUT" && head["path"] == "/v1/blobs" {
         let preflight_request := https_request_object(head,"",bytes([]),"preflight",{},tls)
         let authorized := api_blob_upload_preflight_result(db,preflight_request)
@@ -4170,18 +4178,16 @@ func api_https_handle_connection(db, client, config, connection_id) {
             if spool["ok"] == false { result = https_error_response(spool["status"],spool["code"]) }
             else {
                 let request := https_request_object(head,"",bytes([]),"private_spool",spool["artifact"],tls)
-                result = api_dispatch_result(db,request,config["mta_sts"])
+                result = api_https_dispatch_ready(db,request,config,connection_id,peer,deadline_epoch)
                 if path_exists(spool["artifact"]["path"]) { try { delete_file(spool["artifact"]["path"]) } except cleanup_error {} }
             }
         }
     } else {
         let body := https_read_body(secure,head["pending"],head["content_length"],8388608,deadline_epoch)
         if body["ok"] == false { result = https_error_response(body["status"],body["code"]) }
-        else { result = api_dispatch_result(db,https_request_object(head,body["text"],body["bytes"],"buffered",{},tls),config["mta_sts"]) }
+        else { result = api_https_dispatch_ready(db,https_request_object(head,body["text"],body["bytes"],"buffered",{},tls),config,connection_id,peer,deadline_epoch) }
     }
     api_https_connection_step(db,config,connection_id,peer,"HTTPS_REQUEST_DISPATCHED")
-    if mutation_claimed { db_execute(db,"DELETE FROM https_mutation_leases WHERE service_id=? AND connection_id=?",[config["service_id"],connection_id]) }
-    if mutation_claimed { api_https_connection_step(db,config,connection_id,peer,"HTTPS_MUTATION_LEASE_RELEASED") }
     let sent := https_send_response(secure,result)
     api_https_connection_step(db,config,connection_id,peer,"HTTPS_RESPONSE_WRITE_COMPLETE")
     tls_close(secure)
@@ -4647,7 +4653,7 @@ func cmd_server(db, argv) {
         let parsed := api_parse_json(req["body"])
         if parsed["ok"] == false { return api_json_response(400,"api.messages.submit",false,{"code":parsed["code"]},request_id) }
         let payload := parsed["value"]
-        if type(payload) != "dict" || has_key(payload,"kind") == false { return api_json_response(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_REQUIRED_FIELD"},request_id) }
+        if type(payload) != "dict" || has_key(payload,"kind") == 0 { return api_json_response(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_REQUIRED_FIELD"},request_id) }
         if api_object_keys_allowed(payload,["kind","from","to","cc","bcc","reply_to","subject","text","html","headers","attachments","tags","metadata","consent_ref","scheduled_epoch","route","ip_pool"]) == false { return api_json_response(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_FIELD_UNKNOWN"},request_id) }
         if type(payload["kind"]) != "string" { return api_json_response(422,"api.messages.submit",false,{"code":"EMAIL_SUBMISSION_REQUIRED_FIELD"},request_id) }
         mut required_scope := "email:send:transactional"
@@ -4703,7 +4709,7 @@ func cmd_server(db, argv) {
         let parsed := api_parse_json(req["body"])
         if parsed["ok"] == false { return api_json_response(400,"api.suppression.check",false,{"code":parsed["code"]},request_id) }
         let payload := parsed["value"]
-        if type(payload) != "dict" || api_object_keys_allowed(payload,["recipient"]) == false || has_key(payload,"recipient") == false || type(payload["recipient"]) != "string" { return api_json_response(422,"api.suppression.check",false,{"code":"EMAIL_RECIPIENT_REQUIRED"},request_id) }
+        if type(payload) != "dict" || api_object_keys_allowed(payload,["recipient"]) == false || has_key(payload,"recipient") == 0 || type(payload["recipient"]) != "string" { return api_json_response(422,"api.suppression.check",false,{"code":"EMAIL_RECIPIENT_REQUIRED"},request_id) }
         let recipient := canonical_address(payload["recipient"])
         let result := suppression_backend_check(db,auth["tenant_id"],recipient)
         return api_json_response(result["status"],"api.suppression.check",result["ok"],result["data"],request_id)

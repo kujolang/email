@@ -168,6 +168,10 @@ lease_out="$("${repo_dir}/bin/kujo-email" queue lease --worker worker-a --now-ep
 rg -q '"leased": true' <<<"${lease_out}"
 rg -q "${message_id}" <<<"${lease_out}"
 
+invalid_result="$("${repo_dir}/bin/kujo-email" queue apply-result --message-id "${message_id}" --worker worker-a --status-code 354 --now-epoch 100)"
+rg -q 'EMAIL_SMTP_RESULT_INVALID' <<<"${invalid_result}"
+test "$(sqlite3 "${state_dir}/email.db" "SELECT state FROM queue WHERE message_id='${message_id}';")" = "SENDING"
+test "$(sqlite3 "${state_dir}/email.db" "SELECT COUNT(*) FROM message_attempts WHERE message_id='${message_id}';")" = "0"
 defer_out="$("${repo_dir}/bin/kujo-email" queue apply-result --message-id "${message_id}" --worker worker-a --status-code 451 --enhanced-code 4.7.28 --now-epoch 100)"
 rg -q '"state": "DEFERRED"' <<<"${defer_out}"
 next_attempt_at="$(sed -n 's/.*"next_attempt_at": \([0-9][0-9]*\).*/\1/p' <<<"${defer_out}")"

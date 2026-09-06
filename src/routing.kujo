@@ -22,7 +22,7 @@ export func mx_candidates(records, destination_domain) {
     mut normalized := []
     mut keys_seen := []
     for record in records {
-        if type(record) != "dict" || has_key(record,"preference") == false || has_key(record,"exchange") == false || type(record["preference"]) != "int" || type(record["exchange"]) != "string" || record["preference"] < 0 || record["preference"] > 65535 {
+        if type(record) != "dict" || has_key(record,"preference") == 0 || has_key(record,"exchange") == 0 || type(record["preference"]) != "int" || type(record["exchange"]) != "string" || record["preference"] < 0 || record["preference"] > 65535 {
             return routing_error("EMAIL_ROUTE_MX_RECORD_INVALID")
         }
         let exchange := routing_domain(record["exchange"])
@@ -69,7 +69,7 @@ export func delivery_route_plan(message_id, destination_domain, mode, mx_records
     mut relay_ready := false
     mut relay_data := null
     if mode == "relay" || mode == "direct_then_relay" {
-        if type(relay) != "dict" || has_key(relay,"host") == false || has_key(relay,"port") == false || type(relay["host"]) != "string" || type(relay["port"]) != "int" || route_host_valid(relay["host"]) == false || relay["port"] < 1 || relay["port"] > 65535 {
+        if type(relay) != "dict" || has_key(relay,"host") == 0 || has_key(relay,"port") == 0 || type(relay["host"]) != "string" || type(relay["port"]) != "int" || route_host_valid(relay["host"]) == false || relay["port"] < 1 || relay["port"] > 65535 {
             return routing_error("EMAIL_ROUTE_RELAY_INVALID")
         }
         relay_ready = true
@@ -108,7 +108,7 @@ export func route_fallback_decision(stage, status_code, remote_acceptance_unknow
 }
 
 export func route_delivery_outcome(message_id, prior_attempt, result, now_epoch) {
-    if type(result) != "dict" || has_key(result,"stage") == false || has_key(result,"code") == false || type(result["code"]) != "int" { return routing_error("EMAIL_ROUTE_RESULT_INVALID") }
+    if type(result) != "dict" || has_key(result,"stage") == 0 || has_key(result,"code") == 0 || type(result["code"]) != "int" { return routing_error("EMAIL_ROUTE_RESULT_INVALID") }
     if result["stage"] == "MESSAGE_DATA" && result["code"] == 0 {
         return {"ok":true,"state":"QUARANTINED","event_type":"email.quarantined","code":"EMAIL_ROUTE_REMOTE_ACCEPTANCE_AMBIGUOUS","attempt":prior_attempt + 1,"next_attempt_at":0,"duplicate_risk":true}
     }

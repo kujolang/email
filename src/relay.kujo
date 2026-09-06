@@ -34,11 +34,11 @@ export func relay_credentials_load(path) {
     mut metadata := null
     try { metadata = io_file_metadata(path) }
     except error { return relay_error("EMAIL_RELAY_CREDENTIAL_FILE_UNSAFE") }
-    if type(metadata) != "dict" || metadata["is_file"] == false || metadata["size"] < 2 || metadata["size"] > 8192 || has_key(metadata,"mode") == false || metadata["mode"] != 384 { return relay_error("EMAIL_RELAY_CREDENTIAL_FILE_UNSAFE") }
+    if type(metadata) != "dict" || metadata["is_file"] == false || metadata["size"] < 2 || metadata["size"] > 8192 || has_key(metadata,"mode") == 0 || metadata["mode"] != 384 { return relay_error("EMAIL_RELAY_CREDENTIAL_FILE_UNSAFE") }
     mut parsed := null
     try { parsed = parse_json(read_file(path)) }
     except error { return relay_error("EMAIL_RELAY_CREDENTIAL_FILE_INVALID") }
-    if type(parsed) != "dict" || len(keys(parsed)) != 2 || has_key(parsed,"username") == false || has_key(parsed,"password") == false || type(parsed["username"]) != "string" || type(parsed["password"]) != "string" { return relay_error("EMAIL_RELAY_CREDENTIAL_FILE_INVALID") }
+    if type(parsed) != "dict" || len(keys(parsed)) != 2 || has_key(parsed,"username") == 0 || has_key(parsed,"password") == 0 || type(parsed["username"]) != "string" || type(parsed["password"]) != "string" { return relay_error("EMAIL_RELAY_CREDENTIAL_FILE_INVALID") }
     if len(parsed["username"]) < 1 || len(parsed["username"]) > 1024 || len(parsed["password"]) < 1 || len(parsed["password"]) > 4096 || contains(parsed["username"],"\r") > 0 || contains(parsed["username"],"\n") > 0 { return relay_error("EMAIL_RELAY_CREDENTIAL_FILE_INVALID") }
     return {"ok":true,"code":"EMAIL_RELAY_CREDENTIAL_READY","username":parsed["username"],"password":parsed["password"],"secret_material_included":true}
 }

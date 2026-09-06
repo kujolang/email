@@ -127,7 +127,7 @@ func message_attachments(input) {
             }
             normalized = push(normalized,{"source":"upload","upload_id":upload_id,"ordinal":ordinal,"filename":"","content_type":"","decoded_size":0,"sha256":"","disposition":disposition,"content_id":content_id})
         } else {
-            if has_key(attachment,"filename") == false || has_key(attachment,"content_type") == false || message_filename_valid(attachment["filename"]) == false || message_content_type_valid(attachment["content_type"]) == false || type(attachment["content_base64"]) != "string" {
+            if has_key(attachment,"filename") == 0 || has_key(attachment,"content_type") == 0 || message_filename_valid(attachment["filename"]) == false || message_content_type_valid(attachment["content_type"]) == false || type(attachment["content_base64"]) != "string" {
                 return message_error("EMAIL_MESSAGE_ATTACHMENT_INVALID")
             }
             let encoded := attachment["content_base64"]

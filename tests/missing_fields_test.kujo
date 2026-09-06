@@ -1,0 +1,26 @@
+from src.routing import mx_candidates, delivery_route_plan, route_delivery_outcome
+from src.reputation import reputation_evaluate
+from src.webhook import webhook_delivery_artifact
+from src.message import message_normalize
+from src.tls_report import tls_report_parse
+
+assert(mx_candidates([{}],"example.com")["code"] == "EMAIL_ROUTE_MX_RECORD_INVALID", "missing MX fields rejected")
+assert(mx_candidates([{"preference":10}],"example.com")["code"] == "EMAIL_ROUTE_MX_RECORD_INVALID", "missing MX exchange rejected")
+assert(delivery_route_plan("m1","example.com","relay",[],{},"")["code"] == "EMAIL_ROUTE_RELAY_INVALID", "missing relay fields rejected")
+assert(route_delivery_outcome("m1",0,{},1000)["code"] == "EMAIL_ROUTE_RESULT_INVALID", "missing result fields rejected")
+assert(reputation_evaluate("HEALTHY",{},{} )["code"] == "REPUTATION_SIGNAL_INVALID", "missing signal fields rejected")
+assert(webhook_delivery_artifact("0123456789abcdef0123456789abcdef","d1",{},1000)["ok"] == false, "missing webhook event fields rejected")
+let message := {"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"fixture","text":"bounded","attachments":[{"content_base64":"YQ=="}]}
+assert(message_normalize(message)["code"] == "EMAIL_MESSAGE_ATTACHMENT_INVALID", "missing attachment metadata rejected")
+let report := {"organization-name":"fixture","date-range":{},"contact-info":"mailto:tls@example.net","report-id":"fixture","policies":[]}
+assert(tls_report_parse(to_json(report),"t","e")["code"] == "TLS_REPORT_DATE_RANGE_INVALID", "missing date range fields rejected")
+from src.open_relay import open_relay_challenge, open_relay_challenge_input_valid
+
+let valid_challenge := open_relay_challenge("example.com","mail.example.com",25,100,200,"0123456789abcdef0123456789abcdef")
+assert(open_relay_challenge_input_valid(valid_challenge,150),"valid probe challenge accepted")
+assert(open_relay_challenge_input_valid({},150) == false,"missing probe schema rejected")
+assert(open_relay_challenge_input_valid({"schema":"dev.kujolang.email.open-relay-challenge.v1"},150) == false,"partial probe challenge rejected")
+mut injected_challenge := valid_challenge
+injected_challenge["domain"] := "example.com>\r\nDATA\r\n"
+assert(open_relay_challenge_input_valid(injected_challenge,150) == false,"probe command injection rejected before any socket")
+print("missing field and probe regressions: 12 passed")

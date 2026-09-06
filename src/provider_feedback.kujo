@@ -113,7 +113,7 @@ func provider_google_metric_value(value) {
 
 func provider_google_classify(ratios, errors) {
     let required := ["userReportedSpamRatio","spfSuccessRatio","dkimSuccessRatio","dmarcSuccessRatio","inboundEncryptionRatio"]
-    for name in required { if has_key(ratios,name) == false { return {"reputation":"UNKNOWN","reason_codes":["GOOGLE_POSTMASTER_METRICS_INCOMPLETE"]} } }
+    for name in required { if has_key(ratios,name) == 0 { return {"reputation":"UNKNOWN","reason_codes":["GOOGLE_POSTMASTER_METRICS_INCOMPLETE"]} } }
     mut reject_rate := 0
     mut temporary_rate := 0
     for item in errors {
@@ -147,7 +147,7 @@ export func google_postmaster_normalize(payload, expected_domain, observed_epoch
     for item in stats {
         if type(item) != "dict" || len(keys(item)) > 4 { return provider_error("GOOGLE_POSTMASTER_STAT_INVALID") }
         let metric := get(item,"metric","")
-        if has_key(metric_map,metric) == false && metric != "reject_rate" && metric != "temp_fail_rate" { return provider_error("GOOGLE_POSTMASTER_METRIC_UNKNOWN") }
+        if has_key(metric_map,metric) == 0 && metric != "reject_rate" && metric != "temp_fail_rate" { return provider_error("GOOGLE_POSTMASTER_METRIC_UNKNOWN") }
         let date_result := provider_date_parts(get(item,"date",null))
         let value_result := provider_google_metric_value(get(item,"value",null))
         if date_result["ok"] == false || value_result["ok"] == false { return provider_error("GOOGLE_POSTMASTER_STAT_INVALID") }

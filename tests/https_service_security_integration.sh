@@ -95,7 +95,7 @@ cat "${fixture_dir}/first.cert.pem" "${fixture_dir}/second.cert.pem" >"${fixture
 
 "${repo_dir}/bin/kujo-email" init example.com >/dev/null
 
-start_service parser 6 2 --max-connections-per-ip 8 --max-connections-per-minute 20
+start_service parser 8 2 --max-connections-per-ip 8 --max-connections-per-minute 20
 python3 "${repo_dir}/tests/https_service_security_client.py" "${port}" "${fixture_dir}/first.cert.pem" parser
 finish_service parser
 

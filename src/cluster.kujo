@@ -377,7 +377,7 @@ export func cluster_control_dkim_authorize(db, tenant_id, domain, selector, fing
 func cluster_submission_validation(submission) {
     if type(submission) != "dict" { return "EMAIL_CLUSTER_SUBMISSION_OBJECT_INVALID" }
     for key in ["submission_id","tenant_id","idempotency_key","request_hash","payload_ref","payload_size","payload_sha256","message_kind","sender","scheduled_epoch"] {
-        if has_key(submission,key) == false { return "EMAIL_CLUSTER_SUBMISSION_FIELD_MISSING" }
+        if has_key(submission,key) == 0 { return "EMAIL_CLUSTER_SUBMISSION_FIELD_MISSING" }
     }
     if cluster_identifier_valid(submission["submission_id"]) == false || cluster_identifier_valid(submission["tenant_id"]) == false { return "EMAIL_CLUSTER_SUBMISSION_ID_INVALID" }
     if type(submission["idempotency_key"]) != "string" || len(submission["idempotency_key"]) < 1 || len(submission["idempotency_key"]) > 200 || contains(submission["idempotency_key"],"\r") || contains(submission["idempotency_key"],"\n") { return "EMAIL_CLUSTER_SUBMISSION_IDEMPOTENCY_KEY_INVALID" }
@@ -392,7 +392,7 @@ func cluster_submission_validation(submission) {
 
 func cluster_recipient_validation(recipient) {
     if type(recipient) != "dict" { return "EMAIL_CLUSTER_RECIPIENT_OBJECT_INVALID" }
-    for key in ["message_id","address","recipient_type","ordinal","destination_group","ip_pool_id"] { if has_key(recipient,key) == false { return "EMAIL_CLUSTER_RECIPIENT_FIELD_MISSING" } }
+    for key in ["message_id","address","recipient_type","ordinal","destination_group","ip_pool_id"] { if has_key(recipient,key) == 0 { return "EMAIL_CLUSTER_RECIPIENT_FIELD_MISSING" } }
     if cluster_identifier_valid(recipient["message_id"]) == false || cluster_identifier_valid(recipient["destination_group"]) == false { return "EMAIL_CLUSTER_RECIPIENT_ID_INVALID" }
     if type(recipient["address"]) != "string" || len(recipient["address"]) < 3 || len(recipient["address"]) > 320 || contains(recipient["address"],"@") == false || contains(recipient["address"],"\r") || contains(recipient["address"],"\n") { return "EMAIL_CLUSTER_RECIPIENT_ADDRESS_INVALID" }
     if recipient["recipient_type"] != "to" && recipient["recipient_type"] != "cc" && recipient["recipient_type"] != "bcc" { return "EMAIL_CLUSTER_RECIPIENT_TYPE_INVALID" }
@@ -472,7 +472,7 @@ export func cluster_queue_status_tenant(db, tenant) {
 
 func cluster_limit_charge_valid(charge) {
     if type(charge) != "dict" { return false }
-    for key in ["policy_id","scope_type","scope_key","subject_key","window_seconds","window_start","max_recipients","recipient_count"] { if has_key(charge,key) == false { return false } }
+    for key in ["policy_id","scope_type","scope_key","subject_key","window_seconds","window_start","max_recipients","recipient_count"] { if has_key(charge,key) == 0 { return false } }
     if cluster_identifier_valid(charge["policy_id"]) == false || type(charge["scope_type"]) != "string" || type(charge["scope_key"]) != "string" || type(charge["subject_key"]) != "string" || len(charge["subject_key"]) < 1 || len(charge["subject_key"]) > 320 { return false }
     if type(charge["window_seconds"]) != "int" || charge["window_seconds"] < 60 || charge["window_seconds"] > 86400 || type(charge["window_start"]) != "int" || charge["window_start"] < 0 || type(charge["max_recipients"]) != "int" || charge["max_recipients"] < 1 || type(charge["recipient_count"]) != "int" || charge["recipient_count"] < 1 || charge["recipient_count"] > 1000 { return false }
     return true

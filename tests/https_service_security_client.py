@@ -80,10 +80,18 @@ if mode == "parser":
             + b"\r\n",
             b"HTTPS_HEADERS_INVALID",
         ),
+        (
+            b"GET /health HTTP/1.1\r\nX-Fixture: missing-host\r\n\r\n",
+            b"HTTPS_HOST_REQUIRED",
+        ),
+        (
+            b"POST /v1/messages HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}",
+            b"EMAIL_SUBMISSION_REQUIRED_FIELD",
+        ),
     ]
     for request, code in cases:
         response = raw_request(request)
-        assert response.startswith((b"HTTP/1.1 400 ", b"HTTP/1.1 413 ", b"HTTP/1.1 431 ")), response[:300]
+        assert response.startswith((b"HTTP/1.1 400 ", b"HTTP/1.1 413 ", b"HTTP/1.1 422 ", b"HTTP/1.1 431 ")), response[:300]
         assert code in response, (code, response[:300])
     health()
 elif mode == "preflight":

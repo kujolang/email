@@ -131,7 +131,7 @@ export func https_read_head(secure, peer, deadline_epoch) {
         headers[name] := value
         index += 1
     }
-    if has_key(headers,"host") == false || headers["host"] == "" || len(headers["host"]) > 255 { return {"ok":false,"status":400,"code":"HTTPS_HOST_REQUIRED"} }
+    if has_key(headers,"host") == 0 || headers["host"] == "" || len(headers["host"]) > 255 { return {"ok":false,"status":400,"code":"HTTPS_HOST_REQUIRED"} }
     if has_key(headers,"transfer-encoding") { return {"ok":false,"status":400,"code":"HTTPS_TRANSFER_ENCODING_DENIED"} }
     mut content_length := 0
     if has_key(headers,"content-length") {

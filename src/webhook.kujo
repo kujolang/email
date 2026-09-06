@@ -47,7 +47,7 @@ export func webhook_event_types(csv) {
 
 export func webhook_delivery_artifact(secret, delivery_id, event, timestamp_epoch) {
     if type(secret) != "string" || len(secret) < 32 { return webhook_error("EMAIL_WEBHOOK_SECRET_INVALID") }
-    if delivery_id == "" || timestamp_epoch < 1 || type(event) != "dict" || has_key(event,"id") == false || has_key(event,"tenant_id") == false || has_key(event,"event_type") == false || has_key(event,"occurred_at") == false {
+    if delivery_id == "" || timestamp_epoch < 1 || type(event) != "dict" || has_key(event,"id") == 0 || has_key(event,"tenant_id") == 0 || has_key(event,"event_type") == 0 || has_key(event,"occurred_at") == 0 {
         return webhook_error("EMAIL_WEBHOOK_EVENT_INVALID")
     }
     let body := to_json({

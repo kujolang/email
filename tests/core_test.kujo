@@ -31,4 +31,12 @@ let tls_ready := tls_readiness({"protocol":"TLSv1.3","peer_verified":true,"peer_
 assert(tls_ready["ready"], "tls fixture")
 let readiness := doctor_state(true, true, false, true, true, false, "HEALTHY")
 assert(readiness["state"] == "AUTH_INCOMPLETE", "dkim gate")
-print("core tests: 17 passed")
+mut invalid_result := {}
+for invalid_status in [0,199,300,354,399,600] {
+    invalid_result = queue_result_decision("m1",0,invalid_status,"",1000)
+    assert(invalid_result["state"] == "QUARANTINED", "only final SMTP response classes can complete work")
+    assert(invalid_result["code"] == "EMAIL_SMTP_RESULT_INVALID", "invalid SMTP result has stable code")
+}
+assert(retry_decision("m1",-1,451,"4.7.28",1000)["code"] == "EMAIL_SMTP_RESULT_INVALID", "negative attempt cannot index retry schedule")
+assert(queue_result_decision("m1",0,250,"2.0.0",1000)["state"] == "DELIVERED", "positive completion still accepted")
+print("core tests: 31 passed")

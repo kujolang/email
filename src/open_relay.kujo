@@ -39,6 +39,26 @@ export func open_relay_challenge(domain, host, port, issued_at, expires_at, nonc
     }
 }
 
+export func open_relay_challenge_input_valid(challenge, observed_at) {
+    if type(challenge) != "dict" { return false }
+    if get(challenge,"schema","") != "dev.kujolang.email.open-relay-challenge.v1" || get(challenge,"data_permitted",null) != false || get(challenge,"scenario_ids",[]) != open_relay_scenario_ids() { return false }
+    for field in ["challenge_id","domain","host","nonce"] {
+        let value := get(challenge,field,null)
+        if type(value) != "string" || value == "" || len(value) > 253 { return false }
+        let octets := decode_base64(encode_base64(value))
+        mut offset := 0
+        while offset < len(octets) {
+            if octets[offset] < 33 || octets[offset] == 127 { return false }
+            offset += 1
+        }
+    }
+    for field in ["port","issued_at","expires_at"] {
+        if type(get(challenge,field,null)) != "int" { return false }
+    }
+    if challenge["port"] < 1 || challenge["port"] > 65535 || challenge["issued_at"] < 1 || challenge["expires_at"] <= challenge["issued_at"] || challenge["expires_at"] - challenge["issued_at"] > 3600 { return false }
+    return observed_at >= challenge["issued_at"] && observed_at <= challenge["expires_at"]
+}
+
 export func open_relay_receipt_payload(receipt) {
     return to_json({
         "schema":receipt["schema"],
@@ -62,7 +82,7 @@ export func open_relay_receipt_verify(receipt, challenge, public_key, expected_k
         return open_relay_error("EMAIL_OPEN_RELAY_RECEIPT_SHAPE_INVALID")
     }
     let fields := ["schema","challenge_id","domain","host","port","probe_id","source_ip","observed_at","challenge_expires_at","valid_until","signature_algorithm","scenarios","no_data_sent","signature"]
-    for field in fields { if has_key(receipt,field) == false { return open_relay_error("EMAIL_OPEN_RELAY_RECEIPT_SHAPE_INVALID") } }
+    for field in fields { if has_key(receipt,field) == 0 { return open_relay_error("EMAIL_OPEN_RELAY_RECEIPT_SHAPE_INVALID") } }
     if receipt["schema"] != "dev.kujolang.email.open-relay-receipt.v1" || receipt["signature_algorithm"] != "rsa-sha256" || type(receipt["signature"]) != "string" || receipt["signature"] == "" {
         return open_relay_error("EMAIL_OPEN_RELAY_RECEIPT_CONTRACT_INVALID")
     }
@@ -84,7 +104,7 @@ export func open_relay_receipt_verify(receipt, challenge, public_key, expected_k
     }
     mut i := 0
     for observation in receipt["scenarios"] {
-        if type(observation) != "dict" || len(keys(observation)) != 4 || has_key(observation,"id") == false || has_key(observation,"rcpt_code") == false || has_key(observation,"accepted") == false || has_key(observation,"reason_code") == false {
+        if type(observation) != "dict" || len(keys(observation)) != 4 || has_key(observation,"id") == 0 || has_key(observation,"rcpt_code") == 0 || has_key(observation,"accepted") == 0 || has_key(observation,"reason_code") == 0 {
             return open_relay_error("EMAIL_OPEN_RELAY_OBSERVATION_INVALID")
         }
         if observation["id"] != challenge["scenario_ids"][i] || type(observation["rcpt_code"]) != "int" || observation["rcpt_code"] < 400 || observation["rcpt_code"] > 599 || observation["accepted"] != false || type(observation["reason_code"]) != "string" || observation["reason_code"] == "" {

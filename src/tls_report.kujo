@@ -117,8 +117,8 @@ export func tls_report_parse(raw, tenant, evidence_ref) {
     if organization["ok"] == false || contact["ok"] == false || external_id["ok"] == false { return tls_report_error("TLS_REPORT_FIELD_INVALID") }
     let range := report["date-range"]
     if type(range) != "dict" { return tls_report_error("TLS_REPORT_DATE_RANGE_INVALID") }
-    if has_key(range,"start-datetime") == false { return tls_report_error("TLS_REPORT_DATE_RANGE_INVALID") }
-    if has_key(range,"end-datetime") == false { return tls_report_error("TLS_REPORT_DATE_RANGE_INVALID") }
+    if has_key(range,"start-datetime") == 0 { return tls_report_error("TLS_REPORT_DATE_RANGE_INVALID") }
+    if has_key(range,"end-datetime") == 0 { return tls_report_error("TLS_REPORT_DATE_RANGE_INVALID") }
     let starts_at := tls_report_string(range["start-datetime"],true,64)
     let ends_at := tls_report_string(range["end-datetime"],true,64)
     if starts_at["ok"] == false || ends_at["ok"] == false || starts_at["value"] >= ends_at["value"] { return tls_report_error("TLS_REPORT_DATE_RANGE_INVALID") }
@@ -132,17 +132,17 @@ export func tls_report_parse(raw, tenant, evidence_ref) {
     mut policy_index := 0
     for item in report["policies"] {
         if type(item) != "dict" { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
-        if has_key(item,"policy") == false { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
-        if has_key(item,"summary") == false { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
+        if has_key(item,"policy") == 0 { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
+        if has_key(item,"summary") == 0 { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
         let policy := item["policy"]
         let summary := item["summary"]
         if type(policy) != "dict" || type(summary) != "dict" { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
-        if has_key(policy,"policy-type") == false { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
-        if has_key(policy,"policy-domain") == false { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
-        if has_key(policy,"policy-string") == false { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
-        if has_key(policy,"mx-host") == false { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
-        if has_key(summary,"total-successful-session-count") == false { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
-        if has_key(summary,"total-failure-session-count") == false { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
+        if has_key(policy,"policy-type") == 0 { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
+        if has_key(policy,"policy-domain") == 0 { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
+        if has_key(policy,"policy-string") == 0 { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
+        if has_key(policy,"mx-host") == 0 { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
+        if has_key(summary,"total-successful-session-count") == 0 { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
+        if has_key(summary,"total-failure-session-count") == 0 { return tls_report_error("TLS_REPORT_POLICY_REQUIRED_FIELD") }
         let policy_type := tls_report_string(policy["policy-type"],true,64)
         let policy_domain_value := tls_report_string(policy["policy-domain"],true,253)
         mut policy_domain := ""

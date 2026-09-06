@@ -180,7 +180,7 @@ export func smtp_message_headers(message) {
     if has_key(message,"extra_headers") {
         if type(message["extra_headers"]) != "array" || len(message["extra_headers"]) > 8 { return {"ok":false,"code":"SMTP_EXTRA_HEADERS_INVALID"} }
         for header in message["extra_headers"] {
-            if type(header) != "dict" || has_key(header,"name") == false || has_key(header,"value") == false || type(header["name"]) != "string" || type(header["value"]) != "string" {
+            if type(header) != "dict" || has_key(header,"name") == 0 || has_key(header,"value") == 0 || type(header["name"]) != "string" || type(header["value"]) != "string" {
                 return {"ok":false,"code":"SMTP_EXTRA_HEADERS_INVALID"}
             }
             let name := to_lower(header["name"])
@@ -529,7 +529,7 @@ func smtp_deliver_message(stream, tls_enabled, message, envelope_sender, envelop
 }
 
 func smtp_relay_credentials_valid(auth) {
-    if type(auth) != "dict" || has_key(auth,"username") == false || has_key(auth,"password") == false || type(auth["username"]) != "string" || type(auth["password"]) != "string" { return false }
+    if type(auth) != "dict" || has_key(auth,"username") == 0 || has_key(auth,"password") == 0 || type(auth["username"]) != "string" || type(auth["password"]) != "string" { return false }
     let username := auth["username"]
     let password := auth["password"]
     return len(username) > 0 && len(username) <= 1024 && len(password) > 0 && len(password) <= 4096 && contains(username,"\r") == 0 && contains(username,"\n") == 0

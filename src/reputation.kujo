@@ -82,10 +82,10 @@ export func reputation_evaluate(current_state, signals, policy) {
     if contains(states,current_state) == false { return reputation_error("REPUTATION_STATE_INVALID") }
     let fields := ["attempted","accepted","deferred","hard_bounces","complaints","auth_failures","prior_baseline_attempted","healthy_windows"]
     for field in fields {
-        if has_key(signals,field) == false || reputation_nonnegative(signals[field]) == false { return reputation_error("REPUTATION_SIGNAL_INVALID") }
+        if has_key(signals,field) == 0 || reputation_nonnegative(signals[field]) == false { return reputation_error("REPUTATION_SIGNAL_INVALID") }
     }
     if signals["accepted"] + signals["deferred"] > signals["attempted"] { return reputation_error("REPUTATION_SIGNAL_INCONSISTENT") }
-    if has_key(policy,"baseline_rate_per_hour") == false || has_key(policy,"baseline_concurrency") == false || policy["baseline_rate_per_hour"] < 1 || policy["baseline_concurrency"] < 1 {
+    if has_key(policy,"baseline_rate_per_hour") == 0 || has_key(policy,"baseline_concurrency") == 0 || policy["baseline_rate_per_hour"] < 1 || policy["baseline_concurrency"] < 1 {
         return reputation_error("REPUTATION_POLICY_INVALID")
     }
     let attempted := signals["attempted"]

@@ -96,7 +96,7 @@ func object_keys_allowed(value, allowed) {
 }
 
 func request_header(req, name) {
-    if has_key(req,"headers") == false { return "" }
+    if has_key(req,"headers") == 0 { return "" }
     let headers := req["headers"]
     if has_key(headers,name) { return headers[name] }
     let lower := to_lower(name)

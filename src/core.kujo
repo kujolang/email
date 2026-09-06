@@ -65,10 +65,13 @@ export func suppression_decision(rows) {
 }
 
 export func retry_decision(message_id, attempt, status_code, enhanced_code, now_epoch) {
+    if attempt < 0 || status_code < 200 || status_code > 599 || (status_code >= 300 && status_code < 400) {
+        return {"action":"quarantine","code":"EMAIL_SMTP_RESULT_INVALID","next_attempt_at":0}
+    }
     if status_code >= 500 {
         return {"action": "bounce", "code": "EMAIL_SMTP_PERMANENT", "next_attempt_at": 0}
     }
-    if status_code < 400 || status_code >= 500 {
+    if status_code < 300 {
         return {"action": "complete", "code": "EMAIL_SMTP_ACCEPTED", "next_attempt_at": 0}
     }
     if attempt >= 8 {
@@ -88,6 +91,9 @@ export func retry_decision(message_id, attempt, status_code, enhanced_code, now_
 
 export func queue_result_decision(message_id, attempt, status_code, enhanced_code, now_epoch) {
     let retry := retry_decision(message_id, attempt, status_code, enhanced_code, now_epoch)
+    if retry["action"] == "quarantine" {
+        return {"state":"QUARANTINED","event_type":"email.quarantined","code":retry["code"],"next_attempt_at":0,"attempt":attempt + 1}
+    }
     if retry["action"] == "complete" {
         return {"state":"DELIVERED","event_type":"email.remote_accepted","code":retry["code"],"next_attempt_at":0,"attempt":attempt + 1}
     }

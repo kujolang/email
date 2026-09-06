@@ -1,5 +1,5 @@
 from src.smtp import smtp_receive_reply
-from src.open_relay import open_relay_scenario_ids, open_relay_receipt_payload
+from src.open_relay import open_relay_scenario_ids, open_relay_receipt_payload, open_relay_challenge_input_valid
 
 func fail(code) {
     print(to_json({"schema":"dev.kujolang.email.open-relay-probe-error.v1","ok":false,"code":code,"receipt_created":false,"data_sent":false,"secret_material_included":false}))
@@ -79,7 +79,7 @@ else {
         except error { parsed = null }
         mut challenge := parsed
         if type(parsed) == "dict" && has_key(parsed,"data") && type(parsed["data"]) == "dict" && has_key(parsed["data"],"challenge") { challenge = parsed["data"]["challenge"] }
-        if type(challenge) != "dict" || has_key(challenge,"schema") == false || challenge["schema"] != "dev.kujolang.email.open-relay-challenge.v1" || challenge["data_permitted"] != false || challenge["scenario_ids"] != open_relay_scenario_ids() || observed_at < challenge["issued_at"] || observed_at > challenge["expires_at"] { fail("EMAIL_OPEN_RELAY_PROBE_CHALLENGE_INVALID") }
+        if open_relay_challenge_input_valid(challenge,observed_at) == false { fail("EMAIL_OPEN_RELAY_PROBE_CHALLENGE_INVALID") }
         else {
             mut scenarios := []
             mut probe_failed := false

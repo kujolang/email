@@ -30,5 +30,5 @@ PY
 large="${fixture_dir}/large.eml"
 binary="${fixture_dir}/binary.eml"
 "${KUJO_BIN}" run "${repo_dir}/tests/mime_file_test.kujo" -- \
-  "${large}" "$(stat -f '%z' "${large}")" "$(shasum -a 256 "${large}" | awk '{print $1}')" \
-  "${binary}" "$(stat -f '%z' "${binary}")" "$(shasum -a 256 "${binary}" | awk '{print $1}')"
+  "${large}" "$(python3 "${repo_dir}/tests/file_stat.py" size "${large}")" "$(shasum -a 256 "${large}" | awk '{print $1}')" \
+  "${binary}" "$(python3 "${repo_dir}/tests/file_stat.py" size "${binary}")" "$(shasum -a 256 "${binary}" | awk '{print $1}')"

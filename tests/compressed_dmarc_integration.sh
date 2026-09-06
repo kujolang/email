@@ -53,7 +53,7 @@ gzip_replay="$("${repo_dir}/bin/kujo-email" feedback ingest-dmarc --file "${fixt
 rg -q '"idempotent_replay": true' <<<"${gzip_replay}"
 test "$(find "${KUJO_EMAIL_STATE_DIR}/evidence/dmarc" -type f -name '*.xml.gz' | wc -l | tr -d ' ')" = "1"
 gzip_artifact="$(find "${KUJO_EMAIL_STATE_DIR}/evidence/dmarc" -type f -name '*.xml.gz' -print -quit)"
-test "$(stat -f '%Lp' "${gzip_artifact}")" = "600"
+test "$(python3 "${repo_dir}/tests/file_stat.py" mode "${gzip_artifact}")" = "600"
 cmp -s "${fixture_dir}/report.xml.gz" "${gzip_artifact}"
 
 zip_result="$("${repo_dir}/bin/kujo-email" feedback ingest-dmarc --file "${fixture_dir}/report.zip")"
@@ -62,7 +62,7 @@ rg -q '"input_format": "zip"' <<<"${zip_result}"
 rg -q '"archive_entry": "report.xml"' <<<"${zip_result}"
 zip_artifact="$(find "${KUJO_EMAIL_STATE_DIR}/evidence/dmarc" -type f -name '*.zip' -print -quit)"
 test -n "${zip_artifact}"
-test "$(stat -f '%Lp' "${zip_artifact}")" = "600"
+test "$(python3 "${repo_dir}/tests/file_stat.py" mode "${zip_artifact}")" = "600"
 cmp -s "${fixture_dir}/report.zip" "${zip_artifact}"
 
 listed="$("${repo_dir}/bin/kujo-email" feedback list)"

@@ -76,7 +76,7 @@ jq -e '.ok and .data.applied and .data.object_count == 3 and .data.path_material
 backup_id="$(jq -r '.data.backup_id' "${fixture_dir}/backup.json")"
 test "$(find "${backup_root}/objects" -type f -name '*.blob' | wc -l | tr -d ' ')" = "3"
 test -f "${backup_root}/manifests/${backup_id}.json"
-test "$(stat -f '%Lp' "${backup_root}/manifests/${backup_id}.json")" = "600"
+test "$(python3 "${repo_dir}/tests/file_stat.py" mode "${backup_root}/manifests/${backup_id}.json")" = "600"
 python3 - "${repo_dir}/schemas/cluster-blob-backup.schema.json" "${backup_root}/manifests/${backup_id}.json" <<'PY'
 import json,jsonschema,sys
 jsonschema.validate(json.load(open(sys.argv[2])),json.load(open(sys.argv[1])))

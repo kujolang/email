@@ -27,7 +27,7 @@ rg -q '"raw_included": false' <<<"${listed}"
 test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "SELECT COUNT(*) FROM suppressions;")" = "0"
 raw_file="$(find "${KUJO_EMAIL_STATE_DIR}/evidence/dmarc-failure" -type f -name '*.arf' -print -quit)"
 test -n "${raw_file}"
-test "$(stat -f '%Lp' "${raw_file}")" = "600"
+test "$(python3 "${repo_dir}/tests/file_stat.py" mode "${raw_file}")" = "600"
 
 export KUJO_EMAIL_STATE_DIR="${fixture_dir}/other-state"
 "${repo_dir}/bin/kujo-email" init other.example >/dev/null

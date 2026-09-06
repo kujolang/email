@@ -32,7 +32,7 @@ test "$(sqlite3 "${fixture_dir}/state/email.db" "SELECT COUNT(*) FROM reputation
 
 raw_file="$(find "${KUJO_EMAIL_STATE_DIR}/evidence/dmarc" -type f -name '*.xml' -print -quit)"
 test -n "${raw_file}"
-test "$(stat -f '%Lp' "${raw_file}")" = "600"
+test "$(python3 "${repo_dir}/tests/file_stat.py" mode "${raw_file}")" = "600"
 
 export KUJO_EMAIL_STATE_DIR="${fixture_dir}/other-state"
 "${repo_dir}/bin/kujo-email" init other.example >/dev/null

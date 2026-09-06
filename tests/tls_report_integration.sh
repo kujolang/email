@@ -39,7 +39,7 @@ test "$(sqlite3 "${fixture_dir}/state/email.db" "SELECT raw_evidence_ref FROM tl
 raw_hash="${evidence_ref##*:}"
 raw_path="${fixture_dir}/state/evidence/tls-rpt/${raw_hash}.json"
 test -f "${raw_path}"
-test "$(stat -f '%Lp' "${raw_path}")" = "600"
+test "$(python3 "${repo_dir}/tests/file_stat.py" mode "${raw_path}")" = "600"
 
 set +e
 wrong_tenant="$("${repo_dir}/bin/kujo-email" feedback ingest-tls-rpt --tenant tenant-b --file "${repo_dir}/tests/fixtures/tls-rpt.json")"

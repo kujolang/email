@@ -188,7 +188,7 @@ test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "SELECT state FROM messages W
 test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "SELECT state FROM messages WHERE id='${arf_message_id}';")" = "SUPPRESSED"
 test "$(find "${KUJO_EMAIL_STATE_DIR}/evidence" -type f | wc -l | tr -d ' ')" = "5"
 while IFS= read -r evidence_file; do
-  test "$(stat -f '%Lp' "${evidence_file}")" = "600"
+  test "$(python3 "${repo_dir}/tests/file_stat.py" mode "${evidence_file}")" = "600"
 done < <(find "${KUJO_EMAIL_STATE_DIR}/evidence" -type f -print)
 
 echo "authenticated feedback API integration tests: 57 passed"

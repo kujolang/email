@@ -19,13 +19,13 @@ rg -q 'EMAIL_BLOB_STORE_PLAN_HASH_MISMATCH' <<<"${wrong}"
 test ! -e "${KUJO_EMAIL_SHARED_BLOB_DIR}"
 "${repo_dir}/bin/kujo-email" blob-store init --root "${KUJO_EMAIL_SHARED_BLOB_DIR}" --plan-hash "${plan_hash}" --apply >"${fixture_dir}/init.json"
 "${repo_dir}/bin/kujo-email" blob-store status --root "${KUJO_EMAIL_SHARED_BLOB_DIR}" >"${fixture_dir}/status.json"
-test "$(stat -f '%Lp' "${KUJO_EMAIL_SHARED_BLOB_DIR}")" = "700"
-test "$(stat -f '%Lp' "${KUJO_EMAIL_SHARED_BLOB_DIR}/objects")" = "700"
+test "$(python3 "${repo_dir}/tests/file_stat.py" mode "${KUJO_EMAIL_SHARED_BLOB_DIR}")" = "700"
+test "$(python3 "${repo_dir}/tests/file_stat.py" mode "${KUJO_EMAIL_SHARED_BLOB_DIR}/objects")" = "700"
 
 source_file="${fixture_dir}/source.bin"
 dd if=/dev/zero of="${source_file}" bs=1048576 count=4 status=none
 chmod 600 "${source_file}"
-source_size="$(stat -f '%z' "${source_file}")"
+source_size="$(python3 "${repo_dir}/tests/file_stat.py" size "${source_file}")"
 source_sha="$(shasum -a 256 "${source_file}" | awk '{print $1}')"
 wrong_hash="$("${repo_dir}/bin/kujo-email" blob-store put-file --root "${KUJO_EMAIL_SHARED_BLOB_DIR}" --tenant tenant-a --source-file "${source_file}" --size "${source_size}" --sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"
 rg -q 'EMAIL_BLOB_STORE_SOURCE_INTEGRITY_FAILED' <<<"${wrong_hash}"
@@ -48,8 +48,8 @@ wait
 test "$(find "${KUJO_EMAIL_SHARED_BLOB_DIR}/objects" -type f -name '*.blob' | wc -l | tr -d ' ')" = "1"
 test -z "$(find "${KUJO_EMAIL_SHARED_BLOB_DIR}" -type f ! -name '*.blob' -print)"
 object_path="$(find "${KUJO_EMAIL_SHARED_BLOB_DIR}/objects" -type f -name '*.blob')"
-test "$(stat -f '%Lp' "${object_path}")" = "600"
-test "$(stat -f '%z' "${object_path}")" = "${source_size}"
+test "$(python3 "${repo_dir}/tests/file_stat.py" mode "${object_path}")" = "600"
+test "$(python3 "${repo_dir}/tests/file_stat.py" size "${object_path}")" = "${source_size}"
 test "$(shasum -a 256 "${object_path}" | awk '{print $1}')" = "${source_sha}"
 
 for output in "${fixture_dir}"/put-*.json; do

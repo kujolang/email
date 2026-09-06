@@ -32,7 +32,7 @@ rg -q 'webhook.key-rotate.plan' <<<"${plan}"
 test ! -e "${fixture_dir}/new.secret"
 rotated="$("${repo_dir}/bin/kujo-email" webhook key-rotate --id "${webhook_id}" --secret-output-file "${fixture_dir}/new.secret" --apply)"
 new_key_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["key_id"])' <<<"${rotated}")"
-test "$(stat -f '%Lp' "${fixture_dir}/new.secret")" = "600"
+test "$(python3 "${repo_dir}/tests/file_stat.py" mode "${fixture_dir}/new.secret")" = "600"
 if rg -q 'whsec_' <<<"${rotated}"; then exit 1; fi
 duplicate="$("${repo_dir}/bin/kujo-email" webhook key-rotate --id "${webhook_id}" --secret-output-file "${fixture_dir}/duplicate.secret" --apply)"
 rg -q 'EMAIL_SIGNING_KEY_ROTATION_IN_PROGRESS' <<<"${duplicate}"

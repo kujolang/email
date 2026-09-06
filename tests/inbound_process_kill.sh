@@ -121,7 +121,7 @@ PY
   local spool
   spool="$(find "${KUJO_EMAIL_STATE_DIR}/smtp-spool" -maxdepth 1 -type f -name '.kujo-private-spool-*.tmp')"
   test -n "${spool}"
-  test "$(stat -f '%Lp' "${spool}")" = "600"
+  test "$(python3 "${repo_dir}/tests/file_stat.py" mode "${spool}")" = "600"
   local captured_bytes
   captured_bytes="$(wc -c <"${spool}" | tr -d ' ')"
   test "${captured_bytes}" -gt 0

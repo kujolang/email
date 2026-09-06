@@ -63,7 +63,7 @@ PY
 args=()
 append_fixture() {
   local path="$1"
-  args+=("${path}" "$(stat -f '%z' "${path}")" "$(shasum -a 256 "${path}" | awk '{print $1}')")
+  args+=("${path}" "$(python3 "${repo_dir}/tests/file_stat.py" size "${path}")" "$(shasum -a 256 "${path}" | awk '{print $1}')")
 }
 
 append_fixture "${fixture_dir}/base64.eml"

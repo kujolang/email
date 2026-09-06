@@ -30,7 +30,7 @@ rg -q 'unsubscribe.key-rotate.plan' <<<"${rotate_plan}"
 test ! -e "${fixture_dir}/first.secret"
 first="$("${repo_dir}/bin/kujo-email" unsubscribe key-rotate --secret-output-file "${fixture_dir}/first.secret" --apply)"
 first_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["key_id"])' <<<"${first}")"
-test "$(stat -f '%Lp' "${fixture_dir}/first.secret")" = "600"
+test "$(python3 "${repo_dir}/tests/file_stat.py" mode "${fixture_dir}/first.secret")" = "600"
 if rg -q 'unsubsec_' <<<"${first}"; then exit 1; fi
 
 duplicate="$("${repo_dir}/bin/kujo-email" unsubscribe key-rotate --secret-output-file "${fixture_dir}/duplicate.secret" --apply)"

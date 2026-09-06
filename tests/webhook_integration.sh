@@ -37,7 +37,7 @@ test "$(sqlite3 "${fixture_dir}/state/email.db" "SELECT COUNT(*) FROM webhooks;"
 
 retry_add="$("${repo_dir}/bin/kujo-email" webhook add --name retry --url http://127.0.0.1:1/retry --events email.accepted --secret-output-file "${fixture_dir}/retry.secret" --apply)"
 retry_hook="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["webhook_id"])' <<<"${retry_add}")"
-test "$(stat -f '%Lp' "${fixture_dir}/retry.secret")" = "600"
+test "$(python3 "${repo_dir}/tests/file_stat.py" mode "${fixture_dir}/retry.secret")" = "600"
 rg -q '"secret_material_included": false' <<<"${retry_add}"
 
 python3 "${repo_dir}/tests/webhook_fixture.py" "${fixture_dir}/retry.secret" "${fixture_dir}/port" "${fixture_dir}/observations.jsonl" &

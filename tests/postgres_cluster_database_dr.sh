@@ -169,8 +169,8 @@ archive="${backup_root}/database/${backup_id}.dump.aead"
 manifest="${backup_root}/database/${backup_id}.manifest.json"
 test -f "${archive}"
 test -f "${manifest}"
-test "$(stat -f '%Lp' "${archive}")" = "600"
-test "$(stat -f '%Lp' "${manifest}")" = "600"
+test "$(python3 "${repo_dir}/tests/file_stat.py" mode "${archive}")" = "600"
+test "$(python3 "${repo_dir}/tests/file_stat.py" mode "${manifest}")" = "600"
 ! rg -a -q 'tenant-a|postgresql://' "${archive}"
 
 restore_cmd=("${repo_dir}/bin/kujo-email" cluster database restore --database-url-file "${target_url_file}" --backup-root "${backup_root}" --backup-id "${backup_id}" --encryption-key-file "${key_file}" --pg-restore-bin "${pg_restore_bin}" --psql-bin "${psql_bin}" --pg-service-file "${target_service_file}" --now-epoch 1700010100 --timeout-ms 120000)

@@ -145,8 +145,8 @@ rg -q 'evidence:inbound:' <<<"${inbound_show}"
 if rg -q 'hostile input remained bounded' <<<"${inbound_show}"; then exit 1; fi
 raw_file="$(sqlite3 "${fixture_dir}/state/email.db" "SELECT raw_path FROM inbound_messages WHERE id='${message_id}';")"
 test -f "${raw_file}"
-test "$(stat -f '%Lp' "${raw_file}")" = "600"
-test "$(stat -f '%Lp' "${fixture_dir}/state/smtp-spool")" = "700"
+test "$(python3 "${repo_dir}/tests/file_stat.py" mode "${raw_file}")" = "600"
+test "$(python3 "${repo_dir}/tests/file_stat.py" mode "${fixture_dir}/state/smtp-spool")" = "700"
 test "$(find "${fixture_dir}/state/smtp-spool" -type f -name '.kujo-private-spool-*.tmp' | wc -l | tr -d ' ')" = "0"
 
 echo "inbound SMTP interoperability tests: 31 passed"

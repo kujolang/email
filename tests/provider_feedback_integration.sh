@@ -47,7 +47,7 @@ rg -q 'evidence:provider:' <<<"${status}"
 if rg -q 'credential_path|access_token|domainStats' <<<"${status}"; then exit 1; fi
 
 raw_path="$(sqlite3 "${fixture_dir}/state/email.db" 'SELECT raw_path FROM provider_reputation_observations;')"
-test "$(stat -f '%Lp' "${raw_path}")" = "600"
+test "$(python3 "${repo_dir}/tests/file_stat.py" mode "${raw_path}")" = "600"
 live_disabled="$("${repo_dir}/bin/kujo-email" provider sync --provider google-postmaster --domain example.com --start-date 2026-09-01 --end-date 2026-09-02)"
 rg -q 'EMAIL_PROVIDER_LIVE_DISABLED' <<<"${live_disabled}"
 

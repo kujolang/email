@@ -1,3 +1,1 @@
-jq: error: syntax error, unexpected INVALID_CHARACTER (Unix shell quoting issues?) at <top-level>, line 1:
-.workload_passed and .exit_code == 0 and .verification and .cleanup_status == \"complete\" and .receipt_integrity_passed and .network_mode == \"none\"                                                                              
-jq: 1 compile error
+Isolated Workcell retained receipt contract: passed

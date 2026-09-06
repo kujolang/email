@@ -2,7 +2,7 @@
 
 ## Verdict
 
-failed
+partial
 
 ## Completed
 
@@ -19,9 +19,9 @@ failed
 
 ## Verification
 
-- passed: production_certification_handoff, sustained_evidence, systemd_live_evidence, supervised_launcher_contract, systemd_static_contract, focused_eval, runtime_followup_eval, muzzle_component_receipts, repository_check, slice_spec_validate, product_spec_validate, packwrite_validate, diff_check
+- passed: production_certification_handoff, sustained_evidence, systemd_live_evidence, supervised_launcher_contract, systemd_static_contract, focused_eval, runtime_followup_eval, isolated_workcell_receipt, muzzle_component_receipts, repository_check, slice_spec_validate, product_spec_validate, packwrite_validate, diff_check
 - blocked: none
-- failed: isolated_workcell_receipt
+- failed: none
 
 ## Commits
 
@@ -73,7 +73,11 @@ failed
 - checklist-external-blocked-line-39: Resolve the external dependency, then rerun checklist mode.
 - checklist-external-blocked-line-42: Resolve the external dependency, then rerun checklist mode.
 - checklist-external-blocked-line-44: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-37: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-39: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-42: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-44: Resolve the external dependency, then rerun checklist mode.
 
 ## Next Start
 
-- required gate failed
+- remaining checklist items require another iteration or external action

@@ -13,7 +13,7 @@ partial
 - line 11 [already-done] Phase 04 — feedback, suppression, reputation and operations
 - line 13 [already-done] Phase 05 — hardening, scale, documentation and release evidence
 - line 20 [already-done] Resolve PH-08 in Kujo: `c3522a8` and `114a5a9` are pushed; eight callback/native-byte contracts pass across VM/interpreter on Linux and macOS. Use a source build containing these fixes; published 1.3.1 predates them. Evidence: `docs/KUJO_CAPABILITY_GAPS.md` and `evidence/runtime-followup/README.md`.
-- line 21 [already-done] Re-run isolated Workcell hostile fixtures with the corrected Linux runtime: `wc-5d44ed2546d245fea1a29b4f45abc904` passes at Email `c76e2b3`, with receipt integrity and cleanup verified. The existing Colima VM is restored. The endpoint-pinning/no-pull wrapper is retained in the follow-up evidence.
+- line 21 [already-done] Re-run isolated Workcell hostile fixtures with the corrected Linux runtime: `wc-e28295137c614f6c9fee1f1fc8495cd0` passes at Email `01974a5`, with receipt integrity and cleanup verified. The existing Colima VM is restored. The endpoint-pinning/no-pull wrapper is retained in the follow-up evidence.
 - line 34 [already-done] Bounded sustained single-node load, two-node scheduling and fuzz evidence.
 - line 35 [already-done] Local Ubuntu systemd activation, soak, forced restart and reboot recovery.
 
@@ -69,6 +69,10 @@ partial
 - checklist-external-blocked-line-37: Resolve the external dependency, then rerun checklist mode.
 - checklist-external-blocked-line-40: Resolve the external dependency, then rerun checklist mode.
 - checklist-external-blocked-line-42: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-37: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-39: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-42: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-44: Resolve the external dependency, then rerun checklist mode.
 - checklist-external-blocked-line-37: Resolve the external dependency, then rerun checklist mode.
 - checklist-external-blocked-line-39: Resolve the external dependency, then rerun checklist mode.
 - checklist-external-blocked-line-42: Resolve the external dependency, then rerun checklist mode.

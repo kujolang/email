@@ -6,7 +6,7 @@ line	status	text	evidence
 11	already-done	Phase 04 — feedback, suppression, reputation and operations	agent/TODO.md:11
 13	already-done	Phase 05 — hardening, scale, documentation and release evidence	agent/TODO.md:13
 20	already-done	Resolve PH-08 in Kujo: `c3522a8` and `114a5a9` are pushed; eight callback/native-byte contracts pass across VM/interpreter on Linux and macOS. Use a source build containing these fixes; published 1.3.1 predates them. Evidence: `docs/KUJO_CAPABILITY_GAPS.md` and `evidence/runtime-followup/README.md`.	agent/TODO.md:20
-21	already-done	Re-run isolated Workcell hostile fixtures with the corrected Linux runtime: `wc-5d44ed2546d245fea1a29b4f45abc904` passes at Email `c76e2b3`, with receipt integrity and cleanup verified. The existing Colima VM is restored. The endpoint-pinning/no-pull wrapper is retained in the follow-up evidence.	agent/TODO.md:21
+21	already-done	Re-run isolated Workcell hostile fixtures with the corrected Linux runtime: `wc-e28295137c614f6c9fee1f1fc8495cd0` passes at Email `01974a5`, with receipt integrity and cleanup verified. The existing Colima VM is restored. The endpoint-pinning/no-pull wrapper is retained in the follow-up evidence.	agent/TODO.md:21
 22	local-fixable	Complete final repository verification and follow-up Eval after the additional DNS, SMTP, byte-count and DKIM fixes; retain an uninterrupted pass and its runtime provenance.	agent/TODO.md:22
 34	already-done	Bounded sustained single-node load, two-node scheduling and fuzz evidence.	agent/TODO.md:34
 35	already-done	Local Ubuntu systemd activation, soak, forced restart and reboot recovery.	agent/TODO.md:35

@@ -74,9 +74,13 @@ endpoint-sanitization issue remains outside the Email/Kujo changes.
 The final rebased macOS release build passes in 49m44s. Its SHA-256 is
 `74078102b8da4a994438b361f8fb024c68f78ab3818811d18f237949cc861859`;
 all eight callback/native-byte contracts pass again against that exact binary.
-Focused follow-up Eval passes 3/3 with no skips, including the OpenSSL oracle,
-DNS CLI approval/replay negatives and exact compact-output budgets. Raw Muzzle
-run: `runtime-followup-eval-1788718542336-ae729e69f8f340b08c03598bdcb3b16d`.
+Focused follow-up Eval passes 3/3 with no skips on the final Linux runtime,
+including all sixteen OpenSSL oracle cases, DNS CLI approval/replay negatives
+and exact compact-output budgets. Raw output:
+`.muzzle/logs/followup-runtime-eval-final-linux.log`; the workflow ran directly
+with full output preserved under Muzzle. Receipt commit: `88ed3f2`.
+The earlier wrapped pass remains at Muzzle run
+`runtime-followup-eval-1788718542336-ae729e69f8f340b08c03598bdcb3b16d`.
 
 The fresh parser soak passes 20,500 assertions, five runs per engine, with
 digest `8733e1d78309f50c017a7a56b7534ca4634f1b7bf9bcba14fa355ecf91987e93`.

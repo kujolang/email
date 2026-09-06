@@ -141,7 +141,8 @@ smtp_pid="$!"
 python3 - "${smtp_port}" "${fixture_dir}/smtp-cert.pem" "${smtp_credential_id}" "${smtp_credential_secret}" <<'PY'
 import smtplib, ssl, sys, time
 port=int(sys.argv[1]); context=ssl.create_default_context(cafile=sys.argv[2]); credential,secret=sys.argv[3:]
-for _ in range(200):
+deadline=time.monotonic()+60
+while time.monotonic()<deadline:
     try:
         client=smtplib.SMTP("localhost",port,timeout=5); break
     except OSError: time.sleep(.05)

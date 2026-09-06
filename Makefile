@@ -194,6 +194,7 @@ test: unit
 	KUJO_BIN=$(KUJO) bash tests/dmarc_failure_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/compressed_dmarc_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/open_relay_integration.sh
+	python3 tests/smtp_fixture_startup_test.py
 	KUJO_BIN=$(KUJO) bash tests/smtp_concurrent_service.sh
 	KUJO_BIN=$(KUJO) bash tests/smtp_streaming_data.sh
 	KUJO_BIN=$(KUJO) bash tests/mime_streaming_file.sh

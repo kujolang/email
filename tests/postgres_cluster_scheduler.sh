@@ -56,6 +56,7 @@ chmod 0600 "${fixture_dir}/relay.json"
 python3 "${repo_dir}/tests/smtp_multi_fixture.py" --port-file "${fixture_dir}/port" \
   --cert "${fixture_dir}/cert.pem" --key "${fixture_dir}/key.pem" \
   --transcript "${fixture_dir}/transcript.json" --sessions 1 \
+  --ready-file "${fixture_dir}/delivery-ready" \
   --auth-username cluster-worker --auth-password cluster-password &
 fixture_pid="$!"
 for _ in $(seq 1 200); do [[ -s "${fixture_dir}/port" ]] && break; sleep 0.05; done
@@ -75,6 +76,9 @@ export KUJO_EMAIL_CLUSTER_NODE_ID=scheduler-service-node
 sent="$("${repo_dir}/bin/kujo-email" send --from sender@example.com --to receiver@gmail.com \
   --kind transactional --subject Cluster-Scheduler --text shared-body --idempotency-key cluster-scheduler-1)"
 message_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["message_id"])' <<<"${sent}")"
+# Start the bounded acceptance window after publishing control and submission.
+# The listener's 60-second accept and five-second SMTP deadlines stay unchanged.
+touch "${fixture_dir}/delivery-ready"
 result="$(KUJO_EMAIL_ENABLE_SCHEDULER_SERVICE=1 KUJO_EMAIL_ALLOW_RELAY_DELIVERY_FIXTURE=1 \
   "${repo_dir}/bin/kujo-email" server scheduler-service --name cluster --route-mode relay --relay cluster-relay \
   --max-messages 1 --max-concurrency 1 --max-restarts 0 --max-idle-polls 1 --poll-interval-ms 10 \

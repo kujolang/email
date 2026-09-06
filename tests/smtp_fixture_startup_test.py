@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Exercise setup and SMTP deadlines independently with real loopback TLS."""
+
+import json
+import smtplib
+import ssl
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+
+def main():
+    fixture = Path(__file__).with_name("smtp_multi_fixture.py")
+    with tempfile.TemporaryDirectory(prefix="email-smtp-startup-") as temporary:
+        root = Path(temporary)
+        cert, key = root / "cert.pem", root / "key.pem"
+        subprocess.run([
+            "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+            "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+            "-keyout", str(key), "-out", str(cert),
+        ], check=True, capture_output=True, timeout=30)
+        for case in ("delayed-ready", "never-ready"):
+            port, ready, transcript = [root / f"{case}.{suffix}" for suffix in ("port", "ready", "json")]
+            command = [
+                sys.executable, str(fixture), "--port-file", str(port),
+                "--cert", str(cert), "--key", str(key), "--transcript", str(transcript),
+                "--sessions", "1", "--accept-timeout-seconds", "1",
+                "--ready-file", str(ready), "--setup-timeout-seconds", "5" if case == "delayed-ready" else "1",
+                "--auth-username", "fixture", "--auth-password", "fixture",
+            ]
+            process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                deadline = time.monotonic() + 5
+                while not port.is_file():
+                    assert process.poll() is None, "fixture exited before binding"
+                    assert time.monotonic() < deadline, "fixture did not bind"
+                    time.sleep(0.02)
+                if case == "delayed-ready":
+                    time.sleep(1.5)  # Longer than the one-second accept deadline.
+                    assert process.poll() is None, "accept deadline included setup time"
+                    ready.touch()
+                    with smtplib.SMTP("localhost", int(port.read_text()), timeout=5) as client:
+                        client.ehlo()
+                        client.starttls(context=ssl.create_default_context(cafile=str(cert)))
+                        client.ehlo()
+                        client.login("fixture", "fixture", initial_response_ok=False)
+                        assert client.sendmail("sender@example.com", ["recipient@example.net"],
+                                               "Subject: fixture\r\n\r\nbody\r\n",
+                                               mail_options=("BODY=8BITMIME",)) == {}
+                    _, errors = process.communicate(timeout=5)
+                    assert process.returncode == 0, errors.decode()
+                    sessions = json.loads(transcript.read_text())["sessions"]
+                    assert len(sessions) == 1 and sessions[0]["authenticated"]
+                else:
+                    _, errors = process.communicate(timeout=3)
+                    assert process.returncode != 0
+                    assert b"fixture setup did not become ready" in errors
+                    assert not transcript.exists()
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                process.communicate(timeout=5)
+    print("SMTP fixture startup boundaries: 2 passed")
+
+
+if __name__ == "__main__":
+    main()

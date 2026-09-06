@@ -22,6 +22,7 @@ No external production gate has been closed by this work.
 | RF-11 | Low / reproduced test-contract mismatch | Inbound DMARC integration asserted an internal parser code absent from the persisted ingestion response. | Assert successful insertion, report RFC/type/domain and non-suppression using parsed JSON; preserve authentication, database-state and unsafe-source negatives. |
 | RF-12 | Low / reproduced evidence growth | Loop redirected `git diff` into a tracked patch, causing later evidence to include its own predecessor. The tracked artifact reached 8,981,878 bytes. | Stop tracking generated iteration patches; retain raw patches locally and keep compact gate logs in Git. The next Loop run verifies the exclusion. |
 | RF-13 | Low / reproduced fixture failure | Four healthy webhook child processes exceeded the fixture's five-second deadline; cleanup omitted the initial result and failure code. | Use the production default 30-second deadline for this healthy concurrent-delivery case, assert zero failures, and retain safe heartbeat diagnostics. Four signed unique deliveries, actual overlap and killed-child recovery remain required. Production deadlines are unchanged. |
+| RF-14 | Low / reproduced fixture timing | Cluster scheduler setup consumed about 40 seconds of a 60-second SMTP listener acceptance window before the scheduler even started. The listener exited and the worker recorded SMTP_CONNECT_FAILED. | A bounded setup-ready barrier starts the acceptance window after control publication and submission. The 60-second accept and five-second SMTP deadlines remain intact. Real TLS regression cases verify delayed readiness and bounded missing readiness. |
 
 [Manual review scope and limits](review.md) records the reviewed boundaries,
 test entry points and standards checks.
@@ -130,6 +131,14 @@ logs. The remaining-tests sweep passes after fixture portability corrections;
 that resumed coverage is not an uninterrupted repository-wide pass.
 [Unsuccessful attempts](verification-attempts.json) remain explicit. A final
 uninterrupted campaign is being run from the corrected source snapshot.
+
+The open-relay integration completed all 44 assertions, but an elapsed-time
+observation already exceeded its old aggregate Eval allowance of 180 seconds
+(`ps` reported 4m06s while the script was still active). That one Eval allowance
+is now bounded at 600 seconds. This changes the test campaign's execution budget,
+not SMTP deadlines, readiness assertions or a production performance target.
+The loopback-only setup-barrier regression is also part of the existing SMTP
+concurrency Eval check; the product suite still contains 137 checks.
 
 Multiple host verification attempts failed with process-exhaustion errors. The
 desktop Codex parent temporarily accumulated over 1,500 unreaped children;

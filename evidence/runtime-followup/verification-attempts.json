@@ -3,6 +3,12 @@
   "scope": "Retained unsuccessful attempts; none is a passing final verification receipt.",
   "attempts": [
     {
+      "log": ".muzzle/logs/followup-linux-verified-final-verify.log",
+      "outcome": "failed",
+      "reason": "Cluster scheduler fixture began its 60-second SMTP acceptance window before control publication, node registration and submission. A timestamped repeat reproduced expiry before connection and SMTP_CONNECT_FAILED; a bounded setup-ready barrier preserves the original acceptance and protocol deadlines.",
+      "diagnostic_log": ".muzzle/logs/followup-cluster-scheduler-diagnostic.log"
+    },
+    {
       "log": ".muzzle/logs/followup-macos-final-verify.log",
       "outcome": "failed",
       "reason": "Host process exhaustion: fork/resource temporarily unavailable."

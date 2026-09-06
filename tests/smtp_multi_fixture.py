@@ -6,6 +6,7 @@ import base64
 import json
 import socket
 import ssl
+import time
 from pathlib import Path
 
 
@@ -81,6 +82,8 @@ def main():
     parser.add_argument("--transcript", required=True)
     parser.add_argument("--sessions", required=True, type=int)
     parser.add_argument("--accept-timeout-seconds", type=int, default=60)
+    parser.add_argument("--ready-file", help="Begin acceptance only after fixture setup publishes this file")
+    parser.add_argument("--setup-timeout-seconds", type=int, default=180)
     parser.add_argument("--auth-username", required=True)
     parser.add_argument("--auth-password", required=True)
     args = parser.parse_args()
@@ -88,6 +91,8 @@ def main():
         raise RuntimeError("sessions must be between 1 and 32")
     if args.accept_timeout_seconds < 1 or args.accept_timeout_seconds > 300:
         raise RuntimeError("accept timeout must be between 1 and 300 seconds")
+    if args.setup_timeout_seconds < 1 or args.setup_timeout_seconds > 300:
+        raise RuntimeError("setup timeout must be between 1 and 300 seconds")
 
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -100,6 +105,12 @@ def main():
     Path(args.port_file).write_text(str(listener.getsockname()[1]), encoding="ascii")
     results = []
     try:
+        if args.ready_file:
+            deadline = time.monotonic() + args.setup_timeout_seconds
+            while not Path(args.ready_file).is_file():
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("fixture setup did not become ready")
+                time.sleep(0.02)
         for _ in range(args.sessions):
             results.append(serve_session(listener, context, args.auth_username, args.auth_password))
     finally:

@@ -13,7 +13,7 @@ No external production gate has been closed by this work.
 | RF-02 | High / source-confirmed and regression-tested | DNS approval omitted tenant/zone/profile identity; fixture receipts shared the live replay namespace. | Bind plan and receipt identities to the target; validate context before replay; additive plan metadata. Unit and CLI fixture regressions pass. |
 | RF-03 | Medium / reproduced in unit fixture | Equal DNS observation sort keys omitted TTL, priority, proxy and ownership metadata, leaving conflicting observations dependent on input order. Record IDs were copied into URL paths without a character allowlist. | Canonical full-observation ordering and independent provider identifier validation. |
 | RF-04 | Performance / paired measurement | UTF-8 byte counting allocated and scanned a full Base64 representation. | Native primitive adopted after runtime push; paired local median falls from 1,633.118 ms to 143.408 ms for the same 64 calls and exact byte totals. |
-| RF-05 | Performance / source-supported hypothesis | Captured interpreter calls cloned the caller environment merely to restore it later. | Move/restore the caller environment while preserving captured snapshots; paired measurements pending. |
+| RF-05 | Performance / source-supported | Captured interpreter calls cloned the caller environment merely to restore it later. | Move/restore the caller environment while preserving captured snapshots. The bundled paired profile improves; an isolated speedup attributable only to this change is not established. |
 | RF-06 | High / reproduced | An unexpected pre-DATA 220 response was treated as delivered; an unexpected post-DATA reply could select another route before quarantine. | Completion requires the final acceptance stage. Ambiguous post-DATA replies quarantine without fallback. Eight independent loopback SMTP sessions pass across VM/interpreter. |
 | RF-07 | Medium / reproduced | Filesystem and S3 byte writers counted Unicode characters in string input, then compared that count with stored octets. `é😀` failed filesystem integrity validation. | Exact native byte counts adopted; filesystem string/octet identity and round-trip tests pass. Full S3 interoperability campaign remains in final verification. |
 | RF-08 | Low / hardening | Explicit S3 fixture gates still allowed arbitrary endpoint authorities. | Configuration now requires a literal IPv4/IPv6 loopback endpoint and bounded port; eight configuration-only checks pass without network access. |
@@ -73,6 +73,34 @@ run: `runtime-followup-eval-1788718542336-ae729e69f8f340b08c03598bdcb3b16d`.
 The fresh parser soak passes 20,500 assertions, five runs per engine, with
 digest `8733e1d78309f50c017a7a56b7534ca4634f1b7bf9bcba14fa355ecf91987e93`.
 Raw Muzzle run: `protocol-fuzz-soak-1788717580925-a81843068e60486183d1cfb1e8885cc4`.
+
+The [fresh native campaign](native-fuzz.json) runs bounded gzip and single-file
+ZIP for 120 seconds each, with no crash, timeout or OOM artifacts. Muzzle run
+`native-binary-fuzz-1788720497405-675a92a9e0174885b879a63d1f971c6b`
+passes. The earlier 30-minute attempt timed out compiling the instrumented
+runtime; compilation was then completed separately before this timed campaign.
+Build output is `.muzzle/logs/followup-native-fuzz-build.log`.
+
+## Paired local end-to-end measurements
+
+[Full paired measurements and provenance](performance-pair.json) use the same
+macOS host, identical eight-message/concurrency-four harness and
+`TOKIO_WORKER_THREADS=2`. Before uses Email `89524b0` and the retained old
+runtime; after uses Email `9526462` and the final rebased runtime. Both finish
+with zero request errors. Linux verification was active; this is one small
+contended comparison, not a sustained SLO or production-capacity result.
+
+| Metric | Before | After |
+|---|---:|---:|
+| HTTPS accepted messages/s | 0.416 | 0.473 |
+| HTTPS p95 milliseconds | 16,716.294 | 12,397.479 |
+| SMTP messages/s | 1.319 | 1.610 |
+| Queue transition pairs/s | 0.309 | 0.356 |
+
+Actual wall-clock start/end timestamps are in the paired wrapper. The nested
+legacy performance report's `measured_at` is its fixed fixture clock, not the
+actual execution date. No comparison between Linux debug and macOS release
+numbers is used. The historical 64-message sustained baseline remains separate.
 
 Two host verification attempts failed with process-exhaustion errors. The
 desktop Codex parent temporarily accumulated over 1,500 unreaped children;

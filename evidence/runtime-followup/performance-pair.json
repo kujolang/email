@@ -1,0 +1,274 @@
+{
+  "schema": "email.runtime-followup.performance-pair.v1",
+  "claim_scope": "Local eight-message comparison; Linux verification active; not production capacity.",
+  "tokio_worker_threads": 2,
+  "messages": 8,
+  "concurrency": 4,
+  "runs": [
+    {
+      "label": "before",
+      "email_source_commit": "89524b0",
+      "runtime_sha256": "e408333d2c943a2e63831b50f62a9ac1deaa18a2cda711f96ebb68893793bcb9",
+      "started_at": "2026-09-06T18:55:05.795513+00:00",
+      "raw_log": ".muzzle/logs/followup-performance-paired-before.log",
+      "report": ".muzzle/reports/followup-performance-paired-before.json",
+      "exit_code": 0,
+      "finished_at": "2026-09-06T18:56:15.606652+00:00",
+      "measurement": {
+        "api": {
+          "completed": 8,
+          "concurrency": 4,
+          "connections": 8,
+          "duration_ms": 19246.128,
+          "environment": {
+            "logical_cpus": 12,
+            "machine": "x86_64",
+            "platform": "darwin",
+            "python": "3.10.5"
+          },
+          "error_samples": [],
+          "errors": 0,
+          "latency_ms": {
+            "max": 16716.294,
+            "mean": 7771.946,
+            "min": 2731.85,
+            "p50": 4746.015,
+            "p95": 16716.294,
+            "p99": 16716.294
+          },
+          "mode": "api",
+          "peak_server_rss_kib": 202296,
+          "schema": "dev.kujolang.email.load-client.v1",
+          "throughput_per_second": 0.416
+        },
+        "claim_scope": "development evidence only; not a production capacity guarantee",
+        "environment": {
+          "logical_cpus": 12,
+          "machine": "x86_64",
+          "release": "25.6.0",
+          "system": "Darwin"
+        },
+        "measured_at": "2026-09-05T00:00:00Z",
+        "primitives": {
+          "dkim": {
+            "algorithm": "rsa-sha256",
+            "duration_ms": 930.1569790000001,
+            "iterations": 32,
+            "operations_per_second": 34.402795143678645
+          },
+          "dns_plan": {
+            "duration_ms": 3199.8050000000003,
+            "iterations": 200,
+            "operations_per_second": 62.50380882585032,
+            "plan_hash": "em_dns_plan_86119aac996279a40b59ae3c"
+          },
+          "policy_retry": {
+            "duration_ms": 2301.6861470000003,
+            "iterations": 1000,
+            "operations_per_second": 434.46409985279365,
+            "policy_code": "EMAIL_POLICY_ALLOWED",
+            "retry_code": "EMAIL_SMTP_TEMPORARY"
+          },
+          "schema": "dev.kujolang.email.performance-primitives.v1"
+        },
+        "profile": "bounded-single-node-loopback",
+        "queue": {
+          "duration_ms": 25907.372,
+          "lease_and_result_latency_ms": {
+            "max": 3351.886,
+            "min": 3102.549,
+            "p50": 3253.961,
+            "p95": 3351.886,
+            "p99": 3351.886
+          },
+          "measurement_boundary": "two fresh CLI processes plus durable SQLite lease, attempt, reputation, event and state transitions; eight operations remain below the conservative fixture warmup ceiling",
+          "operations": 8,
+          "operations_per_second": 0.309,
+          "schema": "dev.kujolang.email.queue-performance.v1"
+        },
+        "schema": "dev.kujolang.email.performance-report.v1",
+        "smtp": {
+          "completed": 8,
+          "concurrency": 4,
+          "connections": 8,
+          "duration_ms": 6067.062,
+          "environment": {
+            "logical_cpus": 12,
+            "machine": "x86_64",
+            "platform": "darwin",
+            "python": "3.10.5"
+          },
+          "error_samples": [],
+          "errors": 0,
+          "latency_ms": {
+            "max": 723.164,
+            "mean": 583.914,
+            "min": 377.94,
+            "p50": 529.945,
+            "p95": 723.164,
+            "p99": 723.164
+          },
+          "mode": "smtp",
+          "peak_server_rss_kib": 105020,
+          "schema": "dev.kujolang.email.load-client.v1",
+          "throughput_per_second": 1.319
+        },
+        "storage": {
+          "attempt_rows": 8,
+          "database_bytes": 774144,
+          "event_rows": 89,
+          "event_types": {
+            "email.abuse_checked": 8,
+            "email.accepted": 16,
+            "email.authentication_observed": 8,
+            "email.credential_created": 1,
+            "email.dkim_observed": 8,
+            "email.dmarc_observed": 8,
+            "email.inbound_parsed": 8,
+            "email.policy_passed": 8,
+            "email.queued": 8,
+            "email.remote_accepted": 8,
+            "email.sending": 8
+          },
+          "inbound_rows": 8,
+          "message_rows": 8,
+          "raw_content_bytes": 0
+        }
+      },
+      "measurement_clock_note": "Nested measured_at is the fixed fixture clock; actual wall times are recorded on this run."
+    },
+    {
+      "label": "after",
+      "email_source_commit": "95264626023ddc3bbca7049896a5a6de1b6cd266",
+      "runtime_sha256": "74078102b8da4a994438b361f8fb024c68f78ab3818811d18f237949cc861859",
+      "started_at": "2026-09-06T18:56:15.734033+00:00",
+      "raw_log": ".muzzle/logs/followup-performance-paired-after.log",
+      "report": ".muzzle/reports/followup-performance-paired-after.json",
+      "exit_code": 0,
+      "finished_at": "2026-09-06T18:57:16.502236+00:00",
+      "measurement": {
+        "api": {
+          "completed": 8,
+          "concurrency": 4,
+          "connections": 8,
+          "duration_ms": 16900.243,
+          "environment": {
+            "logical_cpus": 12,
+            "machine": "x86_64",
+            "platform": "darwin",
+            "python": "3.10.5"
+          },
+          "error_samples": [],
+          "errors": 0,
+          "latency_ms": {
+            "max": 12397.479,
+            "mean": 6834.486,
+            "min": 2562.898,
+            "p50": 6170.045,
+            "p95": 12397.479,
+            "p99": 12397.479
+          },
+          "mode": "api",
+          "peak_server_rss_kib": 196456,
+          "schema": "dev.kujolang.email.load-client.v1",
+          "throughput_per_second": 0.473
+        },
+        "claim_scope": "development evidence only; not a production capacity guarantee",
+        "environment": {
+          "logical_cpus": 12,
+          "machine": "x86_64",
+          "release": "25.6.0",
+          "system": "Darwin"
+        },
+        "measured_at": "2026-09-05T00:00:00Z",
+        "primitives": {
+          "dkim": {
+            "algorithm": "rsa-sha256",
+            "duration_ms": 574.875119,
+            "iterations": 32,
+            "operations_per_second": 55.664263319769795
+          },
+          "dns_plan": {
+            "duration_ms": 2026.4536350000003,
+            "iterations": 200,
+            "operations_per_second": 98.69458473941347,
+            "plan_hash": "em_dns_plan_86119aac996279a40b59ae3c"
+          },
+          "policy_retry": {
+            "duration_ms": 1589.3972049999998,
+            "iterations": 1000,
+            "operations_per_second": 629.1693459974343,
+            "policy_code": "EMAIL_POLICY_ALLOWED",
+            "retry_code": "EMAIL_SMTP_TEMPORARY"
+          },
+          "schema": "dev.kujolang.email.performance-primitives.v1"
+        },
+        "profile": "bounded-single-node-loopback",
+        "queue": {
+          "duration_ms": 22488.609,
+          "lease_and_result_latency_ms": {
+            "max": 2948.269,
+            "min": 2654.624,
+            "p50": 2827.777,
+            "p95": 2948.269,
+            "p99": 2948.269
+          },
+          "measurement_boundary": "two fresh CLI processes plus durable SQLite lease, attempt, reputation, event and state transitions; eight operations remain below the conservative fixture warmup ceiling",
+          "operations": 8,
+          "operations_per_second": 0.356,
+          "schema": "dev.kujolang.email.queue-performance.v1"
+        },
+        "schema": "dev.kujolang.email.performance-report.v1",
+        "smtp": {
+          "completed": 8,
+          "concurrency": 4,
+          "connections": 8,
+          "duration_ms": 4968.836,
+          "environment": {
+            "logical_cpus": 12,
+            "machine": "x86_64",
+            "platform": "darwin",
+            "python": "3.10.5"
+          },
+          "error_samples": [],
+          "errors": 0,
+          "latency_ms": {
+            "max": 596.453,
+            "mean": 449.267,
+            "min": 354.748,
+            "p50": 419.944,
+            "p95": 596.453,
+            "p99": 596.453
+          },
+          "mode": "smtp",
+          "peak_server_rss_kib": 99736,
+          "schema": "dev.kujolang.email.load-client.v1",
+          "throughput_per_second": 1.61
+        },
+        "storage": {
+          "attempt_rows": 8,
+          "database_bytes": 774144,
+          "event_rows": 89,
+          "event_types": {
+            "email.abuse_checked": 8,
+            "email.accepted": 16,
+            "email.authentication_observed": 8,
+            "email.credential_created": 1,
+            "email.dkim_observed": 8,
+            "email.dmarc_observed": 8,
+            "email.inbound_parsed": 8,
+            "email.policy_passed": 8,
+            "email.queued": 8,
+            "email.remote_accepted": 8,
+            "email.sending": 8
+          },
+          "inbound_rows": 8,
+          "message_rows": 8,
+          "raw_content_bytes": 0
+        }
+      },
+      "measurement_clock_note": "Nested measured_at is the fixed fixture clock; actual wall times are recorded on this run."
+    }
+  ],
+  "passed": true
+}

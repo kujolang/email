@@ -25,6 +25,25 @@ func dns_record_candidate(wanted, existing) {
     return true
 }
 
+func dns_identifier_safe(value) {
+    if type(value) != "string" || len(value) < 1 || len(value) > 256 { return false }
+    mut index := 0
+    while index < len(value) {
+        if index_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-",substring(value,index,index + 1)) < 0 { return false }
+        index += 1
+    }
+    return true
+}
+
+func dns_stale_delete_owned(record, domain) {
+    // The legacy marker has no tenant identity. Only a selector directly under
+    // this domain's DKIM namespace has an unambiguous stale-record owner.
+    let suffix := "._domainkey." + domain
+    if record["type"] != "TXT" || ends_with(record["name"],suffix) == false { return false }
+    let selector := substring(record["name"],0,len(record["name"]) - len(suffix))
+    return dns_identifier_safe(selector)
+}
+
 export func dns_desired_records(domain_input, selector_input, host_input, dkim_public_value, ipv4, ipv6) {
     let domain := canonical_domain(domain_input)
     let host := canonical_domain(host_input)
@@ -61,7 +80,7 @@ export func dns_current_normalize(records) {
         let name := canonical_domain(record["name"])
         if record_type == "" || name == "" || len(record["content"]) > 65535 { return dns_error("EMAIL_DNS_CURRENT_RECORD_INVALID") }
         let id := get(record,"id","")
-        if type(id) != "string" || len(id) > 256 { return dns_error("EMAIL_DNS_CURRENT_RECORD_INVALID") }
+        if type(id) != "string" || (id != "" && dns_identifier_safe(id) == false) { return dns_error("EMAIL_DNS_CURRENT_RECORD_INVALID") }
         let comment := get(record,"comment","")
         let managed := comment == DNS_MANAGED_COMMENT || get(record,"managed",false) == true
         mut ttl := get(record,"ttl",3600)
@@ -71,7 +90,7 @@ export func dns_current_normalize(records) {
         let proxied := get(record,"proxied",false) == true
         let item := {"id":id,"type":record_type,"name":name,"content":trim(record["content"]),"ttl":ttl,"priority":priority,"proxied":proxied,"managed":managed}
         normalized = push(normalized,item)
-        sort_keys = push(sort_keys,record_type + ":" + name + ":" + item["content"] + ":" + id)
+        sort_keys = push(sort_keys,to_json(item))
     }
     let ordered_keys := sort(sort_keys)
     mut ordered := []
@@ -81,7 +100,7 @@ export func dns_current_normalize(records) {
             mut index := 0
             while index < len(normalized) {
                 let item := normalized[index]
-                let item_key := item["type"] + ":" + item["name"] + ":" + item["content"] + ":" + item["id"]
+                let item_key := to_json(item)
                 if item_key == key { ordered = push(ordered,item) }
                 index += 1
             }
@@ -131,7 +150,8 @@ export func dns_plan_build(domain_input, provider, desired, current_input, inclu
         if existing["managed"] && existing["id"] != "" && contains(claimed_ids,existing["id"]) == false {
             mut action := "blocked"
             mut reason := "EMAIL_DNS_DELETE_REQUIRES_OPT_IN"
-            if include_deletes { action = "delete"; reason = "EMAIL_DNS_MANAGED_DELETE_PLANNED" }
+            if dns_stale_delete_owned(existing,domain) == false { reason = "EMAIL_DNS_DELETE_OWNERSHIP_UNPROVEN" }
+            else if include_deletes { action = "delete"; reason = "EMAIL_DNS_MANAGED_DELETE_PLANNED" }
             changes = push(changes,{"action":action,"purpose":"stale-managed","type":existing["type"],"name":existing["name"],"content":existing["content"],"record_id":existing["id"],"safety":"destructive","reason_code":reason})
         }
     }
@@ -141,6 +161,17 @@ export func dns_plan_build(domain_input, provider, desired, current_input, inclu
     let plan_hash := stable_id("dns_plan",to_json(canonical))
     let apply_allowed := counts["blocked"] == 0
     return {"ok":true,"code":"EMAIL_DNS_PLAN_READY","schema":canonical["schema"],"domain":domain,"provider":provider,"changes":changes,"counts":counts,"plan_hash":plan_hash,"apply_allowed":apply_allowed,"secret_material_included":false}
+}
+
+export func dns_plan_bind_target(plan_input, tenant, zone_id, execution_profile, policy) {
+    mut plan := plan_input
+    let target := {"ok":true,"tenant_id":tenant,"domain":plan["domain"],"provider":plan["provider"],"zone_id":zone_id,"execution_profile":execution_profile}
+    plan["tenant_id"] := tenant
+    plan["target_zone_id"] := zone_id
+    plan["execution_profile"] := execution_profile
+    plan["mta_sts_policy"] := policy
+    plan["plan_hash"] = stable_id("dns_plan",to_json({"changes_hash":plan["plan_hash"],"target":target,"mta_sts_policy":policy}))
+    return plan
 }
 
 export func cloudflare_credentials_load(path) {
@@ -163,6 +194,8 @@ export func cloudflare_credentials_load(path) {
 export func cloudflare_change_request(change, zone_id, api_token) {
     let action := get(change,"action","")
     if action != "create" && action != "update" && action != "delete" { return dns_error("EMAIL_DNS_CHANGE_NOT_MUTABLE") }
+    if dns_identifier_safe(zone_id) == false || ((action == "update" || action == "delete") && dns_identifier_safe(get(change,"record_id","")) == false) { return dns_error("EMAIL_DNS_PROVIDER_IDENTIFIER_INVALID") }
+    if get(change,"type","") == "PTR" { return dns_error("EMAIL_DNS_PTR_MANUAL_REQUIRED") }
     mut method := "POST"
     mut suffix := ""
     mut body := null

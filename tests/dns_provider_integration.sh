@@ -3,6 +3,7 @@ set -euo pipefail
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fixture_dir="$(mktemp -d)"
+trap 'rm -rf "${fixture_dir}"' EXIT
 state="${fixture_dir}/state"
 current="${fixture_dir}/current.json"
 credential="${fixture_dir}/cloudflare.json"
@@ -18,12 +19,14 @@ pathlib.Path(sys.argv[2]).write_text(json.dumps({
     "zone_id":"0123456789abcdef0123456789abcdef"
 }, sort_keys=True) + "\n")
 PY
+chmod 0600 "${credential}"
+export KUJO_EMAIL_ALLOW_DNS_FIXTURE=1
 
 KUJO_EMAIL_STATE_DIR="${state}" KUJO_EMAIL_NOW=2026-09-03T00:00:00Z "${repo_dir}/bin/kujo-email" init example.com >/dev/null
 KUJO_EMAIL_STATE_DIR="${state}" KUJO_EMAIL_NOW=2026-09-03T00:00:00Z "${repo_dir}/bin/kujo-email" key rotate --domain example.com --selector k1 >/dev/null
 
-KUJO_EMAIL_STATE_DIR="${state}" "${repo_dir}/bin/kujo-email" dns plan --domain example.com --provider cloudflare --current-file "${current}" >"${fixture_dir}/plan-a.json"
-KUJO_EMAIL_STATE_DIR="${state}" "${repo_dir}/bin/kujo-email" dns plan --domain example.com --provider cloudflare --current-file "${current}" >"${fixture_dir}/plan-b.json"
+KUJO_EMAIL_STATE_DIR="${state}" "${repo_dir}/bin/kujo-email" dns plan --domain example.com --provider cloudflare --current-file "${current}" --credential-file "${credential}" --fixture-apply >"${fixture_dir}/plan-a.json"
+KUJO_EMAIL_STATE_DIR="${state}" "${repo_dir}/bin/kujo-email" dns plan --domain example.com --provider cloudflare --current-file "${current}" --credential-file "${credential}" --fixture-apply >"${fixture_dir}/plan-b.json"
 cmp "${fixture_dir}/plan-a.json" "${fixture_dir}/plan-b.json"
 python3 - "${fixture_dir}/plan-a.json" "${repo_dir}/schemas/dns-plan.schema.json" <<'PY'
 import json, jsonschema, sys
@@ -64,7 +67,29 @@ KUJO_EMAIL_STATE_DIR="${state}" KUJO_EMAIL_ALLOW_DNS_FIXTURE=1 "${repo_dir}/bin/
 rg -q 'EMAIL_DNS_APPLY_IDEMPOTENT_REPLAY' "${fixture_dir}/replay.json"
 test "$(sqlite3 "${state}/email.db" 'SELECT COUNT(*) FROM dns_change_receipts;')" = "1"
 
-KUJO_EMAIL_STATE_DIR="${state}" "${repo_dir}/bin/kujo-email" dns plan --domain example.com --provider cloudflare --current-file "${current}" --ipv4 192.0.2.10 >"${fixture_dir}/crash-plan.json"
+# A fixture receipt cannot certify a live mutation, including idempotent replay.
+KUJO_EMAIL_STATE_DIR="${state}" KUJO_EMAIL_ENABLE_DNS_APPLY=0 "${repo_dir}/bin/kujo-email" dns apply --domain example.com --provider cloudflare --current-file "${current}" --credential-file "${credential}" --plan-hash "${plan_hash}" --apply >"${fixture_dir}/live-replay-denied.json"
+rg -q 'EMAIL_DNS_RECEIPT_CONTEXT_UNVERIFIED' "${fixture_dir}/live-replay-denied.json"
+python3 - "${credential}" "${fixture_dir}/other-zone.json" <<'PY'
+import json, pathlib, sys
+p = json.load(open(sys.argv[1])); p['zone_id'] = 'fedcba9876543210fedcba9876543210'
+path = pathlib.Path(sys.argv[2]); path.write_text(json.dumps(p)); path.chmod(0o600)
+PY
+KUJO_EMAIL_STATE_DIR="${state}" "${repo_dir}/bin/kujo-email" dns apply --domain example.com --provider cloudflare --current-file "${current}" --credential-file "${fixture_dir}/other-zone.json" --plan-hash "${plan_hash}" --fixture-apply --apply >"${fixture_dir}/zone-replay-denied.json"
+rg -q 'EMAIL_DNS_RECEIPT_CONTEXT_UNVERIFIED' "${fixture_dir}/zone-replay-denied.json"
+KUJO_EMAIL_STATE_DIR="${state}" "${repo_dir}/bin/kujo-email" dns plan --domain example.com --provider cloudflare --current-file "${current}" --credential-file "${fixture_dir}/other-zone.json" --fixture-apply >"${fixture_dir}/other-zone-plan.json"
+KUJO_EMAIL_STATE_DIR="${state}" "${repo_dir}/bin/kujo-email" dns plan --domain example.com --provider cloudflare --current-file "${current}" --credential-file "${credential}" >"${fixture_dir}/live-plan.json"
+python3 - "${fixture_dir}" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+plans = [json.loads((p / name).read_text())['data'] for name in ['plan-a.json','other-zone-plan.json','live-plan.json']]
+assert len({v['plan_hash'] for v in plans}) == 3
+assert plans[0]['execution_profile'] == 'fixture' and plans[2]['execution_profile'] == 'live'
+assert plans[0]['target_zone_id'] != plans[1]['target_zone_id']
+PY
+test "$(sqlite3 "${state}/email.db" 'SELECT COUNT(*) FROM dns_change_receipts;')" = "1"
+
+KUJO_EMAIL_STATE_DIR="${state}" "${repo_dir}/bin/kujo-email" dns plan --domain example.com --provider cloudflare --current-file "${current}" --credential-file "${credential}" --fixture-apply --ipv4 192.0.2.10 >"${fixture_dir}/crash-plan.json"
 crash_hash="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["data"]["plan_hash"])' "${fixture_dir}/crash-plan.json")"
 set +e
 KUJO_EMAIL_STATE_DIR="${state}" KUJO_EMAIL_ALLOW_DNS_FIXTURE=1 KUJO_EMAIL_DNS_FAIL_AFTER_CHANGE=1 "${repo_dir}/bin/kujo-email" dns apply --domain example.com --provider cloudflare --current-file "${current}" --credential-file "${credential}" --ipv4 192.0.2.10 --plan-hash "${crash_hash}" --fixture-apply --apply >"${fixture_dir}/crash.out" 2>&1
@@ -83,7 +108,7 @@ pathlib.Path(sys.argv[1]).write_text(json.dumps([
     {"id":"old-dkim","type":"TXT","name":"old._domainkey.example.com","content":"v=DKIM1; p=OLD","comment":"managed-by=kujo-email"}
 ], sort_keys=True) + "\n")
 PY
-KUJO_EMAIL_STATE_DIR="${state}" "${repo_dir}/bin/kujo-email" dns plan --domain example.com --provider cloudflare --current-file "${fixture_dir}/stale.json" --include-deletes >"${fixture_dir}/delete-plan.json"
+KUJO_EMAIL_STATE_DIR="${state}" "${repo_dir}/bin/kujo-email" dns plan --domain example.com --provider cloudflare --current-file "${fixture_dir}/stale.json" --credential-file "${credential}" --fixture-apply --include-deletes >"${fixture_dir}/delete-plan.json"
 delete_hash="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["data"]["plan_hash"])' "${fixture_dir}/delete-plan.json")"
 KUJO_EMAIL_STATE_DIR="${state}" KUJO_EMAIL_ALLOW_DNS_FIXTURE=1 "${repo_dir}/bin/kujo-email" dns apply --domain example.com --provider cloudflare --current-file "${fixture_dir}/stale.json" --credential-file "${credential}" --include-deletes --plan-hash "${delete_hash}" --fixture-apply --apply >"${fixture_dir}/delete-denied.json"
 rg -q 'EMAIL_DNS_DELETE_APPROVAL_REQUIRED' "${fixture_dir}/delete-denied.json"

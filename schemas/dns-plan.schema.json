@@ -10,6 +10,8 @@
     "schema": {"const": "dev.kujolang.email.dns-plan.v1"},
     "domain": {"type": "string", "minLength": 1},
     "provider": {"enum": ["manual", "cloudflare"]},
+    "target_zone_id": {"type": "string", "maxLength": 128},
+    "execution_profile": {"enum": ["manual", "fixture", "live"]},
     "changes": {
       "type": "array",
       "maxItems": 1024,

@@ -1,4 +1,4 @@
-from src.dns_provider import dns_desired_records, dns_current_normalize, dns_plan_build, cloudflare_change_request
+from src.dns_provider import dns_desired_records, dns_current_normalize, dns_plan_build, dns_plan_bind_target, cloudflare_change_request
 
 let desired_result := dns_desired_records("Example.COM","k1","Mail.Example.com","PUBLICKEY","192.0.2.10","")
 assert(desired_result["ok"],"desired state valid")
@@ -46,4 +46,21 @@ assert(request["options"]["redirects"] == "none","redirects disabled")
 assert(request["options"]["destination_policy"] == "deny_private","private destinations denied")
 assert(contains(request["options"]["body"],"managed-by=kujo-email"),"ownership marker included")
 
-print("dns provider tests: 22 passed")
+let hostile_stale := [{"id":"other","type":"TXT","name":"old._domainkey.other.example.com","content":"v=DKIM1; p=OLD","managed":true},{"id":"ptr","type":"PTR","name":"10.2.0.192.in-addr.arpa","content":"mail.example.com","managed":true}]
+let protected_plan := dns_plan_build("example.com","cloudflare",desired_result["records"],hostile_stale,true)
+assert(protected_plan["counts"]["delete"] == 0,"other domains and PTR cannot be deleted")
+assert(protected_plan["counts"]["blocked"] == 2 && protected_plan["apply_allowed"] == false,"unproven ownership blocks apply")
+assert(dns_current_normalize([{"id":"../other","type":"TXT","name":"example.com","content":"x"}])["ok"] == false,"provider ID cannot traverse URL")
+assert(cloudflare_change_request({"action":"delete","record_id":"../other"},"zone","token")["ok"] == false,"request validates record identifier independently")
+assert(cloudflare_change_request({"action":"delete","record_id":"ptr","type":"PTR"},"zone","token")["ok"] == false,"request refuses PTR mutation independently")
+let observation_a := {"id":"same","type":"TXT","name":"example.com","content":"x","ttl":60,"managed":false}
+let observation_b := {"id":"same","type":"TXT","name":"example.com","content":"x","ttl":3600,"managed":true}
+assert(to_json(dns_current_normalize([observation_a,observation_b])) == to_json(dns_current_normalize([observation_b,observation_a])),"all observation metadata participates in stable order")
+
+let bound := dns_plan_bind_target(plan_a,"tenant-a","zone-a","fixture","policy")
+assert(bound["plan_hash"] != dns_plan_bind_target(plan_a,"tenant-b","zone-a","fixture","policy")["plan_hash"],"approval binds tenant")
+assert(bound["plan_hash"] != dns_plan_bind_target(plan_a,"tenant-a","zone-b","fixture","policy")["plan_hash"],"approval binds zone")
+assert(bound["plan_hash"] != dns_plan_bind_target(plan_a,"tenant-a","zone-a","live","policy")["plan_hash"],"approval binds execution profile")
+assert(bound["plan_hash"] != dns_plan_bind_target(plan_a,"tenant-a","zone-a","fixture","changed")["plan_hash"],"approval binds policy")
+assert(bound["plan_hash"] == dns_plan_bind_target(plan_a,"tenant-a","zone-a","fixture","policy")["plan_hash"],"target binding is repeatable")
+print("dns provider regressions passed")

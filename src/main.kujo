@@ -21,7 +21,7 @@ from src.artifact_lifecycle import artifact_collection, artifact_path_expected
 from src.https_service import https_read_head, https_read_body, https_spool_upload, https_error_response, https_send_response, https_request_object
 from src.scheduler import scheduler_service_run, scheduler_delivery_guard
 from src.webhook_service import webhook_service_run
-from src.dns_provider import dns_desired_records, dns_plan_build, cloudflare_credentials_load, cloudflare_change_request
+from src.dns_provider import dns_desired_records, dns_plan_build, dns_plan_bind_target, cloudflare_credentials_load, cloudflare_change_request
 from src.abuse_limits import send_limit_seed_tenant, send_limit_seed_domain, send_limit_seed_credential, send_limit_policy_validate, send_limit_reserve, send_limit_cluster_plan
 from src.cluster import cluster_connect, cluster_initialize, cluster_config_publish, cluster_control_snapshot_publish, cluster_control_snapshot_load, cluster_node_register, cluster_node_heartbeat, cluster_node_drain, cluster_node_activate, cluster_queue_enqueue, cluster_queue_lease, cluster_queue_execution_start, cluster_queue_apply_result, cluster_queue_apply_delivery_result, cluster_queue_defer_before_execution, cluster_queue_recover, cluster_delivery_context, cluster_submission_accept, cluster_submission_accept_with_blobs, cluster_suppression_check, cluster_suppression_add, cluster_suppression_remove, cluster_message_trace, cluster_queue_status_tenant, cluster_status
 from src.blob_store import blob_store_initialize, blob_store_initialize_plan, blob_store_status, blob_store_put_bytes, blob_store_put_file, blob_store_resolve, blob_store_public
@@ -528,6 +528,22 @@ func dns_cloudflare_fetch(credentials) {
     return {"ok":false,"code":"EMAIL_DNS_CLOUDFLARE_PAGE_LIMIT_EXCEEDED"}
 }
 
+func dns_target_context(argv) {
+    let provider := to_lower(arg_value(argv,"--provider","manual"))
+    mut zone_id := ""
+    if provider == "cloudflare" && arg_value(argv,"--credential-file","") != "" {
+        let credential := cloudflare_credentials_load(arg_value(argv,"--credential-file",""))
+        if credential["ok"] == false { return credential }
+        zone_id = credential["zone_id"]
+    }
+    mut execution_profile := "manual"
+    if provider == "cloudflare" {
+        execution_profile = "live"
+        if has_arg(argv,"--fixture-apply") && env_or("KUJO_EMAIL_ALLOW_DNS_FIXTURE","") == "1" { execution_profile = "fixture" }
+    }
+    return {"ok":true,"tenant_id":arg_value(argv,"--tenant","default"),"domain":canonical_domain(arg_value(argv,"--domain","")),"provider":provider,"zone_id":zone_id,"execution_profile":execution_profile}
+}
+
 func dns_prepare_plan(db, argv) {
     let domain := canonical_domain(arg_value(argv,"--domain",""))
     let tenant := arg_value(argv,"--tenant","default")
@@ -555,7 +571,9 @@ func dns_prepare_plan(db, argv) {
     plan["mta_sts_policy"] := desired["mta_sts_policy"]
     plan["current_source"] := "fixture-or-manual"
     if provider == "cloudflare" && current_path == "" { plan["current_source"] := "cloudflare-api" }
-    return plan
+    let target := dns_target_context(argv)
+    if target["ok"] == false { return target }
+    return dns_plan_bind_target(plan,tenant,target["zone_id"],target["execution_profile"],desired["mta_sts_policy"])
 }
 
 func cmd_dns_plan(db, argv) {
@@ -570,7 +588,11 @@ func cmd_dns_apply(db, argv) {
     let replay_tenant := arg_value(argv,"--tenant","default")
     let replay_domain := canonical_domain(arg_value(argv,"--domain",""))
     let replay_provider := to_lower(arg_value(argv,"--provider","manual"))
+    let target := dns_target_context(argv)
+    if target["ok"] == false { emit(false,"dns.apply",target); return }
+    let receipt_id := stable_id("dns_receipt",to_json(target) + ":" + expected_hash)
     let prior := db_query(db,"SELECT id,state,reason_code,applied_at,change_count,completed_count FROM dns_change_receipts WHERE tenant_id=? AND domain=? AND provider=? AND plan_hash=?",[replay_tenant,replay_domain,replay_provider,expected_hash])
+    if len(prior) == 1 && prior[0]["id"] != receipt_id { emit(false,"dns.apply",{"code":"EMAIL_DNS_RECEIPT_CONTEXT_UNVERIFIED","applied":false}); return }
     if len(prior) == 1 && prior[0]["state"] == "APPLIED" { emit(true,"dns.apply",{"schema":"dev.kujolang.email.dns-apply.v1","code":"EMAIL_DNS_APPLY_IDEMPOTENT_REPLAY","applied":true,"idempotent_replay":true,"plan_hash":expected_hash,"receipt":prior[0],"secret_material_included":false}); return }
     if len(prior) == 1 { emit(false,"dns.apply",{"schema":"dev.kujolang.email.dns-apply.v1","code":"EMAIL_DNS_APPLY_AMBIGUOUS","applied":false,"plan_hash":expected_hash,"receipt":prior[0],"secret_material_included":false}); return }
     let plan := dns_prepare_plan(db,argv)
@@ -595,7 +617,6 @@ func cmd_dns_apply(db, argv) {
         }
     }
     let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
-    let receipt_id := stable_id("dns_receipt",plan["tenant_id"] + ":" + plan["domain"] + ":" + plan["provider"] + ":" + plan["plan_hash"])
     db_execute(db,"INSERT INTO dns_change_receipts (id,tenant_id,domain,provider,plan_hash,credential_fingerprint,change_count,completed_count,request_hashes_json,state,reason_code,applied_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[receipt_id,plan["tenant_id"],plan["domain"],plan["provider"],plan["plan_hash"],credentials["credential_fingerprint"],len(requests),0,to_json(request_hashes),"APPLYING","EMAIL_DNS_APPLY_STARTED",at])
     mut completed := 0
     for pending in requests {
@@ -4007,6 +4028,7 @@ func api_dispatch_result(db, req, mta_sts) {
         plan["tenant_id"] := auth["tenant_id"]
         plan["mta_sts_policy"] := desired["mta_sts_policy"]
         plan["current_source"] := "request"
+        plan = dns_plan_bind_target(plan,auth["tenant_id"],"","manual",desired["mta_sts_policy"])
         return api_json_result(200,"api.dns.plan",true,plan,request_id)
     }
     if method == "POST" && path == "/v1/doctor" {

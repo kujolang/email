@@ -20,7 +20,8 @@ blocked. See the [follow-up ledger](../evidence/runtime-followup/README.md).
 | Runtime regressions | 842 library passes, 7 ignored; 86 native boundary passes; 123 other security/parity/inventory passes | Bounded suite selection; rebased Linux library run also passes |
 | Product Eval | Prior 136/136 pass; current 137-test campaign pending | Prior results do not verify the new code |
 | Focused hardening Eval | 2/2 passed | Covers the selected regressions |
-| Configured Loop gates | 14/14 passed at `7ecda7b`; final refresh pending | Overall Loop status remains partial while external gates are open |
+| Runtime follow-up Eval | 3/3 passed at `88ed3f2` | Includes 16 independent DKIM cases, DNS replay negatives and compact output parity |
+| Configured Loop gates | 14/14 passed at `8d7bfb4` | Includes strict product/slice Spec and PackWrite; overall Loop status remains partial |
 | Repository tests | Fresh uninterrupted run pending | Initial follow-up run failed when the host could not fork; bounded-worker rerun retained separately |
 | Protocol/parser soak | Fresh 20,500 matching assertions passed, five runs per engine | Bounded deterministic corpus; [receipt](../evidence/runtime-followup/protocol-fuzz.json) |
 | Native decompression fuzz | gzip and single-file ZIP passed 120 seconds each | No crash, timeout or OOM artifacts; [receipt](../evidence/runtime-followup/native-fuzz.json) |

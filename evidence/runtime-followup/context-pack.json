@@ -1,0 +1,14 @@
+{
+  "schema": "email.runtime-followup.context-pack.v1",
+  "source_commit": "1d9371f",
+  "budget_estimated_tokens": 3500,
+  "reported_estimated_tokens": 2102,
+  "selected_files": 4,
+  "full_files": 3,
+  "truncated_files": 1,
+  "warnings": 0,
+  "redactions_reported": 0,
+  "manifest_and_redactions_reviewed": true,
+  "raw_directory": ".muzzle/reports/followup-scent-pack",
+  "scope": "Bounded review and performance evidence sample; selection omits the readiness document. This is not a complete or final-state handoff. Estimates are Scent estimates, not tokenizer measurements; redaction is best-effort."
+}

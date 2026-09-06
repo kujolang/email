@@ -1,200 +1,55 @@
 # External Blockers
 
+# Current deduplicated state; historical attempts remain in Git.
+# No external execution is authorized by this file.
 blockers:
-  - id: remote-ssh-unavailable
-    command: "git push origin HEAD"
-    evidence: "[main (root-commit) 721fb96] Loop engineering: Implement and evidence the Kujo Email v1 mandate through bounded local slices, with honest incomplete/blocker classification.
- 53 files changed, 1305 insertions(+)
- create mode 100644 .gitignore
- create mode 100644 .loop-engineering/SUMMARY.md
- create mode 100644 .loop-engineering/blockers.md
- create mode 100644 .loop-engineering/checklist.tsv
- create mode 100644 .loop-engineering/iterations/001/action.md
- create mode 100644 .loop-engineering/iterat"
-    status: resolved
-    next_action: "None; origin is configured and commit 85d745d was pushed successfully."
-  - id: checklist-external-blocked-line-23
-    command: "checklist classification"
-    evidence: "agent/TODO.md:23"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-25
-    command: "checklist classification"
-    evidence: "agent/TODO.md:25"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-28
-    command: "checklist classification"
-    evidence: "agent/TODO.md:28"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-30
-    command: "checklist classification"
-    evidence: "agent/TODO.md:30"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-23
-    command: "checklist classification"
-    evidence: "agent/TODO.md:23"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-25
-    command: "checklist classification"
-    evidence: "agent/TODO.md:25"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-28
-    command: "checklist classification"
-    evidence: "agent/TODO.md:28"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-30
-    command: "checklist classification"
-    evidence: "agent/TODO.md:30"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-26
-    command: "checklist classification"
-    evidence: "agent/TODO.md:26"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-28
-    command: "checklist classification"
-    evidence: "agent/TODO.md:28"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-31
-    command: "checklist classification"
-    evidence: "agent/TODO.md:31"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-33
-    command: "checklist classification"
-    evidence: "agent/TODO.md:33"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-32
-    command: "checklist classification"
-    evidence: "agent/TODO.md:32"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-34
-    command: "checklist classification"
-    evidence: "agent/TODO.md:34"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-37
-    command: "checklist classification"
-    evidence: "agent/TODO.md:37"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-39
-    command: "checklist classification"
-    evidence: "agent/TODO.md:39"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-32
-    command: "checklist classification"
-    evidence: "agent/TODO.md:32"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-34
-    command: "checklist classification"
-    evidence: "agent/TODO.md:34"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-37
-    command: "checklist classification"
-    evidence: "agent/TODO.md:37"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-39
-    command: "checklist classification"
-    evidence: "agent/TODO.md:39"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-21
-    command: "checklist classification"
-    evidence: "agent/TODO.md:21"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-35
-    command: "checklist classification"
-    evidence: "agent/TODO.md:35"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-37
-    command: "checklist classification"
-    evidence: "agent/TODO.md:37"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-40
-    command: "checklist classification"
-    evidence: "agent/TODO.md:40"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-42
-    command: "checklist classification"
-    evidence: "agent/TODO.md:42"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-37
-    command: "checklist classification"
-    evidence: "agent/TODO.md:37"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-39
-    command: "checklist classification"
-    evidence: "agent/TODO.md:39"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-42
-    command: "checklist classification"
-    evidence: "agent/TODO.md:42"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-44
-    command: "checklist classification"
-    evidence: "agent/TODO.md:44"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-37
-    command: "checklist classification"
-    evidence: "agent/TODO.md:37"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-39
-    command: "checklist classification"
-    evidence: "agent/TODO.md:39"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-42
-    command: "checklist classification"
-    evidence: "agent/TODO.md:42"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-44
-    command: "checklist classification"
-    evidence: "agent/TODO.md:44"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-37
-    command: "checklist classification"
-    evidence: "agent/TODO.md:37"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-39
-    command: "checklist classification"
-    evidence: "agent/TODO.md:39"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-42
-    command: "checklist classification"
-    evidence: "agent/TODO.md:42"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
-  - id: checklist-external-blocked-line-44
-    command: "checklist classification"
-    evidence: "agent/TODO.md:44"
-    status: external-blocked
-    next_action: "Resolve the external dependency, then rerun checklist mode."
+  - id: external-s3
+    command: "external certification (not executed)"
+    evidence: "docs/PRODUCTION_READINESS.md; agent/PRODUCTION_CERTIFICATION_HANDOFF.md"
+    status: open
+    next_action: "Certify the selected external S3-compatible service and bucket."
+  - id: production-postgresql
+    command: "external certification (not executed)"
+    evidence: "docs/PRODUCTION_READINESS.md; agent/PRODUCTION_CERTIFICATION_HANDOFF.md"
+    status: open
+    next_action: "Run a selected-service PostgreSQL backup/restore drill."
+  - id: public-host-tls
+    command: "external certification (not executed)"
+    evidence: "docs/PRODUCTION_READINESS.md; agent/PRODUCTION_CERTIFICATION_HANDOFF.md"
+    status: open
+    next_action: "Deploy an authorized public host with stable IP and production TLS."
+  - id: public-dns-ptr
+    command: "external certification (not executed)"
+    evidence: "docs/PRODUCTION_READINESS.md; agent/PRODUCTION_CERTIFICATION_HANDOFF.md"
+    status: open
+    next_action: "Apply authorized public DNS and provider-controlled PTR records."
+  - id: external-open-relay
+    command: "external certification (not executed)"
+    evidence: "docs/PRODUCTION_READINESS.md; agent/PRODUCTION_CERTIFICATION_HANDOFF.md"
+    status: open
+    next_action: "Obtain a signed independent probe of the actual public listener."
+  - id: live-authentication-transport
+    command: "external certification (not executed)"
+    evidence: "docs/PRODUCTION_READINESS.md; agent/PRODUCTION_CERTIFICATION_HANDOFF.md"
+    status: open
+    next_action: "Prove live SPF, DKIM, DMARC, MTA-STS and TLS-RPT after public authority is available."
+  - id: external-delivery
+    command: "external certification (not executed)"
+    evidence: "docs/PRODUCTION_READINESS.md; agent/PRODUCTION_CERTIFICATION_HANDOFF.md"
+    status: open
+    next_action: "Exercise authorized direct-to-MX and configured relay delivery."
+  - id: public-inbound-endpoints
+    command: "external certification (not executed)"
+    evidence: "docs/PRODUCTION_READINESS.md; agent/PRODUCTION_CERTIFICATION_HANDOFF.md"
+    status: open
+    next_action: "Verify public SMTP, unsubscribe and signed webhook endpoints."
+  - id: provider-enrollment
+    command: "external certification (not executed)"
+    evidence: "docs/PRODUCTION_READINESS.md; agent/PRODUCTION_CERTIFICATION_HANDOFF.md"
+    status: open
+    next_action: "Enroll and ingest real Google, Yahoo and Microsoft feedback."
+  - id: production-capacity
+    command: "external certification (not executed)"
+    evidence: "docs/PRODUCTION_READINESS.md; agent/PRODUCTION_CERTIFICATION_HANDOFF.md"
+    status: open
+    next_action: "Define and meet production-host capacity, soak and failure thresholds."

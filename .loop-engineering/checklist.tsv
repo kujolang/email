@@ -15,7 +15,7 @@ line	status	text	evidence
 38	needs-release-pipeline	Deploy a public host with stable IP and production TLS certificates.	agent/TODO.md:38
 39	external-blocked	Apply and verify public DNS plus provider-controlled PTR/rDNS after DNS-provider credentials and authority are provided.	agent/TODO.md:39
 40	needs-release-pipeline	Obtain a fresh signed external open-relay receipt after the public listener is deployed.	agent/TODO.md:40
-41	local-fixable	Prove live SPF, DKIM, DMARC, MTA-STS and TLS-RPT behavior after public DNS authority is provided.	agent/TODO.md:41
+41	external-blocked	Prove live SPF, DKIM, DMARC, MTA-STS and TLS-RPT behavior after public DNS authority is provided.	agent/TODO.md:41
 42	external-blocked	Exercise live direct-to-MX delivery and configured relay fallback after public-host and relay credentials are provided.	agent/TODO.md:42
 43	needs-release-pipeline	Exercise public inbound SMTP, unsubscribe and signed webhook endpoints after the public host is deployed.	agent/TODO.md:43
 44	external-blocked	Enroll and ingest real Google, Yahoo and Microsoft provider feedback using external provider accounts and credentials.	agent/TODO.md:44

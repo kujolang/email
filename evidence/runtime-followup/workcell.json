@@ -1,7 +1,7 @@
 {
   "schema": "email.runtime-followup.workcell.v1",
-  "run_id": "wc-195dda7c9d53443e866ece072cebf803",
-  "source_commit": "2efcbb57d37bd9293b55dbfefa9aabc7f819e9e4",
+  "run_id": "wc-e28295137c614f6c9fee1f1fc8495cd0",
+  "source_commit": "01974a555ce92b87c49906031768e2d524db660d",
   "runtime_source_commit": "114a5a9",
   "runtime_binary_sha256": "02bda39a48bfd578b73ed658dafc7fb68961b1c454aa58c853f343bfb94ab5a8",
   "image_digest": "sha256:9ef9adf7417e8047c14dc6d53361c67db9e3deafc680e79e354b837de5c45f08",
@@ -11,8 +11,8 @@
   "cleanup_status": "complete",
   "receipt_integrity_passed": true,
   "manifest_files": 5,
-  "manifest_bytes": 6751,
-  "elapsed_ms": 232542,
+  "manifest_bytes": 6749,
+  "elapsed_ms": 55866,
   "kujo_invocations": 11,
   "configuration_checks": 4,
   "network_mode": "none",
@@ -22,7 +22,7 @@
   "no_new_privileges": true,
   "host_socket_mounted": false,
   "external_certification": false,
-  "raw_receipt": ".workcell/runs/wc-195dda7c9d53443e866ece072cebf803/receipt.json",
-  "raw_integrity": ".muzzle/reports/followup-workcell-current-integrity.json",
+  "raw_receipt": ".workcell/runs/wc-e28295137c614f6c9fee1f1fc8495cd0/receipt.json",
+  "raw_integrity": ".muzzle/reports/followup-workcell-final-integrity.json",
   "endpoint_workaround": "Explicit existing Colima socket in a host Docker wrapper; reject pull and force run --pull=never. No container socket mount."
 }

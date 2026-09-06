@@ -2,7 +2,7 @@
 
 Verdict: **NOT READY FOR PRODUCTION OR INTERNET EXPOSURE**.
 
-Last assessed: **2026-09-06**, including Email behavior through `812dbd3`
+Last assessed: **2026-09-06**, including Email behavior through `01974a5`
 and Kujo `c3522a8` / `114a5a9`. This is the current readiness summary. The dated implementation
 history below records earlier bounded evidence; it does not override the open
 items here. Canonical read-only diagnostics remain `kujo doctor email`.
@@ -20,11 +20,11 @@ blocked. See the [follow-up ledger](../evidence/runtime-followup/README.md).
 | Runtime regressions | 842 library passes, 7 ignored; 86 native boundary passes; 123 other security/parity/inventory passes | Bounded suite selection; rebased Linux library run also passes |
 | Product Eval | Prior 136/136 pass; current 137-test campaign pending | Prior results do not verify the new code |
 | Focused hardening Eval | 2/2 passed | Covers the selected regressions |
-| Configured Loop gates | Prior 12/12; refresh pending | Historical gates are not a current-code pass |
+| Configured Loop gates | 14/14 passed at `7ecda7b`; final refresh pending | Overall Loop status remains partial while external gates are open |
 | Repository tests | Fresh uninterrupted run pending | Initial follow-up run failed when the host could not fork; bounded-worker rerun retained separately |
-| Protocol/parser soak | Prior 20,500 matching assertions; fresh repeat pending | Initial fresh run hit host process pressure |
-| Native decompression fuzz | Fresh 120 seconds per target requested; pending | Prior campaigns remain dated evidence |
-| Isolated Workcell workload | Pass at Email `c76e2b3`, corrected Linux runtime; integrity pass and cleanup complete | Run `wc-5d44ed2546d245fea1a29b4f45abc904`; network none, isolated clone, untrusted fixtures |
+| Protocol/parser soak | Fresh 20,500 matching assertions passed, five runs per engine | Bounded deterministic corpus; [receipt](../evidence/runtime-followup/protocol-fuzz.json) |
+| Native decompression fuzz | gzip and single-file ZIP passed 120 seconds each | No crash, timeout or OOM artifacts; [receipt](../evidence/runtime-followup/native-fuzz.json) |
+| Isolated Workcell workload | Pass at Email `01974a5`, corrected Linux runtime; integrity pass and cleanup complete | Run `wc-e28295137c614f6c9fee1f1fc8495cd0`; network none, isolated clone, untrusted fixtures |
 | Security/correctness review | Manual boundary review and reproduced fixes recorded | [Scope and limits](../evidence/runtime-followup/review.md); deep-security-scan skipped; no exhaustive absence claim |
 
 Results, raw-run references and scope limits are in the
@@ -60,20 +60,24 @@ The retained 2026-09-05 sustained profile used 64 messages at concurrency four:
 HTTPS achieved **0.130 accepted messages/s with 68.6-second p95**. It remains the
 sustained local baseline, not a production-capacity result.
 
-The 2026-09-06 paired eight-message/concurrency-four measurements were on a
-different local environment with other verification active:
+The latest 2026-09-06 paired eight-message/concurrency-four measurements use
+the same macOS host and harness for both sides, with Linux verification active.
+Before is Email `89524b0` with the retained runtime; after is Email `9526462`
+with the corrected runtime. Both complete with zero request errors:
 
 | Metric | Before | After |
 | --- | ---: | ---: |
-| HTTPS accepted messages/s | 0.362 | 0.393 |
-| HTTPS p95 milliseconds | 14,016.225 | 18,006.349 |
-| SMTP messages/s | 1.183 | 1.501 |
-| Queue transition pairs/s | 0.349 | 0.379 |
+| HTTPS accepted messages/s | 0.416 | 0.473 |
+| HTTPS p95 milliseconds | 16,716.294 | 12,397.479 |
+| SMTP messages/s | 1.319 | 1.610 |
+| Queue transition pairs/s | 0.309 | 0.356 |
 
-HTTPS p95 worsened. These small runs do not establish a throughput improvement
-or supersede the sustained baseline. The separate stalled-body regression
-does demonstrate that a slow request body no longer holds the mutation lease.
-See the paired receipts in the hardening ledger.
+These measurements improve on their paired baseline, but one small contended
+comparison does not establish sustained capacity or supersede the 64-message
+baseline. [Exact measurements and provenance](../evidence/runtime-followup/performance-pair.json)
+also distinguish execution timestamps from the harness's fixed fixture clock.
+The separate stalled-body regression demonstrates that a slow request body no
+longer holds the mutation lease.
 
 The follow-up's paired byte-count benchmark uses identical input and runtime:
 64 calls over 917,504 UTF-8 bytes fall from a median **1,633.118 ms to

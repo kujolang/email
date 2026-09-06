@@ -17,8 +17,9 @@ No external production gate has been closed by this work.
 | RF-06 | High / reproduced | An unexpected pre-DATA 220 response was treated as delivered; an unexpected post-DATA reply could select another route before quarantine. | Completion requires the final acceptance stage. Ambiguous post-DATA replies quarantine without fallback. Eight independent loopback SMTP sessions pass across VM/interpreter. |
 | RF-07 | Medium / reproduced | Filesystem and S3 byte writers counted Unicode characters in string input, then compared that count with stored octets. `é😀` failed filesystem integrity validation. | Exact native byte counts adopted; filesystem string/octet identity and round-trip tests pass. Full S3 interoperability campaign remains in final verification. |
 | RF-08 | Low / hardening | Explicit S3 fixture gates still allowed arbitrary endpoint authorities. | Configuration now requires a literal IPv4/IPv6 loopback endpoint and bounded port; eight configuration-only checks pass without network access. |
-| RF-09 | Medium / source-confirmed and independently tested | DKIM verifier rejected absent/oversigned header names and other DKIM signature headers, rejecting valid protective signatures. | RFC 6376 header selection corrected; twelve OpenSSL-generated cases pass across both engines, including insertion negatives. |
+| RF-09 | Medium / source-confirmed and independently tested | DKIM verifier rejected absent/oversigned header names and other DKIM signature headers, rejecting valid protective signatures. | RFC 6376 header selection corrected; sixteen OpenSSL-generated cases pass across both engines, including insertion negatives and a cryptographically valid signature lacking mandatory From. |
 | RF-10 | Low / test portability | Database DR fixture hard-coded Homebrew executable paths, preventing Linux verification. | Discover the selected PostgreSQL installation and resolve exact executable paths; production tool validation remains unchanged. |
+| RF-11 | Low / reproduced test-contract mismatch | Inbound DMARC integration asserted an internal parser code absent from the persisted ingestion response. | Assert successful insertion, report RFC/type/domain and non-suppression using parsed JSON; preserve authentication, database-state and unsafe-source negatives. |
 
 [Manual review scope and limits](review.md) records the reviewed boundaries,
 test entry points and standards checks.
@@ -55,7 +56,7 @@ isolated workload passed at Email `89524b0`, using the previously cached Linux
 runtime image: run `wc-57e0e1db798b4940ad5e9af6b1fba063`, 2,159 assertions,
 exit zero, verification true, cleanup complete and receipt integrity pass.
 That early pass is superseded by [the current Workcell receipt](workcell.json):
-`wc-195dda7c9d53443e866ece072cebf803` passes at Email `2efcbb5` with the Linux
+`wc-e28295137c614f6c9fee1f1fc8495cd0` passes at Email `01974a5` with the Linux
 runtime from Kujo `114a5a9`. All eleven untrusted Kujo invocations and four
 configuration checks complete; network is disabled, the root filesystem is
 read-only, capabilities are dropped, receipt integrity passes and cleanup
@@ -102,7 +103,9 @@ legacy performance report's `measured_at` is its fixed fixture clock, not the
 actual execution date. No comparison between Linux debug and macOS release
 numbers is used. The historical 64-message sustained baseline remains separate.
 
-Two host verification attempts failed with process-exhaustion errors. The
+## Final verification attempts
+
+Multiple host verification attempts failed with process-exhaustion errors. The
 desktop Codex parent temporarily accumulated over 1,500 unreaped children;
 these attempts are not passes. Muzzle also failed while summarizing the errors,
 so the launch logs remain necessary evidence. Final verification moved to the

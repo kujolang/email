@@ -7,7 +7,8 @@ todo="${repo_dir}/agent/TODO.md"
 
 test -f "${handoff}"
 test "$(grep -Ec '^### Gate [0-9]+ — ' "${handoff}")" -eq 10
-test "$(grep -Ec '^- \[ \] ' "${todo}")" -eq 10
+external_open="$(awk '/^## Remaining production-certification gates$/ { inside=1; next } /^## / { inside=0 } inside && /^- \[ \] / { count++ } END { print count+0 }' "${todo}")"
+test "${external_open}" -eq 10
 
 grep -Fq 'NOT READY FOR INTERNET EXPOSURE OR PRODUCTION SEND' "${handoff}"
 grep -Fq 'Operator input sheet' "${handoff}"

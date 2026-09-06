@@ -121,6 +121,35 @@ RunLedger repository. The explicit Email baseline above is authoritative.
 
 ## Standards and remaining gates
 
+Final verification on 2026-09-06: product Eval passed 136/136 with zero skips
+(`eval-1788706644272-25f4011741ad444b84b7bf5d4ce4478c`); focused Eval passed
+2/2. The resumed repository tail passed every remaining Makefile test
+(`precert-tail-1788708108754-4e1d0e9539aa410088fd7fad9f274f66`), including
+the corrected concurrent SMTP fixture and PostgreSQL service, CAS and recovery
+suites. This completes test-list coverage together with the successful prefix;
+the monolithic verify invocation itself failed. Configured Loop gates passed
+12/12 with a partial verdict. See `receipt.json` and `product-eval-summary.json`.
+
+Workcell did **not** pass. A locally built, non-root Linux Kujo image was
+available without a registry pull, but macOS temporary-directory bind sharing
+caused the first launched workload to miss its test files. That failed receipt
+(`wc-c1b9a2ce228549dea67ada18d14f7e65`) passed integrity verification only.
+After switching TMPDIR to an owner-controlled shared directory, the existing
+Colima daemon became unavailable; `colima status` reported it stopped. No VM
+was provisioned or restarted. The retained image uses an existing Linux debug
+binary, not a verified rebuild of the host runtime. Once the daemon is restored,
+rerun against a clean checkout using the existing local image:
+
+```sh
+DOCKER_HOST=unix:///Users/robertdevore/.colima/default/docker.sock \
+TMPDIR="$PWD/.muzzle/reports/workcell-tmp" \
+KUJO="$PWD/../kujo/target/release/kujo" \
+../workcell/bin/workcell run --file workcell.json --repo "$PWD" --no-pull --summary
+```
+
+The temporary directory must exist with mode 0700. This is a remaining local
+verification blocker, separate from the ten external certification gates.
+
 Checked primary documentation on 2026-09-06:
 [RFC 5321 reply classes](https://www.rfc-editor.org/rfc/rfc5321.html#section-4.2.1),
 [Python redirect handlers](https://docs.python.org/3/library/urllib.request.html#urllib.request.HTTPRedirectHandler),

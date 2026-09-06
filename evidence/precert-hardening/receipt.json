@@ -46,18 +46,47 @@
     }
   },
   "repository_verify": {
-    "status": "running",
-    "muzzle_run": "verify-1788705427879-88de8626b39b46079e33b9d05715c80b"
+    "status": "failed_monolithic_all_tests_covered_by_successful_prefix_and_resumed_tail",
+    "muzzle_run": "verify-1788705427879-88de8626b39b46079e33b9d05715c80b",
+    "failure": "SMTP fixture startup deadline; bounded startup allowance corrected",
+    "resumed_tail": {
+      "status": "pass",
+      "muzzle_run": "precert-tail-1788708108754-4e1d0e9539aa410088fd7fad9f274f66"
+    }
   },
   "workcell": {
-    "status": "pending_clean_snapshot"
+    "status": "blocked_local_vm_stopped",
+    "workload_passed": false,
+    "failed_workload_receipt": "wc-c1b9a2ce228549dea67ada18d14f7e65",
+    "failed_receipt_integrity_verified": true,
+    "image": "sha256:64a07f1470d8dc09f02e5a4ba7ef592c25f83c3e5252ac45dff682d2edc8a0ee",
+    "latest_attempt": "wc-99e88e2ef944497ab7c6001028778bd0"
   },
   "loop": {
-    "status": "pending"
+    "status": "configured_gates_passed",
+    "passed": 12,
+    "verdict": "partial",
+    "scope": "Configured gates do not include a successful Workcell campaign or exhaustive review."
   },
   "watchdog": {
     "telemetry_created": false,
     "read_only_probe": "HTTP request denied; no credentials sought or upstream called"
   },
-  "external_certification_gates_completed": 0
+  "external_certification_gates_completed": 0,
+  "product_eval": {
+    "status": "pass",
+    "passed": 136,
+    "failed": 0,
+    "skipped": 0,
+    "muzzle_run": "eval-1788706644272-25f4011741ad444b84b7bf5d4ce4478c",
+    "summary": "product-eval-summary.json"
+  },
+  "scent": {
+    "budget": 4000,
+    "estimated_tokens": 2602,
+    "selected_files": [
+      "evidence/precert-hardening/README.md"
+    ],
+    "snapshot": "before final verification follow-up"
+  }
 }

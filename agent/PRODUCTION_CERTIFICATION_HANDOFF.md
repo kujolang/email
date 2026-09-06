@@ -7,6 +7,11 @@ Local implementation baseline: all six PackWrite phases and the bounded local
 hardening gates in `agent/TODO.md` pass.  
 Production status: **NOT READY FOR INTERNET EXPOSURE OR PRODUCTION SEND**.
 
+The 2026-09-06 local review found an additional unresolved runtime callback
+defect. Read `evidence/precert-hardening/README.md` and the runtime section of
+`agent/TODO.md` before using the historical local baseline above. This document
+tracks the ten external gates; it is not an assertion that all local work is done.
+
 This is the review and execution document for the work that cannot be completed
 with repository-local fixtures. Work through the gates in order. Do not check a
 gate merely because configuration exists: retain machine evidence proving the

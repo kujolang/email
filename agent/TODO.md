@@ -15,13 +15,16 @@
 
 Trace every R01–R76 row in `docs/TRACEABILITY.md`; never mark completion without linked evidence.
 
-## Remaining production-certification gates
+## Remaining runtime hardening
 
-Local/runtime follow-up: resolve PH-08's imported VM callback bridge with
-capture, capability, error and recursion parity tests; see
-`docs/KUJO_CAPABILITY_GAPS.md`. Complete the broader exhaustive review before
-claiming the entire pre-certification sweep is finished. These items are
-additional to the ten external gates below.
+- [ ] Resolve PH-08 in the related Kujo runtime, outside this repository: implement and verify the imported VM callback bridge with capture, capability, error and recursion parity tests. Evidence: `docs/KUJO_CAPABILITY_GAPS.md` and `evidence/capability-gaps/imported-callback.kujo`.
+- [ ] Re-run isolated Workcell hostile fixtures; blocked by the stopped local Colima VM. The required local image is built; use the explicit local Docker endpoint and a shared temporary directory documented in `evidence/precert-hardening/README.md`.
+
+Complete the broader exhaustive review before claiming the entire
+pre-certification sweep is finished. These items are additional to the ten
+external gates below.
+
+## Remaining production-certification gates
 
 Execution details, required operator inputs, safety stops and evidence contracts
 are in `agent/PRODUCTION_CERTIFICATION_HANDOFF.md`.

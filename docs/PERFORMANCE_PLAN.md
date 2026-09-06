@@ -1,9 +1,16 @@
 # Performance and load evidence
 
+The latest [runtime follow-up measurements](../evidence/runtime-followup/performance-pair.json)
+record improved throughput and latency in one paired eight-message local run.
+The [byte-count comparison](../evidence/runtime-followup/byte-length-pairs.json)
+also isolates the native counting improvement. See [current readiness](PRODUCTION_READINESS.md)
+for the measured values and limits; neither result establishes sustained
+production capacity or replaces the 64-message baseline below.
+
 The [2026-09-06 paired development measurements](../evidence/precert-hardening/README.md)
 retain eight-message before/after runs, the stalled-body admission regression
 and compact CLI byte counts. HTTPS p95 worsened in the small paired sample;
-no throughput improvement is claimed. The demonstrated fix removes body
+no throughput improvement was claimed for that earlier sample. The demonstrated fix removes body
 intake from the mutation lease. Historical sustained receipts below are intact.
 
 No production capacity claim is made. The first measured profile is an optimized Kujo runtime on one local loopback node. Required future profiles remain a tiny Linux VPS, medium business node, high-throughput multi-domain node and PostgreSQL multi-node deployment.

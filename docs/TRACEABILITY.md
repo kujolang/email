@@ -2,8 +2,8 @@
 
 ## 2026-09-06 boundary hardening
 
-The [current readiness assessment](PRODUCTION_READINESS.md) separates verified
-local results from callback and Workcell verification, remaining
+The [current readiness assessment](PRODUCTION_READINESS.md) records verified
+callback and Workcell results alongside final-verification status, bounded
 review scope, performance limits and ten open external certification gates.
 
 R07–R11 now include non-vacuous Fence/Workcell checks; R17–R21 include SDK

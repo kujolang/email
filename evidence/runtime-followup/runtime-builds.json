@@ -1,0 +1,41 @@
+{
+  "schema": "email.runtime-followup.runtime-builds.v1",
+  "runtime_source_commit": "114a5a9fd7793232bfcc3222058a7904676a29be",
+  "callback_fix_commit": "c3522a8",
+  "published_1_3_1_contains_callback_fix": false,
+  "contract_tests": 8,
+  "engines_per_contract": ["vm", "interpreter"],
+  "builds": [
+    {
+      "platform": "macOS",
+      "profile": "release",
+      "sha256": "74078102b8da4a994438b361f8fb024c68f78ab3818811d18f237949cc861859",
+      "contracts_passed": 8,
+      "build_log": ".muzzle/logs/callback-runtime-release-rebased.log",
+      "contract_log": ".muzzle/logs/callback-macos-rebased-contracts.log"
+    },
+    {
+      "platform": "Linux",
+      "profile": "debug",
+      "sha256": "02bda39a48bfd578b73ed658dafc7fb68961b1c454aa58c853f343bfb94ab5a8",
+      "contracts_passed": 8,
+      "library_tests_passed": 842,
+      "library_tests_ignored": 7,
+      "build_log": ".muzzle/logs/callback-linux-rebased-build.log",
+      "contract_log": ".muzzle/logs/callback-linux-rebased-final-tests.log"
+    },
+    {
+      "platform": "Linux",
+      "profile": "release",
+      "lto": false,
+      "codegen_units": 16,
+      "build_duration_seconds": 3032,
+      "sha256": "9e67be6b761e33eb30739d7895ff4feb30d6c97ff2a7eca31201417f907ec81c",
+      "contracts_passed": 8,
+      "build_log": ".muzzle/logs/followup-linux-optimized-build.log",
+      "contract_log": ".muzzle/logs/followup-linux-optimized-callback-tests.log"
+    }
+  ],
+  "path_base": "email repository root",
+  "scope": "These eight selected contracts establish the tested callback and byte-count behavior; they do not establish universal VM/interpreter equivalence."
+}

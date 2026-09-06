@@ -1,11 +1,14 @@
 # Handoff
 
 ## Current Status
-Current follow-up: review `evidence/precert-hardening/README.md` and its receipt
-before using historical completion statements below. The 2026-09-06 fixes
-cover input guards, SDK transports, HTTPS mutation admission and executable
-validation. Imported VM callbacks remain unresolved; their minimal reproduction
-and root cause are in `docs/KUJO_CAPABILITY_GAPS.md`. External gates stay open.
+Current follow-up: read `evidence/runtime-followup/README.md` and
+`docs/PRODUCTION_READINESS.md` before using historical completion statements.
+Kujo `c3522a8` fixes imported VM callbacks and adds exact byte counting;
+`114a5a9` fixes the Linux private-spool fixture. Both are pushed. Email adds
+target-bound DNS approval/replay, safe stale-record deletion, final-stage SMTP
+acceptance, exact Unicode blob sizes, loopback-only S3 fixtures, DKIM oversigning
+and compact-output budgets. Workcell passes on the corrected Linux runtime.
+Final verification is being refreshed; all ten external gates stay open.
 
 Pack remains valid and implementation is advancing through bounded Loop
 Engineering slices. PostgreSQL schema v8 feedback authority is committed. The

@@ -2,11 +2,12 @@
 
 ## Executive verdict
 
-The 2026-09-06 [hardening ledger](../evidence/precert-hardening/README.md)
-supersedes any implication that only external work remains: imported VM
-callbacks are a reproduced unresolved runtime defect. Safe Email input,
-SDK, admission and verification fixes are committed with regression evidence.
-The broader exhaustive-review mandate is not claimed complete.
+The 2026-09-06 [runtime follow-up](../evidence/runtime-followup/README.md)
+supersedes the prior callback blocker: the runtime fix is pushed and isolated
+Workcell verification passes. Further DNS, SMTP, Unicode storage and DKIM
+correctness fixes have regression evidence. The ledger records final-run
+status and bounded manual-review scope; it does not claim exhaustive defect
+absence or production capacity. All external certification gates remain open.
 
 An evidence-backed Kujo-native foundation was built and pushed to `kujolang/email`. It is deliberately local-only and **not production-ready**. The full mandate remains the target contract; difficult unimplemented protocol/security work is explicit rather than silently deferred.
 

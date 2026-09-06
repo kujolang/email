@@ -4,10 +4,15 @@ Current interpretation and remaining acceptance work are summarized in
 [Production readiness](../docs/PRODUCTION_READINESS.md). Dated evidence below
 does not independently establish production readiness.
 
+- [2026-09-06 runtime and hardening follow-up](runtime-followup/README.md):
+  callback fix, DNS approval/deletion, SMTP acceptance, Unicode storage, DKIM
+  oversigning, isolated Workcell, paired byte-count performance and final-run
+  status. [Manual review scope](runtime-followup/review.md) records limitations.
+
 - [2026-09-06 pre-certification hardening](precert-hardening/README.md):
   findings ledger, SDK/input/lease regressions, paired local load, compact
   output measurements, parser/native fuzz and explicit incomplete claims.
-  The imported VM callback reproduction remains an open runtime defect.
+  Its open callback finding is superseded by the runtime follow-up above.
 
 - Sustained local hardening: 64 HTTPS submissions and 64 inbound STARTTLS SMTP
   sessions pass at concurrency four; two PostgreSQL scheduler nodes deliver 32

@@ -17,6 +17,10 @@ No external production gate has been closed by this work.
 | RF-06 | High / reproduced | An unexpected pre-DATA 220 response was treated as delivered; an unexpected post-DATA reply could select another route before quarantine. | Completion requires the final acceptance stage. Ambiguous post-DATA replies quarantine without fallback. Eight independent loopback SMTP sessions pass across VM/interpreter. |
 | RF-07 | Medium / reproduced | Filesystem and S3 byte writers counted Unicode characters in string input, then compared that count with stored octets. `é😀` failed filesystem integrity validation. | Exact native byte counts adopted; filesystem string/octet identity and round-trip tests pass. Full S3 interoperability campaign remains in final verification. |
 | RF-08 | Low / hardening | Explicit S3 fixture gates still allowed arbitrary endpoint authorities. | Configuration now requires a literal IPv4/IPv6 loopback endpoint and bounded port; eight configuration-only checks pass without network access. |
+| RF-09 | Medium / source-confirmed and independently tested | DKIM verifier rejected absent/oversigned header names and other DKIM signature headers, rejecting valid protective signatures. | RFC 6376 header selection corrected; twelve OpenSSL-generated cases pass across both engines, including insertion negatives. |
+
+[Manual review scope and limits](review.md) records the reviewed boundaries,
+test entry points and standards checks.
 
 The permissive case-folded message-kind authentication candidate was rejected:
 the submission normalization path denies noncanonical bulk kinds before queue

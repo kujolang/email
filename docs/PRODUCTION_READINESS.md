@@ -2,62 +2,54 @@
 
 Verdict: **NOT READY FOR PRODUCTION OR INTERNET EXPOSURE**.
 
-Last assessed: **2026-09-06**, against the hardening evidence committed through
-`3ce5857`. This is the current readiness summary. The dated implementation
+Last assessed: **2026-09-06**, including Email behavior through `812dbd3`
+and Kujo `c3522a8` / `114a5a9`. This is the current readiness summary. The dated implementation
 history below records earlier bounded evidence; it does not override the open
 items here. Canonical read-only diagnostics remain `kujo doctor email`.
 
 ## Current verification status
 
-The latest slice fixed 11 reproduced issues in input validation, HTTPS mutation
-admission, SDK transport boundaries, SMTP result handling, compact output and
-test integrity. The overall sweep remains **partial**.
+The follow-up fixes the imported VM callback defect and additional DNS, SMTP,
+Unicode storage and DKIM correctness issues. Isolated Workcell verification now
+passes. Final repository verification is being refreshed; production remains
+blocked. See the [follow-up ledger](../evidence/runtime-followup/README.md).
 
 | Evidence | Latest result | Limit |
 | --- | --- | --- |
-| Product Eval | 136/136 passed, zero skips | Local fixtures; not external certification |
+| Runtime callback/native-byte contracts | 8/8 passed on Linux and macOS, both engines per test | Source containing `c3522a8` required; published 1.3.1 predates the fix |
+| Runtime regressions | 842 library passes, 7 ignored; 86 native boundary passes; 123 other security/parity/inventory passes | Bounded suite selection; rebased Linux library run also passes |
+| Product Eval | Prior 136/136 pass; current 137-test campaign pending | Prior results do not verify the new code |
 | Focused hardening Eval | 2/2 passed | Covers the selected regressions |
-| Configured Loop gates | 12/12 passed, including strict product/slice Spec and PackWrite | Overall verdict partial; Workcell and exhaustive review are not covered by these passes |
-| Repository tests | Successful prefix plus corrected, successful resumed tail cover all Makefile tests | The monolithic `verify` invocation failed on SMTP fixture startup; do not report it as passed |
-| Protocol/parser soak | 20,500 assertions, matching VM/interpreter digest | Does not establish general runtime callback parity |
-| Native decompression fuzz | Fresh 15 seconds per target, no crash artifacts | Earlier 120-second campaigns remain separate dated evidence |
-| Isolated Workcell workload | Not passed in this slice | Local Colima VM was stopped at the last attempt; receipt integrity alone is not a workload pass |
-| Comprehensive security/review coverage | Incomplete | Manual review focused on reproduced paths; deep-security-scan was skipped at the user's direction |
+| Configured Loop gates | Prior 12/12; refresh pending | Historical gates are not a current-code pass |
+| Repository tests | Fresh uninterrupted run pending | Initial follow-up run failed when the host could not fork; bounded-worker rerun retained separately |
+| Protocol/parser soak | Prior 20,500 matching assertions; fresh repeat pending | Initial fresh run hit host process pressure |
+| Native decompression fuzz | Fresh 120 seconds per target requested; pending | Prior campaigns remain dated evidence |
+| Isolated Workcell workload | Pass at Email `c76e2b3`, corrected Linux runtime; integrity pass and cleanup complete | Run `wc-5d44ed2546d245fea1a29b4f45abc904`; network none, isolated clone, untrusted fixtures |
+| Security/correctness review | Manual boundary review and reproduced fixes recorded | [Scope and limits](../evidence/runtime-followup/review.md); deep-security-scan skipped; no exhaustive absence claim |
 
 Results, raw-run references and scope limits are in the
 [hardening ledger](../evidence/precert-hardening/README.md),
 [machine receipt](../evidence/precert-hardening/receipt.json) and
 [product Eval summary](../evidence/precert-hardening/product-eval-summary.json).
-No new public certification gate was completed in this slice.
+The newer [follow-up evidence](../evidence/runtime-followup/README.md)
+supersedes historical callback and stopped-VM blockers. No public certification
+gate was completed in either slice.
 
 ## Work remaining before a complete pre-certification claim
 
-1. **Fix PH-08 in Kujo.** Imported calls can silently return integer zero when
-   passed a VM-defined callback. Implement a reusable runtime bridge and prove
-   capture, capability, error and recursion parity. The default live SDK network
-   path passed in VM; injected callback transports are not generally VM-safe.
-   Start with the [capability gap](KUJO_CAPABILITY_GAPS.md) and
-   [minimal reproduction](../evidence/capability-gaps/imported-callback.kujo).
-2. **Complete isolated hostile-fixture verification.** Restore the existing
-   local container environment and rerun Workcell against a clean checkout,
-   using a shared temporary directory and the command retained in the hardening
-   ledger. Verify both workload success and receipt integrity. The stopped-VM
-   observation is dated evidence, not a claim about current daemon availability.
-3. **Finish the remaining review scope.** Close coverage gaps across state
-   transitions, source-to-sink security, operational failure paths and dated
-   standards/provider requirements. The deep-security-scan workflow remains
-   skipped; this document does not make it a mandatory dependency. Record
-   evidence for whatever review method is used. Broad fixture passes alone do
-   not establish an exhaustive audit.
-4. **Revalidate the final code state.** After the runtime fix or further behavior
-   changes, run the affected regressions and complete repository verification,
-   parity, Spec, Eval and configured Loop gates. Retain a fresh end-to-end
-   `make verify` receipt rather than carrying forward this slice's split run as
-   a future clean-run claim.
-5. **Continue profiling and optimization before capacity claims.** The measured
+1. **Finish final verification.** Retain a fresh uninterrupted `make verify`,
+   follow-up Eval, Spec, PackWrite, Loop and fuzz receipt after the latest fixes.
+   The earlier split run and the process-pressure failure are not clean passes.
+2. **Recheck provider requirements at certification.** Manual protocol review
+   and independent DKIM/SMTP oracles are recorded. Fresh Yahoo/Microsoft source
+   retrieval was incomplete; no comprehensive current provider revalidation is
+   claimed. Deep-security-scan remains skipped at the user's direction.
+3. **Continue profiling and optimization before capacity claims.** The measured
    HTTPS throughput and latency do not demonstrate medium/high-volume capacity.
    Preserve durability, tenant isolation and ambiguous-send protection while
-   investigating startup, authentication and database contention.
+   investigating startup, authentication and database contention. The native
+   byte-count primitive removes one measured hot path; it does not prove a
+   production throughput or latency target.
 
 The actionable checklist is [agent/TODO.md](../agent/TODO.md). A clean working
 tree and passing configured gates do not close these items.
@@ -83,10 +75,17 @@ or supersede the sustained baseline. The separate stalled-body regression
 does demonstrate that a slow request body no longer holds the mutation lease.
 See the paired receipts in the hardening ledger.
 
-Opt-in `--compact` preserves exact JSON and repeatability while reducing the
-sampled queue response from 301 to 245 bytes (18.6%) and DNS plan from 2,926 to
-2,032 bytes (30.6%). These are **byte measurements**, not tokenizer counts or
-evidence of bounded output on every agent-facing surface.
+The follow-up's paired byte-count benchmark uses identical input and runtime:
+64 calls over 917,504 UTF-8 bytes fall from a median **1,633.118 ms to
+143.408 ms** (about **11.4×**, 91.2% reduction). Background compilation was
+active. [Three paired measurements](../evidence/runtime-followup/byte-length-pairs.json)
+establish a narrow counting improvement, not end-to-end capacity.
+
+Opt-in `--compact` preserves exact JSON and repeatability. Current sampled queue
+output is 301 → 245 bytes; DNS is 2,987 → 2,081 bytes. DNS includes new approval
+target metadata, adding 49 compact bytes over the earlier plan. Regression
+ceilings are 512 and 4,096 compact bytes for these fixtures. These are **byte
+measurements**, not tokenizer counts or a global agent-output bound.
 
 ## External certification: all ten gates remain open
 

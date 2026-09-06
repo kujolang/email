@@ -3,7 +3,7 @@
 ## 2026-09-06 boundary hardening
 
 The [current readiness assessment](PRODUCTION_READINESS.md) separates verified
-local results from the runtime callback defect, Workcell verification, remaining
+local results from callback and Workcell verification, remaining
 review scope, performance limits and ten open external certification gates.
 
 R07–R11 now include non-vacuous Fence/Workcell checks; R17–R21 include SDK
@@ -11,7 +11,16 @@ redirect and streaming bounds plus opt-in compact CLI JSON; R22–R31 include
 probe challenge validation, malformed SMTP result rejection and HTTPS lease
 admission. `tests/precert_fast.sh` and `eval.precert-hardening.json` execute
 the focused regressions. [Evidence and limitations](../evidence/precert-hardening/README.md)
-retain the unresolved imported-callback VM defect and all external gates.
+retain the historical imported-callback defect and all external gates.
+
+The [runtime follow-up](../evidence/runtime-followup/README.md) supersedes that
+callback blocker with Kujo `c3522a8` and eight dual-engine contracts. R17–R21
+gain compact fixture byte budgets and Unicode blob identity; R22–R31 gain
+stage-bound SMTP acceptance and RFC 6376 oversigning oracles; DNS approval and
+receipt identities bind tenant, zone and execution profile. R07–R11 have an
+actual isolated Workcell pass with integrity and cleanup verified. Product Eval
+includes `tests/runtime_followup.sh`; `eval.runtime-followup.json` provides a
+focused three-check suite. Final-run status remains in the follow-up ledger.
 
 ## 2026-09-04 RFC 2047/RFC 2231 charset and parameter evidence update
 

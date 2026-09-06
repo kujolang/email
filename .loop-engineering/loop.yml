@@ -1,4 +1,4 @@
-objective: "Verify reproduced Email boundary hardening fixes and retain explicit runtime and external certification blockers."
+objective: "Verify Email runtime, DNS, SMTP, storage and DKIM hardening with isolated execution and honest external certification limits."
 checklist_file: "agent/TODO.md"
 max_iterations: 1
 max_no_progress: 2
@@ -38,6 +38,14 @@ eval_gates:
 
   - id: focused_eval
     command: "jq -e '.passed == 2 and .failed == 0 and .skipped == 0' eval_results/precert-hardening/summary.json >/dev/null"
+    required: true
+
+  - id: runtime_followup_eval
+    command: "jq -e '.passed == 3 and .failed == 0 and .skipped == 0' eval_results/runtime-followup/summary.json >/dev/null"
+    required: true
+
+  - id: isolated_workcell_receipt
+    command: "jq -e '.workload_passed and .exit_code == 0 and .verification and .cleanup_status == \"complete\" and .receipt_integrity_passed and .network_mode == \"none\"' evidence/runtime-followup/workcell.json >/dev/null"
     required: true
 
   - id: muzzle_component_receipts

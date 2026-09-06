@@ -18,6 +18,7 @@ No external production gate has been closed by this work.
 | RF-07 | Medium / reproduced | Filesystem and S3 byte writers counted Unicode characters in string input, then compared that count with stored octets. `é😀` failed filesystem integrity validation. | Exact native byte counts adopted; filesystem string/octet identity and round-trip tests pass. Full S3 interoperability campaign remains in final verification. |
 | RF-08 | Low / hardening | Explicit S3 fixture gates still allowed arbitrary endpoint authorities. | Configuration now requires a literal IPv4/IPv6 loopback endpoint and bounded port; eight configuration-only checks pass without network access. |
 | RF-09 | Medium / source-confirmed and independently tested | DKIM verifier rejected absent/oversigned header names and other DKIM signature headers, rejecting valid protective signatures. | RFC 6376 header selection corrected; twelve OpenSSL-generated cases pass across both engines, including insertion negatives. |
+| RF-10 | Low / test portability | Database DR fixture hard-coded Homebrew executable paths, preventing Linux verification. | Discover the selected PostgreSQL installation and resolve exact executable paths; production tool validation remains unchanged. |
 
 [Manual review scope and limits](review.md) records the reviewed boundaries,
 test entry points and standards checks.
@@ -53,4 +54,30 @@ pinned the existing Colima socket and forced `run --pull=never`. The subsequent
 isolated workload passed at Email `89524b0`, using the previously cached Linux
 runtime image: run `wc-57e0e1db798b4940ad5e9af6b1fba063`, 2,159 assertions,
 exit zero, verification true, cleanup complete and receipt integrity pass.
-This is not yet evidence for the final follow-up runtime or Email revision.
+That early pass is superseded by [the current Workcell receipt](workcell.json):
+`wc-195dda7c9d53443e866ece072cebf803` passes at Email `2efcbb5` with the Linux
+runtime from Kujo `114a5a9`. All eleven untrusted Kujo invocations and four
+configuration checks complete; network is disabled, the root filesystem is
+read-only, capabilities are dropped, receipt integrity passes and cleanup
+completes. The host wrapper is `.muzzle/reports/workcell-bin/docker`; it pins
+the existing Colima socket and refuses image pulls. The underlying Workcell
+endpoint-sanitization issue remains outside the Email/Kujo changes.
+
+The final rebased macOS release build passes in 49m44s. Its SHA-256 is
+`74078102b8da4a994438b361f8fb024c68f78ab3818811d18f237949cc861859`;
+all eight callback/native-byte contracts pass again against that exact binary.
+Focused follow-up Eval passes 3/3 with no skips, including the OpenSSL oracle,
+DNS CLI approval/replay negatives and exact compact-output budgets. Raw Muzzle
+run: `runtime-followup-eval-1788718542336-ae729e69f8f340b08c03598bdcb3b16d`.
+
+The fresh parser soak passes 20,500 assertions, five runs per engine, with
+digest `8733e1d78309f50c017a7a56b7534ca4634f1b7bf9bcba14fa355ecf91987e93`.
+Raw Muzzle run: `protocol-fuzz-soak-1788717580925-a81843068e60486183d1cfb1e8885cc4`.
+
+Two host verification attempts failed with process-exhaustion errors. The
+desktop Codex parent temporarily accumulated over 1,500 unreaped children;
+these attempts are not passes. Muzzle also failed while summarizing the errors,
+so the launch logs remain necessary evidence. Final verification moved to the
+existing Ubuntu Colima VM with local test dependencies and a private,
+loopback-only PostgreSQL fixture. `TOKIO_WORKER_THREADS=2` is retained as test
+environment metadata, not presented as a production tuning recommendation.

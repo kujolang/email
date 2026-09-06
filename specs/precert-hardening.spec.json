@@ -18,7 +18,12 @@
     "Compact CLI JSON preserves all fields and deterministic ordering",
     "Fence maps all production modules and rejects a prohibited dependency",
     "Regression, parser, SDK and repository evidence records actual results",
-    "The imported callback VM defect is resolved through a separately pushed generic runtime change and dual-runtime SDK regressions; external gates remain open"
+    "The imported callback VM defect is resolved through a separately pushed generic runtime change and dual-runtime SDK regressions; external gates remain open",
+    "DNS approvals and receipts bind tenant, zone and execution profile; automatic deletion proves requested-domain ownership and excludes PTR",
+    "Final SMTP acceptance is required for completion and ambiguous post-DATA replies cannot fall back",
+    "UTF-8 strings and equivalent octets share exact storage sizes and hashes",
+    "DKIM oversigned absent headers verify and later header insertion fails independent OpenSSL checks in both engines",
+    "Isolated Workcell workload success, cleanup and receipt integrity are evidenced separately"
   ],
   "eval_requirements": [
     {
@@ -27,6 +32,11 @@
       "params": {
         "command": "bash tests/precert_fast.sh"
       }
+    },
+    {
+      "description": "Runtime, DNS, storage and independent protocol regressions",
+      "check_type": "command_succeeds",
+      "params": {"command": "bash tests/runtime_followup.sh"}
     }
   ],
   "risks": [

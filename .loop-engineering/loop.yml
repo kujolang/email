@@ -45,7 +45,7 @@ eval_gates:
     required: true
 
   - id: isolated_workcell_receipt
-    command: "jq -e '.workload_passed and .exit_code == 0 and .verification and .cleanup_status == \"complete\" and .receipt_integrity_passed and .network_mode == \"none\"' evidence/runtime-followup/workcell.json >/dev/null"
+    command: "bash tests/runtime_followup_evidence.sh"
     required: true
 
   - id: muzzle_component_receipts

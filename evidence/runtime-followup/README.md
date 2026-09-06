@@ -1,0 +1,52 @@
+# Runtime, isolation and hardening follow-up — 2026-09-06
+
+Status: implementation and verification in progress. This record supersedes
+earlier open items only where a completed verification result is linked below.
+No external production gate has been closed by this work.
+
+## Findings ledger
+
+| ID | Severity / confidence | Contract and failure path | Disposition |
+|---|---|---|---|
+| PH-08 | High / reproduced | VM callback passed into an imported function silently returned zero. Async callback dictionaries also failed after interpreter await. | Kujo `c3522a8` pushed; eight callback/native-byte contracts pass on Linux and macOS across both engines. |
+| RF-01 | High / reproduced | DNS deletion opt-in selected another domain's managed DKIM record and a PTR observation. | Restrict stale deletion to a TXT selector directly under the requested domain's DKIM namespace; independently refuse PTR mutations. |
+| RF-02 | High / source-confirmed and regression-tested | DNS approval omitted tenant/zone/profile identity; fixture receipts shared the live replay namespace. | Bind plan and receipt identities to the target; validate context before replay; additive plan metadata. Unit and CLI fixture regressions pass. |
+| RF-03 | Medium / reproduced in unit fixture | Equal DNS observation sort keys omitted TTL, priority, proxy and ownership metadata, leaving conflicting observations dependent on input order. Record IDs were copied into URL paths without a character allowlist. | Canonical full-observation ordering and independent provider identifier validation. |
+| RF-04 | Performance / paired measurement | UTF-8 byte counting allocated and scanned a full Base64 representation. | Native primitive adopted after runtime push; paired local median falls from 1,633.118 ms to 143.408 ms for the same 64 calls and exact byte totals. |
+| RF-05 | Performance / source-supported hypothesis | Captured interpreter calls cloned the caller environment merely to restore it later. | Move/restore the caller environment while preserving captured snapshots; paired measurements pending. |
+| RF-06 | High / reproduced | An unexpected pre-DATA 220 response was treated as delivered; an unexpected post-DATA reply could select another route before quarantine. | Completion requires the final acceptance stage. Ambiguous post-DATA replies quarantine without fallback. Eight independent loopback SMTP sessions pass across VM/interpreter. |
+| RF-07 | Medium / reproduced | Filesystem and S3 byte writers counted Unicode characters in string input, then compared that count with stored octets. `é😀` failed filesystem integrity validation. | Exact native byte counts adopted; filesystem string/octet identity and round-trip tests pass. Full S3 interoperability campaign remains in final verification. |
+| RF-08 | Low / hardening | Explicit S3 fixture gates still allowed arbitrary endpoint authorities. | Configuration now requires a literal IPv4/IPv6 loopback endpoint and bounded port; eight configuration-only checks pass without network access. |
+
+The permissive case-folded message-kind authentication candidate was rejected:
+the submission normalization path denies noncanonical bulk kinds before queue
+acceptance. It is not counted as a validated authorization defect.
+
+## Evidence rules
+
+[Byte-count measurements](byte-length-pairs.json) use the same pinned runtime
+binary, input and iteration count. The median reduction is 91.2%, about 11.4×.
+Background compilation was active. This is a narrow allocation/counting
+comparison, not a throughput, latency-SLO or production-capacity result.
+
+Runtime regression results before the unrelated release-history rebase:
+842 library tests passed, seven ignored; 86 native security-boundary tests
+passed; 11 runtime-security, 105 parity, five standard-library inventory and
+two policy-contract tests passed. The private-spool fixture initially inherited
+an unsafe Linux directory mode. Kujo `114a5a9` makes that fixture private;
+the corrected source was compiled and all 86 boundary tests passed. Rebased
+runtime builds and the final Email campaign are tracked separately below.
+
+Raw build, test and profile output lives under `.muzzle/logs` and
+`.muzzle/reports`. Cancelled and superseded builds are not passing tests.
+The initial eight-message load run overlapped runtime compilation; it cannot
+establish an uncontended capacity baseline. Linux debug and macOS release
+measurements must never be compared as a before/after pair.
+
+The first restored Workcell attempt failed because workload environment
+sanitization dropped the Docker endpoint selection. A local Docker wrapper
+pinned the existing Colima socket and forced `run --pull=never`. The subsequent
+isolated workload passed at Email `89524b0`, using the previously cached Linux
+runtime image: run `wc-57e0e1db798b4940ad5e9af6b1fba063`, 2,159 assertions,
+exit zero, verification true, cleanup complete and receipt integrity pass.
+This is not yet evidence for the final follow-up runtime or Email revision.

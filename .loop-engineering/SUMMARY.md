@@ -28,19 +28,23 @@ partial
 ## Remaining
 
 - line 22 [out-of-repo] Certify a selected external S3-compatible vendor and bucket.
-- line 23 [local-fixable] Run a production PostgreSQL backup/restore drill against the selected service.
+- line 23 [external-blocked] Run a production PostgreSQL backup/restore drill after selected-service credentials are provided.
 - line 24 [needs-release-pipeline] Deploy a public host with stable IP and production TLS certificates.
-- line 25 [local-fixable] Apply and verify public DNS plus provider-controlled PTR/rDNS.
-- line 26 [local-fixable] Obtain a fresh signed external open-relay receipt for the public listener.
-- line 27 [local-fixable] Prove live SPF, DKIM, DMARC, MTA-STS and TLS-RPT behavior.
-- line 28 [local-fixable] Exercise live direct-to-MX delivery and configured relay fallback.
-- line 29 [local-fixable] Exercise public inbound SMTP, unsubscribe and signed webhook endpoints.
-- line 30 [local-fixable] Enroll and ingest real Google, Yahoo and Microsoft provider feedback.
-- line 31 [local-fixable] Meet defined medium/high-volume performance and production-host soak gates.
+- line 25 [external-blocked] Apply and verify public DNS plus provider-controlled PTR/rDNS after DNS-provider credentials and authority are provided.
+- line 26 [needs-release-pipeline] Obtain a fresh signed external open-relay receipt after the public listener is deployed.
+- line 27 [local-fixable] Prove live SPF, DKIM, DMARC, MTA-STS and TLS-RPT behavior after public DNS authority is provided.
+- line 28 [external-blocked] Exercise live direct-to-MX delivery and configured relay fallback after public-host and relay credentials are provided.
+- line 29 [needs-release-pipeline] Exercise public inbound SMTP, unsubscribe and signed webhook endpoints after the public host is deployed.
+- line 30 [external-blocked] Enroll and ingest real Google, Yahoo and Microsoft provider feedback using external provider accounts and credentials.
+- line 31 [out-of-repo] Meet defined medium/high-volume performance and production-host soak gates on the selected external service.
 
 ## External Blockers
 
 - remote-ssh-unavailable: None; origin is configured and commit 85d745d was pushed successfully.
+- checklist-external-blocked-line-23: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-25: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-28: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-30: Resolve the external dependency, then rerun checklist mode.
 
 ## Next Start
 

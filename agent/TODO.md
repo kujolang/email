@@ -20,12 +20,12 @@ Trace every R01–R76 row in `docs/TRACEABILITY.md`; never mark completion witho
 - [x] Bounded sustained single-node load, two-node scheduling and fuzz evidence.
 - [x] Local Ubuntu systemd activation, soak, forced restart and reboot recovery.
 - [ ] Certify a selected external S3-compatible vendor and bucket.
-- [ ] Run a production PostgreSQL backup/restore drill against the selected service.
+- [ ] Run a production PostgreSQL backup/restore drill after selected-service credentials are provided.
 - [ ] Deploy a public host with stable IP and production TLS certificates.
-- [ ] Apply and verify public DNS plus provider-controlled PTR/rDNS.
-- [ ] Obtain a fresh signed external open-relay receipt for the public listener.
-- [ ] Prove live SPF, DKIM, DMARC, MTA-STS and TLS-RPT behavior.
-- [ ] Exercise live direct-to-MX delivery and configured relay fallback.
-- [ ] Exercise public inbound SMTP, unsubscribe and signed webhook endpoints.
-- [ ] Enroll and ingest real Google, Yahoo and Microsoft provider feedback.
-- [ ] Meet defined medium/high-volume performance and production-host soak gates.
+- [ ] Apply and verify public DNS plus provider-controlled PTR/rDNS after DNS-provider credentials and authority are provided.
+- [ ] Obtain a fresh signed external open-relay receipt after the public listener is deployed.
+- [ ] Prove live SPF, DKIM, DMARC, MTA-STS and TLS-RPT behavior after public DNS authority is provided.
+- [ ] Exercise live direct-to-MX delivery and configured relay fallback after public-host and relay credentials are provided.
+- [ ] Exercise public inbound SMTP, unsubscribe and signed webhook endpoints after the public host is deployed.
+- [ ] Enroll and ingest real Google, Yahoo and Microsoft provider feedback using external provider accounts and credentials.
+- [ ] Meet defined medium/high-volume performance and production-host soak gates on the selected external service.

@@ -13,3 +13,23 @@ blockers:
  create mode 100644 .loop-engineering/iterat"
     status: resolved
     next_action: "None; origin is configured and commit 85d745d was pushed successfully."
+  - id: checklist-external-blocked-line-23
+    command: "checklist classification"
+    evidence: "agent/TODO.md:23"
+    status: external-blocked
+    next_action: "Resolve the external dependency, then rerun checklist mode."
+  - id: checklist-external-blocked-line-25
+    command: "checklist classification"
+    evidence: "agent/TODO.md:25"
+    status: external-blocked
+    next_action: "Resolve the external dependency, then rerun checklist mode."
+  - id: checklist-external-blocked-line-28
+    command: "checklist classification"
+    evidence: "agent/TODO.md:28"
+    status: external-blocked
+    next_action: "Resolve the external dependency, then rerun checklist mode."
+  - id: checklist-external-blocked-line-30
+    command: "checklist classification"
+    evidence: "agent/TODO.md:30"
+    status: external-blocked
+    next_action: "Resolve the external dependency, then rerun checklist mode."

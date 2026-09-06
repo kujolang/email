@@ -1,0 +1,5 @@
+from src.dkim_verify import dkim_verify_message_file
+let fixture := parse_json(read_file(env_or("KUJO_EMAIL_DKIM_OVERSIGN_FIXTURE","")))
+let parsed := {"ok":true,"headers":fixture["headers"],"body_start":0,"body_size":6,"message_sha256":sha256("body\r\n")}
+let result := dkim_verify_message_file(fixture["body_path"],parsed,"fixture",fixture["dns"],1788307200)
+print(to_json(result["signatures"][0]))

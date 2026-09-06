@@ -60,6 +60,7 @@ check:
 	$(KUJO) check tests/imf_outbound_fixture.kujo
 	$(KUJO) check tests/dkim_test.kujo
 	$(KUJO) check tests/dkim_inbound_fixture.kujo
+	$(KUJO) check tests/dkim_oversigning_fixture.kujo
 	$(KUJO) check tests/dmarc_test.kujo
 	$(KUJO) check tests/inbound_smtp_test.kujo
 	$(KUJO) check tests/open_relay_test.kujo

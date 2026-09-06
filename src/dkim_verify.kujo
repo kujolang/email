@@ -65,7 +65,7 @@ func dkim_signed_header_names(value) {
     mut from_signed := false
     for candidate in candidates {
         let name := to_lower(trim(candidate))
-        if dkim_identifier_safe(name) == false || name == "dkim-signature" { return {"ok":false,"code":"DKIM_SIGNED_HEADER_INVALID","names":[]} }
+        if dkim_identifier_safe(name) == false { return {"ok":false,"code":"DKIM_SIGNED_HEADER_INVALID","names":[]} }
         if name == "from" { from_signed = true }
         names = push(names,name)
     }
@@ -83,7 +83,9 @@ func dkim_verification_input(headers, signature_index, names, unsigned_value) {
             if index != signature_index && headers[index]["name"] == name && contains(used,index) == false { found = index }
             index -= 1
         }
-        if found < 0 { return {"ok":false,"code":"DKIM_SIGNED_HEADER_MISSING","input":""} }
+        // RFC 6376 section 3.5: absent/oversigned fields contribute null input.
+        // The current signature is excluded above; other signatures may be signed.
+        if found < 0 { continue }
         used = push(used,found)
         let canonical := dkim_relaxed_header(headers[found]["name"],headers[found]["value"])
         if canonical == "" { return {"ok":false,"code":"DKIM_SIGNED_HEADER_INVALID","input":""} }

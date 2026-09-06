@@ -15,3 +15,4 @@ for mode in vm interpreter; do
   KUJO_EMAIL_ENV=test KUJO_EMAIL_ALLOW_S3_FIXTURE=1 KUJO_EMAIL_SCOPE_FIXTURE_ROOT="${fixture_dir}/${mode}" "${KUJO_BIN}" "${runtime_args[@]}" tests/s3_fixture_scope_test.kujo
 done
 python3 tests/routing_acceptance_interop.py
+python3 tests/dkim_oversigning_interop.py

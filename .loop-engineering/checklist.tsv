@@ -1,7 +1,19 @@
 line	status	text	evidence
-3	local-fixable	Phase 00 — discovery and contracts	agent/TODO.md:3
-5	local-fixable	Phase 01 — canonical models and deterministic policy	agent/TODO.md:5
-7	local-fixable	Phase 02 — durable queue and submission surfaces	agent/TODO.md:7
-9	local-fixable	Phase 03 — SMTP, TLS, DNS, delivery and inbound	agent/TODO.md:9
-11	local-fixable	Phase 04 — feedback, suppression, reputation and operations	agent/TODO.md:11
-13	needs-release-pipeline	Phase 05 — hardening, scale, documentation and release evidence	agent/TODO.md:13
+3	already-done	Phase 00 — discovery and contracts	agent/TODO.md:3
+5	already-done	Phase 01 — canonical models and deterministic policy	agent/TODO.md:5
+7	already-done	Phase 02 — durable queue and submission surfaces	agent/TODO.md:7
+9	already-done	Phase 03 — SMTP, TLS, DNS, delivery and inbound	agent/TODO.md:9
+11	already-done	Phase 04 — feedback, suppression, reputation and operations	agent/TODO.md:11
+13	already-done	Phase 05 — hardening, scale, documentation and release evidence	agent/TODO.md:13
+20	already-done	Bounded sustained single-node load, two-node scheduling and fuzz evidence.	agent/TODO.md:20
+21	already-done	Local Ubuntu systemd activation, soak, forced restart and reboot recovery.	agent/TODO.md:21
+22	out-of-repo	Certify a selected external S3-compatible vendor and bucket.	agent/TODO.md:22
+23	local-fixable	Run a production PostgreSQL backup/restore drill against the selected service.	agent/TODO.md:23
+24	needs-release-pipeline	Deploy a public host with stable IP and production TLS certificates.	agent/TODO.md:24
+25	local-fixable	Apply and verify public DNS plus provider-controlled PTR/rDNS.	agent/TODO.md:25
+26	local-fixable	Obtain a fresh signed external open-relay receipt for the public listener.	agent/TODO.md:26
+27	local-fixable	Prove live SPF, DKIM, DMARC, MTA-STS and TLS-RPT behavior.	agent/TODO.md:27
+28	local-fixable	Exercise live direct-to-MX delivery and configured relay fallback.	agent/TODO.md:28
+29	local-fixable	Exercise public inbound SMTP, unsubscribe and signed webhook endpoints.	agent/TODO.md:29
+30	local-fixable	Enroll and ingest real Google, Yahoo and Microsoft provider feedback.	agent/TODO.md:30
+31	local-fixable	Meet defined medium/high-volume performance and production-host soak gates.	agent/TODO.md:31

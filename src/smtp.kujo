@@ -7,11 +7,7 @@ const SMTP_MAX_LINE_BYTES := 510
 const SMTP_MAX_MESSAGE_BYTES := 26214400
 
 export func smtp_byte_length(value) {
-    let encoded := encode_base64(value)
-    mut padding := 0
-    if ends_with(encoded, "==") { padding = 2 }
-    else if ends_with(encoded, "=") { padding = 1 }
-    return (len(encoded) / 4) * 3 - padding
+    return byte_length(value)
 }
 
 func smtp_digits(value) {

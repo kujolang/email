@@ -59,6 +59,13 @@ func s3_endpoint_valid(endpoint, fixture_http) {
     if starts_with(endpoint,"http://") && fixture_http == false { return false }
     let authority := s3_endpoint_authority(endpoint)
     if s3_safe_token(authority,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:[]",3,255) == false { return false }
+    if fixture_http {
+        mut port := ""
+        if starts_with(authority,"127.0.0.1:") { port = substring(authority,10,len(authority)) }
+        else if starts_with(authority,"[::1]:") { port = substring(authority,6,len(authority)) }
+        else { return false }
+        if s3_safe_token(port,"0123456789",1,5) == false || parse_int(port) < 1 || parse_int(port) > 65535 { return false }
+    }
     return true
 }
 
@@ -330,7 +337,7 @@ export func s3_store_put_file(root, tenant, source_path, expected_size, expected
 
 export func s3_store_put_bytes(root, tenant, content) {
     if type(content) != "string" && type(content) != "bytes" { return s3_result(false,"EMAIL_S3_OBJECT_SIZE_INVALID",{}) }
-    let size := len(content)
+    let size := byte_length(content)
     if size < 1 || size > S3_STORE_MAX_OBJECT_BYTES { return s3_result(false,"EMAIL_S3_OBJECT_SIZE_INVALID",{}) }
     let loaded := s3_store_config_load(root)
     if loaded["ok"] == false { return loaded }

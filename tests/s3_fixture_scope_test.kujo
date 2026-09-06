@@ -1,0 +1,20 @@
+from src.s3_store import s3_store_config_load
+
+let root := env("KUJO_EMAIL_SCOPE_FIXTURE_ROOT")
+let credentials := root + "/credentials.json"
+let config_path := root + "/config.json"
+io_write_private_file(credentials,to_json({"access_key_id":"fixturekey","secret_access_key":"fixture-secret-not-for-network","session_token":""}),384)
+mut config := {"schema":"dev.kujolang.email.s3-store-config.v1","endpoint":"http://127.0.0.1:9000","region":"us-east-1","bucket":"fixture","prefix":"email","credential_file":credentials,"cache_directory":root,"destination_policy":"default","timeout_ms":1000,"fixture_http":true}
+io_write_private_file(config_path,to_json(config),384)
+assert(s3_store_config_load("s3-config:" + config_path)["ok"],"literal loopback fixture loads")
+for endpoint in ["http://203.0.113.10:9000","https://example.com:443","http://localhost:9000","http://127.0.0.1.example.com:9000","http://127.0.0.1:0","http://127.0.0.1:65536"] {
+    config["endpoint"] = endpoint
+    assert(delete_file(config_path),"remove previous fixture configuration")
+    io_write_private_file(config_path,to_json(config),384)
+    assert(s3_store_config_load("s3-config:" + config_path)["code"] == "EMAIL_S3_CONFIG_INVALID","fixture cannot target external or DNS-resolved authority")
+}
+config["endpoint"] = "http://[::1]:9000"
+assert(delete_file(config_path),"remove previous fixture configuration")
+io_write_private_file(config_path,to_json(config),384)
+assert(s3_store_config_load("s3-config:" + config_path)["ok"],"literal IPv6 loopback fixture loads")
+print("S3 fixture scope: 8 configuration-only checks passed; no network attempted")

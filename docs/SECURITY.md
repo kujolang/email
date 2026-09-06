@@ -4,7 +4,23 @@ The [2026-09-06 hardening ledger](../evidence/precert-hardening/README.md)
 records reproduced missing-field worker failures, HTTPS lease starvation,
 SDK redirect and response-intake defects, and unsafe probe challenge input.
 Their regression evidence is bounded; it is not exhaustive security clearance.
-The imported VM callback defect remains open in the capability-gap report.
+The imported VM callback defect is resolved by Kujo `c3522a8`; the
+[follow-up ledger](../evidence/runtime-followup/README.md) records its parity
+tests and the subsequent DNS, delivery-stage and UTF-8 storage fixes.
+
+DNS approval binds tenant, zone and execution profile. Legacy unbound receipts
+and fixture-to-live replays fail closed. The shared ownership marker does not
+authorize deleting another domain's records or PTR records; automatic stale
+deletion is restricted to the requested domain's DKIM selector namespace.
+SMTP delivery requires a final acceptance-stage result. An early positive
+reply cannot mark mail delivered, and ambiguous post-DATA replies cannot
+trigger another route. These boundaries have independent loopback regressions.
+
+S3 fixture mode requires the existing explicit test gates and a literal
+`127.0.0.1` or `[::1]` endpoint with a valid explicit port. DNS-resolved names
+and external addresses are rejected during configuration loading, before
+credentials can be sent. Production retains HTTPS and private-destination
+denial.
 
 ## Threat model
 

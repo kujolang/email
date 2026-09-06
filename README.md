@@ -3,8 +3,12 @@
 The [2026-09-06 hardening record](evidence/precert-hardening/README.md) tracks
 input, HTTPS admission and SDK fixes, local measurements and remaining gaps.
 Agents can add `--compact` to CLI commands for identical JSON without pretty
-whitespace. The imported Kujo callback transport defect remains open; public
-production certification is still incomplete.
+whitespace. The [runtime follow-up](evidence/runtime-followup/README.md) resolves
+the imported callback defect and adds DNS, delivery-stage and UTF-8 storage
+regressions. Public production certification is still incomplete.
+
+Build Kujo from source at `c3522a8` or later for this checkout's callback bridge
+and `byte_length` primitive. Published v1.3.1 predates these additions.
 
 Kujo-native, deterministic, agent-first email infrastructure foundation. This repository currently implements the safe local control/queue core, bounded SMTP session policy and machine contracts; it is not production-ready and cannot send Internet mail.
 

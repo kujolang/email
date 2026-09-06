@@ -1,6 +1,6 @@
 {
   "name": "kujo-email-precert-hardening",
-  "description": "Executable focused regressions; does not certify the open VM callback gap or production.",
+  "description": "Original focused boundary regressions; callback closure is separately verified by eval.runtime-followup.json. Does not certify production.",
   "version": "1.0.0",
   "output_dir": "eval_results/precert-hardening",
   "stop_on_failure": false,

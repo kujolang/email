@@ -5,9 +5,9 @@ export KUJO_BIN="${KUJO_BIN:-${repo_dir}/../kujo/target/release/kujo}"
 make check unit KUJO="${KUJO_BIN}"
 "${KUJO_BIN}" run --interpreter tests/missing_fields_test.kujo
 "${KUJO_BIN}" run --interpreter tests/core_test.kujo
-# Injected callback transports remain interpreter-only: see KUJO_CAPABILITY_GAPS.md.
-# The existing live SDK integration exercises the default network transport in VM.
+# Imported callback transports must preserve the same contract in both engines.
 "${KUJO_BIN}" run --interpreter tests/sdk_kujo_test.kujo
+"${KUJO_BIN}" run tests/sdk_kujo_test.kujo
 bash tests/integration.sh
 bash tests/https_service_integration.sh
 bash tests/https_service_security_integration.sh

@@ -18,7 +18,7 @@
     "Compact CLI JSON preserves all fields and deterministic ordering",
     "Fence maps all production modules and rejects a prohibited dependency",
     "Regression, parser, SDK and repository evidence records actual results",
-    "The imported callback VM defect and external gates remain explicitly open"
+    "The imported callback VM defect is resolved through a separately pushed generic runtime change and dual-runtime SDK regressions; external gates remain open"
   ],
   "eval_requirements": [
     {
@@ -38,7 +38,7 @@
     {
       "risk": "Interpreter fixtures hide VM callback failure",
       "severity": "high",
-      "mitigation": "Keep a minimal failing VM reproduction and explicit capability-gap documentation; test the default network path separately."
+      "mitigation": "Retain the original reproduction and require both injected and default SDK transport tests against the corrected runtime."
     }
   ],
   "review_expectations": [

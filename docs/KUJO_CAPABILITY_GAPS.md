@@ -2,7 +2,7 @@
 
 Verified against the current local `kujolang/kujo` source, tests and standard-library inventory through 2026-09-06.
 
-Open runtime defect: a VM-defined callback passed into an imported function
+Resolved runtime defect (Kujo `c3522a8`): a VM-defined callback passed into an imported function
 returns integer `0` instead of the callback's dictionary. Run
 `kujo run evidence/capability-gaps/imported-callback.kujo` from Email and repeat
 with `--interpreter`: expected `{"status":202}`, observed VM `0` and interpreter
@@ -13,8 +13,21 @@ The existing imported-function parity tests cover scalar arguments and imported
 async functions, not this reverse callback boundary. A reusable bridge must
 preserve lexical captures, globals, capability policy, errors and bounded
 recursion; an Email-specific Rust workaround would not resolve the defect.
-This remains unresolved. Injected Kujo SDK transports retain their explicit
-interpreter tests; default network transports are separately tested in VM.
+The generic bridge now preserves those boundaries, including dictionaries
+returned by awaited VM callbacks. Eight Rust process contracts pass against
+the corrected Linux runtime in both execution modes. Injected SDK transports
+are now required in both VM and interpreter. The follow-up's final campaign is
+recorded separately in `evidence/runtime-followup/README.md`.
+
+Email now requires a Kujo source build containing `c3522a8` (or a later release
+that includes it). Published v1.3.1 predates this addition; its version number
+alone is not sufficient. `byte_length(value)` is the new capability-free,
+allocation-free UTF-8/raw-byte size primitive. Before the change, a minimal
+`print(byte_length("é"))` program failed with an undefined function; `len`
+counts Unicode scalars and the existing Email fallback encoded the entire
+input as Base64. Rust contracts cover empty, ASCII, multibyte and raw octet
+inputs, arity/type errors and restricted VM/interpreter parity. Email adopted
+it only after the generic runtime commit was pushed.
 
 | Capability | Evidence | Classification | Disposition |
 |---|---|---|---|

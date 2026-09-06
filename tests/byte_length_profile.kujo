@@ -1,0 +1,12 @@
+from src.smtp import smtp_byte_length
+
+let body := repeat("aé😀",131072)
+let started := performance_now()
+mut total := 0
+mut index := 0
+while index < 64 {
+    total += smtp_byte_length(body)
+    index += 1
+}
+assert(total == 58720256,"same exact UTF-8 byte total")
+print(to_json({"iterations":64,"body_bytes":917504,"total":total,"duration_ms":performance_now() - started}))

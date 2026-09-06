@@ -1,0 +1,12 @@
+{
+  "name":"kujo-email-runtime-followup",
+  "description":"Callback parity, DNS target binding, delivery acceptance and UTF-8 storage regressions. No external certification.",
+  "version":"1.0.0",
+  "output_dir":"eval_results/runtime-followup",
+  "stop_on_failure":false,
+  "tests":[
+    {"name":"Dual-runtime follow-up regressions and independent SMTP oracle","check":"command_succeeds","params":{"command":"bash tests/runtime_followup.sh"},"timeout_seconds":300},
+    {"name":"Cloudflare approval and receipt target binding","check":"command_succeeds","params":{"command":"bash tests/dns_provider_integration.sh"},"timeout_seconds":600},
+    {"name":"Compact agent output contract","check":"command_succeeds","params":{"command":"python3 tests/compact_output.py"},"timeout_seconds":180}
+  ]
+}

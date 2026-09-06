@@ -19,8 +19,8 @@ Run fuzz, hostile input, relay, auth, interoperability, deterministic, crash, lo
 - Update traceability, decisions, and handoff.
 
 ## Acceptance criteria
-- [ ] Requirements are mapped to source, test/Eval, and evidence.
-- [ ] Unsafe or incomplete behavior fails closed and is labeled.
+- [x] Requirements are mapped to source, test/Eval, and evidence.
+- [x] Unsafe or incomplete behavior fails closed and is labeled.
 
 ## Suggested checks
 - Run targeted Kujo tests.

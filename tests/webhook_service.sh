@@ -10,12 +10,15 @@ cleanup() {
   if [[ -n "${service_pid}" ]] && kill -0 "${service_pid}" 2>/dev/null; then kill "${service_pid}" 2>/dev/null || true; wait "${service_pid}" 2>/dev/null || true; fi
   if [[ -n "${fixture_pid}" ]] && kill -0 "${fixture_pid}" 2>/dev/null; then kill "${fixture_pid}" 2>/dev/null || true; wait "${fixture_pid}" 2>/dev/null || true; fi
   if [[ "${exit_code}" -ne 0 ]]; then
-    for safe_name in pause-result.json drain-result.json crash-result.json summary.json observations.jsonl; do
+    for safe_name in dispatch-result.json pause-result.json drain-result.json crash-result.json summary.json observations.jsonl; do
       if [[ -f "${fixture_dir}/${safe_name}" ]]; then
         printf '%s\n' "${fixture_dir}/${safe_name}" >&2
         sed -n '1,80p' "${fixture_dir}/${safe_name}" >&2
       fi
     done
+    if [[ -f "${fixture_dir}/state/email.db" ]]; then
+      sqlite3 -json "${fixture_dir}/state/email.db" 'SELECT service_id,state,processed,consecutive_failures,last_code FROM webhook_service_heartbeats;' >&2 || true
+    fi
   fi
   rm -rf "${fixture_dir}"
   return "${exit_code}"
@@ -47,9 +50,13 @@ done
 disabled="$("${repo_dir}/bin/kujo-email" server webhook-service --max-deliveries 1 --fixture-epoch 100)"
 rg -q 'EMAIL_WEBHOOK_SERVICE_DISABLED' <<<"${disabled}"
 
-result="$(KUJO_EMAIL_ENABLE_WEBHOOK_SERVICE=1 "${repo_dir}/bin/kujo-email" server webhook-service --name dispatcher --max-deliveries 4 --max-concurrency 4 --max-idle-polls 2 --poll-interval-ms 10 --lease-seconds 5 --child-timeout-ms 5000 --fixture-epoch 100)"
+# Exercise the production default child deadline (30 seconds). Four cold VM
+# processes can exceed five seconds before recording their signed responses.
+result="$(KUJO_EMAIL_ENABLE_WEBHOOK_SERVICE=1 "${repo_dir}/bin/kujo-email" server webhook-service --name dispatcher --max-deliveries 4 --max-concurrency 4 --max-idle-polls 2 --poll-interval-ms 10 --lease-seconds 5 --fixture-epoch 100)"
+printf '%s\n' "${result}" >"${fixture_dir}/dispatch-result.json"
 rg -q 'EMAIL_WEBHOOK_SERVICE_COMPLETE' <<<"${result}"
 rg -q '"processed": 4' <<<"${result}"
+rg -q '"consecutive_failures": 0' <<<"${result}"
 python3 -c 'import json,jsonschema,sys; jsonschema.validate(json.load(sys.stdin)["data"],json.load(open(sys.argv[1])))' "${repo_dir}/schemas/webhook-service.schema.json" <<<"${result}"
 python3 - "${fixture_dir}/observations.jsonl" "${fixture_dir}/summary.json" <<'PY'
 import json, pathlib, sys
@@ -127,4 +134,4 @@ rg -q '"state": "STOPPED"' <<<"${status}"
 rg -q '"processed": 2' <<<"${status}"
 if rg -q "$(<"${fixture_dir}/webhook.secret")" "${fixture_dir}/crash-result.json"; then exit 1; fi
 
-printf 'webhook service tests: 29 passed\n'
+printf 'webhook service tests: 30 passed\n'

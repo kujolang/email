@@ -51,6 +51,12 @@
       "log": ".muzzle/logs/followup-linux-optimized-remaining-tests.log",
       "outcome": "failed",
       "reason": "PostgreSQL TLS fixture inherited Ubuntu's unwritable shared Unix-socket directory. A private fixture socket directory fixes startup; reproduction is in followup-linux-pg-socket-reproduction.log. This was a resumed tail, not a full campaign."
+    },
+    {
+      "log": ".muzzle/logs/followup-linux-frozen-final-verify.log",
+      "outcome": "failed",
+      "reason": "Webhook healthy-delivery fixture used a five-second child deadline. A repeated run with retained heartbeat diagnostics reproduced four EMAIL_WEBHOOK_SERVICE_CHILD_TIMED_OUT results. The fixture now uses the production default of 30 seconds and explicitly asserts zero consecutive failures; signed delivery, real concurrency and crash recovery remain required.",
+      "diagnostic_log": ".muzzle/logs/followup-webhook-repeat-1.log"
     }
   ]
 }

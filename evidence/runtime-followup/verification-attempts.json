@@ -35,7 +35,12 @@
     {
       "log": ".muzzle/logs/followup-linux-final-verify.log",
       "outcome": "failed",
-      "reason": "Debug runtime under build load exceeded SMTP fixture listener accept timeout. An optimized runtime is being prepared; protocol deadlines are unchanged."
+      "reason": "Debug runtime under build load exceeded SMTP fixture listener accept timeout. Superseded by an optimized runtime; protocol deadlines are unchanged."
+    },
+    {
+      "log": ".muzzle/logs/followup-linux-optimized-final-verify.log",
+      "outcome": "failed",
+      "reason": "Open-relay permission assertion combined GNU stat filesystem output with the mode. Exact 600-mode checking moved to the existing portable helper in 4089f45; diagnostic output is retained separately."
     }
   ]
 }

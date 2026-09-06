@@ -15,10 +15,10 @@ No external production gate has been closed by this work.
 | RF-04 | Performance / paired measurement | UTF-8 byte counting allocated and scanned a full Base64 representation. | Native primitive adopted after runtime push; paired local median falls from 1,633.118 ms to 143.408 ms for the same 64 calls and exact byte totals. |
 | RF-05 | Performance / source-supported | Captured interpreter calls cloned the caller environment merely to restore it later. | Move/restore the caller environment while preserving captured snapshots. The bundled paired profile improves; an isolated speedup attributable only to this change is not established. |
 | RF-06 | High / reproduced | An unexpected pre-DATA 220 response was treated as delivered; an unexpected post-DATA reply could select another route before quarantine. | Completion requires the final acceptance stage. Ambiguous post-DATA replies quarantine without fallback. Eight independent loopback SMTP sessions pass across VM/interpreter. |
-| RF-07 | Medium / reproduced | Filesystem and S3 byte writers counted Unicode characters in string input, then compared that count with stored octets. `é😀` failed filesystem integrity validation. | Exact native byte counts adopted; filesystem string/octet identity and round-trip tests pass. Full S3 interoperability campaign remains in final verification. |
+| RF-07 | Medium / reproduced | Filesystem and S3 byte writers counted Unicode characters in string input, then compared that count with stored octets. `é😀` failed filesystem integrity validation. | Exact native byte counts adopted; filesystem string/octet identity and round-trip tests pass. The S3-specific Eval passes 7/7, including Unicode/SigV4 interoperability and PostgreSQL lifecycle recovery. External vendor certification remains open. |
 | RF-08 | Low / hardening | Explicit S3 fixture gates still allowed arbitrary endpoint authorities. | Configuration now requires a literal IPv4/IPv6 loopback endpoint and bounded port; eight configuration-only checks pass without network access. |
 | RF-09 | Medium / source-confirmed and independently tested | DKIM verifier rejected absent/oversigned header names and other DKIM signature headers, rejecting valid protective signatures. | RFC 6376 header selection corrected; sixteen OpenSSL-generated cases pass across both engines, including insertion negatives and a cryptographically valid signature lacking mandatory From. |
-| RF-10 | Low / test portability | Database DR fixture hard-coded Homebrew executable paths, preventing Linux verification. | Discover the selected PostgreSQL installation and resolve exact executable paths; production tool validation remains unchanged. |
+| RF-10 | Low / reproduced test portability | Database DR fixture hard-coded Homebrew paths; BSD `stat` usage and a mixed-platform fallback broke Linux metadata assertions. | Discover exact PostgreSQL executable paths and use `os.lstat` through the shared fixture helper. Exact permission/size assertions and production tool validation remain unchanged. Open-relay fallback reproduction is retained in the diagnostic log. |
 | RF-11 | Low / reproduced test-contract mismatch | Inbound DMARC integration asserted an internal parser code absent from the persisted ingestion response. | Assert successful insertion, report RFC/type/domain and non-suppression using parsed JSON; preserve authentication, database-state and unsafe-source negatives. |
 | RF-12 | Low / reproduced evidence growth | Loop redirected `git diff` into a tracked patch, causing later evidence to include its own predecessor. The tracked artifact reached 8,981,878 bytes. | Stop tracking generated iteration patches; retain raw patches locally and keep compact gate logs in Git. The next Loop run verifies the exclusion. |
 
@@ -81,6 +81,11 @@ and exact compact-output budgets. Raw output:
 with full output preserved under Muzzle. Receipt commit: `88ed3f2`.
 The earlier wrapped pass remains at Muzzle run
 `runtime-followup-eval-1788718542336-ae729e69f8f340b08c03598bdcb3b16d`.
+
+The S3-specific Eval passes 7/7 on the optimized Linux runtime, with zero
+skips. Receipts are in `eval_results/runtime-followup-s3/`; full output is
+`.muzzle/logs/followup-linux-s3-eval.log`. This is loopback fixture and local
+PostgreSQL evidence, not selected-vendor certification.
 
 The fresh parser soak passes 20,500 assertions, five runs per engine, with
 digest `8733e1d78309f50c017a7a56b7534ca4634f1b7bf9bcba14fa355ecf91987e93`.

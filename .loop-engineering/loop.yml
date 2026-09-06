@@ -1,4 +1,4 @@
-objective: "Close the Kujo Email sustained-load, protocol/native-fuzz and live local Linux systemd supervision slice with bounded machine evidence and no production-capacity or public-network overclaim."
+objective: "Package the remaining Kujo Email external production-certification gates as a reviewable, agent-executable handoff without changing production state or readiness claims."
 checklist_file: "agent/TODO.md"
 max_iterations: 1
 max_no_progress: 2
@@ -16,6 +16,10 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
+  - id: production_certification_handoff
+    command: "bash tests/production_certification_handoff.sh"
+    required: true
+
   - id: sustained_evidence
     command: "bash tests/sustained_hardening_evidence.sh"
     required: true
@@ -29,7 +33,7 @@ eval_gates:
     required: true
 
   - id: systemd_static_contract
-    command: "KUJO_BIN=../kujo/target/debug/kujo bash tests/systemd_supervision.sh >/dev/null"
+    command: "KUJO_BIN=../kujo/target/release/kujo bash tests/systemd_supervision.sh >/dev/null"
     required: true
 
   - id: focused_eval
@@ -41,19 +45,19 @@ eval_gates:
     required: true
 
   - id: repository_check
-    command: "make check KUJO=../kujo/target/debug/kujo >/dev/null"
+    command: "make check KUJO=../kujo/target/release/kujo >/dev/null"
     required: true
 
   - id: slice_spec_validate
-    command: "KUJO_BIN=../kujo/target/debug/kujo ../spec/scripts/spec validate specs/sustained-hardening.spec.json --strict --json"
+    command: "KUJO_BIN=../kujo/target/release/kujo ../spec/scripts/spec validate specs/sustained-hardening.spec.json --strict --json"
     required: true
 
   - id: product_spec_validate
-    command: "KUJO_BIN=../kujo/target/debug/kujo ../spec/scripts/spec validate specs/email-v1.spec.json --strict --json"
+    command: "KUJO_BIN=../kujo/target/release/kujo ../spec/scripts/spec validate specs/email-v1.spec.json --strict --json"
     required: true
 
   - id: packwrite_validate
-    command: "KUJO=../kujo/target/debug/kujo /Users/robertdevore/.local/bin/packwrite validate"
+    command: "KUJO=../kujo/target/release/kujo /Users/robertdevore/.local/bin/packwrite validate"
     required: true
 
   - id: diff_check
@@ -64,7 +68,7 @@ commit:
   enabled: true
   strategy: small_meaningful
   push: true
-  message: "Harden sustained services and certify Linux supervision"
+  message: "Document remaining production certification gates"
 
 memory:
   enabled: false

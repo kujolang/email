@@ -17,6 +17,9 @@ Trace every R01–R76 row in `docs/TRACEABILITY.md`; never mark completion witho
 
 ## Remaining production-certification gates
 
+Execution details, required operator inputs, safety stops and evidence contracts
+are in `agent/PRODUCTION_CERTIFICATION_HANDOFF.md`.
+
 - [x] Bounded sustained single-node load, two-node scheduling and fuzz evidence.
 - [x] Local Ubuntu systemd activation, soak, forced restart and reboot recovery.
 - [ ] Certify a selected external S3-compatible vendor and bucket.

@@ -43,3 +43,6 @@ Local implementation/evidence work is complete for the current hardening slice.
 Continue only with an authorized public host/domain, DNS/PTR authority, external
 S3/database targets and provider enrollments. Do not treat the local Colima
 receipt as public Internet certification.
+
+Use `agent/PRODUCTION_CERTIFICATION_HANDOFF.md` as the ordered operator-input,
+safety, execution, evidence and closeout checklist for every remaining gate.

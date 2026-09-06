@@ -1,11 +1,9 @@
 # Context
 
-- objective: Close the Kujo Email sustained-load, protocol/native-fuzz and live local Linux systemd supervision slice with bounded machine evidence and no production-capacity or public-network overclaim.
-- git_head: 23aedee
+- objective: Package the remaining Kujo Email external production-certification gates as a reviewable, agent-executable handoff without changing production state or readiness claims.
+- git_head: 661db33
 - changed_files:
-  - README.md
-  - docs/ARCHITECTURE.md
-  - docs/IMPLEMENTATION_REPORT.md
-  - docs/KUJO_CAPABILITY_GAPS.md
-  - docs/OPERATIONS.md
+  - .loop-engineering/loop.yml
+  - agent/HANDOFF.md
+  - agent/TODO.md
 - checklist_classification: checklist.tsv

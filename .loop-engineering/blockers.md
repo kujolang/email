@@ -53,3 +53,23 @@ blockers:
     evidence: "agent/TODO.md:30"
     status: external-blocked
     next_action: "Resolve the external dependency, then rerun checklist mode."
+  - id: checklist-external-blocked-line-26
+    command: "checklist classification"
+    evidence: "agent/TODO.md:26"
+    status: external-blocked
+    next_action: "Resolve the external dependency, then rerun checklist mode."
+  - id: checklist-external-blocked-line-28
+    command: "checklist classification"
+    evidence: "agent/TODO.md:28"
+    status: external-blocked
+    next_action: "Resolve the external dependency, then rerun checklist mode."
+  - id: checklist-external-blocked-line-31
+    command: "checklist classification"
+    evidence: "agent/TODO.md:31"
+    status: external-blocked
+    next_action: "Resolve the external dependency, then rerun checklist mode."
+  - id: checklist-external-blocked-line-33
+    command: "checklist classification"
+    evidence: "agent/TODO.md:33"
+    status: external-blocked
+    next_action: "Resolve the external dependency, then rerun checklist mode."

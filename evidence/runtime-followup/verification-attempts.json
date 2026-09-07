@@ -7,7 +7,8 @@
       "outcome": "failed",
       "email_source_commit": "197ca29e9f30cc97887735e27ae25946c5e7d8e9",
       "reason": "Uninterrupted make check and make test passed; product Eval finished 134 passed, 3 failed, 0 skipped. HTTPS security failed silently after its TLS checks (four traced repeats passed). Native fuzz timed out rebuilding its instrumented runtime before fuzz execution. Inbound process-kill client exhausted its ten-second listener startup loop; a traced repeat reproduced this. PackWrite and strict Spec were not reached by this failed workflow.",
-      "diagnostic_logs": [".muzzle/logs/followup-https-security-diagnostic.log", ".muzzle/logs/followup-inbound-kill-diagnostic.log"]
+      "diagnostic_logs": [".muzzle/logs/followup-https-security-diagnostic.log", ".muzzle/logs/followup-inbound-kill-diagnostic.log", ".muzzle/logs/followup-https-port-reuse.log"],
+      "resolution": "Forced HTTPS port reuse reproduced premature drain through a stale RUNNING control row. PID-specific socket readiness and deliberate reuse regression fix the test race. Instrumented fuzz rebuild completed separately; inbound startup correction passes both interruption cases. A fresh complete verification is still required."
     },
     {
       "log": ".muzzle/logs/followup-linux-verified-final-verify.log",

@@ -52,6 +52,39 @@ make_certificate() {
   chmod 600 "${fixture_dir}/${name}.key.pem"
 }
 
+wait_for_service() {
+  python3 - "${server_pid}" "${port}" "${KUJO_EMAIL_STATE_DIR}/email.db" <<'PY'
+import os
+import sqlite3
+import subprocess
+import sys
+import time
+
+pid, port, database = sys.argv[1:]
+deadline = time.monotonic() + 60
+while time.monotonic() < deadline:
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        raise SystemExit("HTTPS fixture exited before listener readiness")
+    listening = subprocess.run(
+        ["lsof", "-nP", "-a", "-p", pid, f"-iTCP:{port}", "-sTCP:LISTEN"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2,
+    ).returncode == 0
+    if listening:
+        with sqlite3.connect(database, timeout=1) as connection:
+            running = connection.execute(
+                "SELECT COUNT(*) FROM https_service_controls WHERE service_id=? AND state='RUNNING'",
+                (f"https:127.0.0.1:{port}",),
+            ).fetchone()[0]
+        if running == 1:
+            break
+    time.sleep(0.05)
+else:
+    raise SystemExit("HTTPS fixture listener startup exceeded 60 seconds")
+PY
+}
+
 start_service() {
   local name="$1"
   local max_connections="$2"
@@ -65,19 +98,7 @@ start_service() {
     --certificate-path "${active_certificate}" --private-key-path "${active_key}" \
     "$@" >"${fixture_dir}/${name}.json" 2>"${fixture_dir}/${name}.err" &
   server_pid="$!"
-  for _ in $(seq 1 400); do
-    if [[ -f "${KUJO_EMAIL_STATE_DIR}/email.db" ]] && \
-      [[ "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "SELECT COUNT(*) FROM https_service_controls WHERE service_id='${service_id}' AND state='RUNNING';" 2>/dev/null || true)" = "1" ]]; then
-      return
-    fi
-    if ! kill -0 "${server_pid}" 2>/dev/null; then
-      sed -n '1,200p' "${fixture_dir}/${name}.err" >&2
-      sed -n '1,200p' "${fixture_dir}/${name}.json" >&2
-      return 1
-    fi
-    sleep 0.05
-  done
-  return 1
+  wait_for_service
 }
 
 finish_service() {
@@ -144,17 +165,15 @@ python3 "${repo_dir}/tests/https_service_security_client.py" "${port}" "${fixtur
 finish_service legacy-tls
 rg -q 'HTTPS_TLS_HANDSHAKE_FAILED' "${fixture_dir}/legacy-tls.json"
 
-port="$(new_port)"
+# Reuse the closed legacy-TLS listener's port deliberately: its RUNNING control
+# row must not be mistaken for readiness of this replacement process.
 service_id="https:127.0.0.1:${port}"
 KUJO_EMAIL_ENABLE_HTTPS_SERVICE=1 "${repo_dir}/bin/kujo-email" server https-service \
   --host 127.0.0.1 --port "${port}" --max-connections 0 --max-concurrency 2 \
   --certificate-path "${active_certificate}" --private-key-path "${active_key}" \
   >"${fixture_dir}/drain.json" 2>"${fixture_dir}/drain.err" &
 server_pid="$!"
-for _ in $(seq 1 400); do
-  if [[ "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "SELECT COUNT(*) FROM https_service_controls WHERE service_id='${service_id}' AND state='RUNNING';" 2>/dev/null || true)" = "1" ]]; then break; fi
-  sleep 0.05
-done
+wait_for_service
 drain_result="$("${repo_dir}/bin/kujo-email" server control drain --service-id "${service_id}" --reason maintenance --apply)"
 rg -q 'HTTPS_SERVICE_CONTROL_APPLIED' <<<"${drain_result}"
 wait "${server_pid}"
@@ -173,10 +192,7 @@ KUJO_EMAIL_ENABLE_HTTPS_SERVICE=1 "${repo_dir}/bin/kujo-email" server https-serv
   --certificate-path "${active_certificate}" --private-key-path "${active_key}" \
   >"${fixture_dir}/resume.json" 2>"${fixture_dir}/resume.err" &
 server_pid="$!"
-for _ in $(seq 1 400); do
-  if lsof -nP -iTCP:"${port}" -sTCP:LISTEN >/dev/null 2>&1; then break; fi
-  sleep 0.05
-done
+wait_for_service
 python3 "${repo_dir}/tests/https_service_security_client.py" "${port}" "${fixture_dir}/first.cert.pem" health
 finish_service resume
 
@@ -190,10 +206,7 @@ KUJO_EMAIL_ENABLE_HTTPS_SERVICE=1 "${repo_dir}/bin/kujo-email" server https-serv
   --private-key-path "${active_key}" >"${fixture_dir}/lease-kill.json" \
   2>"${fixture_dir}/lease-kill.err" &
 server_pid="$!"
-for _ in $(seq 1 400); do
-  if [[ "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "SELECT COUNT(*) FROM https_service_controls WHERE service_id='${service_id}' AND state='RUNNING';" 2>/dev/null || true)" = "1" ]]; then break; fi
-  sleep 0.05
-done
+wait_for_service
 python3 "${repo_dir}/tests/https_service_security_client.py" "${port}" "${fixture_dir}/first.cert.pem" hold "${fixture_dir}/hold.ready" \
   >"${fixture_dir}/hold.out" 2>"${fixture_dir}/hold.err" &
 client_pid="$!"
@@ -219,10 +232,7 @@ KUJO_EMAIL_ENABLE_HTTPS_SERVICE=1 "${repo_dir}/bin/kujo-email" server https-serv
   --private-key-path "${active_key}" >"${fixture_dir}/lease-recover.json" \
   2>"${fixture_dir}/lease-recover.err" &
 server_pid="$!"
-for _ in $(seq 1 400); do
-  if lsof -nP -iTCP:"${port}" -sTCP:LISTEN >/dev/null 2>&1; then break; fi
-  sleep 0.05
-done
+wait_for_service
 python3 "${repo_dir}/tests/https_service_security_client.py" "${port}" "${fixture_dir}/first.cert.pem" health
 finish_service lease-recover
 

@@ -25,6 +25,8 @@ No external production gate has been closed by this work.
 | RF-14 | Low / reproduced fixture timing | Cluster scheduler setup consumed about 40 seconds of a 60-second SMTP listener acceptance window before the scheduler even started. The listener exited and the worker recorded SMTP_CONNECT_FAILED. | A bounded setup-ready barrier starts the acceptance window after control publication and submission. The 60-second accept and five-second SMTP deadlines remain intact. Real TLS regression cases verify delayed readiness and bounded missing readiness. |
 | RF-15 | Low / reproduced fixture startup | The inbound process-kill client's ten-second startup loop expired before the listener accepted connections; a traced repeat reproduced this in the interrupted-body case. | Use the same bounded monotonic 60-second listener startup window as other SMTP fixtures and wait for the live client marker. Protocol deadlines and all 20 crash/quarantine assertions remain intact; the corrected two-case run passes. |
 
+| RF-16 | Low / reproduced fixture readiness race | HTTPS fixtures treated a retained RUNNING database row as readiness of a replacement listener. Forced port reuse reproduced premature drain and HTTPS_SERVICE_DRAINED instead of a completed drain. | Require both the current process's listening socket and its RUNNING control row, bounded at 60 seconds. Deliberate port reuse is now a regression in the full security integration; corrected drain/resume and crash recovery pass. |
+
 [Manual review scope and limits](review.md) records the reviewed boundaries,
 test entry points and standards checks.
 
@@ -139,8 +141,13 @@ skips. The failures are recorded in `verification-attempts.json`: an intermitten
 HTTPS assertion after TLS checks, a native-fuzz rebuild timeout, and the
 reproduced RF-15 startup failure. Four traced HTTPS repeats pass; exact assertion
 diagnostics have been added before further Eval verification. These repeats do
-not erase the original failure. The instrumented runtime is being rebuilt
-separately before another complete verification attempt.
+not erase the original failure. Forced port reuse then reproduced RF-16:
+`.muzzle/logs/followup-https-port-reuse.log` records the failed drain assertion
+and the retained fixture contains `HTTPS_SERVICE_DRAINED`. The corrected test
+passes in `.muzzle/logs/followup-https-port-reuse-fixed.log`, with intentional
+port reuse and PID-specific listener readiness. The instrumented runtime rebuild
+also passes in `.muzzle/logs/followup-linux-fuzz-rebuild-targets.log` before the
+next complete verification attempt.
 
 The open-relay integration completed all 44 assertions, but an elapsed-time
 observation already exceeded its old aggregate Eval allowance of 180 seconds

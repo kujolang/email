@@ -17,7 +17,7 @@ supersedes previous current-status summaries. No external gate was completed.
 | Product Eval | 140/140, zero failed/skipped | Pinned Linux runtime, local fixtures |
 | Focused hardening Eval | 3/3, zero failed/skipped | Policy/input/SDK, indexed migration and real HTTPS regressions |
 | Repository verification | Staged prefix and continuations pass, followed by complete product Eval | Not one uninterrupted make verify; failed attempts retained |
-| Strict Spec / PackWrite / Loop | Final gates recorded in `.loop-engineering/SUMMARY.md` | 16 configured gates; open work still determines partial readiness |
+| Strict Spec / PackWrite / Loop | 16/16 passed; [gate receipt](../.loop-engineering/SUMMARY.md) | 16 configured gates; open work still determines partial readiness |
 | Workcell | Final implementation, 17 Kujo invocations, four configuration checks, integrity verified, cleanup complete | Network none; unchanged sandbox limits |
 | Protocol/parser soak | 20,500 matching assertions, five repeats per engine | Bounded deterministic corpus |
 | Native fuzz | gzip/ZIP, 120 seconds configured each; no crash, timeout or OOM artifacts | Source/toolchain/lock provenance retained; bounded campaign |

@@ -311,3 +311,12 @@ source was modified by this task.
 The ten external gates remain in [production readiness](../PRODUCTION_READINESS.md).
 The supported quarantine-release workflow is an additional repository-local
 contract gap. Passing tests and a clean pushed tree do not close these items.
+
+Closeout: all 16 Loop gates pass; overall readiness remains partial. The first
+host attempt failed to fork; the next exposed YAML-shell quote preservation and
+an invalid new slice status. The documented `completed` status and jq argument
+binding fix both gates without weakening them. Failed gate logs are preserved.
+Scent packs two selected documents within a 5,000 estimated-token budget
+(3,602 estimated tokens), using a bounded local document snapshot. No tokenizer
+accuracy or full-repository selection claim is made. The private PostgreSQL
+fixture is stopped after verification. Unrelated sibling changes remain untouched.

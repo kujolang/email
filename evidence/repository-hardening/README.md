@@ -5,6 +5,9 @@ The detailed [audit report](../../docs/audits/repository-hardening.md) separates
 reproductions, measured changes, completed verification and remaining work.
 External certification is excluded.
 
+Final [closeout](closeout.json) and [memory consolidation](memory.md) record
+16 passing Loop gates, bounded context packaging and verified Strata/SignalBox IDs.
+
 Implementation commits:
 
 - `696bb4f`: SDK error projection, trace identifiers and FIFO handling.

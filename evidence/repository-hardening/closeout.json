@@ -1,0 +1,30 @@
+{
+  "schema": "email.repository-hardening.closeout.v1",
+  "verified_evidence_commit": "0878bc029f0235cae8cec3c76dd141d425c2a126",
+  "loop": {
+    "passed": 16,
+    "failed": 0,
+    "overall": "partial",
+    "raw": ".loop-engineering/iterations/001/eval.log"
+  },
+  "runledger_id": "2026-09-07-codex-email-repository-hardening-mega-audit-001",
+  "scent": {
+    "estimated_tokens": 3602,
+    "budget": 5000,
+    "included_files": 2,
+    "warnings": 0,
+    "redactions": 0,
+    "scope": "Three-document snapshot of evidence commit 0878bc0; snapshot source hashes below, two selected by budget.",
+    "raw": ".muzzle/reports/mega-scent-pack",
+    "source_hashes": {
+      "agent/HANDOFF.md": "183354d37683729165b8560a49f9a418b6c6c8c4cb19b634356cc959bcf14d35",
+      "docs/PRODUCTION_READINESS.md": "11a78836e64df34197413e0a4fca65c0603510262225cd4aedfdaf03465dc111",
+      "docs/audits/repository-hardening.md": "643ab204b2d95a216f8630c7cfeafef8cc569779d0ef1d0958b04c4c1b59216a"
+    }
+  },
+  "limits": [
+    "No production readiness or capacity claim.",
+    "Sibling runtime has unrelated user changes; preserved.",
+    "Strata writes returned API 500 after persistence; exact retrieval checked before any retry."
+  ]
+}

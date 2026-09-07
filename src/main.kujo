@@ -19,7 +19,7 @@ from src.message import message_normalize, message_idempotency_hash, message_res
 from src.mime_outbound import mime_outbound_build, mime_outbound_append_blob_suffix
 from src.artifact_lifecycle import artifact_collection, artifact_path_expected
 from src.https_service import https_read_head, https_read_body, https_spool_upload, https_error_response, https_send_response, https_request_object
-from src.scheduler import scheduler_service_run, scheduler_delivery_guard
+from src.scheduler import scheduler_service_run, scheduler_delivery_guard, scheduler_reputation_snapshot
 from src.webhook_service import webhook_service_run
 from src.dns_provider import dns_desired_records, dns_plan_build, dns_plan_bind_target, cloudflare_credentials_load, cloudflare_change_request
 from src.abuse_limits import send_limit_seed_tenant, send_limit_seed_domain, send_limit_seed_credential, send_limit_policy_validate, send_limit_reserve, send_limit_cluster_plan
@@ -1339,8 +1339,8 @@ func reputation_signal_add_delivery(db, message_id, source_id, status_code, stat
 }
 
 func reputation_current_state(db, tenant, domain, destination, kind) {
-    let snapshots := db_query(db,"SELECT state FROM reputation_snapshots WHERE tenant_id=? AND domain=? AND (destination=? OR destination='all') AND (message_kind=? OR message_kind='all') ORDER BY (destination=?) DESC,(message_kind=?) DESC,rowid DESC LIMIT 1",[tenant,domain,destination,kind,destination,kind])
-    if len(snapshots) == 1 { return snapshots[0]["state"] }
+    let snapshot := scheduler_reputation_snapshot(db,tenant,domain,destination,kind)
+    if snapshot != null { return snapshot["state"] }
     let domains := db_query(db,"SELECT reputation_state FROM domains WHERE tenant_id=? AND domain=?",[tenant,domain])
     if len(domains) == 1 { return domains[0]["reputation_state"] }
     return ""

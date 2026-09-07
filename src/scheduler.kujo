@@ -74,11 +74,19 @@ export func scheduler_child_parse(result, expected_command) {
     return {"ok":true,"code":"EMAIL_SCHEDULER_CHILD_CONTRACT_VALID","envelope":parsed}
 }
 
+export func scheduler_reputation_snapshot(db, tenant, domain, destination, kind) {
+    // Compare current scope records, not historical quarantine rows. A broad
+    // quarantine cannot be weakened by an older, more specific healthy policy.
+    let rows := db_query(db,"SELECT s.state,s.limits_json,s.reason_codes_json,s.destination,s.message_kind FROM reputation_snapshots s JOIN (SELECT MAX(rowid) AS current_row FROM reputation_snapshots WHERE tenant_id=? AND domain=? AND (destination=? OR destination='all') AND (message_kind=? OR message_kind='all') GROUP BY destination,message_kind) current ON s.rowid=current.current_row ORDER BY (s.state='QUARANTINED') DESC,(s.destination=?) DESC,(s.message_kind=?) DESC,s.rowid DESC LIMIT 1",[tenant,domain,destination,kind,destination,kind])
+    if len(rows) == 0 { return null }
+    return rows[0]
+}
+
 export func scheduler_delivery_guard(db, message, now_epoch) {
     let domain := address_domain(message["sender"])
-    let snapshots := db_query(db,"SELECT state,limits_json,reason_codes_json,destination,message_kind FROM reputation_snapshots WHERE tenant_id=? AND domain=? AND (destination=? OR destination='all') AND (message_kind=? OR message_kind='all') ORDER BY (destination=?) DESC,(message_kind=?) DESC,rowid DESC LIMIT 1",[message["tenant_id"],domain,message["provider"],message["kind"],message["provider"],message["kind"]])
+    let snapshot := scheduler_reputation_snapshot(db,message["tenant_id"],domain,message["provider"],message["kind"])
     mut reputation := {"state":"NEW","limits":{"rate_per_hour":10,"concurrency":1},"reason_codes":["REPUTATION_DEFAULT_NEW"],"destination":"all","message_kind":"all"}
-    if len(snapshots) == 1 { reputation = {"state":snapshots[0]["state"],"limits":parse_json(snapshots[0]["limits_json"]),"reason_codes":parse_json(snapshots[0]["reason_codes_json"]),"destination":snapshots[0]["destination"],"message_kind":snapshots[0]["message_kind"]} }
+    if snapshot != null { reputation = {"state":snapshot["state"],"limits":parse_json(snapshot["limits_json"]),"reason_codes":parse_json(snapshot["reason_codes_json"]),"destination":snapshot["destination"],"message_kind":snapshot["message_kind"]} }
     mut external_provider := "google-postmaster"
     if message["provider"] == "microsoft" { external_provider = "microsoft-snds" }
     let provider_observations := db_query(db,"SELECT normalized_json,observed_epoch,fresh_until_epoch,raw_evidence_ref FROM provider_reputation_observations WHERE tenant_id=? AND domain=? AND provider=? AND fresh_until_epoch>=? ORDER BY observed_epoch DESC,id DESC LIMIT 1",[message["tenant_id"],domain,external_provider,now_epoch])

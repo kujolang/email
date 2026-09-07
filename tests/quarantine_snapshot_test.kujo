@@ -18,5 +18,18 @@ assert(current["reputation"]["limits"] == {"rate_per_hour":0,"concurrency":0},"q
 assert(db_query(db,"SELECT COUNT(*)::BIGINT AS count FROM email_cluster_reputation_snapshots WHERE source_key='stale-release'",[])[0]["count"] == 0,"rejection creates no snapshot")
 let replay := cluster_reputation_snapshot_apply(db,"default","example.com","apple","notification",quarantined,"sticky-quarantine",10002)
 assert(replay["ok"] && replay["idempotent_replay"],"quarantine replay remains idempotent after failed apply")
+let provider := cluster_reputation_snapshot_apply(db,"default","example.com","apple","critical_transactional",stale,"provider-before-global-test",20000)
+assert(provider["ok"],"healthy provider policy persists before global quarantine")
+let global_quarantine := cluster_reputation_snapshot_apply(db,"default","example.com","all","all",quarantined,"global-quarantine-test",20001)
+assert(global_quarantine["ok"],"global quarantine persists")
+assert(cluster_reputation_current(db,"default","example.com","apple","critical_transactional")["reputation"]["state"] == "QUARANTINED","global quarantine dominates a more specific healthy policy")
+assert(cluster_reputation_snapshot_apply(db,"default","example.com","apple","critical_transactional",stale,"global-escape-test",20002)["code"] == "REPUTATION_MANUAL_RELEASE_REQUIRED","scoped automatic apply cannot evade global quarantine")
+// Model pre-existing history in this disposable database. The current-scope
+// selector must not resurrect an older quarantine after a newer stored state.
+db_execute(db,"INSERT INTO email_cluster_reputation_snapshots (snapshot_id,tenant_id,domain,destination,message_kind,prior_state,state,metrics_json,reason_codes_json,limits_json,manual_release_required,source_key,result_json,created_at) SELECT 'legacy-release-test',tenant_id,domain,'all','all',prior_state,state,metrics_json,reason_codes_json,limits_json,manual_release_required,'legacy-release-test',result_json,20003 FROM email_cluster_reputation_snapshots WHERE snapshot_id=$1",[provider["snapshot_id"]])
+assert(cluster_reputation_current(db,"default","example.com","apple","critical_transactional")["reputation"]["state"] == "HEALTHY","only latest state per scope participates in quarantine precedence")
+// Restore only this test's added rows so the second engine sees the same fixture.
+db_execute(db,"DELETE FROM email_cluster_events WHERE message_id IN ($1,$2)",[provider["snapshot_id"],global_quarantine["snapshot_id"]])
+db_execute(db,"DELETE FROM email_cluster_reputation_snapshots WHERE snapshot_id IN ($1,$2,'legacy-release-test')",[provider["snapshot_id"],global_quarantine["snapshot_id"]])
 db_close(db)
 print("quarantine stale-snapshot regression passed")

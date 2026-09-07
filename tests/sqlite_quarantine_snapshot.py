@@ -26,6 +26,18 @@ assert(reputation_current_state(probe_db,"default","example.com","apple","notifi
 assert(db_query(probe_db,"SELECT COUNT(*) AS count FROM reputation_snapshots WHERE source_key='stale-release'",[])[0]["count"] == 0,"failed apply creates no snapshot")
 let probe_replay := reputation_snapshot_apply(probe_db,"default","example.com","apple","notification",probe_quarantine,"2026-09-07T00:00:03Z","sticky-quarantine")
 assert(probe_replay["ok"] && probe_replay["idempotent_replay"],"replay works after rejection")
+let probe_provider := reputation_snapshot_apply(probe_db,"default","example.com","google","transactional",probe_stale,"2026-09-07T00:00:04Z","provider-before-global")
+assert(probe_provider["ok"],"healthy provider policy persists before global quarantine")
+let probe_global_quarantine := reputation_snapshot_apply(probe_db,"default","example.com","all","all",probe_quarantine,"2026-09-07T00:00:05Z","global-quarantine")
+assert(probe_global_quarantine["ok"],"global quarantine persists")
+let probe_guard := scheduler_delivery_guard(probe_db,{"id":"probe","tenant_id":"default","sender":"sender@example.com","provider":"google","kind":"transactional","ip_pool_id":null},100)
+assert(probe_guard["allowed"] == false && probe_guard["code"] == "DELIVERY_REPUTATION_QUARANTINED","global quarantine overrides older healthy provider policy at delivery")
+assert(reputation_current_state(probe_db,"default","example.com","google","transactional") == "QUARANTINED","evaluation and delivery see the same global quarantine")
+assert(reputation_snapshot_apply(probe_db,"default","example.com","google","transactional",probe_stale,"2026-09-07T00:00:06Z","global-escape")["ok"] == false,"automatic scoped write cannot evade global quarantine")
+// Seed legacy history directly in the disposable fixture: only the newest
+// record per scope is current. This is not a production release operation.
+db_execute(probe_db,"INSERT INTO reputation_snapshots (id,tenant_id,domain,destination,message_kind,prior_state,state,metrics_json,reason_codes_json,limits_json,manual_release_required,source_key,result_json,created_at) SELECT 'legacy-release',tenant_id,domain,destination,message_kind,prior_state,state,metrics_json,reason_codes_json,limits_json,manual_release_required,'legacy-release',result_json,'2026-09-07T00:00:07Z' FROM reputation_snapshots WHERE source_key='global-health'",[])
+assert(reputation_current_state(probe_db,"default","example.com","google","transactional") == "HEALTHY","inactive historical quarantine cannot override a newer record in its own scope")
 db_close(probe_db)
 print("SQLite stale-snapshot regression passed")
 '''

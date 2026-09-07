@@ -75,9 +75,9 @@ export func scheduler_child_parse(result, expected_command) {
 }
 
 export func scheduler_reputation_snapshot(db, tenant, domain, destination, kind) {
-    // Compare current scope records, not historical quarantine rows. A broad
-    // quarantine cannot be weakened by an older, more specific healthy policy.
-    let rows := db_query(db,"SELECT s.state,s.limits_json,s.reason_codes_json,s.destination,s.message_kind FROM reputation_snapshots s JOIN (SELECT MAX(rowid) AS current_row FROM reputation_snapshots WHERE tenant_id=? AND domain=? AND (destination=? OR destination='all') AND (message_kind=? OR message_kind='all') GROUP BY destination,message_kind) current ON s.rowid=current.current_row ORDER BY (s.state='QUARANTINED') DESC,(s.destination=?) DESC,(s.message_kind=?) DESC,s.rowid DESC LIMIT 1",[tenant,domain,destination,kind,destination,kind])
+    // No authorized quarantine-release record exists in this contract. A later
+    // automatic or legacy healthy snapshot cannot stand in for manual release.
+    let rows := db_query(db,"SELECT state,limits_json,reason_codes_json,destination,message_kind FROM reputation_snapshots WHERE tenant_id=? AND domain=? AND (destination=? OR destination='all') AND (message_kind=? OR message_kind='all') ORDER BY (state='QUARANTINED') DESC,(destination=?) DESC,(message_kind=?) DESC,rowid DESC LIMIT 1",[tenant,domain,destination,kind,destination,kind])
     if len(rows) == 0 { return null }
     return rows[0]
 }

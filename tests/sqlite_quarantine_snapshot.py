@@ -34,10 +34,11 @@ let probe_guard := scheduler_delivery_guard(probe_db,{"id":"probe","tenant_id":"
 assert(probe_guard["allowed"] == false && probe_guard["code"] == "DELIVERY_REPUTATION_QUARANTINED","global quarantine overrides older healthy provider policy at delivery")
 assert(reputation_current_state(probe_db,"default","example.com","google","transactional") == "QUARANTINED","evaluation and delivery see the same global quarantine")
 assert(reputation_snapshot_apply(probe_db,"default","example.com","google","transactional",probe_stale,"2026-09-07T00:00:06Z","global-escape")["ok"] == false,"automatic scoped write cannot evade global quarantine")
-// Seed legacy history directly in the disposable fixture: only the newest
-// record per scope is current. This is not a production release operation.
+// Seed the legacy automatic bypass directly in this disposable fixture.
+// There is no authorized release operation that would justify clearing it.
 db_execute(probe_db,"INSERT INTO reputation_snapshots (id,tenant_id,domain,destination,message_kind,prior_state,state,metrics_json,reason_codes_json,limits_json,manual_release_required,source_key,result_json,created_at) SELECT 'legacy-release',tenant_id,domain,destination,message_kind,prior_state,state,metrics_json,reason_codes_json,limits_json,manual_release_required,'legacy-release',result_json,'2026-09-07T00:00:07Z' FROM reputation_snapshots WHERE source_key='global-health'",[])
-assert(reputation_current_state(probe_db,"default","example.com","google","transactional") == "HEALTHY","inactive historical quarantine cannot override a newer record in its own scope")
+assert(reputation_current_state(probe_db,"default","example.com","google","transactional") == "QUARANTINED","legacy healthy history cannot masquerade as an authorized release")
+assert(scheduler_delivery_guard(probe_db,{"id":"probe","tenant_id":"default","sender":"sender@example.com","provider":"google","kind":"transactional","ip_pool_id":null},100)["allowed"] == false,"delivery remains denied after a legacy automatic bypass")
 db_close(probe_db)
 print("SQLite stale-snapshot regression passed")
 '''

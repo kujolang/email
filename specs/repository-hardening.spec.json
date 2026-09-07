@@ -2,7 +2,7 @@
   "name": "Email repository hardening and efficiency audit",
   "goal": "Fix reproduced policy, input and SDK defects, measure durable-query improvements, and retain complete verification evidence without claiming external readiness.",
   "version": "1.0",
-  "status": "complete",
+  "status": "completed",
   "priority": "high",
   "scope": "Email-only implementation, tests, contracts, operator documentation and evidence.",
   "non_goals": [

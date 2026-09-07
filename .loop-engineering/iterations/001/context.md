@@ -1,21 +1,8 @@
 # Context
 
 - objective: Verify Email quarantine, typed input, SDK, HTTPS and indexed-query hardening against a frozen baseline, with isolated execution and explicit external limits.
-- git_head: c8aad0b
+- git_head: 49fd74b
 - changed_files:
-  - .loop-engineering/checklist.tsv
-  - .loop-engineering/iterations/001/context.md
-  - .loop-engineering/iterations/001/eval.log
   - .loop-engineering/loop.yml
-  - AGENTS.md
-  - agent/HANDOFF.md
-  - agent/TODO.md
-  - docs/IMPLEMENTATION_REPORT.md
-  - docs/KUJO_CAPABILITY_GAPS.md
-  - docs/PRODUCTION_READINESS.md
-  - docs/SECURITY.md
-  - docs/TRACEABILITY.md
-  - docs/audits/repository-hardening.md
-  - evidence/INDEX.md
   - specs/repository-hardening.spec.json
 - checklist_classification: checklist.tsv

@@ -42,11 +42,9 @@ $ jq -e '.passed == 3 and .failed == 0 and .skipped == 0' evidence/repository-ha
 gate repository_hardening_eval: pass
 
 ## gate: isolated_workcell_receipt
-$ bash tests/runtime_followup_evidence.sh && jq -e '.passed == true and .integrity_verified == true and .cleanup_status == \"complete\"' evidence/repository-hardening/workcell.json >/dev/null
+$ bash tests/runtime_followup_evidence.sh && jq -e --arg expected complete '.passed == true and .integrity_verified == true and .cleanup_status == $expected' evidence/repository-hardening/workcell.json >/dev/null
 Isolated Workcell retained receipt contract: passed
-jq: error: syntax error, unexpected INVALID_CHARACTER (Unix shell quoting issues?) at <top-level>, line 1:
-.passed == true and .integrity_verified == true and .cleanup_status == \"complete\"                                                                       
-jq: 1 compile error
+gate isolated_workcell_receipt: pass
 
 ## gate: final_product_evidence
 $ jq -e '.passed == 140 and .failed == 0 and .skipped == 0' evidence/repository-hardening/product-eval-summary.json >/dev/null && jq -e '.passed == true and .exit_code == 0' evidence/repository-hardening/final-verification.json >/dev/null
@@ -63,7 +61,8 @@ gate repository_check: pass
 
 ## gate: slice_spec_validate
 $ KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validate specs/repository-hardening.spec.json --strict --json
-{"errors": ["Invalid status: complete (use draft/ready/in-progress/review/completed/archived)"], "valid": false, "warnings": []}
+{"errors": [], "valid": true, "warnings": []}
+gate slice_spec_validate: pass
 
 ## gate: product_spec_validate
 $ KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validate specs/email-v1.spec.json --strict --json

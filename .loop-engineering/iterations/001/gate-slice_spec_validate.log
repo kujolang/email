@@ -1,1 +1,1 @@
-{"errors": ["Invalid status: complete (use draft/ready/in-progress/review/completed/archived)"], "valid": false, "warnings": []}
+{"errors": [], "valid": true, "warnings": []}

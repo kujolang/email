@@ -1,4 +1,1 @@
 Isolated Workcell retained receipt contract: passed
-jq: error: syntax error, unexpected INVALID_CHARACTER (Unix shell quoting issues?) at <top-level>, line 1:
-.passed == true and .integrity_verified == true and .cleanup_status == \"complete\"                                                                       
-jq: 1 compile error

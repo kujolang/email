@@ -49,7 +49,7 @@ eval_gates:
     required: true
 
   - id: isolated_workcell_receipt
-    command: "bash tests/runtime_followup_evidence.sh && jq -e '.passed == true and .integrity_verified == true and .cleanup_status == \"complete\"' evidence/repository-hardening/workcell.json >/dev/null"
+    command: "bash tests/runtime_followup_evidence.sh && jq -e --arg expected complete '.passed == true and .integrity_verified == true and .cleanup_status == $expected' evidence/repository-hardening/workcell.json >/dev/null"
     required: true
 
   - id: final_product_evidence

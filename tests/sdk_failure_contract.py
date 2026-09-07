@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "sdk/python"))
@@ -35,7 +36,12 @@ for data in (None, [], 1, "text", {"result": None}, {"result": []},
     cases += 1
 body = b'{"schema":"dev.kujolang.email.api.v1","ok":false,"data":{"result":{"code":"EMAIL_AUTH_INVALID"}}}'
 denied(lambda: Client._decode_response(401, body), "EMAIL_AUTH_INVALID")
-denied(lambda: Client._decode_response(200, b"[" * 2000 + b"]" * 2000), "EMAIL_SDK_RESPONSE_INVALID")
+denied(lambda: Client._decode_response(200, b"[]"), "EMAIL_SDK_RESPONSE_SCHEMA_INVALID")
+# C JSON decoders have different nesting limits across supported Python versions.
+# Trigger the parser failure itself so this proves the SDK translates it,
+# independently of whether a particular nesting depth reaches that limit.
+with patch("kujo_email.json.loads", side_effect=RecursionError("fixture nesting limit")):
+    denied(lambda: Client._decode_response(200, b"[]"), "EMAIL_SDK_RESPONSE_INVALID")
 
 calls = []
 client = Client("https://example.test", "fixture", transport=lambda *args: calls.append(args))

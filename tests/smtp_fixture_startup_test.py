@@ -62,7 +62,35 @@ def main():
                 if process.poll() is None:
                     process.kill()
                 process.communicate(timeout=5)
-    print("SMTP fixture startup boundaries: 2 passed")
+        # Crash tests must distinguish VM startup from connected SMTP work.
+        single = fixture.with_name("smtp_fixture.py")
+        port, connected, transcript = [root / f"connected.{suffix}" for suffix in ("port", "marker", "json")]
+        process = subprocess.Popen([
+            sys.executable, str(single), "--port-file", str(port),
+            "--cert", str(cert), "--key", str(key), "--transcript", str(transcript),
+            "--omit-starttls", "--connection-established", str(connected),
+        ], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            deadline = time.monotonic() + 5
+            while not port.is_file():
+                assert process.poll() is None
+                assert time.monotonic() < deadline
+                time.sleep(0.02)
+            assert not connected.exists(), "connection marker published before a peer connected"
+            client = smtplib.SMTP("localhost", int(port.read_text()), timeout=5)
+            try:
+                assert connected.read_text() == "CONNECTED\n"
+                assert client.ehlo()[0] == 250
+            finally:
+                client.close()
+            _, errors = process.communicate(timeout=5)
+            assert process.returncode == 0, errors.decode()
+            assert json.loads(transcript.read_text())["commands"] == ["EHLO"]
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.communicate(timeout=5)
+    print("SMTP fixture startup boundaries: 3 passed")
 
 
 if __name__ == "__main__":

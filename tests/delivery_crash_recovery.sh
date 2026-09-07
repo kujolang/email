@@ -12,6 +12,19 @@ cleanup() {
 }
 trap cleanup EXIT
 
+wait_for_connection() {
+  # The fixture's existing 60-second accept deadline bounds VM startup.
+  # Start the separate 10-second MAIL deadline only after TCP connects.
+  while [[ ! -s "$1" ]]; do
+    if ! kill -0 "${fixture_pid}" 2>/dev/null || ! kill -0 "${worker_pid}" 2>/dev/null; then
+      echo "crash worker or fixture exited before connection" >&2
+      cat "$2.out" "$2.err" >&2
+      return 1
+    fi
+    sleep 0.05
+  done
+}
+
 export KUJO_BIN="${KUJO_BIN:-/Users/robertdevore/.local/bin/kujo}"
 export KUJO_EMAIL_STATE_DIR="${fixture_dir}/state"
 export KUJO_EMAIL_NOW="2026-08-31T00:00:00Z"
@@ -42,6 +55,7 @@ python3 "${repo_dir}/tests/smtp_fixture.py" \
   --port-file "${fixture_dir}/port" --cert "${fixture_dir}/cert.pem" \
   --key "${fixture_dir}/key.pem" --transcript "${fixture_dir}/transcript.json" \
   --auth-username crash-user --auth-password crash-password \
+  --connection-established "${fixture_dir}/connected" \
   --hang-before-mail-response "${fixture_dir}/mail-started" &
 fixture_pid="$!"
 for _ in $(seq 1 100); do [[ -s "${fixture_dir}/port" ]] && break; sleep 0.05; done
@@ -56,6 +70,7 @@ KUJO_EMAIL_ALLOW_RELAY_DELIVERY_FIXTURE=1 "${repo_dir}/bin/kujo-email" queue del
   --relay crash-fixture --ca-pem-path "${fixture_dir}/cert.pem" --apply \
   >"${fixture_dir}/worker.out" 2>"${fixture_dir}/worker.err" &
 worker_pid="$!"
+wait_for_connection "${fixture_dir}/connected" "${fixture_dir}/worker"
 for _ in $(seq 1 200); do [[ -s "${fixture_dir}/mail-started" ]] && break; sleep 0.05; done
 if [[ ! -s "${fixture_dir}/mail-started" ]]; then
   echo "relay worker did not reach the crash boundary" >&2
@@ -98,6 +113,7 @@ direct_id="$(sed -n 's/.*"message_id": "\([^"]*\)".*/\1/p' <<<"${direct_send}")"
 python3 "${repo_dir}/tests/smtp_fixture.py" \
   --port-file "${fixture_dir}/direct-port" --cert "${fixture_dir}/cert.pem" \
   --key "${fixture_dir}/key.pem" --transcript "${fixture_dir}/direct-transcript.json" \
+  --connection-established "${fixture_dir}/direct-connected" \
   --hang-before-mail-response "${fixture_dir}/direct-mail-started" &
 fixture_pid="$!"
 for _ in $(seq 1 100); do [[ -s "${fixture_dir}/direct-port" ]] && break; sleep 0.05; done
@@ -111,6 +127,7 @@ KUJO_EMAIL_ALLOW_DIRECT_DELIVERY_FIXTURE=1 "${repo_dir}/bin/kujo-email" queue de
   --ca-pem-path "${fixture_dir}/cert.pem" --apply \
   >"${fixture_dir}/direct-worker.out" 2>"${fixture_dir}/direct-worker.err" &
 worker_pid="$!"
+wait_for_connection "${fixture_dir}/direct-connected" "${fixture_dir}/direct-worker"
 for _ in $(seq 1 200); do [[ -s "${fixture_dir}/direct-mail-started" ]] && break; sleep 0.05; done
 if [[ ! -s "${fixture_dir}/direct-mail-started" ]]; then
   echo "direct worker did not reach the crash boundary" >&2

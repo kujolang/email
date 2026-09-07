@@ -27,6 +27,7 @@ def main():
     parser.add_argument("--cert", required=True)
     parser.add_argument("--key", required=True)
     parser.add_argument("--transcript", required=True)
+    parser.add_argument("--connection-established")
     parser.add_argument("--omit-starttls", action="store_true")
     parser.add_argument("--omit-8bitmime", action="store_true")
     parser.add_argument("--auth-username")
@@ -47,6 +48,8 @@ def main():
     Path(args.port_file).write_text(str(listener.getsockname()[1]), encoding="ascii")
 
     connection, _ = listener.accept()
+    if args.connection_established:
+        Path(args.connection_established).write_text("CONNECTED\n", encoding="ascii")
     connection.settimeout(5)
     connection.sendall(b"220 localhost Kujo Email fixture\r\n")
     reader = connection.makefile("rb")

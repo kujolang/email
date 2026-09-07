@@ -1,0 +1,27 @@
+{
+  "schema": "email.runtime-followup.agent-output.v1",
+  "measure": "UTF-8 bytes, not tokenizer counts",
+  "queue": {
+    "pretty_bytes": 301,
+    "compact_bytes": 245,
+    "fixture_compact_ceiling": 512
+  },
+  "dns": {
+    "pretty_bytes": 2987,
+    "compact_bytes": 2081,
+    "fixture_compact_ceiling": 4096
+  },
+  "exact_json_parity": true,
+  "repeatability": true,
+  "readiness_document": {
+    "baseline_commit": "89524b0",
+    "baseline_bytes": 31487,
+    "current_bytes": 8279
+  },
+  "generated_recursive_patch": {
+    "previous_tracked_bytes": 8981878,
+    "current_tracked_bytes": 0,
+    "raw_patch_retained_locally": true
+  },
+  "scope": "Fixture-specific output budgets and documentation size; no global agent-context or token-count bound."
+}

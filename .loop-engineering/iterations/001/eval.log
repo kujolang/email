@@ -20,7 +20,7 @@ launcher scheduler contract passed
 gate supervised_launcher_contract: pass
 
 ## gate: systemd_static_contract
-$ KUJO_BIN=../kujo/target/release/kujo bash tests/systemd_supervision.sh >/dev/null
+$ KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} bash tests/systemd_supervision.sh >/dev/null
 Type checking warnings:
   [KUJORUN001] [runtime] Undefined Function: Undefined function 'json_schema_validate'
   --> 0:0
@@ -42,27 +42,31 @@ $ bash tests/runtime_followup_evidence.sh
 Isolated Workcell retained receipt contract: passed
 gate isolated_workcell_receipt: pass
 
+## gate: final_product_evidence
+$ jq -e '.passed == 137 and .failed == 0 and .skipped == 0' evidence/runtime-followup/product-eval-summary.json >/dev/null && jq -e '.passed == true and .exit_code == 0' evidence/runtime-followup/final-verification.json >/dev/null
+gate final_product_evidence: pass
+
 ## gate: muzzle_component_receipts
 $ bash tests/sustained_muzzle_evidence.sh
 sustained Muzzle evidence contract passed
 gate muzzle_component_receipts: pass
 
 ## gate: repository_check
-$ make check KUJO=../kujo/target/release/kujo >/dev/null
+$ make check KUJO=${KUJO_BIN:-../kujo/target/release/kujo} >/dev/null
 gate repository_check: pass
 
 ## gate: slice_spec_validate
-$ KUJO_BIN=../kujo/target/release/kujo ../spec/scripts/spec validate specs/precert-hardening.spec.json --strict --json
+$ KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validate specs/precert-hardening.spec.json --strict --json
 {"errors": [], "valid": true, "warnings": []}
 gate slice_spec_validate: pass
 
 ## gate: product_spec_validate
-$ KUJO_BIN=../kujo/target/release/kujo ../spec/scripts/spec validate specs/email-v1.spec.json --strict --json
+$ KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validate specs/email-v1.spec.json --strict --json
 {"errors": [], "valid": true, "warnings": []}
 gate product_spec_validate: pass
 
 ## gate: packwrite_validate
-$ KUJO=../kujo/target/release/kujo /Users/robertdevore/.local/bin/packwrite validate
+$ KUJO=${KUJO_BIN:-../kujo/target/release/kujo} /Users/robertdevore/.local/bin/packwrite validate
 Validation passed (0 warnings) for agent/
 gate packwrite_validate: pass
 

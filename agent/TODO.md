@@ -19,7 +19,7 @@ Trace every R01–R76 row in `docs/TRACEABILITY.md`; never mark completion witho
 
 - [x] Resolve PH-08 in Kujo: `c3522a8` and `114a5a9` are pushed; eight callback/native-byte contracts pass across VM/interpreter on Linux and macOS. Use a source build containing these fixes; published 1.3.1 predates them. Evidence: `docs/KUJO_CAPABILITY_GAPS.md` and `evidence/runtime-followup/README.md`.
 - [x] Re-run isolated Workcell hostile fixtures with the corrected Linux runtime: `wc-e28295137c614f6c9fee1f1fc8495cd0` passes at Email `01974a5`, with receipt integrity and cleanup verified. The existing Colima VM is restored. The endpoint-pinning/no-pull wrapper is retained in the follow-up evidence.
-- [ ] Complete final repository verification and follow-up Eval after the additional DNS, SMTP, byte-count and DKIM fixes; retain an uninterrupted pass and its runtime provenance.
+- [x] Complete final repository verification and follow-up Eval: uninterrupted `make verify`, 137/137 product Eval, PackWrite and strict product Spec pass at `d85a5ff`; refreshed follow-up Eval passes 3/3. Binary/source provenance and unsuccessful attempts are retained in `evidence/runtime-followup/`.
 
 The manual review scope and standards retrieval limits are recorded in
 `evidence/runtime-followup/review.md`. Deep-security-scan remains skipped at the

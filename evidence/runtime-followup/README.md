@@ -1,8 +1,26 @@
 # Runtime, isolation and hardening follow-up — 2026-09-06
 
-Status: implementation and verification in progress. This record supersedes
+Status: implementation and uninterrupted repository verification passed at
+`d85a5ff`; refreshed focused Eval passes 3/3 and Loop gates pass 15/15. This record supersedes
 earlier open items only where a completed verification result is linked below.
 No external production gate has been closed by this work.
+
+[Agent-output measurements](agent-output.json) record exact compact JSON byte
+budgets, the condensed readiness document and removal of recursive tracked
+patch growth. The [Scent sample](context-pack.json) records estimated tokens
+for its selected context only; it is not a complete final handoff.
+
+The refreshed follow-up Eval passes 3/3 after the final repository campaign;
+receipts are in `eval_results/runtime-followup/`, with raw output in
+`.muzzle/logs/followup-runtime-eval-closeout.log`. It rechecks both engines,
+independent SMTP/DKIM oracles, DNS target binding and compact output parity.
+
+All 15 configured Loop gates pass; the original Linux harness could not commit
+because that guest has no Git author identity. The configured host performs
+the evidence commit/push. Raw failed-commit output and the original generated
+summary remain under Muzzle; the current Loop summary separates this resolved
+closeout issue from the ten open external gates. Fence also passes 47 files and
+117 imports with zero violations, warnings or skips.
 
 ## Findings ledger
 
@@ -24,7 +42,6 @@ No external production gate has been closed by this work.
 | RF-13 | Low / reproduced fixture failure | Four healthy webhook child processes exceeded the fixture's five-second deadline; cleanup omitted the initial result and failure code. | Use the production default 30-second deadline for this healthy concurrent-delivery case, assert zero failures, and retain safe heartbeat diagnostics. Four signed unique deliveries, actual overlap and killed-child recovery remain required. Production deadlines are unchanged. |
 | RF-14 | Low / reproduced fixture timing | Cluster scheduler setup consumed about 40 seconds of a 60-second SMTP listener acceptance window before the scheduler even started. The listener exited and the worker recorded SMTP_CONNECT_FAILED. | A bounded setup-ready barrier starts the acceptance window after control publication and submission. The 60-second accept and five-second SMTP deadlines remain intact. Real TLS regression cases verify delayed readiness and bounded missing readiness. |
 | RF-15 | Low / reproduced fixture startup | The inbound process-kill client's ten-second startup loop expired before the listener accepted connections; a traced repeat reproduced this in the interrupted-body case. | Use the same bounded monotonic 60-second listener startup window as other SMTP fixtures and wait for the live client marker. Protocol deadlines and all 20 crash/quarantine assertions remain intact; the corrected two-case run passes. |
-
 | RF-16 | Low / reproduced fixture readiness race | HTTPS fixtures treated a retained RUNNING database row as readiness of a replacement listener. Forced port reuse reproduced premature drain and HTTPS_SERVICE_DRAINED instead of a completed drain. | Require both the current process's listening socket and its RUNNING control row, bounded at 60 seconds. Deliberate port reuse is now a regression in the full security integration; corrected drain/resume and crash recovery pass. |
 
 [Manual review scope and limits](review.md) records the reviewed boundaries,
@@ -126,14 +143,23 @@ numbers is used. The historical 64-message sustained baseline remains separate.
 
 ## Final verification attempts
 
+The [final uninterrupted verification](final-verification.json) passes at Email
+`d85a5ff`: `make check`, all unit/integration tests, [137/137 product Eval](product-eval-summary.json),
+`git diff --check`, PackWrite and strict product Spec. It finishes at
+2026-09-07T03:24:07Z (2026-09-06 local time). Raw output and its SHA-256 are in
+the receipt. The original runner sampled current runtime Git HEAD; the derived
+receipt identifies the tested binary's actual build source `114a5a9` separately.
+The newer checkout `9cedbf2` contains only documentation/test changes and was
+used for the fresh native fuzz build. No external certification is implied.
+
 The optimized Linux runtime build passes, with all eight callback/native-byte
 contracts passing against SHA-256
 `9e67be6b761e33eb30739d7895ff4feb30d6c97ff2a7eca31201417f907ec81c`.
 [Build provenance](runtime-builds.json) records the compiler profile and raw
 logs. The remaining-tests sweep passes after fixture portability corrections;
 that resumed coverage is not an uninterrupted repository-wide pass.
-[Unsuccessful attempts](verification-attempts.json) remain explicit. A final
-uninterrupted campaign is being run from the corrected source snapshot.
+[Unsuccessful attempts](verification-attempts.json) remain explicit. The passing
+uninterrupted campaign above supersedes them without reclassifying their outcomes.
 
 The `197ca29` uninterrupted run passes `make check` and all `make test`
 integrations, then fails product Eval with 134 passes, three failures and zero

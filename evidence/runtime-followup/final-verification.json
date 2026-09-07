@@ -1,0 +1,27 @@
+{
+  "schema": "email.runtime-followup.final-verification.v1",
+  "email_source_commit": "d85a5ff4ae1bda245d00023cd7dde9328f994dd6",
+  "runtime_source_commit": "114a5a9fd7793232bfcc3222058a7904676a29be",
+  "runtime_sha256": "9e67be6b761e33eb30739d7895ff4feb30d6c97ff2a7eca31201417f907ec81c",
+  "runtime_build": {
+    "profile": "release",
+    "lto": false,
+    "codegen_units": 16
+  },
+  "environment": "existing Ubuntu Colima VM; loopback PostgreSQL fixture",
+  "tokio_worker_threads": 2,
+  "started_at": "2026-09-07T01:45:02Z",
+  "finished_at": "2026-09-07T03:24:07.330748+00:00",
+  "exit_code": 0,
+  "passed": true,
+  "command": "bash .muzzle/workflows/verify.sh",
+  "scope": "uninterrupted make verify, PackWrite and strict product Spec",
+  "runner": "direct workflow with raw output retained under Muzzle; not the timeout-limited Muzzle CLI wrapper",
+  "raw_log": ".muzzle/logs/followup-linux-closeout-verify.log",
+  "raw_log_sha256": "df05a7c5ee73f6a486278e147b02e45d6e9aa9f7f9c66479cc50409fe6c71d82",
+  "external_certification": false,
+  "runtime_checkout_observed_at_start": "9cedbf2f5ae5a0a9b126b055f4c9a6a58a2c23eb",
+  "provenance_note": "The runner sampled current Git HEAD, while executing the SHA-pinned prebuilt runtime. This derived receipt corrects the binary source using runtime-builds.json; the observed newer checkout contains docs and test-only changes. Native fuzz used that newer checkout. Original runner receipt is retained unchanged.",
+  "original_runner_receipt": ".muzzle/reports/followup-linux-closeout-receipt.json",
+  "native_fuzz_source_commit": "9cedbf2f5ae5a0a9b126b055f4c9a6a58a2c23eb"
+}

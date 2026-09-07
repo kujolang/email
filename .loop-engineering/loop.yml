@@ -33,7 +33,7 @@ eval_gates:
     required: true
 
   - id: systemd_static_contract
-    command: "KUJO_BIN=../kujo/target/release/kujo bash tests/systemd_supervision.sh >/dev/null"
+    command: "KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} bash tests/systemd_supervision.sh >/dev/null"
     required: true
 
   - id: focused_eval
@@ -48,24 +48,28 @@ eval_gates:
     command: "bash tests/runtime_followup_evidence.sh"
     required: true
 
+  - id: final_product_evidence
+    command: "jq -e '.passed == 137 and .failed == 0 and .skipped == 0' evidence/runtime-followup/product-eval-summary.json >/dev/null && jq -e '.passed == true and .exit_code == 0' evidence/runtime-followup/final-verification.json >/dev/null"
+    required: true
+
   - id: muzzle_component_receipts
     command: "bash tests/sustained_muzzle_evidence.sh"
     required: true
 
   - id: repository_check
-    command: "make check KUJO=../kujo/target/release/kujo >/dev/null"
+    command: "make check KUJO=${KUJO_BIN:-../kujo/target/release/kujo} >/dev/null"
     required: true
 
   - id: slice_spec_validate
-    command: "KUJO_BIN=../kujo/target/release/kujo ../spec/scripts/spec validate specs/precert-hardening.spec.json --strict --json"
+    command: "KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validate specs/precert-hardening.spec.json --strict --json"
     required: true
 
   - id: product_spec_validate
-    command: "KUJO_BIN=../kujo/target/release/kujo ../spec/scripts/spec validate specs/email-v1.spec.json --strict --json"
+    command: "KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validate specs/email-v1.spec.json --strict --json"
     required: true
 
   - id: packwrite_validate
-    command: "KUJO=../kujo/target/release/kujo /Users/robertdevore/.local/bin/packwrite validate"
+    command: "KUJO=${KUJO_BIN:-../kujo/target/release/kujo} /Users/robertdevore/.local/bin/packwrite validate"
     required: true
 
   - id: diff_check

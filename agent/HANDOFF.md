@@ -8,7 +8,9 @@ Kujo `c3522a8` fixes imported VM callbacks and adds exact byte counting;
 target-bound DNS approval/replay, safe stale-record deletion, final-stage SMTP
 acceptance, exact Unicode blob sizes, loopback-only S3 fixtures, DKIM oversigning
 and compact-output budgets. Workcell passes on the corrected Linux runtime.
-Final verification is being refreshed; all ten external gates stay open.
+Uninterrupted `make verify`, product Eval 137/137, PackWrite and strict product
+Spec pass at `d85a5ff`. The final receipt pins the tested binary's source and
+hash separately from the current runtime checkout. All ten external gates stay open.
 
 Pack remains valid and implementation is advancing through bounded Loop
 Engineering slices. PostgreSQL schema v8 feedback authority is committed. The

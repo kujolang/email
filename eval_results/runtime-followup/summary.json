@@ -1,1 +1,1 @@
-{"active_policy_stage":"","duration_ms":221831,"failed":0,"generated_at_ms":1788722625078,"pass_rate":100,"passed":3,"skipped":0,"status":"PASS","suite_name":"kujo-email-runtime-followup","suite_version":"0.0.0","total":3}
+{"active_policy_stage":"","duration_ms":122449,"failed":0,"generated_at_ms":1788751637354,"pass_rate":100,"passed":3,"skipped":0,"status":"PASS","suite_name":"kujo-email-runtime-followup","suite_version":"0.0.0","total":3}

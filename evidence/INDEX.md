@@ -12,6 +12,9 @@ does not independently establish production readiness.
   [isolated receipt](runtime-followup/workcell.json) and
   [unsuccessful attempts](runtime-followup/verification-attempts.json) preserve
   the exact scope of each result. The S3-specific follow-up Eval passes 7/7.
+  [Final uninterrupted verification](runtime-followup/final-verification.json)
+  passes at `d85a5ff`, including [137/137 product Eval](runtime-followup/product-eval-summary.json),
+  all repository tests, PackWrite and strict product Spec.
 
 - [2026-09-06 pre-certification hardening](precert-hardening/README.md):
   findings ledger, SDK/input/lease regressions, paired local load, compact

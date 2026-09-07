@@ -8,7 +8,8 @@ hardening gates in `agent/TODO.md` pass.
 Production status: **NOT READY FOR INTERNET EXPOSURE OR PRODUCTION SEND**.
 
 The 2026-09-06 follow-up fixes the imported runtime callback defect in Kujo
-`c3522a8` and passes isolated Workcell verification. Read
+`c3522a8` and passes isolated Workcell verification. Uninterrupted `make verify`,
+137/137 product Eval, PackWrite and strict product Spec pass at Email `d85a5ff`. Read
 `evidence/runtime-followup/README.md`, `docs/PRODUCTION_READINESS.md` and
 `agent/TODO.md` for final-run status and limits. This document tracks the ten
 external gates; it is not an assertion that all local work is done.

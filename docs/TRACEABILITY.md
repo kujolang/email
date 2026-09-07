@@ -20,7 +20,11 @@ stage-bound SMTP acceptance and RFC 6376 oversigning oracles; DNS approval and
 receipt identities bind tenant, zone and execution profile. R07–R11 have an
 actual isolated Workcell pass with integrity and cleanup verified. Product Eval
 includes `tests/runtime_followup.sh`; `eval.runtime-followup.json` provides a
-focused three-check suite. Final-run status remains in the follow-up ledger.
+focused three-check suite. The uninterrupted final campaign at `d85a5ff` passes
+all repository tests and 137/137 product Eval checks; the
+[receipt](../evidence/runtime-followup/final-verification.json) binds binary and
+source provenance. Forced HTTPS port reuse and inbound listener startup now
+have reproduced fixture fixes without relaxed protocol or security assertions.
 
 ## 2026-09-04 RFC 2047/RFC 2231 charset and parameter evidence update
 

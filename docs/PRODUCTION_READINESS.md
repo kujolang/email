@@ -2,7 +2,7 @@
 
 Verdict: **NOT READY FOR PRODUCTION OR INTERNET EXPOSURE**.
 
-Last assessed: **2026-09-06**, including Email behavior through `01974a5`
+Last assessed: **2026-09-06** (final run completed 2026-09-07 UTC), including Email through `d85a5ff`
 and Kujo `c3522a8` / `114a5a9`. This is the current readiness summary. The dated implementation
 history below records earlier bounded evidence; it does not override the open
 items here. Canonical read-only diagnostics remain `kujo doctor email`.
@@ -11,19 +11,20 @@ items here. Canonical read-only diagnostics remain `kujo doctor email`.
 
 The follow-up fixes the imported VM callback defect and additional DNS, SMTP,
 Unicode storage and DKIM correctness issues. Isolated Workcell verification now
-passes. Final repository verification is being refreshed; production remains
-blocked. See the [follow-up ledger](../evidence/runtime-followup/README.md).
+passes. Uninterrupted repository verification now passes; production remains
+blocked. See the [final receipt](../evidence/runtime-followup/final-verification.json)
+and [follow-up ledger](../evidence/runtime-followup/README.md).
 
 | Evidence | Latest result | Limit |
 | --- | --- | --- |
 | Runtime callback/native-byte contracts | 8/8 passed on Linux and macOS, both engines per test | Source containing `c3522a8` required; published 1.3.1 predates the fix |
 | Runtime regressions | 842 library passes, 7 ignored; 86 native boundary passes; 123 other security/parity/inventory passes | Bounded suite selection; rebased Linux library run also passes |
-| Product Eval | Latest campaign at `197ca29`: 134 passed, 3 failed, 0 skipped | HTTPS intermittent assertion, fuzz compilation timeout and inbound fixture startup; final pass still required |
+| Product Eval | 137/137 passed at `d85a5ff`, zero failures or skips | Local fixtures; [summary](../evidence/runtime-followup/product-eval-summary.json) |
 | Focused hardening Eval | 2/2 passed | Covers the selected regressions |
-| Runtime follow-up Eval | 3/3 passed at `88ed3f2` | Includes 16 independent DKIM cases, DNS replay negatives and compact output parity |
+| Runtime follow-up Eval | Fresh 3/3 passed after `d85a5ff` verification | Includes 16 independent DKIM cases, DNS replay negatives and compact output parity |
 | S3-specific Eval | 7/7 passed | Unicode/SigV4, local PostgreSQL lifecycle and recovery; no external vendor certification |
-| Configured Loop gates | 14/14 passed at `8d7bfb4` | Includes strict product/slice Spec and PackWrite; overall Loop status remains partial |
-| Repository tests | Uninterrupted `make check` and `make test` pass at `197ca29` | The following product Eval fails; this is not a complete `make verify` pass |
+| Configured Loop gates | Fresh 15/15 passed | Includes strict product/slice Spec, PackWrite and full-product evidence; Linux automatic commit lacked identity and host closeout resolves it; external status remains partial |
+| Repository tests | Uninterrupted `make verify`, PackWrite and strict product Spec passed at `d85a5ff` | SHA-pinned Linux runtime; unsuccessful prior attempts remain recorded |
 | Protocol/parser soak | Fresh 20,500 matching assertions passed, five runs per engine | Bounded deterministic corpus; [receipt](../evidence/runtime-followup/protocol-fuzz.json) |
 | Native decompression fuzz | gzip and single-file ZIP passed 120 seconds each | No crash, timeout or OOM artifacts; [receipt](../evidence/runtime-followup/native-fuzz.json) |
 | Isolated Workcell workload | Pass at Email `01974a5`, corrected Linux runtime; integrity pass and cleanup complete | Run `wc-e28295137c614f6c9fee1f1fc8495cd0`; network none, isolated clone, untrusted fixtures |
@@ -39,14 +40,11 @@ gate was completed in either slice.
 
 ## Work remaining before a complete pre-certification claim
 
-1. **Finish final verification.** Retain a fresh uninterrupted `make verify`,
-   follow-up Eval, Spec, PackWrite, Loop and fuzz receipt after the latest fixes.
-   The earlier split run and the process-pressure failure are not clean passes.
-2. **Recheck provider requirements at certification.** Manual protocol review
+1. **Recheck provider requirements at certification.** Manual protocol review
    and independent DKIM/SMTP oracles are recorded. The [provider follow-up](PROVIDER_REQUIREMENTS_2026-09-06.md)
    checks Google/Microsoft and cached Yahoo guidance; direct Yahoo refresh was
    rate-limited. Deep-security-scan remains skipped at the user's direction.
-3. **Continue profiling and optimization before capacity claims.** The measured
+2. **Continue profiling and optimization before capacity claims.** The measured
    HTTPS throughput and latency do not demonstrate medium/high-volume capacity.
    Preserve durability, tenant isolation and ambiguous-send protection while
    investigating startup, authentication and database contention. The native

@@ -1,7 +1,21 @@
 # Context
 
 - objective: Verify Email runtime, DNS, SMTP, storage and DKIM hardening with isolated execution and honest external certification limits.
-- git_head: 353b517
+- git_head: d85a5ff
 - changed_files:
+  - .loop-engineering/loop.yml
+  - agent/HANDOFF.md
+  - agent/PRODUCTION_CERTIFICATION_HANDOFF.md
+  - agent/TODO.md
+  - docs/IMPLEMENTATION_REPORT.md
+  - docs/PRODUCTION_READINESS.md
+  - docs/TRACEABILITY.md
+  - eval_results/runtime-followup/artifact-manifest.json
+  - eval_results/runtime-followup/cli-summary.json
+  - eval_results/runtime-followup/eval-report.md
+  - eval_results/runtime-followup/history.json
+  - eval_results/runtime-followup/last_run.json
+  - eval_results/runtime-followup/summary.json
+  - evidence/INDEX.md
   - evidence/runtime-followup/README.md
 - checklist_classification: checklist.tsv

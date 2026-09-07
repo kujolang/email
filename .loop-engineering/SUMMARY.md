@@ -1,27 +1,47 @@
 # Loop Engineering Summary
 
-Verdict: **partial**. All 14 configured gates passed in `8d7bfb4`.
-The uninterrupted final repository campaign remains pending. No external
-certification gate is complete.
+## Verdict
 
-## Verified local work
+**Partial overall; all 15 configured verification gates passed.** The ten
+external certification gates remain incomplete. Local hardening and
+uninterrupted repository verification are complete.
 
-- Imported VM callbacks and exact byte counts: Kujo `c3522a8` / `114a5a9`.
-- Isolated Workcell workload and integrity: `wc-e28295137c614f6c9fee1f1fc8495cd0`.
-- Focused Eval: 2/2 hardening and 3/3 runtime follow-up.
-- Strict product/slice Spec, PackWrite and repository checks: passed.
-- Raw gate results: [iteration eval log](iterations/001/eval.log).
-- Detailed scope, failures and measurements: [follow-up evidence](../evidence/runtime-followup/README.md).
+## Completed
+
+- Kujo imported callbacks and exact byte counts: `c3522a8` / `114a5a9`.
+- Email DNS, SMTP, storage, DKIM and fixture regressions: through `d85a5ff`.
+- Isolated Workcell integrity and cleanup: `wc-e28295137c614f6c9fee1f1fc8495cd0`.
+- Accurate readiness, bounded performance evidence and compact agent output.
+
+## Verification
+
+- Uninterrupted `make verify`, product Eval 137/137, PackWrite and strict product Spec: passed.
+- Refreshed follow-up Eval 3/3; historical focused hardening 2/2; S3-specific Eval 7/7.
+- Loop 15/15: [raw gate log](iterations/001/eval.log), including strict slice Spec.
+- Fence: 47 files, 117 imports, no violations, warnings or skips.
+- Deep-security-scan skipped at the user's direction; manual scope remains bounded.
+
+## Commits
+
+Implementation commits are pushed. The Linux Loop commit step lacked an author
+identity, so evidence closeout is committed from the configured macOS host.
+The failed automatic attempt remains in `.muzzle/logs/followup-loop-closeout-commit.log`
+and the original generated summary is preserved under `.muzzle/reports/`.
+This curated closeout does not change raw gate or attempt outcomes.
 
 ## Remaining
 
-- Finish uninterrupted repository verification with an optimized Linux runtime.
-- All ten external certification gates in [TODO](../agent/TODO.md) remain open.
-- Workcell endpoint sanitization requires the documented host wrapper; the
-  underlying tool issue is outside the Email/Kujo changes.
+- All ten external gates in [TODO](../agent/TODO.md); no production-capacity claim.
+- Upstream Workcell Docker endpoint/no-pull propagation requires the documented host wrapper.
 
-This current summary corrects the generated classifier's treatment of live
-SPF/DKIM/DMARC/MTA-STS/TLS-RPT certification as locally fixable. It requires
-public authority and external evidence. Resolved SSH and duplicate historical
-line-number blockers are omitted here; prior generated records remain in Git.
-Raw gate logs are unchanged.
+## External Blockers
+
+[Deduplicated external requirements](blockers.md). Live mail authentication and
+transport proof requires public authority; the generated classifier's
+`local-fixable` label for that item is corrected in the current checklist.
+
+## Next Start
+
+Read [production readiness](../docs/PRODUCTION_READINESS.md) and the
+[certification handoff](../agent/PRODUCTION_CERTIFICATION_HANDOFF.md).
+Use a runtime source build containing `c3522a8`; published 1.3.1 predates it.

@@ -31,6 +31,10 @@ let uploaded := email_blob_upload_with_transport(client,"fixture.bin","large.bin
 assert(uploaded["ok"] && uploaded["status"] == 201, "streaming blob response normalized")
 assert(email_send_with_transport(client,transactional,"bad\nkey",send_transport)["code"] == "EMAIL_SDK_IDEMPOTENCY_KEY_INVALID", "header injection rejected")
 assert(email_trace_with_transport(client,"bad",trace_transport)["code"] == "EMAIL_SDK_MESSAGE_ID_INVALID", "message id checked")
+let forbidden_trace_transport := func(url, options) { throw("TRACE_TRANSPORT_MUST_NOT_RUN") }
+for identity in ["em_msg_","em_msg_x/../../queue/status?ignored=","em_msg_x%2ftrace","em_msg_x#fragment","em_msg_x\n",null] {
+    assert(email_trace_with_transport(client,identity,forbidden_trace_transport)["code"] == "EMAIL_SDK_MESSAGE_ID_INVALID", "unsafe trace id rejected before transport")
+}
 let invalid_response_client := email_client("https://email.example.test","secret")
 assert(email_send_with_transport(invalid_response_client,transactional,"key",func(url,options){ return {"_status":200,"_body":"{}"} })["code"] == "EMAIL_SDK_RESPONSE_SCHEMA_INVALID", "response schema checked")
 

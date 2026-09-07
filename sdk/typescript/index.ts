@@ -109,9 +109,11 @@ export class KujoEmailClient {
     if (new TextEncoder().encode(text).length > 8 * 1024 * 1024) throw new KujoEmailError("EMAIL_SDK_RESPONSE_TOO_LARGE", response.status);
     let payload: any;
     try { payload = JSON.parse(text); } catch { throw new KujoEmailError("EMAIL_SDK_RESPONSE_INVALID", response.status); }
-    if (payload?.schema !== "dev.kujolang.email.api.v1") throw new KujoEmailError("EMAIL_SDK_RESPONSE_SCHEMA_INVALID", response.status, payload);
+    if (payload?.schema !== "dev.kujolang.email.api.v1" || typeof payload.ok !== "boolean") throw new KujoEmailError("EMAIL_SDK_RESPONSE_SCHEMA_INVALID", response.status, payload);
     if (response.status < 200 || response.status >= 300 || !payload.ok) {
-      throw new KujoEmailError(payload?.data?.result?.code ?? "EMAIL_SDK_REQUEST_FAILED", response.status, payload);
+      const code = payload?.data?.result?.code;
+      const safeCode = typeof code === "string" && code.length <= 128 && /^[A-Z]/.test(code) && !/[^A-Z0-9_]/.test(code);
+      throw new KujoEmailError(safeCode ? code : "EMAIL_SDK_REQUEST_FAILED", response.status, payload);
     }
     return payload;
   }
@@ -161,7 +163,7 @@ export class KujoEmailClient {
   }
 
   async trace(messageId: string): Promise<Record<string, unknown>> {
-    if (!messageId.startsWith("em_msg_")) throw new KujoEmailError("EMAIL_SDK_MESSAGE_ID_INVALID");
+    if (typeof messageId !== "string" || messageId.length < 8 || messageId.length > 128 || !messageId.startsWith("em_msg_") || /[^A-Za-z0-9_-]/.test(messageId)) throw new KujoEmailError("EMAIL_SDK_MESSAGE_ID_INVALID");
     return this.call(`/v1/messages/${messageId}/trace`, {method: "GET", headers: {Authorization: `Bearer ${this.credential}`}});
   }
 }

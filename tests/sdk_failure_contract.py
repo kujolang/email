@@ -1,0 +1,65 @@
+"""Malformed upstream responses and hostile local paths stay inside SDK errors."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "sdk/python"))
+from kujo_email import Client, KujoEmailError
+
+
+def denied(action, code):
+    try:
+        action()
+    except KujoEmailError as failure:
+        assert failure.code == code, (failure.code, code)
+        assert str(failure) == code
+        assert len(str(failure).encode()) <= 128
+    else:
+        raise AssertionError("invalid input accepted")
+
+
+cases = 0
+for ok in (None, 0, 1, "false", [], {}):
+    body = json.dumps({"schema": "dev.kujolang.email.api.v1", "ok": ok}).encode()
+    denied(lambda: Client._decode_response(200, body), "EMAIL_SDK_RESPONSE_SCHEMA_INVALID")
+    cases += 1
+for data in (None, [], 1, "text", {"result": None}, {"result": []},
+             {"result": {"code": {"private": "fixture"}}},
+             {"result": {"code": "BAD\nCONTROL"}}, {"result": {"code": "X" * 129}}):
+    body = json.dumps({"schema": "dev.kujolang.email.api.v1", "ok": False, "data": data}).encode()
+    denied(lambda: Client._decode_response(400, body), "EMAIL_SDK_REQUEST_FAILED")
+    cases += 1
+body = b'{"schema":"dev.kujolang.email.api.v1","ok":false,"data":{"result":{"code":"EMAIL_AUTH_INVALID"}}}'
+denied(lambda: Client._decode_response(401, body), "EMAIL_AUTH_INVALID")
+denied(lambda: Client._decode_response(200, b"[" * 2000 + b"]" * 2000), "EMAIL_SDK_RESPONSE_INVALID")
+
+calls = []
+client = Client("https://example.test", "fixture", transport=lambda *args: calls.append(args))
+for identity in ("em_msg_", "em_msg_x/../../queue/status?ignored=", "em_msg_x%2ftrace", "em_msg_x#fragment",
+                 "em_msg_x\n", "em_msg_" + "x" * 122, None):
+    denied(lambda: client.trace(identity), "EMAIL_SDK_MESSAGE_ID_INVALID")
+assert calls == []
+
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    regular = root / "regular"
+    regular.write_bytes(b"fixture")
+    link = root / "link"
+    link.symlink_to(regular)
+    denied(lambda: client.upload_blob(str(root), "f", "text/plain", "fixture"), "EMAIL_SDK_BLOB_FILE_INVALID")
+    if hasattr(os, "O_NOFOLLOW"):
+        denied(lambda: client.upload_blob(str(link), "f", "text/plain", "fixture"), "EMAIL_SDK_BLOB_FILE_INVALID")
+    if hasattr(os, "mkfifo"):
+        fifo = root / "fifo"
+        os.mkfifo(fifo)
+        # A separate process makes a regression bounded without supplying a writer.
+        program = "from kujo_email import Client,KujoEmailError\ntry:\n Client('https://example.test','fixture').upload_blob(__import__('sys').argv[1],'f','text/plain','fixture')\nexcept KujoEmailError as e:\n assert e.code=='EMAIL_SDK_BLOB_FILE_INVALID'\nelse:\n raise AssertionError('FIFO accepted')"
+        subprocess.run([sys.executable, "-c", program, str(fifo)],
+                       env={**os.environ, "PYTHONPATH": str(ROOT / "sdk/python")},
+                       check=True, timeout=5, capture_output=True)
+print(json.dumps({"passed": True, "malformed_envelopes": cases, "trace_transport_calls": len(calls),
+                  "fifo_rejected_before_transport": hasattr(os, "mkfifo"), "error_bytes_max": 128}))

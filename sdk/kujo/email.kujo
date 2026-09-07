@@ -150,9 +150,19 @@ export func email_send(client, message, idempotency_key) {
     return email_sdk_response(http_request(request["url"],request["options"]))
 }
 
+func email_message_id_valid(message_id) {
+    if type(message_id) != "string" || len(message_id) < 8 || len(message_id) > 128 || starts_with(message_id,"em_msg_") == false { return false }
+    mut index := 7
+    while index < len(message_id) {
+        if index_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-",substring(message_id,index,index + 1)) < 0 { return false }
+        index += 1
+    }
+    return true
+}
+
 export func email_trace_with_transport(client, message_id, transport) {
     if client["ok"] == false { return client }
-    if starts_with(message_id,"em_msg_") == false { return {"ok":false,"code":"EMAIL_SDK_MESSAGE_ID_INVALID"} }
+    if email_message_id_valid(message_id) == false { return {"ok":false,"code":"EMAIL_SDK_MESSAGE_ID_INVALID"} }
     if type(transport) == "null" { return email_trace(client,message_id) }
     let result := transport(client["base_url"] + "/v1/messages/" + message_id + "/trace",{
         "method":"GET","timeout":30,"redirects":"none","max_response_bytes":1048576,"_headers":{"Authorization":"Bearer " + client["credential"]}
@@ -162,7 +172,7 @@ export func email_trace_with_transport(client, message_id, transport) {
 
 export func email_trace(client, message_id) {
     if client["ok"] == false { return client }
-    if starts_with(message_id,"em_msg_") == false { return {"ok":false,"code":"EMAIL_SDK_MESSAGE_ID_INVALID"} }
+    if email_message_id_valid(message_id) == false { return {"ok":false,"code":"EMAIL_SDK_MESSAGE_ID_INVALID"} }
     return email_sdk_response(http_request(client["base_url"] + "/v1/messages/" + message_id + "/trace",{
         "method":"GET","timeout":30,"redirects":"none","max_response_bytes":1048576,"_headers":{"Authorization":"Bearer " + client["credential"]}
     }))

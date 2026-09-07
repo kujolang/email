@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import http.client
 import json
 import os
+import re
 import stat
 from typing import Any, BinaryIO, Callable, Dict, List, Optional
 from urllib import request, error
@@ -143,12 +144,16 @@ class Client:
             raise KujoEmailError("EMAIL_SDK_RESPONSE_TOO_LARGE", status)
         try:
             payload = json.loads(response_body)
-        except (UnicodeDecodeError, json.JSONDecodeError):
+        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
             raise KujoEmailError("EMAIL_SDK_RESPONSE_INVALID", status) from None
-        if not isinstance(payload, dict) or payload.get("schema") != "dev.kujolang.email.api.v1":
+        if not isinstance(payload, dict) or payload.get("schema") != "dev.kujolang.email.api.v1" or type(payload.get("ok")) is not bool:
             raise KujoEmailError("EMAIL_SDK_RESPONSE_SCHEMA_INVALID", status, payload if isinstance(payload, dict) else None)
         if status < 200 or status >= 300 or not payload.get("ok"):
-            code = payload.get("data", {}).get("result", {}).get("code", "EMAIL_SDK_REQUEST_FAILED")
+            data = payload.get("data")
+            result = data.get("result") if isinstance(data, dict) else None
+            code = result.get("code") if isinstance(result, dict) else None
+            if not isinstance(code, str) or re.fullmatch(r"[A-Z][A-Z0-9_]{0,127}", code) is None:
+                code = "EMAIL_SDK_REQUEST_FAILED"
             raise KujoEmailError(code, status, payload)
         return payload
 
@@ -168,7 +173,8 @@ class Client:
             raise KujoEmailError("EMAIL_SDK_BLOB_CONTENT_TYPE_INVALID")
         if not idempotency_key or len(idempotency_key) > 200 or "\r" in idempotency_key or "\n" in idempotency_key:
             raise KujoEmailError("EMAIL_SDK_IDEMPOTENCY_KEY_INVALID")
-        flags = os.O_RDONLY
+        # A FIFO must not block in open() before fstat can reject it.
+        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
         if hasattr(os, "O_NOFOLLOW"):
             flags |= os.O_NOFOLLOW
         try:
@@ -200,6 +206,6 @@ class Client:
         return self._call("/v1/messages", "POST", message.payload(), {"Idempotency-Key": idempotency_key})
 
     def trace(self, message_id: str) -> Dict[str, Any]:
-        if not message_id.startswith("em_msg_"):
+        if not isinstance(message_id, str) or len(message_id) > 128 or re.fullmatch(r"em_msg_[A-Za-z0-9_-]+", message_id) is None:
             raise KujoEmailError("EMAIL_SDK_MESSAGE_ID_INVALID")
         return self._call(f"/v1/messages/{message_id}/trace", "GET")

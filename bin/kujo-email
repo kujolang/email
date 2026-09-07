@@ -3,7 +3,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 KUJO_BIN="${KUJO_BIN:-kujo}"
-KUJO_EMAIL_ENTRY_PATH="${KUJO_EMAIL_ENTRY_PATH:-${REPO_DIR}/src/main.kujo}"
+export KUJO_EMAIL_ENTRY_PATH="${KUJO_EMAIL_ENTRY_PATH:-${REPO_DIR}/src/main.kujo}"
 if [[ "${1:-}" == "server" ]]; then
   case "${2:-}" in
     start|https-service|scheduler-service|webhook-service|smtp-inbound-service|smtp-submission-service)

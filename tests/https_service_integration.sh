@@ -51,12 +51,18 @@ invalid="$(KUJO_EMAIL_ENABLE_HTTPS_SERVICE=1 "${repo_dir}/bin/kujo-email" server
   --certificate-path "${fixture_dir}/cert.pem" --private-key-path "${fixture_dir}/key.pem")"
 rg -q 'HTTPS_SERVICE_UNBOUNDED_RESULTS_DENIED' <<<"${invalid}"
 
-KUJO_EMAIL_ENABLE_HTTPS_SERVICE=1 "${repo_dir}/bin/kujo-email" server https-service \
+# An unrelated caller directory must not substitute a service worker program.
+mkdir -p "${fixture_dir}/src"
+printf 'throw("WRONG_WORKER_ENTRY_EXECUTED")\n' >"${fixture_dir}/src/main.kujo"
+(
+cd "${fixture_dir}"
+export KUJO_EMAIL_ENABLE_HTTPS_SERVICE=1
+exec "${repo_dir}/bin/kujo-email" server https-service \
   --host 127.0.0.1 --port "${port}" --max-connections 14 --max-concurrency 4 \
   --max-connections-per-ip 8 --max-connections-per-minute 20 --collect-results \
   --certificate-path "${fixture_dir}/cert.pem" --private-key-path "${fixture_dir}/key.pem" \
   --read-timeout-ms 10000 --write-timeout-ms 10000 \
-  >"${fixture_dir}/server.json" 2>"${fixture_dir}/server.err" &
+) >"${fixture_dir}/server.json" 2>"${fixture_dir}/server.err" &
 server_pid="$!"
 
 for _ in $(seq 1 200); do

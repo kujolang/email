@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
+
+# Keep the exact failing assertion visible in Eval's captured stderr. Do not
+# print command expansions: fixture paths and generated credentials stay local.
+trap 'printf "HTTPS security assertion failed at line %s (exit %s)\n" "$LINENO" "$?" >&2' ERR
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fixture_dir="$(mktemp -d)"

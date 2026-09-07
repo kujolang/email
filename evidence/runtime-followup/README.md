@@ -23,6 +23,7 @@ No external production gate has been closed by this work.
 | RF-12 | Low / reproduced evidence growth | Loop redirected `git diff` into a tracked patch, causing later evidence to include its own predecessor. The tracked artifact reached 8,981,878 bytes. | Stop tracking generated iteration patches; retain raw patches locally and keep compact gate logs in Git. The next Loop run verifies the exclusion. |
 | RF-13 | Low / reproduced fixture failure | Four healthy webhook child processes exceeded the fixture's five-second deadline; cleanup omitted the initial result and failure code. | Use the production default 30-second deadline for this healthy concurrent-delivery case, assert zero failures, and retain safe heartbeat diagnostics. Four signed unique deliveries, actual overlap and killed-child recovery remain required. Production deadlines are unchanged. |
 | RF-14 | Low / reproduced fixture timing | Cluster scheduler setup consumed about 40 seconds of a 60-second SMTP listener acceptance window before the scheduler even started. The listener exited and the worker recorded SMTP_CONNECT_FAILED. | A bounded setup-ready barrier starts the acceptance window after control publication and submission. The 60-second accept and five-second SMTP deadlines remain intact. Real TLS regression cases verify delayed readiness and bounded missing readiness. |
+| RF-15 | Low / reproduced fixture startup | The inbound process-kill client's ten-second startup loop expired before the listener accepted connections; a traced repeat reproduced this in the interrupted-body case. | Use the same bounded monotonic 60-second listener startup window as other SMTP fixtures and wait for the live client marker. Protocol deadlines and all 20 crash/quarantine assertions remain intact; the corrected two-case run passes. |
 
 [Manual review scope and limits](review.md) records the reviewed boundaries,
 test entry points and standards checks.
@@ -131,6 +132,15 @@ logs. The remaining-tests sweep passes after fixture portability corrections;
 that resumed coverage is not an uninterrupted repository-wide pass.
 [Unsuccessful attempts](verification-attempts.json) remain explicit. A final
 uninterrupted campaign is being run from the corrected source snapshot.
+
+The `197ca29` uninterrupted run passes `make check` and all `make test`
+integrations, then fails product Eval with 134 passes, three failures and zero
+skips. The failures are recorded in `verification-attempts.json`: an intermittent
+HTTPS assertion after TLS checks, a native-fuzz rebuild timeout, and the
+reproduced RF-15 startup failure. Four traced HTTPS repeats pass; exact assertion
+diagnostics have been added before further Eval verification. These repeats do
+not erase the original failure. The instrumented runtime is being rebuilt
+separately before another complete verification attempt.
 
 The open-relay integration completed all 44 assertions, but an elapsed-time
 observation already exceeded its old aggregate Eval allowance of 180 seconds

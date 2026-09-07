@@ -3,6 +3,13 @@
   "scope": "Retained unsuccessful attempts; none is a passing final verification receipt.",
   "attempts": [
     {
+      "log": ".muzzle/logs/followup-linux-complete-final-verify.log",
+      "outcome": "failed",
+      "email_source_commit": "197ca29e9f30cc97887735e27ae25946c5e7d8e9",
+      "reason": "Uninterrupted make check and make test passed; product Eval finished 134 passed, 3 failed, 0 skipped. HTTPS security failed silently after its TLS checks (four traced repeats passed). Native fuzz timed out rebuilding its instrumented runtime before fuzz execution. Inbound process-kill client exhausted its ten-second listener startup loop; a traced repeat reproduced this. PackWrite and strict Spec were not reached by this failed workflow.",
+      "diagnostic_logs": [".muzzle/logs/followup-https-security-diagnostic.log", ".muzzle/logs/followup-inbound-kill-diagnostic.log"]
+    },
+    {
       "log": ".muzzle/logs/followup-linux-verified-final-verify.log",
       "outcome": "failed",
       "reason": "Cluster scheduler fixture began its 60-second SMTP acceptance window before control publication, node registration and submission. A timestamped repeat reproduced expiry before connection and SMTP_CONNECT_FAILED; a bounded setup-ready barrier preserves the original acceptance and protocol deadlines.",

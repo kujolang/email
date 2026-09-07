@@ -18,12 +18,12 @@ blocked. See the [follow-up ledger](../evidence/runtime-followup/README.md).
 | --- | --- | --- |
 | Runtime callback/native-byte contracts | 8/8 passed on Linux and macOS, both engines per test | Source containing `c3522a8` required; published 1.3.1 predates the fix |
 | Runtime regressions | 842 library passes, 7 ignored; 86 native boundary passes; 123 other security/parity/inventory passes | Bounded suite selection; rebased Linux library run also passes |
-| Product Eval | Prior 136/136 pass; current 137-test campaign pending | Prior results do not verify the new code |
+| Product Eval | Latest campaign at `197ca29`: 134 passed, 3 failed, 0 skipped | HTTPS intermittent assertion, fuzz compilation timeout and inbound fixture startup; final pass still required |
 | Focused hardening Eval | 2/2 passed | Covers the selected regressions |
 | Runtime follow-up Eval | 3/3 passed at `88ed3f2` | Includes 16 independent DKIM cases, DNS replay negatives and compact output parity |
 | S3-specific Eval | 7/7 passed | Unicode/SigV4, local PostgreSQL lifecycle and recovery; no external vendor certification |
 | Configured Loop gates | 14/14 passed at `8d7bfb4` | Includes strict product/slice Spec and PackWrite; overall Loop status remains partial |
-| Repository tests | Fresh uninterrupted run pending | Initial follow-up run failed when the host could not fork; bounded-worker rerun retained separately |
+| Repository tests | Uninterrupted `make check` and `make test` pass at `197ca29` | The following product Eval fails; this is not a complete `make verify` pass |
 | Protocol/parser soak | Fresh 20,500 matching assertions passed, five runs per engine | Bounded deterministic corpus; [receipt](../evidence/runtime-followup/protocol-fuzz.json) |
 | Native decompression fuzz | gzip and single-file ZIP passed 120 seconds each | No crash, timeout or OOM artifacts; [receipt](../evidence/runtime-followup/native-fuzz.json) |
 | Isolated Workcell workload | Pass at Email `01974a5`, corrected Linux runtime; integrity pass and cleanup complete | Run `wc-e28295137c614f6c9fee1f1fc8495cd0`; network none, isolated clone, untrusted fixtures |

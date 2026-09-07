@@ -64,7 +64,8 @@ marker = Path(sys.argv[3])
 case_name = sys.argv[4]
 
 client = None
-for _ in range(400):
+startup_deadline = time.monotonic() + 60
+while time.monotonic() < startup_deadline:
     try:
         client = smtplib.SMTP("localhost", port, timeout=60)
         break
@@ -92,9 +93,12 @@ time.sleep(300)
 PY
   client_pid="$!"
 
-  for _ in $(seq 1 800); do
+  # Allow listener startup before waiting for the interrupted DATA marker.
+  # The SMTP read/write limits remain 60 seconds after connection.
+  for _ in $(seq 1 3600); do
     [[ -s "${marker}" ]] && break
     kill -0 "${server_pid}" 2>/dev/null || break
+    kill -0 "${client_pid}" 2>/dev/null || break
     sleep 0.025
   done
   test -s "${marker}"

@@ -1,4 +1,4 @@
-from src.cluster import cluster_submission_accept, cluster_suppression_check, cluster_suppression_add, cluster_suppression_remove
+from src.cluster import cluster_submission_accept, cluster_suppression_check, cluster_suppression_add, cluster_suppression_remove, cluster_control_snapshot_publish
 
 // A null database proves malformed values are rejected before persistence.
 let digest := sha256("fixture")
@@ -12,4 +12,24 @@ assert(cluster_submission_accept(null,submission,[recipient],[],1,digest,100)["c
 assert(cluster_suppression_check(null,"default","not-a-mailbox")["code"] == "EMAIL_CLUSTER_SUPPRESSION_INPUT_INVALID","suppression read validates address")
 assert(cluster_suppression_add(null,"default","not-a-mailbox","tenant","complaint","evidence:fixture",100)["code"] == "EMAIL_CLUSTER_SUPPRESSION_INPUT_INVALID","suppression write validates address")
 assert(cluster_suppression_remove(null,"default","not-a-mailbox","actor","reconsent",100)["code"] == "EMAIL_CLUSTER_SUPPRESSION_REMOVE_INPUT_INVALID","suppression removal validates address")
-print("cluster input boundaries: 7 passed")
+mut snapshot := {"schema":"dev.kujolang.email.cluster-control-snapshot.v1","version":1,"domains":[],"credentials":[],"dkim_keys":[],"send_limit_policies":[],"relays":[],"ip_pools":[]}
+mut relay := {"id":"fixture-relay","tenant_id":"default","name":"fixture","host":"127.0.0.1","port":2525,"server_name":"localhost","credential_fingerprint":digest,"state":"ACTIVE"}
+for host in ["localhost","relay.internal","127.0.0.1","::1"] {
+    relay["host"] = host
+    snapshot["relays"] = [relay]
+    // Epoch zero proves valid host syntax reaches the next guard without a DB.
+    assert(cluster_control_snapshot_publish(null,snapshot,0)["code"] == "EMAIL_CLUSTER_CONTROL_EPOCH_INVALID","valid relay hostname reaches epoch validation")
+}
+mut invalid_relay := {}
+for field in ["host","server_name"] {
+    for invalid in [null,5,"","bad/name","bad\thost","-localhost","localhost-","local..host","UPPERCASE"] {
+        invalid_relay = {"id":"fixture-relay","tenant_id":"default","name":"fixture","host":"127.0.0.1","port":2525,"server_name":"localhost","credential_fingerprint":digest,"state":"ACTIVE"}
+        invalid_relay[field] = invalid
+        snapshot["relays"] = [invalid_relay]
+        assert(cluster_control_snapshot_publish(null,snapshot,0)["code"] == "EMAIL_CLUSTER_CONTROL_RELAY_INVALID","malformed relay hosts fail before persistence")
+    }
+}
+snapshot["relays"] = []
+snapshot["domains"] = [{"tenant_id":"default","domain":"localhost","host":"mail.example.com","state":"ACTIVE"}]
+assert(cluster_control_snapshot_publish(null,snapshot,0)["code"] == "EMAIL_CLUSTER_CONTROL_DOMAIN_INVALID","mail domains still require a qualified name")
+print("cluster input boundaries: passed")

@@ -68,7 +68,8 @@ port="$(<"${fixture_dir}/port")"
 control_plan="$("${repo_dir}/bin/kujo-email" cluster control publish --database-url-file "${url_file}" --version 1 --now-epoch 101)"
 control_hash="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["plan_hash"])' <<<"${control_plan}")"
 control_receipt="$("${repo_dir}/bin/kujo-email" cluster control publish --database-url-file "${url_file}" --version 1 --now-epoch 101 --plan-hash "${control_hash}" --apply)"
-export KUJO_EMAIL_CLUSTER_CONFIG_DIGEST="$(python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["ok"]; print(v["data"]["digest"])' <<<"${control_receipt}")"
+KUJO_EMAIL_CLUSTER_CONFIG_DIGEST="$(python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["ok"], v; print(v["data"]["digest"])' <<<"${control_receipt}")"
+export KUJO_EMAIL_CLUSTER_CONFIG_DIGEST
 export KUJO_EMAIL_CLUSTER_CONTROL_AUTHORITY=1
 export KUJO_EMAIL_CLUSTER_NODE_ID=scheduler-service-node
 "${repo_dir}/bin/kujo-email" cluster node register --database-url-file "${url_file}" --node scheduler-service-node --config-version 1 --config-digest "${KUJO_EMAIL_CLUSTER_CONFIG_DIGEST}" --now-epoch 101 >/dev/null

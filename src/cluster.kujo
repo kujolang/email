@@ -40,8 +40,8 @@ func cluster_object_keys_exact(value, allowed) {
     return true
 }
 
-func cluster_dns_name_valid(value) {
-    if type(value) != "string" || len(value) < 3 || len(value) > 253 || contains(value,".") == 0 || value != to_lower(value) || starts_with(value,".") || ends_with(value,".") { return false }
+func cluster_hostname_valid(value) {
+    if type(value) != "string" || len(value) < 3 || len(value) > 253 || value != to_lower(value) || starts_with(value,".") || ends_with(value,".") { return false }
     for label in split(value,".") {
         if len(label) < 1 || len(label) > 63 || starts_with(label,"-") || ends_with(label,"-") { return false }
         mut index := 0
@@ -53,9 +53,16 @@ func cluster_dns_name_valid(value) {
     return true
 }
 
+func cluster_dns_name_valid(value) {
+    return cluster_hostname_valid(value) && contains(value,".") > 0
+}
+
 func cluster_host_valid(value) {
-    if cluster_dns_name_valid(value) { return true }
-    let classified := ip_classify(value)
+    if type(value) != "string" { return false }
+    if cluster_hostname_valid(value) { return true }
+    mut classified := null
+    try { classified = ip_classify(value) }
+    except error { return false }
     return type(classified) == "dict"
 }
 
@@ -276,7 +283,7 @@ func cluster_control_snapshot_validation(snapshot) {
     }
     identities = []
     for relay in snapshot["relays"] {
-        if cluster_object_keys_exact(relay,["id","tenant_id","name","host","port","server_name","credential_fingerprint","state"]) == false || cluster_identifier_valid(get(relay,"id","")) == false || cluster_identifier_valid(get(relay,"tenant_id","")) == false || type(get(relay,"name",null)) != "string" || len(relay["name"]) < 1 || len(relay["name"]) > 128 || cluster_host_valid(get(relay,"host","")) == false || type(get(relay,"port",null)) != "int" || relay["port"] < 1 || relay["port"] > 65535 || cluster_dns_name_valid(get(relay,"server_name","")) == false || cluster_digest_valid(get(relay,"credential_fingerprint","")) == false || contains(["ACTIVE","DISABLED"],get(relay,"state","")) == false { return "EMAIL_CLUSTER_CONTROL_RELAY_INVALID" }
+        if cluster_object_keys_exact(relay,["id","tenant_id","name","host","port","server_name","credential_fingerprint","state"]) == false || cluster_identifier_valid(get(relay,"id","")) == false || cluster_identifier_valid(get(relay,"tenant_id","")) == false || type(get(relay,"name",null)) != "string" || len(relay["name"]) < 1 || len(relay["name"]) > 128 || cluster_host_valid(get(relay,"host","")) == false || type(get(relay,"port",null)) != "int" || relay["port"] < 1 || relay["port"] > 65535 || cluster_hostname_valid(get(relay,"server_name","")) == false || cluster_digest_valid(get(relay,"credential_fingerprint","")) == false || contains(["ACTIVE","DISABLED"],get(relay,"state","")) == false { return "EMAIL_CLUSTER_CONTROL_RELAY_INVALID" }
         if contains(identities,relay["id"]) { return "EMAIL_CLUSTER_CONTROL_DUPLICATE" }; identities = push(identities,relay["id"])
     }
     identities = []

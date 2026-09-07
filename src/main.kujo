@@ -106,7 +106,8 @@ func migration_contracts() {
         {"version":36,"name":"rfc5322-case-preserving-addresses"},
         {"version":37,"name":"provider-feedback-origin-policies"},
         {"version":38,"name":"deterministic-abuse-send-limits"},
-        {"version":39,"name":"shared-content-addressed-message-blobs"}
+        {"version":39,"name":"shared-content-addressed-message-blobs"},
+        {"version":40,"name":"indexed-queue-and-tenant-events"}
     ]
 }
 
@@ -163,6 +164,8 @@ func open_db() {
         db_execute(db,"COMMIT",[])
         return db
     }
+    // Do not replay the v39 table rebuild on a current CAS database.
+    if locked_history["current"] < 39 {
     db_execute(db, "CREATE TABLE IF NOT EXISTS domains (tenant_id TEXT NOT NULL, domain TEXT PRIMARY KEY, host TEXT NOT NULL, dns_verified INTEGER NOT NULL DEFAULT 0, dkim_verified INTEGER NOT NULL DEFAULT 0, tls_ready INTEGER NOT NULL DEFAULT 0, open_relay_safe INTEGER NOT NULL DEFAULT 0, open_relay_verified_at INTEGER NOT NULL DEFAULT 0, open_relay_expires_at INTEGER NOT NULL DEFAULT 0, open_relay_receipt_id TEXT, warming INTEGER NOT NULL DEFAULT 1, reputation_state TEXT NOT NULL DEFAULT 'NEW', created_at TEXT NOT NULL)", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS message_submissions (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, kind TEXT NOT NULL, sender TEXT NOT NULL, subject TEXT NOT NULL, reply_to TEXT NOT NULL DEFAULT '', headers_json TEXT NOT NULL DEFAULT '[]', tags_json TEXT NOT NULL DEFAULT '{}', metadata_json TEXT NOT NULL DEFAULT '{}', scheduled_epoch INTEGER NOT NULL DEFAULT 0, route_override TEXT NOT NULL DEFAULT '', ip_pool_override TEXT NOT NULL DEFAULT '', recipient_count INTEGER NOT NULL, attachment_count INTEGER NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,idempotency_key))", [])
     db_execute(db, "CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, submission_id TEXT, tenant_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, kind TEXT NOT NULL, sender TEXT NOT NULL, recipient TEXT NOT NULL, recipient_type TEXT NOT NULL DEFAULT 'to', recipient_ordinal INTEGER NOT NULL DEFAULT 0, subject TEXT NOT NULL, text_body TEXT NOT NULL DEFAULT '', mime_hash TEXT, mime_path TEXT, mime_size INTEGER, mime_deleted_at TEXT, wire_hash TEXT, wire_path TEXT, wire_size INTEGER, wire_deleted_at TEXT, wire_dkim_selector TEXT, wire_dkim_fingerprint TEXT, wire_body_hash TEXT, wire_requires_8bitmime INTEGER NOT NULL DEFAULT 0, ip_pool_id TEXT, state TEXT NOT NULL, provider TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,idempotency_key), FOREIGN KEY(submission_id) REFERENCES message_submissions(id))", [])
@@ -442,6 +445,11 @@ func open_db() {
     db_execute(db,"CREATE INDEX message_blobs_path_idx ON message_blobs(path)",[])
     db_execute(db,"CREATE INDEX message_blobs_retention_idx ON message_blobs(retention_state,created_at,id)",[])
     db_execute(db,"INSERT INTO schema_migrations (version,name,applied_at) VALUES (39,'shared-content-addressed-message-blobs','1970-01-01T00:00:00Z')",[])
+    }
+    db_execute(db,"CREATE INDEX IF NOT EXISTS queue_due_idx ON queue(next_attempt_at,message_id) WHERE state IN ('QUEUED','DEFERRED')",[])
+    db_execute(db,"CREATE INDEX IF NOT EXISTS events_tenant_cursor_idx ON events(tenant_id)",[])
+    if migration_test_fault(40) { throw("EMAIL_SCHEMA_MIGRATION_FIXTURE_INTERRUPTED") }
+    db_execute(db,"INSERT INTO schema_migrations (version,name,applied_at) VALUES (40,'indexed-queue-and-tenant-events','1970-01-01T00:00:00Z')",[])
     let completed_history := migration_history(db)
     if completed_history["ok"] == false || completed_history["current"] != completed_history["target"] { throw("EMAIL_SCHEMA_MIGRATION_HISTORY_INVALID") }
     db_execute(db,"COMMIT",[])

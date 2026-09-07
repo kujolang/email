@@ -1,5 +1,23 @@
 # Kujo capability-gap report
 
+## Open type-metadata mismatch, 2026-09-07
+
+With the retained `114a5a9` runtime, `type(contains("abc","z"))` is `"int"`
+and its value is `0`; array membership returns Boolean. The corresponding
+`contains` function signature in `src/type_checker.rs` advertises a Boolean
+return for string arguments. Consequently, a correct `contains(value,"@") == 0`
+comparison receives a Bool/Int warning, while `== false` silently fails to
+detect absence at runtime. Email's [hardening audit](audits/repository-hardening.md)
+records reproduced routing and validation defects from this mismatch.
+
+This needs a Kujo-side signature/overload correction with VM/interpreter and
+type-checker regressions. Preserve established integer string-predicate behavior
+and Boolean array membership; changing runtime results could break consumers.
+Email uses explicit integer comparisons and documents the distinction in
+`AGENTS.md`. No sibling implementation change is included in this pass.
+
+## Previously resolved capability work
+
 Verified against the current local `kujolang/kujo` source, tests and standard-library inventory through 2026-09-06.
 
 Resolved runtime defect (Kujo `c3522a8`): a VM-defined callback passed into an imported function

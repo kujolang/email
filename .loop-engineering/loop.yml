@@ -1,4 +1,4 @@
-objective: "Verify Email runtime, DNS, SMTP, storage and DKIM hardening with isolated execution and honest external certification limits."
+objective: "Verify Email quarantine, typed input, SDK, HTTPS and indexed-query hardening against a frozen baseline, with isolated execution and explicit external limits."
 checklist_file: "agent/TODO.md"
 max_iterations: 1
 max_no_progress: 2
@@ -44,12 +44,16 @@ eval_gates:
     command: "jq -e '.passed == 3 and .failed == 0 and .skipped == 0' eval_results/runtime-followup/summary.json >/dev/null"
     required: true
 
+  - id: repository_hardening_eval
+    command: "jq -e '.passed == 3 and .failed == 0 and .skipped == 0' evidence/repository-hardening/focused-eval-summary.json >/dev/null"
+    required: true
+
   - id: isolated_workcell_receipt
-    command: "bash tests/runtime_followup_evidence.sh"
+    command: "bash tests/runtime_followup_evidence.sh && jq -e '.passed == true and .integrity_verified == true and .cleanup_status == \"complete\"' evidence/repository-hardening/workcell.json >/dev/null"
     required: true
 
   - id: final_product_evidence
-    command: "jq -e '.passed == 137 and .failed == 0 and .skipped == 0' evidence/runtime-followup/product-eval-summary.json >/dev/null && jq -e '.passed == true and .exit_code == 0' evidence/runtime-followup/final-verification.json >/dev/null"
+    command: "jq -e '.passed == 140 and .failed == 0 and .skipped == 0' evidence/repository-hardening/product-eval-summary.json >/dev/null && jq -e '.passed == true and .exit_code == 0' evidence/repository-hardening/final-verification.json >/dev/null"
     required: true
 
   - id: muzzle_component_receipts
@@ -61,7 +65,7 @@ eval_gates:
     required: true
 
   - id: slice_spec_validate
-    command: "KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validate specs/precert-hardening.spec.json --strict --json"
+    command: "KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validate specs/repository-hardening.spec.json --strict --json"
     required: true
 
   - id: product_spec_validate
@@ -69,7 +73,7 @@ eval_gates:
     required: true
 
   - id: packwrite_validate
-    command: "KUJO=${KUJO_BIN:-../kujo/target/release/kujo} /Users/robertdevore/.local/bin/packwrite validate"
+    command: "KUJO=${KUJO_BIN:-../kujo/target/release/kujo} ../packwrite/bin/packwrite validate"
     required: true
 
   - id: diff_check
@@ -80,7 +84,7 @@ commit:
   enabled: true
   strategy: small_meaningful
   push: true
-  message: "Record pre-certification hardening evidence and remaining blockers"
+  message: "Record repository hardening verification and remaining external gates"
 
 memory:
   enabled: false

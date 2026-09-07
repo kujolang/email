@@ -1,0 +1,20 @@
+{
+  "schema": "email.repository-hardening.workcell.v1",
+  "passed": true,
+  "integrity_verified": true,
+  "run_id": "wc-3426da377889402eb9efa47a74cb2e37",
+  "source_commit": "c8aad0b744d7b40816e5b0aa1774e54de0c76b1d",
+  "image_digest": "kujolang/workcell-kujo@sha256:9ef9adf7417e8047c14dc6d53361c67db9e3deafc680e79e354b837de5c45f08",
+  "exit_code": 0,
+  "elapsed_ms": 136439,
+  "cleanup_status": "complete",
+  "network_mode": "none",
+  "workspace_strategy": "isolated-clone",
+  "kujo_invocations": 17,
+  "configuration_checks": 4,
+  "receipt_sha256": "8788922e24444ab0181891da345054b2a0114acbd7c8c2c93b41dce9c7236ad0",
+  "raw_receipt": ".muzzle/reports/mega-workcell-source/.workcell/runs/wc-3426da377889402eb9efa47a74cb2e37/receipt.json",
+  "raw_integrity": ".muzzle/reports/mega-workcell-final-integrity.json",
+  "source_preparation": "Depth-one clean clone of the exact Email commit; Colima-visible temporary workspace; existing endpoint/no-pull wrapper.",
+  "external_certification": false
+}

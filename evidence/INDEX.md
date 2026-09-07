@@ -1,5 +1,9 @@
 # Evidence index
 
+- [2026-09-07 repository hardening](repository-hardening/README.md): quarantine,
+  typed input checks, HTTPS routing, SDK boundaries and measured migration-40
+  query improvements. Fresh final verification status is recorded there.
+
 Current interpretation and remaining acceptance work are summarized in
 [Production readiness](../docs/PRODUCTION_READINESS.md). Dated evidence below
 does not independently establish production readiness.

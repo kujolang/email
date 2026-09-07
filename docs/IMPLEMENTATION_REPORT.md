@@ -1,5 +1,11 @@
 # Kujo Email v1 implementation report
 
+Current assessment (2026-09-07): see [repository audit](audits/repository-hardening.md)
+and [production readiness](PRODUCTION_READINESS.md). Implementation c8aad0b:
+15 fixes, full product Eval 140/140, focused Eval 3/3, staged verification and
+isolated Workcell pass. Ten external gates and the supported quarantine-release
+contract remain open. Older counts below are historical evidence.
+
 ## Executive verdict
 
 The 2026-09-06 [runtime follow-up](../evidence/runtime-followup/README.md)
@@ -167,7 +173,7 @@ and signature-refresh soak remain incomplete, so production readiness remains
 denied.
 
 SQLite/WAL and transactional submission are implemented. Exact contiguous
-migration history through version 39 is validated on startup; pending work runs
+migration history through version 40 is validated on startup; pending work runs
 under one `BEGIN IMMEDIATE` transaction, concurrent migrators serialize through
 a bounded busy window, and deterministic fault injection proves rollback
 preserves queue, suppression and reputation data before an exact restart.

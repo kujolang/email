@@ -2,49 +2,43 @@
 
 Verdict: **NOT READY FOR PRODUCTION OR INTERNET EXPOSURE**.
 
-Last assessed: **2026-09-06** (final run completed 2026-09-07 UTC), including Email through `d85a5ff`
-and Kujo `c3522a8` / `114a5a9`. This is the current readiness summary. The dated implementation
-history below records earlier bounded evidence; it does not override the open
-items here. Canonical read-only diagnostics remain `kujo doctor email`.
+Last assessed: **2026-09-07**, Email implementation through
+`c8aad0b744d7b40816e5b0aa1774e54de0c76b1d`. Canonical read-only diagnostics
+remain `kujo doctor email`. Historical results below retain their dated scope.
 
 ## Current verification status
 
-The follow-up fixes the imported VM callback defect and additional DNS, SMTP,
-Unicode storage and DKIM correctness issues. Isolated Workcell verification now
-passes. Uninterrupted repository verification now passes; production remains
-blocked. See the [final receipt](../evidence/runtime-followup/final-verification.json)
-and [follow-up ledger](../evidence/runtime-followup/README.md).
+The [repository audit](audits/repository-hardening.md) records 15 fixes and one
+open repository-local contract gap. The [current evidence index](../evidence/repository-hardening/README.md)
+supersedes previous current-status summaries. No external gate was completed.
 
 | Evidence | Latest result | Limit |
 | --- | --- | --- |
-| Runtime callback/native-byte contracts | 8/8 passed on Linux and macOS, both engines per test | Source containing `c3522a8` required; published 1.3.1 predates the fix |
-| Runtime regressions | 842 library passes, 7 ignored; 86 native boundary passes; 123 other security/parity/inventory passes | Bounded suite selection; rebased Linux library run also passes |
-| Product Eval | 137/137 passed at `d85a5ff`, zero failures or skips | Local fixtures; [summary](../evidence/runtime-followup/product-eval-summary.json) |
-| Focused hardening Eval | 2/2 passed | Covers the selected regressions |
-| Runtime follow-up Eval | Fresh 3/3 passed after `d85a5ff` verification | Includes 16 independent DKIM cases, DNS replay negatives and compact output parity |
-| S3-specific Eval | 7/7 passed | Unicode/SigV4, local PostgreSQL lifecycle and recovery; no external vendor certification |
-| Configured Loop gates | Fresh 15/15 passed | Includes strict product/slice Spec, PackWrite and full-product evidence; Linux automatic commit lacked identity and host closeout resolves it; external status remains partial |
-| Repository tests | Uninterrupted `make verify`, PackWrite and strict product Spec passed at `d85a5ff` | SHA-pinned Linux runtime; unsuccessful prior attempts remain recorded |
-| Protocol/parser soak | Fresh 20,500 matching assertions passed, five runs per engine | Bounded deterministic corpus; [receipt](../evidence/runtime-followup/protocol-fuzz.json) |
-| Native decompression fuzz | gzip and single-file ZIP passed 120 seconds each | No crash, timeout or OOM artifacts; [receipt](../evidence/runtime-followup/native-fuzz.json) |
-| Isolated Workcell workload | Pass at Email `01974a5`, corrected Linux runtime; integrity pass and cleanup complete | Run `wc-e28295137c614f6c9fee1f1fc8495cd0`; network none, isolated clone, untrusted fixtures |
-| Security/correctness review | Manual boundary review and reproduced fixes recorded | [Scope and limits](../evidence/runtime-followup/review.md); deep-security-scan skipped; no exhaustive absence claim |
+| Product Eval | 140/140, zero failed/skipped | Pinned Linux runtime, local fixtures |
+| Focused hardening Eval | 3/3, zero failed/skipped | Policy/input/SDK, indexed migration and real HTTPS regressions |
+| Repository verification | Staged prefix and continuations pass, followed by complete product Eval | Not one uninterrupted make verify; failed attempts retained |
+| Strict Spec / PackWrite / Loop | Final gates recorded in `.loop-engineering/SUMMARY.md` | 16 configured gates; open work still determines partial readiness |
+| Workcell | Final implementation, 17 Kujo invocations, four configuration checks, integrity verified, cleanup complete | Network none; unchanged sandbox limits |
+| Protocol/parser soak | 20,500 matching assertions, five repeats per engine | Bounded deterministic corpus |
+| Native fuzz | gzip/ZIP, 120 seconds configured each; no crash, timeout or OOM artifacts | Source/toolchain/lock provenance retained; bounded campaign |
+| Security/correctness | Manual boundary review and regression tests | Deep-security-scan skipped; no exhaustive security claim |
 
-Results, raw-run references and scope limits are in the
-[hardening ledger](../evidence/precert-hardening/README.md),
-[machine receipt](../evidence/precert-hardening/receipt.json) and
-[product Eval summary](../evidence/precert-hardening/product-eval-summary.json).
-The newer [follow-up evidence](../evidence/runtime-followup/README.md)
-supersedes historical callback and stopped-VM blockers. No public certification
-gate was completed in either slice.
+Earlier runtime callback, independent DKIM and provider work remains documented
+in [runtime follow-up evidence](../evidence/runtime-followup/README.md). The
+current audit does not rebuild or change sibling runtime source.
 
 ## Work remaining before a complete pre-certification claim
 
-1. **Recheck provider requirements at certification.** Manual protocol review
+1. **Define a supported quarantine-release workflow.** Automatic evaluation
+   must keep quarantine binding. No supported authorized release command exists.
+   Operator authority, scope, fresh-state approval, immutable audit and safe
+   post-release limits need an explicit contract. This is repository-local work,
+   not an account requirement. Do not bypass it with database edits.
+2. **Recheck provider requirements at certification.** Manual protocol review
    and independent DKIM/SMTP oracles are recorded. The [provider follow-up](PROVIDER_REQUIREMENTS_2026-09-06.md)
    checks Google/Microsoft and cached Yahoo guidance; direct Yahoo refresh was
    rate-limited. Deep-security-scan remains skipped at the user's direction.
-2. **Continue profiling and optimization before capacity claims.** The measured
+3. **Continue profiling and optimization before capacity claims.** The measured
    HTTPS throughput and latency do not demonstrate medium/high-volume capacity.
    Preserve durability, tenant isolation and ambiguous-send protection while
    investigating startup, authentication and database contention. The native
@@ -55,6 +49,14 @@ The actionable checklist is [agent/TODO.md](../agent/TODO.md). A clean working
 tree and passing configured gates do not close these items.
 
 ## Performance and agent-output limits
+
+The 2026-09-07 paired 100,000-row SQLite fixture measures due-queue query
+median **56.785 → 0.021 ms** and tenant-event paging **57.562 → 1.185 ms**,
+with identical result hashes and migration rollback/concurrency checks.
+Malformed SDK exception projection falls **32,768 → 24 bytes**, retaining the
+full response separately. These are SQL and output-byte measurements, not
+production throughput or tokenizer counts. [Retained measurements](../evidence/repository-hardening/README.md).
+
 
 The retained 2026-09-05 sustained profile used 64 messages at concurrency four:
 HTTPS achieved **0.130 accepted messages/s with 68.6-second p95**. It remains the

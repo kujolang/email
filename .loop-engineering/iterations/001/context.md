@@ -1,21 +1,21 @@
 # Context
 
-- objective: Verify Email runtime, DNS, SMTP, storage and DKIM hardening with isolated execution and honest external certification limits.
-- git_head: d85a5ff
+- objective: Verify Email quarantine, typed input, SDK, HTTPS and indexed-query hardening against a frozen baseline, with isolated execution and explicit external limits.
+- git_head: c8aad0b
 - changed_files:
+  - .loop-engineering/checklist.tsv
+  - .loop-engineering/iterations/001/context.md
+  - .loop-engineering/iterations/001/eval.log
   - .loop-engineering/loop.yml
+  - AGENTS.md
   - agent/HANDOFF.md
-  - agent/PRODUCTION_CERTIFICATION_HANDOFF.md
   - agent/TODO.md
   - docs/IMPLEMENTATION_REPORT.md
+  - docs/KUJO_CAPABILITY_GAPS.md
   - docs/PRODUCTION_READINESS.md
+  - docs/SECURITY.md
   - docs/TRACEABILITY.md
-  - eval_results/runtime-followup/artifact-manifest.json
-  - eval_results/runtime-followup/cli-summary.json
-  - eval_results/runtime-followup/eval-report.md
-  - eval_results/runtime-followup/history.json
-  - eval_results/runtime-followup/last_run.json
-  - eval_results/runtime-followup/summary.json
+  - docs/audits/repository-hardening.md
   - evidence/INDEX.md
-  - evidence/runtime-followup/README.md
+  - specs/repository-hardening.spec.json
 - checklist_classification: checklist.tsv

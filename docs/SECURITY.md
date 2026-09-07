@@ -14,6 +14,10 @@ regressions. Automatic reputation evaluation holds quarantine even when newer
 signals would ordinarily reduce severity. Snapshot writers recheck authoritative
 state under their transaction lock; SQLite evaluation uses the same scope
 precedence as its delivery guard. This does not add a manual-release command.
+Retained quarantine records remain binding: a later healthy snapshot, a
+same-second hash tie or clock regression is not authorization to clear one.
+Upgrading can therefore re-enforce quarantines bypassed by older automatic
+evaluation. The missing authorized operator workflow is explicit in the audit.
 
 DNS approval binds tenant, zone and execution profile. Legacy unbound receipts
 and fixture-to-live replays fail closed. The shared ownership marker does not

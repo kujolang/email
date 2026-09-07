@@ -1,24 +1,52 @@
 {
-  "name":"Email repository hardening and efficiency audit",
-  "goal":"Fix reproduced policy, input and SDK defects, measure durable-query improvements, and retain complete verification evidence without claiming external readiness.",
-  "version":"1.0",
-  "status":"in-progress",
-  "priority":"high",
-  "scope":"Email-only implementation, tests, contracts, operator documentation and evidence.",
-  "non_goals":["Sibling repository modifications","Internet delivery or paid/public certification","Unmeasured capacity claims"],
-  "acceptance_criteria":[
+  "name": "Email repository hardening and efficiency audit",
+  "goal": "Fix reproduced policy, input and SDK defects, measure durable-query improvements, and retain complete verification evidence without claiming external readiness.",
+  "version": "1.0",
+  "status": "complete",
+  "priority": "high",
+  "scope": "Email-only implementation, tests, contracts, operator documentation and evidence.",
+  "non_goals": [
+    "Sibling repository modifications",
+    "Internet delivery or paid/public certification",
+    "Unmeasured capacity claims"
+  ],
+  "acceptance_criteria": [
     "Quarantine cannot be cleared by automatic reputation signals or stale snapshot application",
+    "Applicable quarantine remains binding across scopes, timestamp ties, clock regression and legacy automatic bypasses until an authorized release contract exists",
     "String predicate checks honor Kujo's integer result while array membership remains Boolean",
     "HTTPS dynamic trace, feedback and unsubscribe routes dispatch with their original authorization boundaries",
     "SDK errors remain structured and bounded and unsafe trace identifiers never reach transport",
     "Python FIFO uploads fail before transport without blocking",
+    "Python HTTP file uploads respect the admitted byte count and fail on premature EOF",
+    "Service workers use the launcher's selected implementation from any caller directory",
     "Migration 40 preserves existing CAS metadata and indexes queue and tenant-event queries without changing their results",
     "Fresh baseline and final verification identify actual failures and immutable source provenance",
     "Full relevant verification, focused Eval, strict Spec, PackWrite and Loop gates pass",
-    "Detailed audit evidence records measured impact, compatibility and unresolved external gates"
+    "Detailed audit evidence records measured impact, compatibility and unresolved external gates",
+    "Relay TLS hostnames preserve single-label names and malformed addresses fail with structured errors"
   ],
-  "eval_requirements":[{"description":"Focused hardening regressions","check_type":"command_succeeds","params":{"command":"bash tests/repository_hardening.sh"}}],
-  "risks":[{"risk":"Index migration replays an old CAS rebuild","severity":"high","mitigation":"Guard historical migrations and test upgrading populated version 39 storage, rollback and concurrent startup."}],
-  "human_approval_points":[],
-  "tags":["email","security","performance","agents","regression"]
+  "eval_requirements": [
+    {
+      "description": "Focused hardening regressions",
+      "check_type": "command_succeeds",
+      "params": {
+        "command": "bash tests/repository_hardening.sh"
+      }
+    }
+  ],
+  "risks": [
+    {
+      "risk": "Index migration replays an old CAS rebuild",
+      "severity": "high",
+      "mitigation": "Guard historical migrations and test upgrading populated version 39 storage, rollback and concurrent startup."
+    }
+  ],
+  "human_approval_points": [],
+  "tags": [
+    "email",
+    "security",
+    "performance",
+    "agents",
+    "regression"
+  ]
 }

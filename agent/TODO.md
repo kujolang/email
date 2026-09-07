@@ -26,6 +26,13 @@ The manual review scope and standards retrieval limits are recorded in
 user's direction. Local fixture evidence does not establish exhaustive defect
 absence or production capacity. The ten external gates below remain separate.
 
+## Repository audit follow-ups
+
+- [ ] MH15 — Define contract for authorized operator exit from reputation quarantine, including scope, fresh-state binding, immutable audit history and conservative limits. This repository-local workflow is absent; see `docs/audits/repository-hardening.md`.
+- [ ] Upstream Kujo: align string `contains` type metadata with integer runtime results without breaking callers; preserve the Email integer-predicate workaround.
+- [ ] Upstream Kujo: pin the native fuzz toolchain and independent dependency lock for repeatable certification campaigns.
+- [ ] Upstream Workcell: preserve the selected Docker endpoint and no-pull enforcement; retain the existing local wrapper until fixed.
+
 ## Remaining production-certification gates
 
 Execution details, required operator inputs, safety stops and evidence contracts

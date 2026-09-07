@@ -2,46 +2,66 @@
 
 ## Verdict
 
-**Partial overall; all 15 configured verification gates passed.** The ten
-external certification gates remain incomplete. Local hardening and
-uninterrupted repository verification are complete.
+failed
 
 ## Completed
 
-- Kujo imported callbacks and exact byte counts: `c3522a8` / `114a5a9`.
-- Email DNS, SMTP, storage, DKIM and fixture regressions: through `d85a5ff`.
-- Isolated Workcell integrity and cleanup: `wc-e28295137c614f6c9fee1f1fc8495cd0`.
-- Accurate readiness, bounded performance evidence and compact agent output.
+- line 3 [already-done] Phase 00 — discovery and contracts
+- line 5 [already-done] Phase 01 — canonical models and deterministic policy
+- line 7 [already-done] Phase 02 — durable queue and submission surfaces
+- line 9 [already-done] Phase 03 — SMTP, TLS, DNS, delivery and inbound
+- line 11 [already-done] Phase 04 — feedback, suppression, reputation and operations
+- line 13 [already-done] Phase 05 — hardening, scale, documentation and release evidence
+- line 20 [already-done] Resolve PH-08 in Kujo: `c3522a8` and `114a5a9` are pushed; eight callback/native-byte contracts pass across VM/interpreter on Linux and macOS. Use a source build containing these fixes; published 1.3.1 predates them. Evidence: `docs/KUJO_CAPABILITY_GAPS.md` and `evidence/runtime-followup/README.md`.
+- line 21 [already-done] Re-run isolated Workcell hostile fixtures with the corrected Linux runtime: `wc-e28295137c614f6c9fee1f1fc8495cd0` passes at Email `01974a5`, with receipt integrity and cleanup verified. The existing Colima VM is restored. The endpoint-pinning/no-pull wrapper is retained in the follow-up evidence.
+- line 22 [already-done] Complete final repository verification and follow-up Eval: uninterrupted `make verify`, 137/137 product Eval, PackWrite and strict product Spec pass at `d85a5ff`; refreshed follow-up Eval passes 3/3. Binary/source provenance and unsuccessful attempts are retained in `evidence/runtime-followup/`.
+- line 41 [already-done] Bounded sustained single-node load, two-node scheduling and fuzz evidence.
+- line 42 [already-done] Local Ubuntu systemd activation, soak, forced restart and reboot recovery.
 
 ## Verification
 
-- Uninterrupted `make verify`, product Eval 137/137, PackWrite and strict product Spec: passed.
-- Refreshed follow-up Eval 3/3; historical focused hardening 2/2; S3-specific Eval 7/7.
-- Loop 15/15: [raw gate log](iterations/001/eval.log), including strict slice Spec.
-- Fence: 47 files, 117 imports, no violations, warnings or skips.
-- Deep-security-scan skipped at the user's direction; manual scope remains bounded.
+- passed: production_certification_handoff, sustained_evidence, systemd_live_evidence, supervised_launcher_contract, systemd_static_contract, focused_eval, runtime_followup_eval, repository_hardening_eval, final_product_evidence, muzzle_component_receipts, repository_check, product_spec_validate, packwrite_validate, diff_check
+- blocked: none
+- failed: isolated_workcell_receipt, slice_spec_validate
 
 ## Commits
 
-Implementation commits are pushed. The Linux Loop commit step lacked an author
-identity, so evidence closeout is committed from the configured macOS host.
-The failed automatic attempt remains in `.muzzle/logs/followup-loop-closeout-commit.log`
-and the original generated summary is preserved under `.muzzle/reports/`.
-This curated closeout does not change raw gate or attempt outcomes.
+- Loop engineering: Verify Email quarantine, typed input, SDK, HTTPS and indexed-query hardening against a frozen baseline, with isolated execution and explicit external limits.
 
 ## Remaining
 
-- All ten external gates in [TODO](../agent/TODO.md); no production-capacity claim.
-- Upstream Workcell Docker endpoint/no-pull propagation requires the documented host wrapper.
+- line 31 [needs-contract-first] MH15 — Define contract for authorized operator exit from reputation quarantine, including scope, fresh-state binding, immutable audit history and conservative limits. This repository-local workflow is absent; see `docs/audits/repository-hardening.md`.
+- line 32 [out-of-repo] Upstream Kujo: align string `contains` type metadata with integer runtime results without breaking callers; preserve the Email integer-predicate workaround.
+- line 33 [out-of-repo] Upstream Kujo: pin the native fuzz toolchain and independent dependency lock for repeatable certification campaigns.
+- line 34 [out-of-repo] Upstream Workcell: preserve the selected Docker endpoint and no-pull enforcement; retain the existing local wrapper until fixed.
+- line 43 [out-of-repo] Certify a selected external S3-compatible vendor and bucket.
+- line 44 [external-blocked] Run a production PostgreSQL backup/restore drill after selected-service credentials are provided.
+- line 45 [needs-release-pipeline] Deploy a public host with stable IP and production TLS certificates.
+- line 46 [external-blocked] Apply and verify public DNS plus provider-controlled PTR/rDNS after DNS-provider credentials and authority are provided.
+- line 47 [needs-release-pipeline] Obtain a fresh signed external open-relay receipt after the public listener is deployed.
+- line 48 [local-fixable] Prove live SPF, DKIM, DMARC, MTA-STS and TLS-RPT behavior after public DNS authority is provided.
+- line 49 [external-blocked] Exercise live direct-to-MX delivery and configured relay fallback after public-host and relay credentials are provided.
+- line 50 [needs-release-pipeline] Exercise public inbound SMTP, unsubscribe and signed webhook endpoints after the public host is deployed.
+- line 51 [external-blocked] Enroll and ingest real Google, Yahoo and Microsoft provider feedback using external provider accounts and credentials.
+- line 52 [out-of-repo] Meet defined medium/high-volume performance and production-host soak gates on the selected external service.
 
 ## External Blockers
 
-[Deduplicated external requirements](blockers.md). Live mail authentication and
-transport proof requires public authority; the generated classifier's
-`local-fixable` label for that item is corrected in the current checklist.
+- external-s3: Certify the selected external S3-compatible service and bucket.
+- production-postgresql: Run a selected-service PostgreSQL backup/restore drill.
+- public-host-tls: Deploy an authorized public host with stable IP and production TLS.
+- public-dns-ptr: Apply authorized public DNS and provider-controlled PTR records.
+- external-open-relay: Obtain a signed independent probe of the actual public listener.
+- live-authentication-transport: Prove live SPF, DKIM, DMARC, MTA-STS and TLS-RPT after public authority is available.
+- external-delivery: Exercise authorized direct-to-MX and configured relay delivery.
+- public-inbound-endpoints: Verify public SMTP, unsubscribe and signed webhook endpoints.
+- provider-enrollment: Enroll and ingest real Google, Yahoo and Microsoft feedback.
+- production-capacity: Define and meet production-host capacity, soak and failure thresholds.
+- checklist-external-blocked-line-44: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-46: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-49: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-51: Resolve the external dependency, then rerun checklist mode.
 
 ## Next Start
 
-Read [production readiness](../docs/PRODUCTION_READINESS.md) and the
-[certification handoff](../agent/PRODUCTION_CERTIFICATION_HANDOFF.md).
-Use a runtime source build containing `c3522a8`; published 1.3.1 predates it.
+- required gate failed

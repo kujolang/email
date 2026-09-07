@@ -1,0 +1,46 @@
+{
+  "config": {
+    "path": "fence.toml"
+  },
+  "ignored_violations": [],
+  "schema_version": 1,
+  "skipped_files": [],
+  "status": "passed",
+  "summary": {
+    "errors": 0,
+    "files_scanned": 47,
+    "ignored_violations": 0,
+    "imports_checked": 117,
+    "skipped_files": 0,
+    "violations": 0,
+    "warnings": 0
+  },
+  "version": "1.0.0",
+  "violations": [],
+  "zones": [
+    {
+      "errors": 0,
+      "files": 1,
+      "name": "cli",
+      "warnings": 0
+    },
+    {
+      "errors": 0,
+      "files": 2,
+      "name": "clients",
+      "warnings": 0
+    },
+    {
+      "errors": 0,
+      "files": 2,
+      "name": "core",
+      "warnings": 0
+    },
+    {
+      "errors": 0,
+      "files": 42,
+      "name": "library",
+      "warnings": 0
+    }
+  ]
+}

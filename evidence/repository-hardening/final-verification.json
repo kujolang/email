@@ -1,0 +1,55 @@
+{
+  "schema": "email.repository-hardening.verification.v1",
+  "passed": true,
+  "exit_code": 0,
+  "verification_mode": "staged-prefix-and-continuations-plus-full-product-eval",
+  "uninterrupted_make_verify": false,
+  "starting_commit": "2ceef3db7c680180cc740ede3a3c2b20d5a0c30e",
+  "implementation_commit": "c8aad0b744d7b40816e5b0aa1774e54de0c76b1d",
+  "product_eval": {
+    "passed": 140,
+    "failed": 0,
+    "skipped": 0
+  },
+  "focused_eval": {
+    "passed": 3,
+    "failed": 0,
+    "skipped": 0
+  },
+  "segments": [
+    {
+      "log": ".muzzle/logs/mega-final-pinned-verify.log",
+      "sha256": "6ee95e78e3e6acf08e8759494971512589767140cbbe1992f8f39d6e88b00cee",
+      "exit_code": 2,
+      "interpretation": "Prefix passed; Python fixture fixed in 6ed49dc."
+    },
+    {
+      "log": ".muzzle/logs/mega-final-continuation.log",
+      "sha256": "08a3d0e53a3ab11387d8eb9508d08c350c84868fe90fcb4f0a258b72ae11bdea",
+      "exit_code": 1,
+      "interpretation": "Continuation passed until post-DATA fixture; fixed in d8d3a55."
+    },
+    {
+      "log": ".muzzle/logs/mega-final-tail.log",
+      "sha256": "d9d38b42282307625f326ddffc3344d2e8c885696c3734e442b1ded52f1c6291",
+      "exit_code": 1,
+      "interpretation": "Crash and integrations passed until relay hostname regression; fixed in c8aad0b."
+    },
+    {
+      "log": ".muzzle/logs/mega-cluster-tail.log",
+      "sha256": "aede41e43bc2e2f7d48bd7764d0142d7d832bf8c63802248d62f0e1f1f730dfe",
+      "exit_code": 0,
+      "interpretation": "Remaining PostgreSQL, full Eval, PackWrite, strict product Spec and diff check passed."
+    }
+  ],
+  "linux_runtime": {
+    "source": "114a5a9",
+    "sha256": "9e67be6b761e33eb30739d7895ff4feb30d6c97ff2a7eca31201417f907ec81c"
+  },
+  "baseline": {
+    "exit_code": 2,
+    "reason": "Existing SMTP preparation timeout; later stages not executed."
+  },
+  "external_certification": false,
+  "open_repository_issue": "MH15: supported authorized quarantine release contract absent"
+}

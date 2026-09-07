@@ -1,0 +1,129 @@
+{
+  "schema": "email.query-index-migration-test.v1",
+  "passed": true,
+  "rows_per_table": 100000,
+  "before": {
+    "queue_due": {
+      "median_ms": 56.78495,
+      "samples_ms": [
+        118.351503,
+        51.546011,
+        54.469874,
+        69.85832,
+        121.556769,
+        125.673204,
+        33.383045,
+        35.940804,
+        56.572387,
+        135.159734,
+        56.78495
+      ],
+      "plan": [
+        [
+          4,
+          0,
+          0,
+          "SCAN queue"
+        ],
+        [
+          25,
+          0,
+          0,
+          "USE TEMP B-TREE FOR ORDER BY"
+        ]
+      ],
+      "rows": 1,
+      "result_sha256": "56636c80cc04288fb4bba67d75ed9cc4ab3f49c3279c8288bff02036ec761645",
+      "vm_steps_rounded_down_100": 401100
+    },
+    "tenant_events": {
+      "median_ms": 57.562391,
+      "samples_ms": [
+        57.562391,
+        115.4276,
+        48.933104,
+        96.450909,
+        47.248463,
+        66.933052,
+        54.004229,
+        116.334594,
+        80.178423,
+        45.399992,
+        37.290719
+      ],
+      "plan": [
+        [
+          6,
+          0,
+          0,
+          "SEARCH events USING INTEGER PRIMARY KEY (rowid>?)"
+        ]
+      ],
+      "rows": 100,
+      "result_sha256": "3c9855513e539ec94cf157e2c735f1fe082ce1195d16ea4b530ac79db6e0f11a",
+      "vm_steps_rounded_down_100": 301000
+    }
+  },
+  "after": {
+    "queue_due": {
+      "median_ms": 0.021328,
+      "samples_ms": [
+        0.039115,
+        0.026441,
+        0.022954,
+        0.020058,
+        0.021672,
+        0.02233,
+        0.021151,
+        0.020453,
+        0.020368,
+        0.021328,
+        0.019567
+      ],
+      "plan": [
+        [
+          5,
+          0,
+          0,
+          "SEARCH queue USING INDEX queue_due_idx (next_attempt_at<?)"
+        ]
+      ],
+      "rows": 1,
+      "result_sha256": "56636c80cc04288fb4bba67d75ed9cc4ab3f49c3279c8288bff02036ec761645",
+      "vm_steps_rounded_down_100": 0
+    },
+    "tenant_events": {
+      "median_ms": 1.184551,
+      "samples_ms": [
+        1.192814,
+        1.02479,
+        1.059649,
+        1.054409,
+        0.971353,
+        0.842704,
+        1.410573,
+        1.341876,
+        2.017352,
+        1.184551,
+        2.359356
+      ],
+      "plan": [
+        [
+          7,
+          0,
+          0,
+          "SEARCH events USING INDEX events_tenant_cursor_idx (tenant_id=? AND rowid>?)"
+        ]
+      ],
+      "rows": 100,
+      "result_sha256": "3c9855513e539ec94cf157e2c735f1fe082ce1195d16ea4b530ac79db6e0f11a",
+      "vm_steps_rounded_down_100": 1300
+    }
+  },
+  "concurrent_upgrade_ms": 14420.84453399002,
+  "database_growth_bytes": 1388544,
+  "sqlite_version": "3.37.2",
+  "cas_metadata_preserved": true,
+  "rollback_verified": true,
+  "scope": "warm-cache SQLite queries, deterministic fixture; not end-to-end capacity; growth includes migration and one lease event"
+}

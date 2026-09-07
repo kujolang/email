@@ -1,0 +1,19 @@
+{
+  "schema": "email.sdk-error-projection.v1",
+  "fixture_code_bytes": 32768,
+  "measurements": {
+    "before": {
+      "error_type": "KujoEmailError",
+      "message_bytes": 32768,
+      "code_bytes": 32768,
+      "details_preserved": true
+    },
+    "after": {
+      "error_type": "KujoEmailError",
+      "message_bytes": 24,
+      "code_bytes": 24,
+      "details_preserved": true
+    }
+  },
+  "scope": "Python exception message bytes; not tokenizer measurements or full-response size"
+}

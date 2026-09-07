@@ -1,5 +1,17 @@
 # Requirement traceability
 
+## 2026-09-07 repository hardening
+
+The [audit](audits/repository-hardening.md) and
+[evidence index](../evidence/repository-hardening/README.md) bind quarantine
+persistence to both SQLite and PostgreSQL stale-write tests; native HTTPS
+routes to independent authorization requests; SDK failures to structured,
+bounded projections and no-transport negatives; and migration 40 to populated
+upgrade, rollback, concurrent startup, query-result and CAS-preservation tests.
+`specs/repository-hardening.spec.json` defines the slice, and
+`eval.repository-hardening.json` executes its focused regressions. Product
+Eval also runs the policy/SDK suite and indexed-query migration.
+
 ## 2026-09-06 boundary hardening
 
 The [current readiness assessment](PRODUCTION_READINESS.md) records verified

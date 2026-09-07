@@ -37,13 +37,19 @@ gate focused_eval: pass
 $ jq -e '.passed == 3 and .failed == 0 and .skipped == 0' eval_results/runtime-followup/summary.json >/dev/null
 gate runtime_followup_eval: pass
 
+## gate: repository_hardening_eval
+$ jq -e '.passed == 3 and .failed == 0 and .skipped == 0' evidence/repository-hardening/focused-eval-summary.json >/dev/null
+gate repository_hardening_eval: pass
+
 ## gate: isolated_workcell_receipt
-$ bash tests/runtime_followup_evidence.sh
+$ bash tests/runtime_followup_evidence.sh && jq -e '.passed == true and .integrity_verified == true and .cleanup_status == \"complete\"' evidence/repository-hardening/workcell.json >/dev/null
 Isolated Workcell retained receipt contract: passed
-gate isolated_workcell_receipt: pass
+jq: error: syntax error, unexpected INVALID_CHARACTER (Unix shell quoting issues?) at <top-level>, line 1:
+.passed == true and .integrity_verified == true and .cleanup_status == \"complete\"                                                                       
+jq: 1 compile error
 
 ## gate: final_product_evidence
-$ jq -e '.passed == 137 and .failed == 0 and .skipped == 0' evidence/runtime-followup/product-eval-summary.json >/dev/null && jq -e '.passed == true and .exit_code == 0' evidence/runtime-followup/final-verification.json >/dev/null
+$ jq -e '.passed == 140 and .failed == 0 and .skipped == 0' evidence/repository-hardening/product-eval-summary.json >/dev/null && jq -e '.passed == true and .exit_code == 0' evidence/repository-hardening/final-verification.json >/dev/null
 gate final_product_evidence: pass
 
 ## gate: muzzle_component_receipts
@@ -56,9 +62,8 @@ $ make check KUJO=${KUJO_BIN:-../kujo/target/release/kujo} >/dev/null
 gate repository_check: pass
 
 ## gate: slice_spec_validate
-$ KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validate specs/precert-hardening.spec.json --strict --json
-{"errors": [], "valid": true, "warnings": []}
-gate slice_spec_validate: pass
+$ KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validate specs/repository-hardening.spec.json --strict --json
+{"errors": ["Invalid status: complete (use draft/ready/in-progress/review/completed/archived)"], "valid": false, "warnings": []}
 
 ## gate: product_spec_validate
 $ KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validate specs/email-v1.spec.json --strict --json
@@ -66,7 +71,7 @@ $ KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validat
 gate product_spec_validate: pass
 
 ## gate: packwrite_validate
-$ KUJO=${KUJO_BIN:-../kujo/target/release/kujo} /Users/robertdevore/.local/bin/packwrite validate
+$ KUJO=${KUJO_BIN:-../kujo/target/release/kujo} ../packwrite/bin/packwrite validate
 Validation passed (0 warnings) for agent/
 gate packwrite_validate: pass
 

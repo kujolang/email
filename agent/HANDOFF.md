@@ -1,16 +1,17 @@
 # Handoff
 
 ## Current Status
-Current follow-up: read `evidence/runtime-followup/README.md` and
-`docs/PRODUCTION_READINESS.md` before using historical completion statements.
-Kujo `c3522a8` fixes imported VM callbacks and adds exact byte counting;
-`114a5a9` fixes the Linux private-spool fixture. Both are pushed. Email adds
-target-bound DNS approval/replay, safe stale-record deletion, final-stage SMTP
-acceptance, exact Unicode blob sizes, loopback-only S3 fixtures, DKIM oversigning
-and compact-output budgets. Workcell passes on the corrected Linux runtime.
-Uninterrupted `make verify`, product Eval 137/137, PackWrite and strict product
-Spec pass at `d85a5ff`. The final receipt pins the tested binary's source and
-hash separately from the current runtime checkout. All ten external gates stay open.
+Current audit: read `docs/audits/repository-hardening.md`,
+`evidence/repository-hardening/README.md` and `docs/PRODUCTION_READINESS.md`.
+Email implementation c8aad0b closes 15 findings. Full product Eval passes
+140/140; focused Eval 3/3; staged repository verification, Workcell integrity,
+protocol/native fuzz and final documentation gates are recorded. Verification
+is staged, not an uninterrupted command. SQLite migration 40 adds query indexes;
+rollback to older binaries requires a pre-v40 backup. PostgreSQL remains v8.
+All ten external gates remain open. A supported authorized quarantine-release
+workflow is also missing: this is repository-local contract work, not an account
+requirement. No production-capacity claim follows from faster SQL queries.
+Earlier runtime callback fixes and certification evidence remain historical.
 
 Pack remains valid and implementation is advancing through bounded Loop
 Engineering slices. PostgreSQL schema v8 feedback authority is committed. The

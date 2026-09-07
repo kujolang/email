@@ -1,0 +1,28 @@
+{
+  "content_included": false,
+  "crash_artifact_count": 0,
+  "duration_includes_compilation": true,
+  "duration_seconds": 6048,
+  "executed_units": {
+    "gzip_bounded": 5912,
+    "zip_single_bounded": 7697
+  },
+  "fuzz_lock_sha256": "7ab6be43981e414bde017e78b87e67f30a778ccd8e2760c9c6b0b5a026b9d0cf",
+  "max_total_time_seconds_per_target": 120,
+  "peak_rss_mb": {
+    "gzip_bounded": 424,
+    "zip_single_bounded": 423
+  },
+  "raw_log": ".muzzle/logs/mega-native-fuzz-isolated.log",
+  "raw_log_sha256": "c487f3f1cf3ad71a966881f66b8f5369bc379ba0034e7d97fd60a5de34b3880d",
+  "raw_report": ".muzzle/reports/mega-native-fuzz-isolated.json",
+  "runtime_source_commit": "114a5a9",
+  "schema": "dev.kujolang.email.native-fuzz-soak.v1",
+  "status": "pass",
+  "targets": [
+    "gzip_bounded",
+    "zip_single_bounded"
+  ],
+  "timeout_or_oom": false,
+  "toolchain": "nightly-2026-09-06"
+}

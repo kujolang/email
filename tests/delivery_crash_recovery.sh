@@ -12,18 +12,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-wait_for_connection() {
-  # The fixture's existing 60-second accept deadline bounds VM startup.
-  # Start the separate 10-second MAIL deadline only after TCP connects.
-  while [[ ! -s "$1" ]]; do
-    if ! kill -0 "${fixture_pid}" 2>/dev/null || ! kill -0 "${worker_pid}" 2>/dev/null; then
-      echo "crash worker or fixture exited before connection" >&2
-      cat "$2.out" "$2.err" >&2
-      return 1
-    fi
-    sleep 0.05
-  done
-}
+source "${repo_dir}/tests/smtp_crash_helpers.sh"
 
 export KUJO_BIN="${KUJO_BIN:-/Users/robertdevore/.local/bin/kujo}"
 export KUJO_EMAIL_STATE_DIR="${fixture_dir}/state"

@@ -14,6 +14,7 @@ cleanup() {
   rm -rf "${fixture_dir}"
 }
 trap cleanup EXIT
+source "${repo_dir}/tests/smtp_crash_helpers.sh"
 
 export KUJO_BIN="${KUJO_BIN:-/Users/robertdevore/.local/bin/kujo}"
 export KUJO_EMAIL_NOW="2026-09-05T00:00:00Z"
@@ -34,26 +35,6 @@ run_case() {
   local transcript="${fixture_dir}/${mode}-transcript.json"
   export KUJO_EMAIL_STATE_DIR="${state_dir}"
 
-  if [[ "${mode}" == "relay" ]]; then
-    python3 "${repo_dir}/tests/smtp_fixture.py" \
-      --port-file "${port_file}" --cert "${fixture_dir}/cert.pem" \
-      --key "${fixture_dir}/key.pem" --transcript "${transcript}" \
-      --hang-before-message-response "${marker}" --hang-seconds 300 \
-      --auth-username ambiguity-user --auth-password ambiguity-password \
-      >"${fixture_dir}/${mode}-fixture.out" 2>"${fixture_dir}/${mode}-fixture.err" &
-  else
-    python3 "${repo_dir}/tests/smtp_fixture.py" \
-      --port-file "${port_file}" --cert "${fixture_dir}/cert.pem" \
-      --key "${fixture_dir}/key.pem" --transcript "${transcript}" \
-      --hang-before-message-response "${marker}" --hang-seconds 300 \
-      >"${fixture_dir}/${mode}-fixture.out" 2>"${fixture_dir}/${mode}-fixture.err" &
-  fi
-  fixture_pid="$!"
-  for _ in $(seq 1 400); do [[ -s "${port_file}" ]] && break; sleep 0.025; done
-  test -s "${port_file}"
-  local port
-  port="$(<"${port_file}")"
-
   "${repo_dir}/bin/kujo-email" init example.com >/dev/null
   local key_result
   key_result="$("${repo_dir}/bin/kujo-email" key rotate --domain example.com --selector k1)"
@@ -68,13 +49,6 @@ run_case() {
       --ip 127.0.0.1 --domain example.com --kind transactional \
       --criticality normal --priority 1 --apply >/dev/null
     "${repo_dir}/bin/kujo-email" ip-pool verify --pool ambiguity-direct --apply >/dev/null
-  else
-    local credential="${fixture_dir}/relay-credential.json"
-    printf '%s\n' '{"username":"ambiguity-user","password":"ambiguity-password"}' >"${credential}"
-    chmod 600 "${credential}"
-    "${repo_dir}/bin/kujo-email" relay add --name ambiguity-relay \
-      --host 127.0.0.1 --port "${port}" --server-name localhost \
-      --credential-file "${credential}" --apply >/dev/null
   fi
 
   local send_result
@@ -86,6 +60,32 @@ run_case() {
   local worker="ambiguity-${mode}-worker"
   "${repo_dir}/bin/kujo-email" queue lease --worker "${worker}" \
     --now-epoch "${epoch}" --lease-seconds 5 >/dev/null
+
+  local connected="${fixture_dir}/${mode}-connected"
+  local auth_args=()
+  if [[ "${mode}" == "relay" ]]; then
+    auth_args=(--auth-username ambiguity-user --auth-password ambiguity-password)
+  fi
+  python3 "${repo_dir}/tests/smtp_fixture.py" \
+    --port-file "${port_file}" --cert "${fixture_dir}/cert.pem" \
+    --key "${fixture_dir}/key.pem" --transcript "${transcript}" \
+    --connection-established "${connected}" \
+    --hang-before-message-response "${marker}" --hang-seconds 300 \
+    "${auth_args[@]}" \
+    >"${fixture_dir}/${mode}-fixture.out" 2>"${fixture_dir}/${mode}-fixture.err" &
+  fixture_pid="$!"
+  for _ in $(seq 1 400); do [[ -s "${port_file}" ]] && break; sleep 0.025; done
+  test -s "${port_file}"
+  local port
+  port="$(<"${port_file}")"
+  if [[ "${mode}" == "relay" ]]; then
+    local credential="${fixture_dir}/relay-credential.json"
+    printf '%s\n' '{"username":"ambiguity-user","password":"ambiguity-password"}' >"${credential}"
+    chmod 600 "${credential}"
+    "${repo_dir}/bin/kujo-email" relay add --name ambiguity-relay \
+      --host 127.0.0.1 --port "${port}" --server-name localhost \
+      --credential-file "${credential}" --apply >/dev/null
+  fi
 
   if [[ "${mode}" == "direct" ]]; then
     KUJO_EMAIL_ALLOW_DIRECT_DELIVERY_FIXTURE=1 "${repo_dir}/bin/kujo-email" \
@@ -101,13 +101,18 @@ run_case() {
       >"${fixture_dir}/${mode}-worker.out" 2>"${fixture_dir}/${mode}-worker.err" &
   fi
   worker_pid="$!"
+  wait_for_connection "${connected}" "${fixture_dir}/${mode}-worker"
 
   for _ in $(seq 1 1200); do
     [[ -s "${marker}" ]] && break
     kill -0 "${worker_pid}" 2>/dev/null || break
     sleep 0.025
   done
-  test -s "${marker}"
+  if [[ ! -s "${marker}" ]]; then
+    echo "${mode} worker did not reach the post-DATA crash boundary" >&2
+    cat "${fixture_dir}/${mode}-worker.out" "${fixture_dir}/${mode}-worker.err" >&2
+    exit 1
+  fi
   python3 - "${marker}" <<'PY'
 import json
 import sys

@@ -1,5 +1,5 @@
 KUJO ?= kujo
-EVAL_REPO ?= /Users/robertdevore/2026/Kujolang/kujo-repos/eval
+EVAL_REPO ?= $(abspath ../eval)
 
 .PHONY: check unit test smoke eval verify sdk-packages performance sustained-hardening systemd-live-certification cluster cluster-http cluster-control cluster-blob-lifecycle cluster-database-dr cluster-reputation cluster-service cluster-feedback cluster-tls shared-blobs s3-object-store
 check:
@@ -74,6 +74,8 @@ check:
 	$(KUJO) check tests/spf_evaluation_test.kujo
 	$(KUJO) check tests/unsubscribe_test.kujo
 	$(KUJO) check tests/reputation_test.kujo
+	$(KUJO) check tests/quarantine_snapshot_test.kujo
+	$(KUJO) check tests/cluster_input_boundaries_test.kujo
 	$(KUJO) check tests/provider_feedback_test.kujo
 	$(KUJO) check tests/protocol_fuzz_test.kujo
 	$(KUJO) check tests/tls_report_test.kujo
@@ -151,6 +153,8 @@ test: unit
 	python3 tests/clamd_fixture_framing.py
 	KUJO_BIN=$(KUJO) python3 tests/compact_output.py
 	KUJO_BIN=$(KUJO) bash tests/migrations.sh
+	KUJO_BIN=$(KUJO) python3 tests/query_index_migration.py
+	KUJO_BIN=$(KUJO) python3 tests/sqlite_quarantine_snapshot.py
 	KUJO_BIN=$(KUJO) bash tests/unsubscribe_key_rotation.sh
 	KUJO_BIN=$(KUJO) bash tests/dns_provider_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/dkim_test.sh

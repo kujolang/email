@@ -52,7 +52,7 @@ invalid="$(KUJO_EMAIL_ENABLE_HTTPS_SERVICE=1 "${repo_dir}/bin/kujo-email" server
 rg -q 'HTTPS_SERVICE_UNBOUNDED_RESULTS_DENIED' <<<"${invalid}"
 
 KUJO_EMAIL_ENABLE_HTTPS_SERVICE=1 "${repo_dir}/bin/kujo-email" server https-service \
-  --host 127.0.0.1 --port "${port}" --max-connections 6 --max-concurrency 4 \
+  --host 127.0.0.1 --port "${port}" --max-connections 14 --max-concurrency 4 \
   --max-connections-per-ip 8 --max-connections-per-minute 20 --collect-results \
   --certificate-path "${fixture_dir}/cert.pem" --private-key-path "${fixture_dir}/key.pem" \
   --read-timeout-ms 10000 --write-timeout-ms 10000 \
@@ -79,7 +79,7 @@ wait "${server_pid}"
 server_pid=""
 
 rg -q 'HTTPS_SERVICE_COMPLETE' "${fixture_dir}/server.json"
-rg -q '"handled_connections": 6' "${fixture_dir}/server.json"
+rg -q '"handled_connections": 14' "${fixture_dir}/server.json"
 rg -q '"max_concurrency": 4' "${fixture_dir}/server.json"
 rg -q '"public_https_ready": true' "${fixture_dir}/server.json"
 rg -q '"minimum_version": "1.2"' "${fixture_dir}/server.json"

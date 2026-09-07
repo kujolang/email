@@ -44,6 +44,8 @@ let voided := spf_evaluate_fixture("void.test","192.0.2.1",void_fixture)
 assert(voided["result"] == "permerror" && voided["code"] == "SPF_VOID_LOOKUP_LIMIT_EXCEEDED","void lookup limit enforced")
 
 let macro_context := {"sender":"strong-bad@email.example.com","local_part":"strong-bad","sender_domain":"email.example.com","helo":"mx.example.org","receiver":"receiver.example.net","timestamp":12345,"client_info":ip_classify("192.0.2.3"),"validated_domain":"mx.example.org"}
+assert(spf_macro_expand("%{z}",macro_context,"email.example.com","192.0.2.3",false)["code"] == "SPF_MACRO_LETTER_INVALID","unknown macro letter fails closed")
+assert(spf_macro_expand("%{d!}",macro_context,"email.example.com","192.0.2.3",false)["code"] == "SPF_MACRO_TRANSFORM_INVALID","unknown macro delimiter fails closed")
 assert(spf_macro_expand("%{s}",macro_context,"email.example.com","192.0.2.3",false)["value"] == "strong-bad@email.example.com","RFC s macro")
 assert(spf_macro_expand("%{o}",macro_context,"email.example.com","192.0.2.3",false)["value"] == "email.example.com","RFC o macro")
 assert(spf_macro_expand("%{d2}",macro_context,"email.example.com","192.0.2.3",false)["value"] == "example.com","RFC digit transformer")

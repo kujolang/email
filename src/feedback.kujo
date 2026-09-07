@@ -265,7 +265,7 @@ export func dsn_parse(report, tenant, evidence_ref) {
         let recipient := canonical_address(feedback_typed_value(feedback_value(fields,"final-recipient","")))
         let action := to_lower(feedback_value(fields,"action",""))
         let status := feedback_value(fields,"status","")
-        if recipient == "" || contains(recipient,"@") == false || (action != "failed" && action != "delayed" && action != "delivered" && action != "relayed" && action != "expanded") || dsn_status_valid(status) == false {
+        if recipient == "" || contains(recipient,"@") == 0 || (action != "failed" && action != "delayed" && action != "delivered" && action != "relayed" && action != "expanded") || dsn_status_valid(status) == false {
             return feedback_error("DSN_REQUIRED_FIELD_INVALID")
         }
         let classification := dsn_classification(action,status)
@@ -367,7 +367,7 @@ export func dmarc_failure_parse(report, tenant, evidence_ref) {
     let dkim_domain := canonical_domain(feedback_value(fields,"dkim-domain",""))
     let dkim_identity := feedback_value(fields,"dkim-identity","")
     let dkim_selector := trim(feedback_value(fields,"dkim-selector",""))
-    if has_dkim && (dkim_domain == "" || contains(dkim_identity,"@") == false || dkim_selector == "" || len(dkim_selector) > 255) { return feedback_error("DMARC_FAILURE_DKIM_EVIDENCE_INVALID") }
+    if has_dkim && (dkim_domain == "" || contains(dkim_identity,"@") == 0 || dkim_selector == "" || len(dkim_selector) > 255) { return feedback_error("DMARC_FAILURE_DKIM_EVIDENCE_INVALID") }
     let spf_dns := feedback_value(fields,"spf-dns","")
     if has_spf && (spf_dns == "" || (starts_with(to_lower(spf_dns),"txt:") == false && starts_with(to_lower(spf_dns),"spf:") == false)) { return feedback_error("DMARC_FAILURE_SPF_EVIDENCE_INVALID") }
     let source_ip := feedback_value(fields,"source-ip","")

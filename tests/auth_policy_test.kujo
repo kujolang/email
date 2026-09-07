@@ -31,6 +31,8 @@ assert(spf_analyze(["v=spf1 -all exp=explain.example"])["ok"], "SPF exp modifier
 assert(spf_analyze(["v=spf1 -all exp=a.example exp=b.example"])["code"] == "SPF_EXP_DUPLICATE", "SPF exp modifier singleton")
 assert(spf_analyze(["v=spf1 exists:%{c}.example -all"])["code"] == "SPF_DOMAIN_SPEC_INVALID", "SPF explanation macro denied in domain spec")
 assert(spf_analyze(["v=spf1 exists:%{d128}.example -all"])["code"] == "SPF_DOMAIN_SPEC_INVALID", "SPF macro transformer bounded")
+assert(spf_analyze(["v=spf1 exists:%{z}.example -all"])["code"] == "SPF_DOMAIN_SPEC_INVALID", "unknown macro letter denied")
+assert(spf_analyze(["v=spf1 exists:%{d!}.example -all"])["code"] == "SPF_DOMAIN_SPEC_INVALID", "unknown macro delimiter denied")
 
 let dmarc := dmarc_analyze(["v=DMARC1; p=quarantine; sp=reject; np=reject; adkim=s; aspf=r; psd=n; t=n; rua=mailto:dmarc@example.com"])
 assert(dmarc["ok"] && dmarc["policy"] == "quarantine", "DMARC policy")

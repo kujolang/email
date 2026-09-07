@@ -4,6 +4,8 @@
   "version": "1.0.0",
   "stop_on_failure": false,
   "tests": [
+    {"name":"Repository hardening regressions","check":"command_succeeds","params":{"command":"bash tests/repository_hardening.sh"},"timeout_seconds":600},
+    {"name":"Indexed query migration preserves durable state","check":"command_succeeds","params":{"command":"python3 tests/query_index_migration.py"},"timeout_seconds":300},
     {"name":"Kujo core checks","check":"command_succeeds","params":{"command":"make check"},"timeout_seconds":120},
     {"name":"Kujo unit tests","check":"command_succeeds","params":{"command":"make unit"},"timeout_seconds":180},
     {"name":"OpenAPI contract exists","check":"file_exists","params":{"path":"openapi/email-v1.yaml"}},

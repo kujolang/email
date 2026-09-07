@@ -105,14 +105,24 @@ func cluster_reputation_result_valid(result) {
 export func cluster_reputation_snapshot_apply(db, tenant, domain, destination, kind, result, source_key, now_epoch) {
     if cluster_reputation_identifier(tenant) == false || cluster_reputation_domain(domain) == false || cluster_reputation_scope(destination,kind) == false || cluster_reputation_identifier(source_key) == false || type(now_epoch) != "int" || now_epoch < 1 || cluster_reputation_result_valid(result) == false { return cluster_reputation_result(false,"EMAIL_CLUSTER_REPUTATION_SNAPSHOT_INVALID",{}) }
     if cluster_reputation_domain_known(db,tenant,domain) == false { return cluster_reputation_result(false,"EMAIL_DOMAIN_UNKNOWN",{}) }
+    db_begin(db)
+    let locked := db_query(db,"SELECT pg_advisory_xact_lock(hashtextextended($1,0)) AS locked",[tenant + ":" + domain])
+    if type(locked) == "error" { db_rollback(db); return cluster_reputation_result(false,"EMAIL_CLUSTER_REPUTATION_LOCK_FAILED",{}) }
     let existing := db_query(db,"SELECT snapshot_id,result_json FROM email_cluster_reputation_snapshots WHERE tenant_id=$1 AND domain=$2 AND destination=$3 AND message_kind=$4 AND source_key=$5",[tenant,domain,destination,kind,source_key])
-    if type(existing) == "error" { return cluster_reputation_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    if type(existing) == "error" { db_rollback(db); return cluster_reputation_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
     if len(existing) == 1 {
         mut prior_result := null
         try { prior_result = parse_json(existing[0]["result_json"]) }
-        except error { return cluster_reputation_result(false,"EMAIL_CLUSTER_REPUTATION_SNAPSHOT_INVALID",{}) }
-        if cluster_reputation_result_valid(prior_result) == false { return cluster_reputation_result(false,"EMAIL_CLUSTER_REPUTATION_SNAPSHOT_INVALID",{}) }
+        except error { db_rollback(db); return cluster_reputation_result(false,"EMAIL_CLUSTER_REPUTATION_SNAPSHOT_INVALID",{}) }
+        if cluster_reputation_result_valid(prior_result) == false { db_rollback(db); return cluster_reputation_result(false,"EMAIL_CLUSTER_REPUTATION_SNAPSHOT_INVALID",{}) }
+        db_commit(db)
         return cluster_reputation_result(true,"EMAIL_CLUSTER_REPUTATION_SNAPSHOT_REPLAY",{"snapshot_id":existing[0]["snapshot_id"],"idempotent_replay":true,"result":prior_result,"evidence_ref":"evidence:cluster-reputation:" + existing[0]["snapshot_id"]})
+    }
+    let current := cluster_reputation_current(db,tenant,domain,destination,kind)
+    if current["ok"] == false { db_rollback(db); return current }
+    if current["reputation"]["state"] == "QUARANTINED" && result["state"] != "QUARANTINED" {
+        db_rollback(db)
+        return cluster_reputation_result(false,"REPUTATION_MANUAL_RELEASE_REQUIRED",{"applied":false})
     }
     mut normalized_result := result
     mut normalized_limits := result["limits"]
@@ -122,7 +132,6 @@ export func cluster_reputation_snapshot_apply(db, tenant, domain, destination, k
     let snapshot_id := stable_id("cluster_reputation",tenant + ":" + domain + ":" + destination + ":" + kind + ":" + source_key)
     mut manual_release := 0
     if normalized_result["manual_release_required"] { manual_release = 1 }
-    db_begin(db)
     let inserted := db_execute(db,"INSERT INTO email_cluster_reputation_snapshots (snapshot_id,tenant_id,domain,destination,message_kind,prior_state,state,metrics_json,reason_codes_json,limits_json,manual_release_required,source_key,result_json,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,($11::BIGINT = 1),$12,$13,$14)",[snapshot_id,tenant,domain,destination,kind,normalized_result["prior_state"],normalized_result["state"],to_json(normalized_result["metrics"]),to_json(normalized_result["reason_codes"]),to_json(normalized_result["limits"]),manual_release,source_key,to_json(normalized_result),now_epoch])
     let event_id := stable_id("cluster_event",snapshot_id + ":reputation")
     let event := db_execute(db,"INSERT INTO email_cluster_events (event_id,message_id,node_id,event_type,reason_code,occurred_at,metadata_json) VALUES ($1,$2,NULL,'email.reputation_changed',$3,$4,$5)",[event_id,snapshot_id,normalized_result["code"],now_epoch,to_json({"tenant_id":tenant,"domain":domain,"destination":destination,"message_kind":kind,"snapshot_id":snapshot_id})])

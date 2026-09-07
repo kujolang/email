@@ -129,4 +129,22 @@ assert uploaded["sha256"] == hashlib.sha256(upload_body).hexdigest()
 assert uploaded["content_included"] is False
 assert results[5]["status"] == 400
 
+# These dynamic routes use Email's HTTPS parser, unlike the development HTTP
+# router. A prefix-only or missing-parameter test cannot prove this contract.
+message_id = json.loads(results[2]["body"])["data"]["result"]["message_id"]
+authorization = {"Authorization": f"Bearer {credential}"}
+traced = request("GET", f"/v1/messages/{message_id}/trace", headers=authorization)
+assert traced["status"] == 200, traced["body"]
+trace = json.loads(traced["body"])["data"]["result"]
+assert trace["message"]["id"] == message_id and trace["body_included"] is False
+assert trace["events"] and b"HTTPS receipt" not in traced["body"]
+assert request("GET", f"/v1/messages/{message_id}/trace")["status"] == 401
+assert request("GET", "/v1/messages/em_msg_absent/trace", headers=authorization)["status"] == 404
+assert request("GET", f"/v1/messages/{message_id}/nested/trace", headers=authorization)["status"] == 404
+assert request("POST", "/v1/feedback/dsn", b"{}", {"Content-Type": "application/json"})["status"] == 401
+assert request("POST", "/v1/feedback/dsn", b"{}", {**authorization, "Content-Type": "application/json"})["status"] == 403
+unsubscribe = request("POST", "/v1/unsubscribe/invalid", b"List-Unsubscribe=One-Click", {"Content-Type": "application/x-www-form-urlencoded"})
+assert unsubscribe["status"] == 400 and b"EMAIL_UNSUBSCRIBE_TOKEN_INVALID" in unsubscribe["body"]
+assert request("POST", "/v1/unsubscribe/invalid/nested", b"List-Unsubscribe=One-Click", {"Content-Type": "application/x-www-form-urlencoded"})["status"] == 404
+
 print("concurrent HTTPS client checks: 20 passed")

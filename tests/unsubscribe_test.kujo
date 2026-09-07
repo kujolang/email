@@ -1,6 +1,7 @@
 from src.unsubscribe import unsubscribe_config, unsubscribe_artifact, unsubscribe_request_validate
 
 let signing_secret := "0123456789abcdef0123456789abcdef"
+assert(unsubscribe_artifact("https://mail.example.com",signing_secret,"tenant-a","not-a-mailbox","em_msg_1",false)["code"] == "EMAIL_UNSUBSCRIBE_IDENTITY_INVALID", "recipient separator required")
 let config := unsubscribe_config("https://mail.example.com",signing_secret,false)
 assert(config["ok"] && config["secure"], "HTTPS unsubscribe config")
 assert(unsubscribe_config("http://mail.example.com",signing_secret,false)["code"] == "EMAIL_UNSUBSCRIBE_HTTPS_REQUIRED", "public HTTP rejected")

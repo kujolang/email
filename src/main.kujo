@@ -1339,7 +1339,7 @@ func reputation_signal_add_delivery(db, message_id, source_id, status_code, stat
 }
 
 func reputation_current_state(db, tenant, domain, destination, kind) {
-    let snapshots := db_query(db,"SELECT state FROM reputation_snapshots WHERE tenant_id=? AND domain=? AND (destination=? OR destination='all') AND (message_kind=? OR message_kind='all') ORDER BY rowid DESC LIMIT 1",[tenant,domain,destination,kind])
+    let snapshots := db_query(db,"SELECT state FROM reputation_snapshots WHERE tenant_id=? AND domain=? AND (destination=? OR destination='all') AND (message_kind=? OR message_kind='all') ORDER BY (destination=?) DESC,(message_kind=?) DESC,rowid DESC LIMIT 1",[tenant,domain,destination,kind,destination,kind])
     if len(snapshots) == 1 { return snapshots[0]["state"] }
     let domains := db_query(db,"SELECT reputation_state FROM domains WHERE tenant_id=? AND domain=?",[tenant,domain])
     if len(domains) == 1 { return domains[0]["reputation_state"] }
@@ -1372,10 +1372,14 @@ func reputation_observed_signals(db, tenant, domain, destination, kind, since_ep
 }
 
 func reputation_snapshot_apply(db, tenant, domain, destination, kind, result, at, source_key) {
+    db_begin_immediate(db)
     let existing := db_query(db,"SELECT id,result_json FROM reputation_snapshots WHERE tenant_id=? AND domain=? AND destination=? AND message_kind=? AND source_key=?",[tenant,domain,destination,kind,source_key])
-    if len(existing) == 1 { return {"snapshot_id":existing[0]["id"],"global_state_changed":false,"idempotent_replay":true,"result":parse_json(existing[0]["result_json"])} }
+    if len(existing) == 1 { db_commit(db); return {"ok":true,"snapshot_id":existing[0]["id"],"global_state_changed":false,"idempotent_replay":true,"result":parse_json(existing[0]["result_json"])} }
+    if reputation_current_state(db,tenant,domain,destination,kind) == "QUARANTINED" && result["state"] != "QUARANTINED" {
+        db_rollback(db)
+        return {"ok":false,"code":"REPUTATION_MANUAL_RELEASE_REQUIRED","applied":false}
+    }
     let snapshot_id := stable_id("rep",tenant + ":" + domain + ":" + destination + ":" + kind + ":" + source_key)
-    db_begin(db)
     db_execute(db,"INSERT INTO reputation_snapshots (id,tenant_id,domain,destination,message_kind,prior_state,state,metrics_json,reason_codes_json,limits_json,manual_release_required,source_key,result_json,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",[snapshot_id,tenant,domain,destination,kind,result["prior_state"],result["state"],to_json(result["metrics"]),to_json(result["reason_codes"]),to_json(result["limits"]),result["manual_release_required"],source_key,to_json(result),at])
     mut global_state_changed := false
     if destination == "all" && kind == "all" {
@@ -1384,7 +1388,7 @@ func reputation_snapshot_apply(db, tenant, domain, destination, kind, result, at
     }
     add_event(db,snapshot_id,tenant,"email.reputation_changed",result["code"],at)
     db_commit(db)
-    return {"snapshot_id":snapshot_id,"global_state_changed":global_state_changed,"idempotent_replay":false,"result":result}
+    return {"ok":true,"snapshot_id":snapshot_id,"global_state_changed":global_state_changed,"idempotent_replay":false,"result":result}
 }
 
 func persisted_wire_artifact(row) {
@@ -2286,6 +2290,7 @@ func cmd_reputation(db, argv) {
         let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
         let source_key := stable_id("rep_source","observed:" + to_string(since_epoch) + ":" + to_string(until_epoch) + ":" + to_string(baseline_rate) + ":" + to_string(baseline_concurrency) + ":" + to_json(observed["signals"]) + ":" + to_string(observed["fact_count"]))
         let applied := reputation_snapshot_apply(db,tenant,domain,destination,kind,result,at,source_key)
+        if applied["ok"] == false { emit(false,"reputation.evaluate-observed",applied); return }
         emit(true,"reputation.evaluate-observed",{"snapshot_id":applied["snapshot_id"],"domain":domain,"destination":destination,"message_kind":kind,"window":observed,"result":applied["result"],"applied":true,"global_state_changed":applied["global_state_changed"],"idempotent_replay":applied["idempotent_replay"]}); return
     }
     if len(argv) >= 2 && argv[1] == "evaluate" {
@@ -2310,6 +2315,7 @@ func cmd_reputation(db, argv) {
         let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
         let source_key := stable_id("rep_source","manual:" + at + ":" + to_json(signals) + ":" + to_string(baseline_rate) + ":" + to_string(baseline_concurrency))
         let applied := reputation_snapshot_apply(db,tenant,domain,destination,kind,result,at,source_key)
+        if applied["ok"] == false { emit(false,"reputation.evaluate",applied); return }
         emit(true,"reputation.evaluate",{"snapshot_id":applied["snapshot_id"],"domain":domain,"destination":destination,"message_kind":kind,"result":applied["result"],"applied":true,"global_state_changed":applied["global_state_changed"],"idempotent_replay":applied["idempotent_replay"]}); return
     }
     let rows := db_query(db,"SELECT domain,reputation_state,warming FROM domains WHERE tenant_id=? ORDER BY domain",[tenant])
@@ -4127,7 +4133,7 @@ func api_dispatch_result(db, req, mta_sts) {
         if type(payload) != "dict" || api_object_keys_allowed(payload,["recipient","audit_reason"]) == false || has_key(payload,"recipient") == 0 || has_key(payload,"audit_reason") == 0 || type(payload["recipient"]) != "string" || type(payload["audit_reason"]) != "string" { return api_json_result(422,"api.suppression.remove",false,{"code":"EMAIL_SUPPRESSION_REMOVE_INPUT_INVALID"},request_id) }
         let recipient := canonical_address(payload["recipient"])
         let reason := trim(payload["audit_reason"])
-        if recipient == "" || contains(recipient,"@") == false || reason == "" || len(reason) > 500 || contains(reason,"\r") || contains(reason,"\n") { return api_json_result(422,"api.suppression.remove",false,{"code":"EMAIL_SUPPRESSION_REMOVE_INPUT_INVALID"},request_id) }
+        if recipient == "" || contains(recipient,"@") == 0 || reason == "" || len(reason) > 500 || contains(reason,"\r") || contains(reason,"\n") { return api_json_result(422,"api.suppression.remove",false,{"code":"EMAIL_SUPPRESSION_REMOVE_INPUT_INVALID"},request_id) }
         let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
         let result := suppression_backend_remove(db,auth["tenant_id"],recipient,auth["credential_id"],reason,at)
         return api_json_result(result["status"],"api.suppression.remove",result["ok"],result["data"],request_id)
@@ -4760,7 +4766,7 @@ func cmd_server(db, argv) {
         if type(payload["recipient"]) != "string" || type(payload["audit_reason"]) != "string" { return api_json_response(422,"api.suppression.remove",false,{"code":"EMAIL_SUPPRESSION_REMOVE_INPUT_INVALID"},request_id) }
         let recipient := canonical_address(payload["recipient"])
         let reason := trim(payload["audit_reason"])
-        if recipient == "" || contains(recipient,"@") == false || reason == "" || len(reason) > 500 || contains(reason,"\r") || contains(reason,"\n") {
+        if recipient == "" || contains(recipient,"@") == 0 || reason == "" || len(reason) > 500 || contains(reason,"\r") || contains(reason,"\n") {
             return api_json_response(422,"api.suppression.remove",false,{"code":"EMAIL_SUPPRESSION_REMOVE_INPUT_INVALID"},request_id)
         }
         let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")

@@ -48,6 +48,8 @@ rg -q '"idempotent_replay": false' <<<"${late_apply}"
 test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" 'SELECT COUNT(*) FROM reputation_snapshots;')" = "2"
 
 "${repo_dir}/bin/kujo-email" reputation evaluate --domain example.com --destination google --kind transactional --attempted 100 --accepted 99 --deferred 0 --hard-bounces 0 --complaints 0 --auth-failures 1 --prior-baseline-attempted 100 --healthy-windows 0 --apply >/dev/null
+held="$("${repo_dir}/bin/kujo-email" reputation evaluate --domain example.com --destination google --kind transactional --attempted 1000 --accepted 940 --hard-bounces 50 --complaints 1 --prior-baseline-attempted 1000 --apply)"
+python3 -c 'import json,sys; value=json.load(sys.stdin); result=value["data"]["result"]; assert value["ok"] and result["state"] == "QUARANTINED" and result["manual_release_required"] and result["limits"] == {"rate_per_hour":0,"concurrency":0}' <<<"${held}"
 gmail_send="$("${repo_dir}/bin/kujo-email" send --from sender@example.com --to blocked@gmail.com --kind transactional --subject Guard --text 'Guard body' --idempotency-key signal-google-guard)"
 gmail_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["message_id"])' <<<"${gmail_send}")"
 gmail_guard="$("${repo_dir}/bin/kujo-email" queue lease --worker guard-worker --now-epoch 1000001 --lease-seconds 60)"

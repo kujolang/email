@@ -6,7 +6,7 @@ Kujo is the canonical implementation language. Protocol, policy, authentication,
 
 Canonical diagnostics are `kujo doctor email`; `kujo-email doctor` is deliberately unsupported. Do not introduce a second readiness contract.
 
-Append `--compact` to Email CLI commands for one-line JSON with the same fields and schemas. Preserve detailed evidence under Muzzle. Kujo `has_key` returns integer 0/1: test absence with `== 0`, not `== false`.
+Append `--compact` to Email CLI commands for one-line JSON with the same fields and schemas. Preserve detailed evidence under Muzzle. Kujo `has_key` and string `contains` return integer 0/1: test absence with `== 0`, not `== false`. Array `contains` returns a Boolean.
 
 Validate with `make check`, `make test`, `make eval`, and `make verify`. Use bounded Loop Engineering iterations and update `evidence/INDEX.md` and `docs/TRACEABILITY.md`.
 

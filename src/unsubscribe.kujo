@@ -43,7 +43,7 @@ export func unsubscribe_artifact(base_url, signing_secret, tenant, recipient_inp
     let config := unsubscribe_config(base_url,signing_secret,allow_insecure_loopback)
     if config["ok"] == false { return config }
     let recipient := canonical_address(recipient_input)
-    if tenant == "" || recipient == "" || contains(recipient,"@") == false || message_id == "" { return unsubscribe_error("EMAIL_UNSUBSCRIBE_IDENTITY_INVALID") }
+    if tenant == "" || recipient == "" || contains(recipient,"@") == 0 || message_id == "" { return unsubscribe_error("EMAIL_UNSUBSCRIBE_IDENTITY_INVALID") }
     let material := "v1\n" + tenant + "\n" + recipient + "\n" + message_id
     let token := hmac_sha256(signing_secret,material)
     let url := config["base_url"] + "/v1/unsubscribe/" + token

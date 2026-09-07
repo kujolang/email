@@ -440,6 +440,12 @@ remove_denied_status="$(curl --silent --output "${api_dir}/remove-denied.json" -
   "http://127.0.0.1:${port}/v1/suppressions/remove")"
 test "${remove_denied_status}" = "403"
 rg -q 'EMAIL_AUTH_SCOPE_DENIED' "${api_dir}/remove-denied.json"
+invalid_remove_status="$(curl --silent --output "${api_dir}/invalid-remove.json" --write-out '%{http_code}' \
+  -H "Authorization: Bearer ${admin_secret}" -H 'Content-Type: application/json' \
+  --data '{"recipient":"not-a-mailbox","audit_reason":"verified re-consent"}' \
+  "http://127.0.0.1:${port}/v1/suppressions/remove")"
+test "${invalid_remove_status}" = "422"
+rg -q 'EMAIL_SUPPRESSION_REMOVE_INPUT_INVALID' "${api_dir}/invalid-remove.json"
 remove_status="$(curl --silent --output "${api_dir}/remove.json" --write-out '%{http_code}' \
   -H "Authorization: Bearer ${admin_secret}" -H 'Content-Type: application/json' \
   --data '{"recipient":"subscriber@example.net","audit_reason":"verified re-consent"}' \

@@ -1,0 +1,22 @@
+from src.cluster import cluster_connect
+from src.cluster_reputation import cluster_reputation_snapshot_apply, cluster_reputation_current
+from src.reputation import reputation_evaluate
+
+let connected := cluster_connect(env("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE"),env_or("KUJO_EMAIL_CLUSTER_TLS_CA_FILE",""))
+assert(connected["ok"],"fixture database connects")
+let db := connected["db"]
+let policy := {"baseline_rate_per_hour":1000,"baseline_concurrency":20}
+let stale := reputation_evaluate("HEALTHY",{"attempted":1000,"accepted":1000,"deferred":0,"hard_bounces":0,"complaints":0,"auth_failures":0,"prior_baseline_attempted":1000,"healthy_windows":3},policy)
+let quarantined := reputation_evaluate("HEALTHY",{"attempted":1000,"accepted":999,"deferred":0,"hard_bounces":0,"complaints":0,"auth_failures":1,"prior_baseline_attempted":1000,"healthy_windows":0},policy)
+let first := cluster_reputation_snapshot_apply(db,"default","example.com","apple","notification",quarantined,"sticky-quarantine",10000)
+assert(first["ok"],"quarantine persists")
+let rejected := cluster_reputation_snapshot_apply(db,"default","example.com","apple","notification",stale,"stale-release",10001)
+assert(rejected["ok"] == false && rejected["code"] == "REPUTATION_MANUAL_RELEASE_REQUIRED", "stale healthy evaluation cannot overwrite quarantine")
+let current := cluster_reputation_current(db,"default","example.com","apple","notification")
+assert(current["reputation"]["state"] == "QUARANTINED" && current["reputation"]["manual_release_required"],"authoritative quarantine survives stale apply")
+assert(current["reputation"]["limits"] == {"rate_per_hour":0,"concurrency":0},"quarantine has zero capacity")
+assert(db_query(db,"SELECT COUNT(*)::BIGINT AS count FROM email_cluster_reputation_snapshots WHERE source_key='stale-release'",[])[0]["count"] == 0,"rejection creates no snapshot")
+let replay := cluster_reputation_snapshot_apply(db,"default","example.com","apple","notification",quarantined,"sticky-quarantine",10002)
+assert(replay["ok"] && replay["idempotent_replay"],"quarantine replay remains idempotent after failed apply")
+db_close(db)
+print("quarantine stale-snapshot regression passed")

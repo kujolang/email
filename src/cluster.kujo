@@ -41,7 +41,7 @@ func cluster_object_keys_exact(value, allowed) {
 }
 
 func cluster_dns_name_valid(value) {
-    if type(value) != "string" || len(value) < 3 || len(value) > 253 || contains(value,".") == false || value != to_lower(value) || starts_with(value,".") || ends_with(value,".") { return false }
+    if type(value) != "string" || len(value) < 3 || len(value) > 253 || contains(value,".") == 0 || value != to_lower(value) || starts_with(value,".") || ends_with(value,".") { return false }
     for label in split(value,".") {
         if len(label) < 1 || len(label) > 63 || starts_with(label,"-") || ends_with(label,"-") { return false }
         mut index := 0
@@ -84,7 +84,7 @@ func cluster_ca_bundle_load(path) {
     mut raw := ""
     try { raw = read_file(path) }
     except error { return cluster_result(false,"EMAIL_CLUSTER_TLS_CA_FILE_INVALID",{}) }
-    if contains(raw,"-----BEGIN CERTIFICATE-----") == false { return cluster_result(false,"EMAIL_CLUSTER_TLS_CA_FILE_INVALID",{}) }
+    if contains(raw,"-----BEGIN CERTIFICATE-----") == 0 { return cluster_result(false,"EMAIL_CLUSTER_TLS_CA_FILE_INVALID",{}) }
     return cluster_result(true,"EMAIL_CLUSTER_TLS_CA_READY",{"ca_pem":raw,"ca_fingerprint":sha256(raw),"secret_material_included":true})
 }
 
@@ -386,7 +386,7 @@ func cluster_submission_validation(submission) {
     if type(submission["payload_size"]) != "int" || submission["payload_size"] < 1 || submission["payload_size"] > 26214400 { return "EMAIL_CLUSTER_SUBMISSION_PAYLOAD_SIZE_INVALID" }
     if type(submission["scheduled_epoch"]) != "int" || submission["scheduled_epoch"] < 0 { return "EMAIL_CLUSTER_SUBMISSION_SCHEDULE_INVALID" }
     if submission["message_kind"] != "transactional" && submission["message_kind"] != "notification" && submission["message_kind"] != "subscription" && submission["message_kind"] != "marketing" && submission["message_kind"] != "security" && submission["message_kind"] != "critical_transactional" { return "EMAIL_CLUSTER_SUBMISSION_KIND_INVALID" }
-    if type(submission["sender"]) != "string" || len(submission["sender"]) < 3 || len(submission["sender"]) > 320 || contains(submission["sender"],"@") == false || contains(submission["sender"],"\r") || contains(submission["sender"],"\n") { return "EMAIL_CLUSTER_SUBMISSION_SENDER_INVALID" }
+    if type(submission["sender"]) != "string" || len(submission["sender"]) < 3 || len(submission["sender"]) > 320 || contains(submission["sender"],"@") == 0 || contains(submission["sender"],"\r") || contains(submission["sender"],"\n") { return "EMAIL_CLUSTER_SUBMISSION_SENDER_INVALID" }
     return ""
 }
 
@@ -394,7 +394,7 @@ func cluster_recipient_validation(recipient) {
     if type(recipient) != "dict" { return "EMAIL_CLUSTER_RECIPIENT_OBJECT_INVALID" }
     for key in ["message_id","address","recipient_type","ordinal","destination_group","ip_pool_id"] { if has_key(recipient,key) == 0 { return "EMAIL_CLUSTER_RECIPIENT_FIELD_MISSING" } }
     if cluster_identifier_valid(recipient["message_id"]) == false || cluster_identifier_valid(recipient["destination_group"]) == false { return "EMAIL_CLUSTER_RECIPIENT_ID_INVALID" }
-    if type(recipient["address"]) != "string" || len(recipient["address"]) < 3 || len(recipient["address"]) > 320 || contains(recipient["address"],"@") == false || contains(recipient["address"],"\r") || contains(recipient["address"],"\n") { return "EMAIL_CLUSTER_RECIPIENT_ADDRESS_INVALID" }
+    if type(recipient["address"]) != "string" || len(recipient["address"]) < 3 || len(recipient["address"]) > 320 || contains(recipient["address"],"@") == 0 || contains(recipient["address"],"\r") || contains(recipient["address"],"\n") { return "EMAIL_CLUSTER_RECIPIENT_ADDRESS_INVALID" }
     if recipient["recipient_type"] != "to" && recipient["recipient_type"] != "cc" && recipient["recipient_type"] != "bcc" { return "EMAIL_CLUSTER_RECIPIENT_TYPE_INVALID" }
     if recipient["ip_pool_id"] != null && cluster_identifier_valid(recipient["ip_pool_id"]) == false { return "EMAIL_CLUSTER_RECIPIENT_IP_POOL_INVALID" }
     if type(recipient["ordinal"]) != "int" || recipient["ordinal"] < 0 || recipient["ordinal"] > 9999 { return "EMAIL_CLUSTER_RECIPIENT_ORDINAL_INVALID" }
@@ -413,12 +413,12 @@ func cluster_submission_rows(db, submission_id) {
 }
 
 func cluster_suppression_input_valid(tenant, recipient, scope) {
-    if cluster_identifier_valid(tenant) == false || type(recipient) != "string" || len(recipient) < 3 || len(recipient) > 320 || contains(recipient,"@") == false || contains(recipient,"\r") || contains(recipient,"\n") { return false }
+    if cluster_identifier_valid(tenant) == false || type(recipient) != "string" || len(recipient) < 3 || len(recipient) > 320 || contains(recipient,"@") == 0 || contains(recipient,"\r") || contains(recipient,"\n") { return false }
     return scope == "global" || scope == "tenant" || scope == "domain" || scope == "list" || scope == "campaign" || scope == "recipient"
 }
 
 export func cluster_suppression_check(db, tenant, recipient) {
-    if cluster_identifier_valid(tenant) == false || type(recipient) != "string" || len(recipient) < 3 || len(recipient) > 320 || contains(recipient,"@") == false || contains(recipient,"\r") || contains(recipient,"\n") { return cluster_result(false,"EMAIL_CLUSTER_SUPPRESSION_INPUT_INVALID",{}) }
+    if cluster_identifier_valid(tenant) == false || type(recipient) != "string" || len(recipient) < 3 || len(recipient) > 320 || contains(recipient,"@") == 0 || contains(recipient,"\r") || contains(recipient,"\n") { return cluster_result(false,"EMAIL_CLUSTER_SUPPRESSION_INPUT_INVALID",{}) }
     let rows := db_query(db,"SELECT tenant_id,recipient,scope,reason,evidence_ref,created_at FROM email_cluster_suppressions WHERE tenant_id IN ($1,'global') AND recipient=$2 ORDER BY tenant_id,scope",[tenant,recipient])
     if type(rows) == "error" { return cluster_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
     if len(rows) == 0 { return cluster_result(true,"EMAIL_SUPPRESSION_CLEAR",{"suppressed":false,"recipient":recipient}) }
@@ -436,7 +436,7 @@ export func cluster_suppression_add(db, tenant, recipient, scope, reason, eviden
 }
 
 export func cluster_suppression_remove(db, tenant, recipient, actor_id, audit_reason, now_epoch) {
-    if cluster_identifier_valid(tenant) == false || type(recipient) != "string" || len(recipient) < 3 || len(recipient) > 320 || contains(recipient,"@") == false || cluster_identifier_valid(actor_id) == false || type(audit_reason) != "string" || len(audit_reason) < 1 || len(audit_reason) > 500 || contains(audit_reason,"\r") || contains(audit_reason,"\n") || type(now_epoch) != "int" || now_epoch < 1 { return cluster_result(false,"EMAIL_CLUSTER_SUPPRESSION_REMOVE_INPUT_INVALID",{}) }
+    if cluster_identifier_valid(tenant) == false || type(recipient) != "string" || len(recipient) < 3 || len(recipient) > 320 || contains(recipient,"@") == 0 || cluster_identifier_valid(actor_id) == false || type(audit_reason) != "string" || len(audit_reason) < 1 || len(audit_reason) > 500 || contains(audit_reason,"\r") || contains(audit_reason,"\n") || type(now_epoch) != "int" || now_epoch < 1 { return cluster_result(false,"EMAIL_CLUSTER_SUPPRESSION_REMOVE_INPUT_INVALID",{}) }
     db_begin(db)
     let rows := db_query(db,"SELECT scope FROM email_cluster_suppressions WHERE tenant_id=$1 AND recipient=$2 FOR UPDATE",[tenant,recipient])
     if type(rows) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
@@ -486,7 +486,8 @@ func cluster_blob_reference_valid(object) {
 }
 
 export func cluster_submission_accept(db, submission, recipients, limit_charges, config_version, config_digest, now_epoch) {
-    let manifest := {"kind":"manifest","ordinal":0,"ref":submission["payload_ref"],"size":submission["payload_size"],"sha256":submission["payload_sha256"]}
+    if type(submission) != "dict" { return cluster_result(false,"EMAIL_CLUSTER_SUBMISSION_OBJECT_INVALID",{}) }
+    let manifest := {"kind":"manifest","ordinal":0,"ref":get(submission,"payload_ref",null),"size":get(submission,"payload_size",null),"sha256":get(submission,"payload_sha256",null)}
     return cluster_submission_accept_with_blobs(db,submission,recipients,limit_charges,[manifest],config_version,config_digest,now_epoch)
 }
 

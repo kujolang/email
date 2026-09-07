@@ -172,7 +172,7 @@ export func spf_macro_expand(value, context, domain, client_ip, explanation) {
         if expression == "" { return {"ok":false,"code":"SPF_MACRO_SYNTAX_INVALID"} }
         let letter := substring(expression,0,1)
         let lower_letter := to_lower(letter)
-        if contains("slodipvhcrt",lower_letter) == false { return {"ok":false,"code":"SPF_MACRO_LETTER_INVALID"} }
+        if contains("slodipvhcrt",lower_letter) == 0 { return {"ok":false,"code":"SPF_MACRO_LETTER_INVALID"} }
         if explanation == false && contains("crt",lower_letter) { return {"ok":false,"code":"SPF_MACRO_CONTEXT_INVALID"} }
         mut expression_index := 1
         mut digits := ""
@@ -185,7 +185,7 @@ export func spf_macro_expand(value, context, domain, client_ip, explanation) {
         let delimiters := substring(expression,expression_index,len(expression))
         mut delimiter_index := 0
         while delimiter_index < len(delimiters) {
-            if contains(".-+,/_=",substring(delimiters,delimiter_index,delimiter_index + 1)) == false { return {"ok":false,"code":"SPF_MACRO_TRANSFORM_INVALID"} }
+            if contains(".-+,/_=",substring(delimiters,delimiter_index,delimiter_index + 1)) == 0 { return {"ok":false,"code":"SPF_MACRO_TRANSFORM_INVALID"} }
             delimiter_index += 1
         }
         mut keep := 0

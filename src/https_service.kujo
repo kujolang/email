@@ -81,13 +81,13 @@ func https_request_params(path) {
     mut params := {}
     if starts_with(path,"/v1/messages/") && ends_with(path,"/trace") {
         let value := substring(path,13,len(path) - 6)
-        if value != "" && contains(value,"/") == false { params["message_id"] = value }
+        if value != "" && contains(value,"/") == 0 { params["message_id"] = value }
     } else if starts_with(path,"/v1/feedback/") {
         let value := substring(path,13,len(path))
-        if value != "" && contains(value,"/") == false { params["report_type"] = value }
+        if value != "" && contains(value,"/") == 0 { params["report_type"] = value }
     } else if starts_with(path,"/v1/unsubscribe/") {
         let value := substring(path,16,len(path))
-        if value != "" && contains(value,"/") == false { params["token"] = value }
+        if value != "" && contains(value,"/") == 0 { params["token"] = value }
     }
     return params
 }

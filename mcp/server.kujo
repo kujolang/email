@@ -13,7 +13,7 @@ TOOLS := [
             "required":["idempotency_key","kind","from","to","subject"],
             "properties":{
                 "idempotency_key":{"type":"string","minLength":1,"maxLength":200},
-                "kind":{"type":"string","enum":["transactional","notification","subscription","marketing","critical_transactional","security"]},
+                "kind":{"type":"string","enum":["transactional","notification","subscription","marketing","critical_transactional"]},
                 "from":{"type":"string"},"to":{"type":"array","minItems":1,"maxItems":100,"items":{"type":"string"}},
                 "cc":{"type":"array","maxItems":100,"items":{"type":"string"}},"bcc":{"type":"array","maxItems":100,"items":{"type":"string"}},
                 "reply_to":{"type":"string"},"subject":{"type":"string","maxLength":998},"text":{"type":"string"},"html":{"type":"string"},
@@ -124,7 +124,7 @@ func credential_load(path) {
     except error { return mcp_error("EMAIL_MCP_CREDENTIAL_FILE_UNSAFE","Credential file is unavailable or unsafe") }
     if type(metadata) != "dict" || metadata["is_file"] == false || metadata["size"] < 20 || metadata["size"] > 4096 || get(metadata,"mode",0) != 384 { return mcp_error("EMAIL_MCP_CREDENTIAL_FILE_UNSAFE","Credential file must be a bounded owner-only regular file") }
     let secret := trim(read_file(path))
-    if len(secret) < 20 || len(secret) > 4000 || contains(secret,"\r") || contains(secret,"\n") || starts_with(secret,"em_cred_") == false || contains(secret,".") == false { return mcp_error("EMAIL_MCP_CREDENTIAL_FILE_INVALID","Credential file does not contain a Kujo Email credential") }
+    if len(secret) < 20 || len(secret) > 4000 || contains(secret,"\r") || contains(secret,"\n") || starts_with(secret,"em_cred_") == false || contains(secret,".") == 0 { return mcp_error("EMAIL_MCP_CREDENTIAL_FILE_INVALID","Credential file does not contain a Kujo Email credential") }
     return {"ok":true,"code":"EMAIL_MCP_CREDENTIAL_READY","secret":secret,"fingerprint":sha256(secret),"secret_material_included":true}
 }
 
@@ -178,6 +178,16 @@ func find_tool(name) {
     return null
 }
 
+func mcp_ascii_valid(value, allowed, minimum, maximum) {
+    if type(value) != "string" || len(value) < minimum || len(value) > maximum { return false }
+    mut index := 0
+    while index < len(value) {
+        if index_of(allowed,substring(value,index,index + 1)) < 0 { return false }
+        index += 1
+    }
+    return true
+}
+
 func tool_execute(config, name, arguments) {
     if type(arguments) != "dict" { return mcp_error("EMAIL_MCP_ARGUMENTS_INVALID","Tool arguments must be an object") }
     if name == "email.send" {
@@ -188,7 +198,7 @@ func tool_execute(config, name, arguments) {
         return upstream_call(config,name,"POST","/v1/messages",message,arguments["idempotency_key"])
     }
     if name == "email.message.trace" {
-        if object_keys_allowed(arguments,["message_id"]) == false || type(get(arguments,"message_id",null)) != "string" || starts_with(arguments["message_id"],"em_msg_") == false || len(arguments["message_id"]) > 128 { return mcp_error("EMAIL_MCP_MESSAGE_ID_INVALID","Message id is invalid") }
+        if object_keys_allowed(arguments,["message_id"]) == false || mcp_ascii_valid(get(arguments,"message_id",null),"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-",8,128) == false || starts_with(arguments["message_id"],"em_msg_") == false { return mcp_error("EMAIL_MCP_MESSAGE_ID_INVALID","Message id is invalid") }
         return upstream_call(config,name,"GET","/v1/messages/" + encode_uri_component(arguments["message_id"]) + "/trace",{},"")
     }
     if name == "email.suppression.check" {
@@ -299,6 +309,7 @@ server = server.route("POST","/mcp/v1/tools/call",func(req) {
                 if type(upstream_result) == "dict" { outcome_code = get(upstream_result,"code","EMAIL_MCP_UPSTREAM_REJECTED") }
                 else { outcome_code = "EMAIL_MCP_UPSTREAM_REJECTED" }
             } else { outcome_code = "EMAIL_MCP_UPSTREAM_REJECTED" }
+            if mcp_ascii_valid(outcome_code,"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_",1,128) == false { outcome_code = "EMAIL_MCP_UPSTREAM_REJECTED" }
             return json_response(200,rpc_error(payload,-32001,"Kujo Email API rejected the tool call",outcome_code))
         }
         return json_response(200,rpc_error(payload,-32602,"Tool call failed",outcome_code))

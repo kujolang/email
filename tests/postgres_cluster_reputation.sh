@@ -110,4 +110,6 @@ test "$(psql -d "${db_name}" -Atc 'SELECT COUNT(*) FROM email_cluster_reputation
 test "$(psql -d "${db_name}" -Atc 'SELECT COUNT(*) FROM email_cluster_warmup_states')" = 1
 test "$(psql -d "${db_name}" -Atc 'SELECT COUNT(*) FROM email_cluster_provider_observations')" = 3
 test "$(psql -d "${db_name}" -Atc 'SELECT COUNT(*) FROM email_cluster_guard_decisions')" -ge 6
+"${kujo_bin}" run "${repo_dir}/tests/quarantine_snapshot_test.kujo"
+"${kujo_bin}" run --interpreter "${repo_dir}/tests/quarantine_snapshot_test.kujo"
 echo "postgres cluster reputation and warmup authority: passed"

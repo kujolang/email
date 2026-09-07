@@ -48,7 +48,7 @@ func spf_ipv6_valid(value) {
     let cidr_parts := split(value,"/")
     if len(cidr_parts) > 2 || (len(cidr_parts) == 2 && unsigned_bounded(cidr_parts[1],128) == false) { return false }
     let address := cidr_parts[0]
-    if address == "" || contains(address,":") == false || len(address) > 45 || contains(address,".") { return false }
+    if address == "" || contains(address,":") == 0 || len(address) > 45 || contains(address,".") { return false }
     let compressed := index_of(address,"::")
     if compressed >= 0 && index_of(substring(address,compressed + 2,len(address)),"::") >= 0 { return false }
     let groups := split(address,":")
@@ -105,14 +105,14 @@ func spf_macro_string_valid(value, explanation) {
         let expression := substring(value,index + 2,close)
         if expression == "" { return false }
         let letter := to_lower(substring(expression,0,1))
-        if contains("slodipvhcrt",letter) == false || (explanation == false && contains("crt",letter)) { return false }
+        if contains("slodipvhcrt",letter) == 0 || (explanation == false && contains("crt",letter)) { return false }
         mut cursor := 1
         mut digits := ""
         while cursor < len(expression) && contains("0123456789",substring(expression,cursor,cursor + 1)) { digits += substring(expression,cursor,cursor + 1); cursor += 1 }
         if digits != "" && (parse_int(digits) < 1 || parse_int(digits) > 127) { return false }
         if cursor < len(expression) && substring(expression,cursor,cursor + 1) == "r" { cursor += 1 }
         while cursor < len(expression) {
-            if contains(".-+,/_=",substring(expression,cursor,cursor + 1)) == false { return false }
+            if contains(".-+,/_=",substring(expression,cursor,cursor + 1)) == 0 { return false }
             cursor += 1
         }
         index = close + 1

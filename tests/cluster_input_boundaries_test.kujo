@@ -1,0 +1,15 @@
+from src.cluster import cluster_submission_accept, cluster_suppression_check, cluster_suppression_add, cluster_suppression_remove
+
+// A null database proves malformed values are rejected before persistence.
+let digest := sha256("fixture")
+assert(cluster_submission_accept(null,null,[],[],1,digest,100)["code"] == "EMAIL_CLUSTER_SUBMISSION_OBJECT_INVALID","wrapper rejects non-object before field access")
+assert(cluster_submission_accept(null,{},[],[],1,digest,100)["code"] == "EMAIL_CLUSTER_SUBMISSION_FIELD_MISSING","wrapper preserves missing-field error")
+mut submission := {"submission_id":"fixture","tenant_id":"default","idempotency_key":"fixture","request_hash":digest,"payload_ref":"blob:sha256:" + digest,"payload_sha256":digest,"payload_size":7,"message_kind":"transactional","sender":"not-a-mailbox","scheduled_epoch":0}
+assert(cluster_submission_accept(null,submission,[],[],1,digest,100)["code"] == "EMAIL_CLUSTER_SUBMISSION_SENDER_INVALID","sender separator required before database access")
+submission["sender"] = "sender@example.com"
+let recipient := {"message_id":"fixture","address":"not-a-mailbox","recipient_type":"to","ordinal":0,"destination_group":"other","ip_pool_id":null}
+assert(cluster_submission_accept(null,submission,[recipient],[],1,digest,100)["code"] == "EMAIL_CLUSTER_RECIPIENT_ADDRESS_INVALID","recipient separator required before database access")
+assert(cluster_suppression_check(null,"default","not-a-mailbox")["code"] == "EMAIL_CLUSTER_SUPPRESSION_INPUT_INVALID","suppression read validates address")
+assert(cluster_suppression_add(null,"default","not-a-mailbox","tenant","complaint","evidence:fixture",100)["code"] == "EMAIL_CLUSTER_SUPPRESSION_INPUT_INVALID","suppression write validates address")
+assert(cluster_suppression_remove(null,"default","not-a-mailbox","actor","reconsent",100)["code"] == "EMAIL_CLUSTER_SUPPRESSION_REMOVE_INPUT_INVALID","suppression removal validates address")
+print("cluster input boundaries: 7 passed")

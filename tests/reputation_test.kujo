@@ -1,4 +1,5 @@
 from src.reputation import reputation_evaluate, warmup_evaluate, ip_pool_select, delivery_guard, ip_address_valid, ip_pool_definition
+from src.core import reputation_transition
 
 assert(ip_address_valid("192.0.2.10"), "IPv4 address accepted")
 assert(ip_address_valid("2001:db8::10"), "IPv6 address accepted")
@@ -28,6 +29,23 @@ let recovery := reputation_evaluate("WATCH",healthy_signals,policy)
 assert(recovery["state"] == "HEALTHY", "recovery after healthy windows")
 let quarantine_hold := reputation_evaluate("QUARANTINED",healthy_signals,policy)
 assert(quarantine_hold["state"] == "QUARANTINED" && quarantine_hold["code"] == "REPUTATION_MANUAL_RELEASE_REQUIRED", "quarantine manual release")
+// Exercise each lower-severity branch that previously cleared quarantine.
+mut held := null
+mut held_metrics := null
+for signals in [
+    {"attempted":1000,"accepted":999,"deferred":0,"hard_bounces":0,"complaints":1,"auth_failures":0,"prior_baseline_attempted":1000,"healthy_windows":0},
+    {"attempted":1000,"accepted":950,"deferred":0,"hard_bounces":50,"complaints":0,"auth_failures":0,"prior_baseline_attempted":1000,"healthy_windows":0},
+    {"attempted":1000,"accepted":800,"deferred":200,"hard_bounces":0,"complaints":0,"auth_failures":0,"prior_baseline_attempted":1000,"healthy_windows":0},
+    {"attempted":3000,"accepted":3000,"deferred":0,"hard_bounces":0,"complaints":0,"auth_failures":0,"prior_baseline_attempted":1000,"healthy_windows":0},
+    healthy_signals
+] {
+    held = reputation_evaluate("QUARANTINED",signals,policy)
+    assert(held["state"] == "QUARANTINED" && held["manual_release_required"], "signals cannot release quarantine")
+    assert(held["limits"]["rate_per_hour"] == 0 && held["limits"]["concurrency"] == 0, "held quarantine has no capacity")
+    assert(delivery_guard(held,{"ceiling_per_hour":1000},0,0,false,true)["allowed"] == false, "held quarantine denies delivery")
+    held_metrics = held["metrics"]
+    assert(reputation_transition("QUARANTINED",held_metrics["complaint_ppm"],held_metrics["hard_bounce_ppm"],held_metrics["deferral_ppm"],0)["state"] == "QUARANTINED", "legacy public transition preserves quarantine")
+}
 assert(reputation_evaluate("INVALID",healthy_signals,policy)["code"] == "REPUTATION_STATE_INVALID", "invalid state rejected")
 let complaint_without_attempt_window := reputation_evaluate("HEALTHY",{"attempted":0,"accepted":0,"deferred":0,"hard_bounces":0,"complaints":1,"auth_failures":0,"prior_baseline_attempted":0,"healthy_windows":0},policy)
 assert(complaint_without_attempt_window["state"] == "QUARANTINED" && complaint_without_attempt_window["metrics"]["complaint_ppm"] == 1000000, "orphan complaint fails closed")

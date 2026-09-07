@@ -1,0 +1,12 @@
+{
+  "name":"kujo-email-repository-hardening",
+  "description":"Quarantine persistence, typed validation, SDK failures, live HTTPS routes and transactional query indexes. Local evidence only.",
+  "version":"1.0.0",
+  "output_dir":"eval_results/repository-hardening",
+  "stop_on_failure":false,
+  "tests":[
+    {"name":"Dual-engine policy and SDK hardening","check":"command_succeeds","params":{"command":"bash tests/repository_hardening.sh"},"timeout_seconds":600},
+    {"name":"Migration 40 indexes and data preservation","check":"command_succeeds","params":{"command":"python3 tests/query_index_migration.py"},"timeout_seconds":300},
+    {"name":"Native HTTPS dynamic route authorization","check":"command_succeeds","params":{"command":"bash tests/https_service_integration.sh"},"timeout_seconds":600}
+  ]
+}

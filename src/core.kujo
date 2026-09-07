@@ -116,6 +116,7 @@ export func lease_recovery_decision(state, lease_until, now_epoch) {
 export func reputation_transition(current, complaint_ppm, hard_bounce_ppm, deferral_ppm, auth_failure_ppm) {
     if auth_failure_ppm > 0 { return {"state": "QUARANTINED", "code": "REPUTATION_AUTH_FAILURE"} }
     if complaint_ppm >= 3000 { return {"state": "QUARANTINED", "code": "REPUTATION_COMPLAINT_CRITICAL"} }
+    if current == "QUARANTINED" { return {"state":"QUARANTINED","code":"REPUTATION_MANUAL_RELEASE_REQUIRED"} }
     if complaint_ppm >= 1000 || hard_bounce_ppm >= 50000 { return {"state": "DEGRADED", "code": "REPUTATION_NEGATIVE_SIGNAL"} }
     if deferral_ppm >= 200000 { return {"state": "THROTTLED", "code": "REPUTATION_DEFERRAL_SPIKE"} }
     if current == "NEW" { return {"state": "WARMING", "code": "REPUTATION_WARMUP_REQUIRED"} }

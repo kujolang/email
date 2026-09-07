@@ -59,6 +59,11 @@ set -e
 test "${unsafe_status}" = "2"
 rg -q 'EMAIL_MCP_CREDENTIAL_FILE_UNSAFE' "${fixture_dir}/unsafe.json"
 
+printf 'em_cred_missing_separator_12345' >"${fixture_dir}/invalid.secret"
+chmod 600 "${fixture_dir}/invalid.secret"
+if "${repo_dir}/bin/kujo-email-mcp" --credential-file "${fixture_dir}/invalid.secret" >"${fixture_dir}/invalid.json" 2>&1; then exit 1; fi
+rg -q 'EMAIL_MCP_CREDENTIAL_FILE_INVALID' "${fixture_dir}/invalid.json"
+
 api_port="$(free_port)"
 mcp_port="$(free_port)"
 "${repo_dir}/bin/kujo-email" server start --host 127.0.0.1 --port "${api_port}" >"${fixture_dir}/api.log" 2>&1 &
@@ -84,6 +89,9 @@ tools="$(rpc '{"jsonrpc":"2.0","id":"list-1","params":{}}' tools/list)"
 python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["id"] == "list-1"; t=d["result"]["tools"]; assert len(t) == 10; assert [x["name"] for x in t][-7:] == ["email.domain.list","email.domain.health","email.reputation.get","email.queue.status","email.events.query","email.dns.plan","email.doctor"]; assert all(x["requiredScope"].startswith("email:") for x in t)' <<<"${tools}"
 
 send_call='{"jsonrpc":"2.0","id":"send-1","params":{"name":"email.send","arguments":{"idempotency_key":"mcp-order-1","kind":"transactional","from":"billing@example.com","to":["customer@example.net"],"subject":"MCP receipt","text":"Thanks"}}}'
+python3 -c 'import json,sys; tools=json.load(sys.stdin)["result"]["tools"]; send=next(t for t in tools if t["name"]=="email.send"); assert send["inputSchema"]["properties"]["kind"]["enum"] == ["transactional","notification","subscription","marketing","critical_transactional"]' <<<"${tools}"
+unsafe_trace="$(rpc '{"jsonrpc":"2.0","id":"unsafe-trace","params":{"name":"email.message.trace","arguments":{"message_id":"em_msg_x/../../queue/status?ignored="}}}' tools/call)"
+python3 -c 'import json,sys; assert json.load(sys.stdin)["error"]["data"]["code"] == "EMAIL_MCP_MESSAGE_ID_INVALID"' <<<"${unsafe_trace}"
 send="$(rpc "${send_call}" tools/call)"
 message_id="$(python3 -c 'import json,sys; d=json.load(sys.stdin); r=d["result"]; assert r["schema"] == "dev.kujolang.email.mcp-tool-result.v1" and r["status"] == 202; print(r["response"]["data"]["result"]["message_id"])' <<<"${send}")"
 

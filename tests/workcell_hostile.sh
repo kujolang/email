@@ -19,3 +19,9 @@ kujo run --untrusted tests/sdk_kujo_test.kujo
 kujo run --untrusted --interpreter tests/dns_provider_test.kujo
 kujo run --untrusted --interpreter tests/routing_test.kujo
 kujo run --untrusted --interpreter tests/sdk_kujo_test.kujo
+kujo run --untrusted tests/reputation_test.kujo
+kujo run --untrusted --interpreter tests/reputation_test.kujo
+kujo run --untrusted tests/cluster_input_boundaries_test.kujo
+kujo run --untrusted --interpreter tests/cluster_input_boundaries_test.kujo
+kujo run --untrusted tests/auth_policy_test.kujo
+kujo run --untrusted --interpreter tests/auth_policy_test.kujo

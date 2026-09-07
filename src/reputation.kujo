@@ -26,7 +26,7 @@ export func ip_address_valid(value) {
         }
         return true
     }
-    if contains(value,":") == false { return false }
+    if contains(value,":") == 0 { return false }
     let compressed := index_of(value,"::")
     if compressed >= 0 && index_of(substring(value,compressed + 2,len(value)),"::") >= 0 { return false }
     let groups := split(value,":")
@@ -104,6 +104,8 @@ export func reputation_evaluate(current_state, signals, policy) {
         next = "QUARANTINED"; primary = "REPUTATION_AUTH_FAILURE"; reasons = push(reasons,primary); manual_release = true
     } else if complaint_ppm >= 3000 {
         next = "QUARANTINED"; primary = "REPUTATION_COMPLAINT_CRITICAL"; reasons = push(reasons,primary); manual_release = true
+    } else if current_state == "QUARANTINED" {
+        next = "QUARANTINED"; primary = "REPUTATION_MANUAL_RELEASE_REQUIRED"; reasons = push(reasons,primary); manual_release = true
     } else if complaint_ppm >= 1000 || hard_bounce_ppm >= 50000 {
         next = "DEGRADED"; primary = "REPUTATION_NEGATIVE_SIGNAL"; reasons = push(reasons,primary)
     } else if deferral_ppm >= 200000 {
@@ -112,8 +114,6 @@ export func reputation_evaluate(current_state, signals, policy) {
         next = "WATCH"; primary = "REPUTATION_VELOCITY_SPIKE"; reasons = push(reasons,primary)
     } else if current_state == "NEW" {
         next = "WARMING"; primary = "REPUTATION_WARMUP_REQUIRED"; reasons = push(reasons,primary)
-    } else if current_state == "QUARANTINED" {
-        next = "QUARANTINED"; primary = "REPUTATION_MANUAL_RELEASE_REQUIRED"; reasons = push(reasons,primary); manual_release = true
     } else if current_state == "DEGRADED" || current_state == "THROTTLED" || current_state == "WATCH" {
         if signals["healthy_windows"] < 3 {
             next = "WATCH"; primary = "REPUTATION_CONSERVATIVE_RECOVERY"; reasons = push(reasons,primary)

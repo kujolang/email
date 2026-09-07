@@ -82,4 +82,4 @@ assert(include_explained["explanation"] == "root explanation","include explanati
 let macro_fixture := {"macro.example":{"TXT":["v=spf1 exists:%{ir}.spf.%{d2} -all"]},"3.2.0.192.spf.macro.example":{"A":["203.0.113.8"]}}
 assert(spf_evaluate_fixture_context("macro.example","192.0.2.3",macro_fixture,{"sender":"strong-bad@macro.example"})["result"] == "pass","expanded domain drives deterministic mechanism lookup")
 
-print("SPF evaluation tests: 36 passed")
+print("SPF evaluation tests: passed")

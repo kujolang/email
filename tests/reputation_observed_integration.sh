@@ -67,4 +67,4 @@ rg -q 'EMAIL_REPUTATION_SIGNALS_EMPTY' <<<"${empty}"
 invalid="$("${repo_dir}/bin/kujo-email" reputation evaluate-observed --domain example.com --since-epoch 0 --until-epoch 2678401)"
 rg -q 'EMAIL_REPUTATION_WINDOW_INVALID' <<<"${invalid}"
 
-echo "observed reputation integration tests: 29 passed"
+echo "observed reputation integration tests: passed"

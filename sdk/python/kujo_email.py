@@ -127,8 +127,16 @@ class Client:
         path = parsed.path or "/"
         if parsed.query:
             path += "?" + parsed.query
+        def admitted_chunks():
+            remaining = size
+            while remaining:
+                chunk = body.read(min(65536, remaining))
+                if not chunk:
+                    raise KujoEmailError("EMAIL_SDK_BLOB_SIZE_INVALID")
+                remaining -= len(chunk)
+                yield chunk
         try:
-            connection.request(method, path, body=body, headers={**headers, "Content-Length": str(size)})
+            connection.request(method, path, body=admitted_chunks(), headers={**headers, "Content-Length": str(size)})
             response = connection.getresponse()
             return response.status, response.read(8 * 1024 * 1024 + 1)
         except (OSError, http.client.HTTPException):

@@ -12,3 +12,4 @@ for mode in vm interpreter; do
 done
 python3 tests/sqlite_quarantine_snapshot.py
 python3 tests/sdk_failure_contract.py
+python3 tests/sdk_upload_bound.py

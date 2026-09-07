@@ -33,4 +33,4 @@ assert(unsubscribe_request_validate(artifact["token"],"application/json","List-U
 assert(unsubscribe_request_validate(artifact["token"],"application/x-www-form-urlencoded","anything=else")["code"] == "EMAIL_UNSUBSCRIBE_BODY_INVALID", "exact body enforced")
 assert(unsubscribe_request_validate(artifact["token"],"application/x-www-form-urlencoded","xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")["code"] == "EMAIL_UNSUBSCRIBE_BODY_TOO_LARGE", "body bounded")
 
-print("unsubscribe tests: 25 passed")
+print("unsubscribe tests: passed")

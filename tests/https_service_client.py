@@ -147,4 +147,4 @@ unsubscribe = request("POST", "/v1/unsubscribe/invalid", b"List-Unsubscribe=One-
 assert unsubscribe["status"] == 400 and b"EMAIL_UNSUBSCRIBE_TOKEN_INVALID" in unsubscribe["body"]
 assert request("POST", "/v1/unsubscribe/invalid/nested", b"List-Unsubscribe=One-Click", {"Content-Type": "application/x-www-form-urlencoded"})["status"] == 404
 
-print("concurrent HTTPS client checks: 20 passed")
+print("concurrent HTTPS client checks: passed")

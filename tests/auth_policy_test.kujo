@@ -58,4 +58,4 @@ assert(strict_fail["pass"] == false && strict_fail["code"] == "DMARC_AUTH_FAILED
 let auth_fail := dmarc_evaluate("example.com","example.com","example.com",false,"example.com",false,"r","r")
 assert(auth_fail["pass"] == false, "authentication failure cannot align")
 
-print("auth policy tests: 46 passed")
+print("auth policy tests: passed")

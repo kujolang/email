@@ -42,4 +42,4 @@ assert(email_client("http://localhost:80@outside.invalid","fixture-secret")["cod
 assert(request["options"]["redirects"] == "none" && request["options"]["max_response_bytes"] == 1048576, "send transport bounds explicit")
 assert(upload_request["options"]["redirects"] == "none", "upload redirects refused")
 assert(email_send_with_transport(client,transactional,"key",func(url,options){ return {"_status":302,"_body":""} })["code"] == "EMAIL_SDK_REDIRECT_DENIED", "redirect reason stable")
-print("Kujo SDK tests: 25 passed")
+print("Kujo SDK tests: passed")

@@ -86,4 +86,4 @@ assert(feedback_origin_authenticate("arf","reports@fbl.provider.test","fbl.provi
 let unaligned := {"dmarc_evaluated":false,"dkim_evaluated":true,"dkim":{"signatures":[{"result":"pass","domain":"attacker.test"}]},"spf_evaluated":true,"spf":{"result":"pass"},"identity_domain":"attacker.test"}
 assert(feedback_origin_authenticate("arf","reports@attacker.test","fbl.provider.test",unaligned)["code"] == "FEEDBACK_ORIGIN_AUTHENTICATION_REQUIRED", "unaligned authentication denied")
 
-print("feedback tests: 54 passed")
+print("feedback tests: passed")

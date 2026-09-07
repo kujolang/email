@@ -20,6 +20,7 @@ export KUJO_EMAIL_NOW="2026-08-31T00:00:00Z"
 python3 "${repo_dir}/tests/sdk_python_test.py"
 python3 "${repo_dir}/tests/sdk_transport_security.py"
 python3 "${repo_dir}/tests/sdk_failure_contract.py"
+python3 "${repo_dir}/tests/sdk_upload_bound.py"
 tsc --strict --target ES2020 --module commonjs --lib ES2020,DOM --rootDir "${repo_dir}" --outDir "${fixture_dir}/typescript" \
   "${repo_dir}/sdk/typescript/index.ts" "${repo_dir}/tests/sdk_typescript_test.ts"
 node "${fixture_dir}/typescript/tests/sdk_typescript_test.js"
@@ -57,4 +58,4 @@ wait "${server_pid}" 2>/dev/null || true
 server_pid=""
 if rg -q "${credential}" "${fixture_dir}/server.log"; then exit 1; fi
 
-echo "SDK client contract tests: 73 passed"
+echo "SDK client contract tests: passed"

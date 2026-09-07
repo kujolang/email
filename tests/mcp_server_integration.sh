@@ -172,4 +172,4 @@ assert all(t["implemented"] for t in manifest["tools"])
 assert manifest["security"]["bind"] == "loopback-only"
 PY
 
-echo "mcp server integration tests: 49 passed"
+echo "mcp server integration tests: passed"

@@ -79,4 +79,4 @@ assert(delivery_guard(auth,warm_guard,0,0,false,true)["code"] == "DELIVERY_REPUT
 assert(delivery_guard(healthy,warm_guard,0,0,true,true)["code"] == "DELIVERY_SUPPRESSED", "suppression first")
 assert(delivery_guard(healthy,warm_guard,0,0,false,false)["code"] == "DELIVERY_AUTH_NOT_READY", "authentication first")
 
-print("reputation tests: 33 passed")
+print("reputation tests: passed")

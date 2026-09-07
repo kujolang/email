@@ -91,4 +91,4 @@ test "$(sqlite3 "${fixture_dir}/state/email.db" 'SELECT COUNT(*) FROM https_muta
 test "$(find "${fixture_dir}/state/http-upload-spool" -type f | wc -l | tr -d ' ')" = "0"
 test "$(sqlite3 "${fixture_dir}/state/email.db" 'SELECT name FROM schema_migrations WHERE version=31;')" = "bounded-concurrent-public-https-service"
 
-echo "bounded concurrent HTTPS service tests: 36 passed"
+echo "bounded concurrent HTTPS service tests: passed"

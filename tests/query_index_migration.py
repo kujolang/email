@@ -56,8 +56,8 @@ with tempfile.TemporaryDirectory(prefix="email-query-index-") as directory:
     db.execute("INSERT INTO message_submissions(id,tenant_id,idempotency_key,request_hash,kind,sender,subject,recipient_count,attachment_count,created_at) VALUES ('cas','default','cas','hash','transactional','sender@example.com','fixture',1,0,'2026-09-07')")
     db.execute("INSERT INTO message_blobs(id,submission_id,kind,ordinal,path,size,sha256,storage_backend,storage_ref,content_type,created_at) VALUES ('cas-blob','cas','text',0,'/fixture/object',7,?,'shared-filesystem-cas',?,'text/plain','2026-09-07')", ("a" * 64, "blob:sha256:" + "a" * 64))
     original_blob = db.execute("SELECT * FROM message_blobs").fetchall()
-    db.executemany("INSERT INTO messages(id,tenant_id,idempotency_key,kind,sender,recipient,subject,state,provider,created_at) VALUES (?,'default',?,'transactional','sender@example.com','recipient@example.net','fixture','DELIVERED','other','2026-09-07')",
-                   ((f"q{i:07d}", f"key{i}") for i in range(100000)))
+    db.executemany("INSERT INTO messages(id,tenant_id,idempotency_key,kind,sender,recipient,subject,state,provider,created_at) VALUES (?,'default',?,'transactional','sender@example.com','recipient@example.net','fixture',?,'other','2026-09-07')",
+                   ((f"q{i:07d}", f"key{i}", "DEFERRED" if i >= 99900 else "DELIVERED") for i in range(100000)))
     db.executemany("INSERT INTO queue(message_id,state,next_attempt_at) VALUES (?,?,?)",
                    ((f"q{i:07d}", "DEFERRED" if i >= 99900 else "DELIVERED", 100 if i >= 99900 else 0) for i in range(100000)))
     db.executemany("INSERT INTO events VALUES (?,?,?,?,?,?,?,?)",

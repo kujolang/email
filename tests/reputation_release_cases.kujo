@@ -71,5 +71,14 @@ release_test_wrong = release_test_request
 release_test_wrong["idempotency_key"] := "release-history-bound"
 assert(reputation_release_execute(release_test_db,false,release_test_wrong,release_test_secret,1000,false)["code"] == "EMAIL_REPUTATION_RELEASE_HISTORY_LIMIT","oversized history explicitly fails instead of partial release")
 assert(db_query(release_test_db,"SELECT COUNT(*) AS n FROM reputation_releases",[])[0]["n"] == 1,"history bound creates no release authority")
+db_execute(release_test_db,"CREATE TABLE release_caller_marker (id INTEGER)",[])
+for release_nested_apply in [false,true] {
+    db_begin(release_test_db)
+    db_execute(release_test_db,"INSERT INTO release_caller_marker VALUES (1)",[])
+    assert(reputation_release_execute(release_test_db,false,release_test_request,release_test_secret,1000,release_nested_apply)["code"] == "EMAIL_REPUTATION_RELEASE_DATABASE_FAILED","nested release fails without taking transaction ownership")
+    assert(db_query(release_test_db,"SELECT COUNT(*) AS n FROM release_caller_marker",[])[0]["n"] == 1,"failed begin preserves caller writes")
+    db_rollback(release_test_db)
+    assert(db_query(release_test_db,"SELECT COUNT(*) AS n FROM release_caller_marker",[])[0]["n"] == 0,"caller still controls rollback")
+}
 db_close(release_test_db)
 print("reputation release SQLite contracts passed")

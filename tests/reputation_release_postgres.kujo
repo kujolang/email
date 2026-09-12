@@ -78,5 +78,14 @@ release_pg_control["credentials"] := release_pg_credentials
 release_pg_control["version"] := 3
 assert(cluster_control_snapshot_publish(release_pg_db,release_pg_control,1002)["ok"],"credential revoked in authority")
 assert(reputation_release_execute(release_pg_db,true,release_pg_request,release_pg_secret,1600,true)["code"] == "EMAIL_AUTH_REVOKED","revocation checked even for receipt replay")
+db_execute(release_pg_db,"CREATE TABLE release_caller_marker (id INTEGER)",[])
+for release_nested_apply in [false,true] {
+    db_begin(release_pg_db)
+    db_execute(release_pg_db,"INSERT INTO release_caller_marker VALUES (1)",[])
+    assert(reputation_release_execute(release_pg_db,true,release_pg_request,release_pg_secret,1000,release_nested_apply)["code"] == "EMAIL_REPUTATION_RELEASE_DATABASE_FAILED","nested release fails without taking transaction ownership")
+    assert(db_query(release_pg_db,"SELECT COUNT(*) AS n FROM release_caller_marker",[])[0]["n"] == 1,"failed begin preserves caller writes")
+    db_rollback(release_pg_db)
+    assert(db_query(release_pg_db,"SELECT COUNT(*) AS n FROM release_caller_marker",[])[0]["n"] == 0,"caller still controls rollback")
+}
 db_close(release_pg_db)
 print("reputation release PostgreSQL contracts passed")

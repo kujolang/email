@@ -12,6 +12,7 @@
     "SQLite and PostgreSQL atomically preserve history and record explicit release coverage",
     "New quarantine remains binding across scopes and backward clocks, including old receipt replay",
     "Late failures roll back release state and audit together",
+    "A failed begin preserves any caller-owned transaction and its pending writes",
     "Concurrent identical applies create exactly one release",
     "Suppression and ambiguous delivery records remain unchanged",
     "Oversized history fails explicitly without a partial release",

@@ -71,6 +71,8 @@ or discard these tables. Both manifest versions remain schema-valid, while the
 restoring binary must match the archive's database version.
 
 This initial privileged operator surface is CLI and the exported Kujo module.
+The exported function owns its transaction and requires an idle connection.
+Nested calls fail without rolling back or committing the caller's transaction.
 It adds no HTTP endpoint, SDK transport method or MCP tool. The new
 `email.reputation_released` event is persisted atomically for audit and event
 inspection; it is not dispatched through existing webhook subscriptions.

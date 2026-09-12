@@ -58,13 +58,15 @@ export func reputation_release_execute(db, postgres, request, secret, now_epoch,
     let coverage := prefix + "reputation_release_coverage"
     let snapshots := prefix + "reputation_snapshots"
     mut result := release_error("EMAIL_REPUTATION_RELEASE_DATABASE_FAILED")
+    mut transaction_started := false
     try {
         if postgres { db_begin(db) } else { db_begin_immediate(db) }
+        transaction_started = true
         result = reputation_release_locked(db,postgres,request,secret,now_epoch,apply,actor,tenant,domain,releases,coverage,snapshots,snapshot_key)
         if result["ok"] && apply && get(result,"idempotent_replay",false) == false { db_commit(db) }
         else { db_rollback(db) }
     } except error {
-        try { db_rollback(db) } except rollback_error {}
+        if transaction_started { try { db_rollback(db) } except rollback_error {} }
         return release_error("EMAIL_REPUTATION_RELEASE_DATABASE_FAILED")
     }
     return result

@@ -53,10 +53,10 @@ PY
 }
 
 wait_for_control() {
-  service_id="$1"
+  local service_id="$1" control_table="$2"
   for _ in $(seq 1 600); do
     if [[ -f "${fixture_dir}/state/email.db" ]] && \
-      [[ "$(sqlite3 "${fixture_dir}/state/email.db" "SELECT COUNT(*) FROM https_service_controls WHERE service_id='${service_id}' AND state='RUNNING';" 2>/dev/null || true)" = "1" ]]; then
+      [[ "$(sqlite3 "${fixture_dir}/state/email.db" "SELECT COUNT(*) FROM ${control_table} WHERE service_id='${service_id}' AND state='RUNNING';" 2>/dev/null || true)" = "1" ]]; then
       return 0
     fi
     if ! kill -0 "${server_pid}" 2>/dev/null; then
@@ -91,7 +91,7 @@ KUJO_EMAIL_ENABLE_HTTPS_SERVICE=1 "${repo_dir}/bin/kujo-email" server https-serv
   --max-session-seconds 180 --read-timeout-ms 180000 --write-timeout-ms 180000 \
   >"${fixture_dir}/api-server.json" 2>"${fixture_dir}/api-server.err" &
 server_pid="$!"
-if ! wait_for_control "https:127.0.0.1:${api_port}"; then
+if ! wait_for_control "https:127.0.0.1:${api_port}" https_service_controls; then
   sed -n '1,200p' "${fixture_dir}/api-server.err" >&2
   sed -n '1,200p' "${fixture_dir}/api-server.json" >&2
   exit 1
@@ -147,11 +147,14 @@ KUJO_EMAIL_ENABLE_SMTP_SERVICE=1 "${repo_dir}/bin/kujo-email" server smtp-inboun
   --max-connections-per-ip 128 --max-connections-per-minute 1000 \
   --max-session-seconds 180 --read-timeout-ms 180000 --write-timeout-ms 180000 \
   --spf-fixture-file "${repo_dir}/tests/fixtures/inbound-spf.json" \
+  --dmarc-fixture-file "${repo_dir}/tests/fixtures/concurrent-inbound-dmarc.json" \
   --certificate-path "${fixture_dir}/tls-cert.pem" --private-key-path "${fixture_dir}/tls-key.pem" \
   --read-timeout-ms 60000 --write-timeout-ms 60000 \
   >"${fixture_dir}/smtp-server.json" 2>"${fixture_dir}/smtp-server.err" &
 server_pid="$!"
-sleep 0.25
+if ! wait_for_control "inbound:127.0.0.1:${smtp_port}" smtp_service_controls; then
+  exit 1
+fi
 KUJO_EMAIL_LOAD_TIMEOUT_SECONDS=180 python3 "${repo_dir}/tests/load_client.py" smtp "${smtp_port}" "${fixture_dir}/tls-cert.pem" \
   "${count}" "${concurrency}" "${server_pid}" "${fixture_dir}/smtp-load.json" >/dev/null
 "${repo_dir}/bin/kujo-email" server control drain --service-id "inbound:127.0.0.1:${smtp_port}" \
@@ -160,6 +163,7 @@ wait "${server_pid}"
 server_pid=""
 rg -q 'SMTP_SERVICE_COMPLETE' "${fixture_dir}/smtp-server.json"
 test "$(sqlite3 "${fixture_dir}/state/email.db" 'SELECT COUNT(*) FROM inbound_messages;')" = "${count}"
+test "$(sqlite3 "${fixture_dir}/state/email.db" "SELECT COUNT(*) FROM inbound_messages WHERE state='RECEIVED' AND json_extract(authentication_json,'$.dmarc.result')='pass';")" = "${count}"
 
 KUJO_EMAIL_PERFORMANCE_PRIVATE_KEY="${fixture_dir}/dkim-key.pem" \
 KUJO_EMAIL_PERFORMANCE_OUTPUT="${fixture_dir}/primitives.json" \

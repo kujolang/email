@@ -49,6 +49,7 @@ KUJO_EMAIL_ENABLE_SMTP_SERVICE=1 "${repo_dir}/bin/kujo-email" server smtp-inboun
   --host 127.0.0.1 --port "${inbound_port}" --smtp-host mail.example.com \
   --max-connections 2 --max-concurrency 2 --collect-results \
   --spf-fixture-file "${repo_dir}/tests/fixtures/inbound-spf.json" \
+  --dmarc-fixture-file "${repo_dir}/tests/fixtures/concurrent-inbound-dmarc.json" \
   --certificate-path "${fixture_dir}/cert.pem" --private-key-path "${fixture_dir}/key.pem" \
   --read-timeout-ms 5000 --write-timeout-ms 5000 \
   >"${fixture_dir}/inbound-server.json" 2>"${fixture_dir}/inbound-server.err" &
@@ -109,6 +110,7 @@ rg -q 'SMTP_SERVICE_COMPLETE' "${fixture_dir}/inbound-server.json"
 rg -q '"handled_connections": 2' "${fixture_dir}/inbound-server.json"
 rg -q '"max_concurrency": 2' "${fixture_dir}/inbound-server.json"
 test "$(sqlite3 "${fixture_dir}/state/email.db" 'SELECT COUNT(*) FROM inbound_messages;')" = "2"
+test "$(sqlite3 "${fixture_dir}/state/email.db" "SELECT COUNT(*) FROM inbound_messages WHERE state='RECEIVED' AND json_extract(authentication_json,'$.dmarc.result')='pass';")" = "2"
 
 limit_port="$(port_for_test)"
 KUJO_EMAIL_ENABLE_SMTP_SERVICE=1 "${repo_dir}/bin/kujo-email" server smtp-inbound-service \
@@ -222,4 +224,4 @@ if rg -q "${credential_secret}" "${fixture_dir}/submission-server.json" "${fixtu
 test "$(sqlite3 "${fixture_dir}/state/email.db" 'SELECT COUNT(*) FROM smtp_submissions;')" = "2"
 test "$(sqlite3 "${fixture_dir}/state/email.db" "SELECT COUNT(*) FROM queue WHERE state='QUEUED';")" = "2"
 
-echo "bounded concurrent SMTP service tests: 27 passed"
+echo "bounded concurrent SMTP service tests: 28 passed"

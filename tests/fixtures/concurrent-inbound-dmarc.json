@@ -1,0 +1,5 @@
+{
+  "_dmarc.remote.test": {
+    "TXT": ["v=DMARC1; p=reject; aspf=s"]
+  }
+}

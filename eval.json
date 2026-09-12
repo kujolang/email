@@ -4,6 +4,8 @@
   "version": "1.0.0",
   "stop_on_failure": false,
   "tests": [
+    {"name":"Authorized reputation release SQLite and CLI contracts","check":"command_succeeds","params":{"command":"python3 tests/reputation_release_sqlite.py && python3 tests/reputation_release_cli.py"},"timeout_seconds":600},
+    {"name":"Authorized reputation release PostgreSQL contracts","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/reputation_release_postgres.sh"},"timeout_seconds":600},
     {"name":"Repository hardening regressions","check":"command_succeeds","params":{"command":"bash tests/repository_hardening.sh"},"timeout_seconds":600},
     {"name":"Indexed query migration preserves durable state","check":"command_succeeds","params":{"command":"python3 tests/query_index_migration.py"},"timeout_seconds":300},
     {"name":"PostgreSQL quarantine policy ordering","check":"command_succeeds","params":{"command":"KUJO=$KUJO_BIN bash tests/postgres_cluster_reputation.sh"},"timeout_seconds":600},

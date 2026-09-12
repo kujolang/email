@@ -25,6 +25,7 @@ check:
 	$(KUJO) check src/unsubscribe.kujo
 	$(KUJO) check src/smtp_server.kujo
 	$(KUJO) check src/reputation.kujo
+	$(KUJO) check src/reputation_release.kujo
 	$(KUJO) check src/provider_feedback.kujo
 	$(KUJO) check src/dkim.kujo
 	$(KUJO) check src/dkim_verify.kujo
@@ -135,6 +136,8 @@ unit:
 	$(KUJO) run tests/dmarc_test.kujo
 	$(KUJO) run tests/spf_evaluation_test.kujo
 	$(KUJO) run tests/unsubscribe_test.kujo
+	KUJO_BIN=$(KUJO) python3 tests/reputation_release_sqlite.py
+	KUJO_BIN=$(KUJO) python3 tests/reputation_release_cli.py
 	$(KUJO) run tests/reputation_test.kujo
 	$(KUJO) run tests/provider_feedback_test.kujo
 	$(KUJO) run tests/protocol_fuzz_test.kujo
@@ -231,6 +234,7 @@ test: unit
 	KUJO=$(KUJO) bash tests/postgres_cluster_blob_lifecycle.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_s3_blob_lifecycle.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_reputation.sh
+	KUJO_BIN=$(KUJO) bash tests/reputation_release_postgres.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_service.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_feedback.sh
 	KUJO=$(KUJO) bash tests/postgres_cluster_database_dr.sh

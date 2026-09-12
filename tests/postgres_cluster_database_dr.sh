@@ -93,7 +93,15 @@ export KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE="${source_url_file}"
 export KUJO_EMAIL_SHARED_BLOB_DIR="${fixture_dir}/source-cas"
 
 "${kujo_bin}" run "${repo_dir}/tests/cluster_blob_lifecycle_setup.kujo" --allow-fs --allow-env --allow-db >"${fixture_dir}/setup.json"
-jq -e '.ok and .schema_version == 8 and (.submissions | length) == 2' "${fixture_dir}/setup.json" >/dev/null
+jq -e '.ok and .schema_version == 9 and (.submissions | length) == 2' "${fixture_dir}/setup.json" >/dev/null
+
+# Nonempty release authority must survive encrypted backup, including FK order.
+# These rows test storage fidelity; authentication is covered by release tests.
+psql -v ON_ERROR_STOP=1 -d "${source_db}" >"${fixture_dir}/release-seed.log" <<'SQL'
+INSERT INTO email_cluster_reputation_snapshots VALUES ('dr-covered','tenant-a','example.com','all','all','HEALTHY','QUARANTINED','{}','[]','{}',TRUE,'dr-source','{}',1700000000);
+INSERT INTO email_cluster_reputation_releases VALUES ('dr-release','tenant-a','example.com','dr-actor','request-hash','plan-hash','Reviewed repair','evidence:dr:release','{"fixture":"release-receipt"}',1700000001);
+INSERT INTO email_cluster_reputation_release_coverage VALUES ('dr-covered','dr-release');
+SQL
 
 mismatch_cmd=("${repo_dir}/bin/kujo-email" cluster database backup --database-url-file "${source_url_file}" --backup-root "${backup_root}" --encryption-key-file "${key_file}" --pg-dump-bin "${pg_dump_bin}" --psql-bin "${psql_bin}" --pg-service-file "${target_service_file}" --now-epoch 1700010000 --timeout-ms 120000)
 "${mismatch_cmd[@]}" >"${fixture_dir}/backup-service-mismatch.json"
@@ -126,7 +134,7 @@ backup_cmd=("${repo_dir}/bin/kujo-email" cluster database backup --database-url-
 "${backup_cmd[@]}" >"${fixture_dir}/backup-plan-a.json"
 "${backup_cmd[@]}" >"${fixture_dir}/backup-plan-b.json"
 cmp "${fixture_dir}/backup-plan-a.json" "${fixture_dir}/backup-plan-b.json"
-jq -e '.ok and .command == "cluster.database.backup.plan" and .data.code == "EMAIL_CLUSTER_DATABASE_BACKUP_PLAN_READY" and .data.plan.table_count == 38 and .data.plan.schema_version == 8 and .data.plan.mutation_required and (.data.plan.pg_dump_version_sha256 | length) == 64 and .data.secret_material_included == false' "${fixture_dir}/backup-plan-a.json" >/dev/null
+jq -e '.ok and .command == "cluster.database.backup.plan" and .data.code == "EMAIL_CLUSTER_DATABASE_BACKUP_PLAN_READY" and .data.plan.table_count == 40 and .data.plan.schema_version == 9 and .data.plan.mutation_required and (.data.plan.pg_dump_version_sha256 | length) == 64 and .data.secret_material_included == false' "${fixture_dir}/backup-plan-a.json" >/dev/null
 backup_hash="$(jq -r '.data.plan_hash' "${fixture_dir}/backup-plan-a.json")"
 "${backup_cmd[@]}" --plan-hash wrong --apply >"${fixture_dir}/backup-wrong-plan.json"
 jq -e '.ok == false and .data.code == "EMAIL_CLUSTER_DATABASE_BACKUP_PLAN_HASH_MISMATCH" and .data.mutation_applied == false' "${fixture_dir}/backup-wrong-plan.json" >/dev/null
@@ -163,7 +171,7 @@ wait "${backup_process}" 2>/dev/null || true
 backup_wrapper_process="$(tr -d '[:space:]' <"${backup_marker}")"
 kill -9 "${backup_wrapper_process}" 2>/dev/null || true
 "${backup_cmd[@]}" --plan-hash "${backup_hash}" --apply >"${fixture_dir}/backup.json"
-jq -e '.ok and .command == "cluster.database.backup" and .data.code == "EMAIL_CLUSTER_DATABASE_BACKUP_COMPLETE" and .data.table_count == 38 and .data.schema_version == 8 and .data.mutation_applied and .data.secret_material_included == false' "${fixture_dir}/backup.json" >/dev/null
+jq -e '.ok and .command == "cluster.database.backup" and .data.code == "EMAIL_CLUSTER_DATABASE_BACKUP_COMPLETE" and .data.table_count == 40 and .data.schema_version == 9 and .data.mutation_applied and .data.secret_material_included == false' "${fixture_dir}/backup.json" >/dev/null
 backup_id="$(jq -r '.data.backup_id' "${fixture_dir}/backup.json")"
 archive="${backup_root}/database/${backup_id}.dump.aead"
 manifest="${backup_root}/database/${backup_id}.manifest.json"
@@ -177,7 +185,7 @@ restore_cmd=("${repo_dir}/bin/kujo-email" cluster database restore --database-ur
 "${restore_cmd[@]}" >"${fixture_dir}/restore-plan-a.json"
 "${restore_cmd[@]}" >"${fixture_dir}/restore-plan-b.json"
 cmp "${fixture_dir}/restore-plan-a.json" "${fixture_dir}/restore-plan-b.json"
-jq -e '.ok and .command == "cluster.database.restore.plan" and .data.plan.table_count == 38 and (.data.plan.pg_restore_version_sha256 | length) == 64 and .data.secret_material_included == false' "${fixture_dir}/restore-plan-a.json" >/dev/null
+jq -e '.ok and .command == "cluster.database.restore.plan" and .data.plan.table_count == 40 and (.data.plan.pg_restore_version_sha256 | length) == 64 and .data.secret_material_included == false' "${fixture_dir}/restore-plan-a.json" >/dev/null
 restore_hash="$(jq -r '.data.plan_hash' "${fixture_dir}/restore-plan-a.json")"
 "${restore_cmd[@]}" --plan-hash wrong --apply >"${fixture_dir}/restore-wrong-plan.json"
 jq -e '.ok == false and .data.code == "EMAIL_CLUSTER_DATABASE_RESTORE_PLAN_HASH_MISMATCH"' "${fixture_dir}/restore-wrong-plan.json" >/dev/null
@@ -205,15 +213,18 @@ mv "${fixture_dir}/archive-original" "${archive}"
 chmod 0600 "${archive}"
 
 "${restore_cmd[@]}" --plan-hash "${restore_hash}" --apply >"${fixture_dir}/restore.json"
-jq -e '.ok and .command == "cluster.database.restore" and .data.code == "EMAIL_CLUSTER_DATABASE_RESTORE_COMPLETE" and .data.table_count == 38 and .data.schema_version == 8 and .data.mutation_applied and .data.reconciled == false and .data.secret_material_included == false' "${fixture_dir}/restore.json" >/dev/null
+jq -e '.ok and .command == "cluster.database.restore" and .data.code == "EMAIL_CLUSTER_DATABASE_RESTORE_COMPLETE" and .data.table_count == 40 and .data.schema_version == 9 and .data.mutation_applied and .data.reconciled == false and .data.secret_material_included == false' "${fixture_dir}/restore.json" >/dev/null
 
 tables="$(psql -d "${source_db}" -Atc "SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname='public' ORDER BY tablename")"
-test "$(printf '%s\n' "${tables}" | wc -l | tr -d ' ')" = "38"
+test "$(printf '%s\n' "${tables}" | wc -l | tr -d ' ')" = "40"
 while IFS= read -r table; do
   source_count="$(psql -d "${source_db}" -Atc "SELECT COUNT(*) FROM \"${table}\"")"
   target_count="$(psql -d "${target_db}" -Atc "SELECT COUNT(*) FROM \"${table}\"")"
   test "${source_count}" = "${target_count}"
 done <<<"${tables}"
+for table in email_cluster_reputation_releases email_cluster_reputation_release_coverage email_cluster_reputation_snapshots; do
+  test "$(psql -d "${source_db}" -Atc "SELECT row_to_json(t)::text FROM ${table} t ORDER BY 1")" = "$(psql -d "${target_db}" -Atc "SELECT row_to_json(t)::text FROM ${table} t ORDER BY 1")"
+done
 
 "${restore_cmd[@]}" --plan-hash "${restore_hash}" --apply >"${fixture_dir}/restore-replay.json"
 jq -e '.ok and .data.reconciled and .data.code == "EMAIL_CLUSTER_DATABASE_RESTORE_COMPLETE"' "${fixture_dir}/restore-replay.json" >/dev/null
@@ -261,7 +272,7 @@ for _ in $(seq 1 300); do
   sleep 0.1
 done
 test -n "${marker}"
-test "$(psql -d "${crash_db}" -Atc "SELECT COUNT(*) FROM pg_catalog.pg_tables WHERE schemaname='public'")" = "38"
+test "$(psql -d "${crash_db}" -Atc "SELECT COUNT(*) FROM pg_catalog.pg_tables WHERE schemaname='public'")" = "40"
 kill -9 "${crash_process}"
 wait "${crash_process}" 2>/dev/null || true
 wrapper_process="$(tr -d '[:space:]' <"${marker}")"
@@ -284,7 +295,7 @@ jq -e '.ok and .data.code == "EMAIL_CLUSTER_DATABASE_RESTORE_COMPLETE" and .data
 
 nonempty_cmd=("${repo_dir}/bin/kujo-email" cluster database restore --database-url-file "${source_url_file}" --backup-root "${backup_root}" --backup-id "${backup_id}" --encryption-key-file "${key_file}" --pg-restore-bin "${pg_restore_bin}" --psql-bin "${psql_bin}" --pg-service-file "${source_service_file}" --now-epoch 1700010100 --timeout-ms 120000)
 "${nonempty_cmd[@]}" >"${fixture_dir}/restore-nonempty.json"
-jq -e '.ok == false and .data.code == "EMAIL_CLUSTER_DATABASE_RESTORE_TARGET_NOT_EMPTY" and .data.observed_table_count == 38' "${fixture_dir}/restore-nonempty.json" >/dev/null
+jq -e '.ok == false and .data.code == "EMAIL_CLUSTER_DATABASE_RESTORE_TARGET_NOT_EMPTY" and .data.observed_table_count == 40' "${fixture_dir}/restore-nonempty.json" >/dev/null
 
 for output in backup-service-mismatch backup-unsafe-tool backup-unsafe-service backup-conflicting-service-policy backup-not-quiescent backup-plan-a backup-wrong-plan backup restore-plan-a restore-wrong-plan restore-wrong-key restore-tamper restore restore-replay restore-invalid-complete-receipt restore-reconcile-required reconcile-plan reconciled crash-restore-plan crash-invalid-started-receipt crash-reconcile-required crash-reconciled restore-nonempty; do
   ! rg -qi 'postgresql://|fixture-only-deterministic-backup-key-material|source\.url|target\.url|database-dr\.' "${fixture_dir}/${output}.json"

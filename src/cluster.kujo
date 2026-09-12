@@ -180,6 +180,8 @@ export func cluster_initialize(db, applied_at) {
         ,"CREATE TABLE IF NOT EXISTS email_cluster_reputation_signals (signal_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, destination TEXT NOT NULL, message_kind TEXT NOT NULL, signal_type TEXT NOT NULL CHECK (signal_type IN ('attempted','accepted','deferred','hard_bounces','complaints','auth_failures','unsubscribes')), signal_count BIGINT NOT NULL CHECK (signal_count > 0), source_type TEXT NOT NULL, source_id TEXT NOT NULL, observed_epoch BIGINT NOT NULL, evidence_ref TEXT NOT NULL)"
         ,"CREATE INDEX IF NOT EXISTS email_cluster_reputation_signals_scope_idx ON email_cluster_reputation_signals (tenant_id,domain,destination,message_kind,observed_epoch,signal_id)"
         ,"CREATE TABLE IF NOT EXISTS email_cluster_reputation_snapshots (snapshot_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, destination TEXT NOT NULL, message_kind TEXT NOT NULL, prior_state TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('NEW','WARMING','HEALTHY','WATCH','THROTTLED','DEGRADED','QUARANTINED')), metrics_json TEXT NOT NULL, reason_codes_json TEXT NOT NULL, limits_json TEXT NOT NULL, manual_release_required BOOLEAN NOT NULL, source_key TEXT NOT NULL, result_json TEXT NOT NULL, created_at BIGINT NOT NULL, UNIQUE (tenant_id,domain,destination,message_kind,source_key))"
+        ,"CREATE TABLE IF NOT EXISTS email_cluster_reputation_releases (release_id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,domain TEXT NOT NULL,actor_id TEXT NOT NULL,request_hash TEXT NOT NULL,plan_hash TEXT NOT NULL,reason TEXT NOT NULL,evidence_ref TEXT NOT NULL,receipt_json TEXT NOT NULL,applied_at BIGINT NOT NULL)"
+        ,"CREATE TABLE IF NOT EXISTS email_cluster_reputation_release_coverage (snapshot_id TEXT PRIMARY KEY REFERENCES email_cluster_reputation_snapshots(snapshot_id),release_id TEXT NOT NULL REFERENCES email_cluster_reputation_releases(release_id))"
         ,"CREATE INDEX IF NOT EXISTS email_cluster_reputation_snapshots_scope_idx ON email_cluster_reputation_snapshots (tenant_id,domain,destination,message_kind,created_at,snapshot_id)"
         ,"CREATE TABLE IF NOT EXISTS email_cluster_warmup_states (tenant_id TEXT NOT NULL, domain TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('WARMING','THROTTLED','HEALTHY')), ceiling_per_hour BIGINT NOT NULL CHECK (ceiling_per_hour > 0), policy_ceiling BIGINT NOT NULL CHECK (policy_ceiling > 0), healthy_windows BIGINT NOT NULL CHECK (healthy_windows >= 0), source_key TEXT NOT NULL, updated_at BIGINT NOT NULL, PRIMARY KEY (tenant_id,domain))"
         ,"CREATE TABLE IF NOT EXISTS email_cluster_warmup_evaluations (evaluation_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, prior_ceiling BIGINT NOT NULL, ceiling_per_hour BIGINT NOT NULL, policy_ceiling BIGINT NOT NULL, healthy_windows BIGINT NOT NULL, state TEXT NOT NULL, reason_code TEXT NOT NULL, source_key TEXT NOT NULL, result_json TEXT NOT NULL, created_at BIGINT NOT NULL, UNIQUE (tenant_id,domain,source_key))"
@@ -247,8 +249,11 @@ export func cluster_initialize(db, applied_at) {
     try { migration = db_execute(db,"INSERT INTO email_cluster_migrations (version,name,applied_at) VALUES ($1,$2,$3) ON CONFLICT (version) DO NOTHING",[8,"canonical-cluster-feedback-mutation",applied_at]) }
     except error { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_MIGRATION_FAILED",{}) }
     if type(migration) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_MIGRATION_FAILED",{}) }
+    try { migration = db_execute(db,"INSERT INTO email_cluster_migrations (version,name,applied_at) VALUES ($1,$2,$3) ON CONFLICT (version) DO NOTHING",[9,"authorized-reputation-release",applied_at]) }
+    except error { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_MIGRATION_FAILED",{}) }
+    if type(migration) == "error" { db_rollback(db); return cluster_result(false,"EMAIL_CLUSTER_MIGRATION_FAILED",{}) }
     db_commit(db)
-    return cluster_result(true,"EMAIL_CLUSTER_SCHEMA_CURRENT",{"current_version":8,"target_version":8})
+    return cluster_result(true,"EMAIL_CLUSTER_SCHEMA_CURRENT",{"current_version":9,"target_version":9})
 }
 
 func cluster_control_snapshot_validation(snapshot) {

@@ -789,7 +789,7 @@ sslrootcert=/secure/postgres-ca.pem
 ```
 
 Backup binds the service to Kujo's active database identity, exports a
-transaction snapshot, locks the exact 38-table schema-v8 inventory and refuses
+transaction snapshot, locks the exact 40-table schema-v9 inventory and refuses
 non-quiescent state. Restore authenticates the encrypted archive, validates its
 table of contents and runs one PostgreSQL transaction into an empty database.
 If a process dies after commit but before its completion receipt, the next run
@@ -798,6 +798,12 @@ the exact plan from `cluster database restore-reconcile`. Replicate the archive,
 manifest and receipts off-host, keep keys separately, and schedule disposable
 restore drills. Key loss is irrecoverable, so retain every key referenced by a
 retained manifest.
+
+Schema v9 includes quarantine-release receipts and exact snapshot coverage.
+Drain and stop all PostgreSQL nodes before upgrading; mixed old/new binaries
+are unsupported. Restore older schema-v8 archives with the matching older
+binary, then migrate before restarting nodes. See
+[the quarantine-release upgrade contract](QUARANTINE_RELEASE.md#bounds-and-compatibility).
 
 Publish control versions monotonically. The snapshot contains canonical
 domains, scoped bcrypt credential hashes, send-limit policies, DKIM public

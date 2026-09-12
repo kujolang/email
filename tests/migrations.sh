@@ -38,7 +38,7 @@ expected = [
     "supervised-webhook-dispatcher", "ordered-restartable-migration-runner",
     "deterministic-dns-plan-apply-receipts", "managed-signing-key-lifecycle",
     "rfc5322-case-preserving-addresses", "provider-feedback-origin-policies",
-    "deterministic-abuse-send-limits", "shared-content-addressed-message-blobs", "indexed-queue-and-tenant-events",
+    "deterministic-abuse-send-limits", "shared-content-addressed-message-blobs", "indexed-queue-and-tenant-events", "authorized-reputation-release",
 ]
 rows = sqlite3.connect(sys.argv[1]).execute(
     "SELECT version,name FROM schema_migrations ORDER BY version"
@@ -49,7 +49,7 @@ PY
 
 state="$(new_state primary)"
 assert_history "${state}"
-test "$(sqlite3 "${state}/email.db" 'SELECT COUNT(*) FROM schema_migrations;')" = "40"
+test "$(sqlite3 "${state}/email.db" 'SELECT COUNT(*) FROM schema_migrations;')" = "41"
 
 legacy_secret="${fixture_dir}/legacy-webhook.secret"
 printf '%s\n' 'whsec_0123456789abcdef0123456789abcdef0123456789abcdef' >"${legacy_secret}"
@@ -88,7 +88,7 @@ assert_history "${state}"
 KUJO_EMAIL_STATE_DIR="${state}" "${repo_dir}/bin/kujo-email" migration status >"${fixture_dir}/migration-status-a.json"
 KUJO_EMAIL_STATE_DIR="${state}" "${repo_dir}/bin/kujo-email" migration status >"${fixture_dir}/migration-status-b.json"
 cmp "${fixture_dir}/migration-status-a.json" "${fixture_dir}/migration-status-b.json"
-python3 -c 'import json,jsonschema,sys; payload=json.load(open(sys.argv[1])); jsonschema.validate(payload["data"],json.load(open(sys.argv[2]))); assert payload["command"] == "migration.status"; assert payload["data"]["state"] == "CURRENT"; assert payload["data"]["current_version"] == payload["data"]["target_version"] == 40; assert payload["data"]["migration_required"] is False' "${fixture_dir}/migration-status-a.json" "${repo_dir}/schemas/migration-status.schema.json"
+python3 -c 'import json,jsonschema,sys; payload=json.load(open(sys.argv[1])); jsonschema.validate(payload["data"],json.load(open(sys.argv[2]))); assert payload["command"] == "migration.status"; assert payload["data"]["state"] == "CURRENT"; assert payload["data"]["current_version"] == payload["data"]["target_version"] == 41; assert payload["data"]["migration_required"] is False' "${fixture_dir}/migration-status-a.json" "${repo_dir}/schemas/migration-status.schema.json"
 test -z "$(rg -io 'password|private.key|secret' "${fixture_dir}/migration-status-a.json" || true)"
 test "$(sqlite3 "${state}/email.db" "SELECT state||'|'||last_reason_code||'|'||last_evidence_ref FROM queue WHERE message_id='msg_migration';")" = 'QUEUED|EMAIL_QUEUED|evidence:migration:queue'
 test "$(sqlite3 "${state}/email.db" "SELECT reason||'|'||evidence_ref FROM suppressions WHERE recipient='blocked@example.net';")" = 'complaint|evidence:migration:suppression'
@@ -122,6 +122,25 @@ test "$(sqlite3 "${state}/email.db" 'SELECT COUNT(*) FROM schema_migrations WHER
 rg -q '"ok": true' "${fixture_dir}/concurrent-a.json"
 rg -q '"ok": true' "${fixture_dir}/concurrent-b.json"
 
+sqlite3 "${state}/email.db" 'DROP TABLE reputation_release_coverage; DROP TABLE reputation_releases; DELETE FROM schema_migrations WHERE version=41;'
+set +e
+release_failure="$(KUJO_EMAIL_STATE_DIR="${state}" KUJO_EMAIL_ALLOW_MIGRATION_FIXTURE=1 KUJO_EMAIL_MIGRATION_FAIL_BEFORE_VERSION=41 "${repo_dir}/bin/kujo-email" queue status 2>&1)"
+release_failure_code="$?"
+set -e
+test "${release_failure_code}" = "4"
+rg -q 'EMAIL_SCHEMA_MIGRATION_FIXTURE_INTERRUPTED' <<<"${release_failure}"
+test "$(sqlite3 "${state}/email.db" "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('reputation_releases','reputation_release_coverage');")" = "0"
+test "$(sqlite3 "${state}/email.db" 'SELECT MAX(version) FROM schema_migrations;')" = "40"
+KUJO_EMAIL_STATE_DIR="${state}" "${repo_dir}/bin/kujo-email" queue status >"${fixture_dir}/release-migrate-a.json" &
+release_pid_a="$!"
+KUJO_EMAIL_STATE_DIR="${state}" "${repo_dir}/bin/kujo-email" queue status >"${fixture_dir}/release-migrate-b.json" &
+release_pid_b="$!"
+wait "${release_pid_a}"
+wait "${release_pid_b}"
+assert_history "${state}"
+rg -q '"ok": true' "${fixture_dir}/release-migrate-a.json"
+rg -q '"ok": true' "${fixture_dir}/release-migrate-b.json"
+
 mismatch="$(new_state mismatch)"
 sqlite3 "${mismatch}/email.db" "DELETE FROM schema_migrations WHERE version>=39; UPDATE schema_migrations SET name='tampered' WHERE version=38;"
 set +e
@@ -133,7 +152,7 @@ rg -q 'EMAIL_SCHEMA_MIGRATION_NAME_MISMATCH' <<<"${mismatch_out}"
 test "$(sqlite3 "${mismatch}/email.db" 'SELECT COUNT(*) FROM schema_migrations WHERE version=39;')" = "0"
 
 gap="$(new_state gap)"
-sqlite3 "${gap}/email.db" 'DELETE FROM schema_migrations WHERE version IN (20,39,40);'
+sqlite3 "${gap}/email.db" 'DELETE FROM schema_migrations WHERE version IN (20,39,40,41);'
 set +e
 gap_out="$(KUJO_EMAIL_STATE_DIR="${gap}" "${repo_dir}/bin/kujo-email" queue status 2>&1)"
 gap_code="$?"
@@ -142,7 +161,7 @@ test "${gap_code}" = "4"
 rg -q 'EMAIL_SCHEMA_MIGRATION_HISTORY_GAP' <<<"${gap_out}"
 
 future="$(new_state future)"
-sqlite3 "${future}/email.db" "INSERT INTO schema_migrations VALUES (41,'future-schema','2026-09-03T00:00:00Z');"
+sqlite3 "${future}/email.db" "INSERT INTO schema_migrations VALUES (42,'future-schema','2026-09-03T00:00:00Z');"
 set +e
 future_out="$(KUJO_EMAIL_STATE_DIR="${future}" "${repo_dir}/bin/kujo-email" queue status 2>&1)"
 future_code="$?"
@@ -150,4 +169,4 @@ set -e
 test "${future_code}" = "4"
 rg -q 'EMAIL_SCHEMA_VERSION_NEWER_THAN_RUNTIME' <<<"${future_out}"
 
-echo "ordered migration tests: 32 passed"
+echo "ordered migration tests: passed (including v41 rollback and concurrent recovery)"

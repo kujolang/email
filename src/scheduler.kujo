@@ -75,9 +75,9 @@ export func scheduler_child_parse(result, expected_command) {
 }
 
 export func scheduler_reputation_snapshot(db, tenant, domain, destination, kind) {
-    // No authorized quarantine-release record exists in this contract. A later
-    // automatic or legacy healthy snapshot cannot stand in for manual release.
-    let rows := db_query(db,"SELECT state,limits_json,reason_codes_json,destination,message_kind FROM reputation_snapshots WHERE tenant_id=? AND domain=? AND (destination=? OR destination='all') AND (message_kind=? OR message_kind='all') ORDER BY (state='QUARANTINED') DESC,(destination=?) DESC,(message_kind=?) DESC,rowid DESC LIMIT 1",[tenant,domain,destination,kind,destination,kind])
+    // Only explicit release coverage retires prior snapshots. New quarantine
+    // remains binding regardless of timestamp or scope ordering.
+    let rows := db_query(db,"SELECT state,limits_json,reason_codes_json,destination,message_kind FROM reputation_snapshots WHERE NOT EXISTS (SELECT 1 FROM reputation_release_coverage c WHERE c.snapshot_id=reputation_snapshots.id) AND tenant_id=? AND domain=? AND (destination=? OR destination='all') AND (message_kind=? OR message_kind='all') ORDER BY (state='QUARANTINED') DESC,(destination=?) DESC,(message_kind=?) DESC,rowid DESC LIMIT 1",[tenant,domain,destination,kind,destination,kind])
     if len(rows) == 0 { return null }
     return rows[0]
 }

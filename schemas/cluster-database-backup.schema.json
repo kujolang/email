@@ -37,10 +37,16 @@
       "minimum": 1
     },
     "schema_version": {
-      "const": 8
+      "enum": [
+        8,
+        9
+      ]
     },
     "table_count": {
-      "const": 38
+      "enum": [
+        38,
+        40
+      ]
     },
     "table_counts": {
       "type": "object",
@@ -236,6 +242,14 @@
         "email_cluster_warmup_states": {
           "type": "integer",
           "minimum": 0
+        },
+        "email_cluster_reputation_release_coverage": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "email_cluster_reputation_releases": {
+          "type": "integer",
+          "minimum": 0
         }
       },
       "additionalProperties": false
@@ -294,5 +308,52 @@
       "const": false
     }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "schema_version": {
+            "const": 9
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "table_count": {
+            "const": 40
+          },
+          "table_counts": {
+            "required": [
+              "email_cluster_reputation_release_coverage",
+              "email_cluster_reputation_releases"
+            ]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "table_count": {
+            "const": 38
+          },
+          "table_counts": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "email_cluster_reputation_release_coverage"
+                  ]
+                },
+                {
+                  "required": [
+                    "email_cluster_reputation_releases"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
 }

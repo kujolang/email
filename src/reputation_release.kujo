@@ -1,0 +1,161 @@
+from src.core import stable_id
+from src.credential_auth import credential_authenticate
+from src.cluster import cluster_control_credential_authenticate, cluster_control_domain_authorize
+
+func release_error(code) {
+    return {"ok":false,"code":code,"schema":"dev.kujolang.email.reputation-release.v1","mutation_applied":false,"secret_material_included":false}
+}
+
+func release_text(value, minimum, maximum) {
+    if type(value) != "string" || len(value) < minimum || len(value) > maximum { return false }
+    mut i := 0
+    while i < len(value) {
+        if index_of("\r\n\t",substring(value,i,i + 1)) >= 0 { return false }
+        i += 1
+    }
+    return true
+}
+
+// Only internal constant SQL is translated; request values remain parameters.
+func release_sql(sql, postgres) {
+    if postgres == false { return sql }
+    let parts := split(sql,"?")
+    mut result := parts[0]
+    mut i := 1
+    while i < len(parts) { result = result + "$" + to_string(i) + parts[i]; i += 1 }
+    return result
+}
+
+func release_query(db, postgres, sql, params) {
+    let result := db_query(db,release_sql(sql,postgres),params)
+    if type(result) == "error" { throw("EMAIL_REPUTATION_RELEASE_DATABASE_FAILED") }
+    return result
+}
+
+func release_write(db, postgres, sql, params) {
+    let result := db_execute(db,release_sql(sql,postgres),params)
+    if type(result) == "error" { throw("EMAIL_REPUTATION_RELEASE_DATABASE_FAILED") }
+    return result
+}
+
+// The caller supplies a clock value for deterministic tests; production dispatch
+// always uses now(), never KUJO_EMAIL_NOW_EPOCH or caller-provided time.
+export func reputation_release_execute(db, postgres, request, secret, now_epoch, apply) {
+    if type(postgres) != "bool" || type(apply) != "bool" || type(request) != "dict" || type(now_epoch) != "int" || now_epoch < 1 || type(secret) != "string" || len(secret) > 256 { return release_error("EMAIL_REPUTATION_RELEASE_INPUT_INVALID") }
+    for key in ["tenant_id","domain","reason","evidence_ref","idempotency_key","expires_at","plan_hash"] {
+        if has_key(request,key) == 0 { return release_error("EMAIL_REPUTATION_RELEASE_INPUT_INVALID") }
+    }
+    if len(keys(request)) != 7 || release_text(request["tenant_id"],1,128) == false || release_text(request["domain"],3,253) == false || release_text(request["reason"],8,500) == false || release_text(request["evidence_ref"],8,256) == false || starts_with(request["evidence_ref"],"evidence:") == false || release_text(request["idempotency_key"],8,128) == false || type(request["expires_at"]) != "int" || type(request["plan_hash"]) != "string" || (apply && len(request["plan_hash"]) != 64) { return release_error("EMAIL_REPUTATION_RELEASE_INPUT_INVALID") }
+    let dot := index_of(secret,".")
+    if dot < 8 { return release_error("EMAIL_AUTH_INVALID") }
+    let actor := substring(secret,0,dot)
+    let tenant := request["tenant_id"]
+    let domain := request["domain"]
+    mut prefix := ""
+    mut snapshot_key := "id"
+    if postgres { prefix = "email_cluster_"; snapshot_key = "snapshot_id" }
+    let releases := prefix + "reputation_releases"
+    let coverage := prefix + "reputation_release_coverage"
+    let snapshots := prefix + "reputation_snapshots"
+    mut result := release_error("EMAIL_REPUTATION_RELEASE_DATABASE_FAILED")
+    try {
+        if postgres { db_begin(db) } else { db_begin_immediate(db) }
+        result = reputation_release_locked(db,postgres,request,secret,now_epoch,apply,actor,tenant,domain,releases,coverage,snapshots,snapshot_key)
+        if result["ok"] && apply && get(result,"idempotent_replay",false) == false { db_commit(db) }
+        else { db_rollback(db) }
+    } except error {
+        try { db_rollback(db) } except rollback_error {}
+        return release_error("EMAIL_REPUTATION_RELEASE_DATABASE_FAILED")
+    }
+    return result
+}
+
+func reputation_release_locked(db, postgres, request, secret, now_epoch, apply, actor, tenant, domain, releases, coverage, snapshots, snapshot_key) {
+    mut auth := null
+    mut authority_hash := ""
+    mut domain_fact := null
+    if postgres {
+        // Freeze active credential/domain authority until commit, including an
+        // initially empty ACTIVE selection and concurrent control publication.
+        release_write(db,true,"LOCK TABLE email_cluster_configs IN SHARE MODE",[])
+        release_query(db,true,"SELECT pg_advisory_xact_lock(hashtextextended(?,0)) AS locked",[tenant + ":" + domain])
+        let active := release_query(db,true,"SELECT version,digest FROM email_cluster_configs WHERE state='ACTIVE'",[])
+        if len(active) != 1 { return release_error("EMAIL_CLUSTER_CONTROL_NOT_ACTIVE") }
+        auth = cluster_control_credential_authenticate(db,actor,secret,["email:reputation:release"],active[0]["version"],active[0]["digest"],now_epoch)
+        if auth["ok"] == false { return release_error(auth["code"]) }
+        if auth["tenant_id"] != tenant { return release_error("EMAIL_AUTH_TENANT_DENIED") }
+        domain_fact = cluster_control_domain_authorize(db,tenant,domain,active[0]["version"],active[0]["digest"])
+        if domain_fact["ok"] == false { return release_error("EMAIL_DOMAIN_UNKNOWN") }
+        authority_hash = sha256(to_json(active))
+    } else {
+        auth = credential_authenticate(db,actor,secret,["email:reputation:release"],now_epoch)
+        if auth["ok"] == false { return release_error(auth["code"]) }
+        if auth["tenant_id"] != tenant { return release_error("EMAIL_AUTH_TENANT_DENIED") }
+        let domains := release_query(db,false,"SELECT tenant_id,domain,reputation_state,warming FROM domains WHERE tenant_id=? AND domain=?",[tenant,domain])
+        if len(domains) != 1 { return release_error("EMAIL_DOMAIN_UNKNOWN") }
+        domain_fact = domains[0]
+        let credentials := release_query(db,false,"SELECT id,tenant_id,secret_hash,scopes_json,expires_at,revoked_at FROM api_credentials WHERE id=?",[actor])
+        authority_hash = sha256(to_json(credentials))
+    }
+    if auth["tenant_id"] != tenant { return release_error("EMAIL_AUTH_TENANT_DENIED") }
+    let request_material := {"tenant_id":tenant,"domain":domain,"actor_id":actor,"reason":request["reason"],"evidence_ref":request["evidence_ref"],"idempotency_key":request["idempotency_key"],"expires_at":request["expires_at"]}
+    let request_hash := sha256(to_json(request_material))
+    let release_id := stable_id("reputation_release",to_json([tenant,domain,request["idempotency_key"]]))
+    let previous := release_query(db,postgres,"SELECT request_hash,plan_hash,receipt_json FROM " + releases + " WHERE release_id=?",[release_id])
+    if len(previous) == 1 {
+        if previous[0]["request_hash"] != request_hash || (apply && previous[0]["plan_hash"] != request["plan_hash"]) { return release_error("EMAIL_REPUTATION_RELEASE_IDEMPOTENCY_CONFLICT") }
+        mut replay := parse_json(previous[0]["receipt_json"])
+        replay["idempotent_replay"] := true
+        replay["mutation_applied"] := false
+        return replay
+    }
+    if request["expires_at"] <= now_epoch || request["expires_at"] > now_epoch + 900 { return release_error("EMAIL_REPUTATION_RELEASE_PLAN_EXPIRED") }
+    let facts := release_query(db,postgres,"SELECT s." + snapshot_key + " AS snapshot_id,s.state,s.destination,s.message_kind,s.result_json FROM " + snapshots + " s WHERE s.tenant_id=? AND s.domain=? AND NOT EXISTS (SELECT 1 FROM " + coverage + " c WHERE c.snapshot_id=s." + snapshot_key + ") ORDER BY s." + snapshot_key + " LIMIT 4097",[tenant,domain])
+    if len(facts) > 4096 { return release_error("EMAIL_REPUTATION_RELEASE_HISTORY_LIMIT") }
+    mut quarantines := 0
+    for fact in facts { if fact["state"] == "QUARANTINED" { quarantines += 1 } }
+    if quarantines == 0 && get(domain_fact,"reputation_state","") != "QUARANTINED" { return release_error("EMAIL_REPUTATION_RELEASE_NOT_QUARANTINED") }
+    mut warmup_table := "warmup_states"
+    if postgres { warmup_table = "email_cluster_warmup_states" }
+    let warmup := release_query(db,postgres,"SELECT state,ceiling_per_hour,policy_ceiling,healthy_windows FROM " + warmup_table + " WHERE tenant_id=? AND domain=?",[tenant,domain])
+    mut reset_ceiling := 10
+    mut policy_ceiling := 10
+    if len(warmup) == 1 { reset_ceiling = to_int(min(10,warmup[0]["ceiling_per_hour"])); policy_ceiling = warmup[0]["policy_ceiling"] }
+    mut signal_table := "reputation_signals"
+    mut observation_table := "provider_reputation_observations"
+    if postgres { signal_table = "email_cluster_reputation_signals"; observation_table = "email_cluster_provider_observations" }
+    // These are append-only fact ledgers. New feedback/provider observations
+    // invalidate approval even before automatic evaluation writes a snapshot.
+    let signal_counts := release_query(db,postgres,"SELECT signal_type,COUNT(*) AS fact_count,SUM(signal_count) AS total,MAX(observed_epoch) AS latest FROM " + signal_table + " WHERE tenant_id=? AND domain=? GROUP BY signal_type ORDER BY signal_type",[tenant,domain])
+    let observation_counts := release_query(db,postgres,"SELECT provider,COUNT(*) AS fact_count,MAX(observed_epoch) AS latest FROM " + observation_table + " WHERE tenant_id=? AND domain=? GROUP BY provider ORDER BY provider",[tenant,domain])
+    let state_hash := sha256(to_json({"domain":domain_fact,"snapshots":facts,"warmup":warmup,"signals":signal_counts,"providers":observation_counts}))
+    mut plan := {"ok":true,"schema":"dev.kujolang.email.reputation-release.v1","code":"EMAIL_REPUTATION_RELEASE_PLANNED","release_id":release_id,"tenant_id":tenant,"domain":domain,"actor_id":actor,"scope":"domain-all-destinations-and-kinds","request_hash":request_hash,"state_hash":state_hash,"authority_hash":authority_hash,"expires_at":request["expires_at"],"covered_snapshot_count":len(facts),"quarantine_count":quarantines,"target_state":"NEW","limits":{"rate_per_hour":10,"concurrency":1},"warmup_ceiling":reset_ceiling,"evidence_ref":request["evidence_ref"],"mutation_applied":false,"idempotent_replay":false,"secret_material_included":false}
+    let plan_hash := sha256(to_json(plan))
+    plan["plan_hash"] := plan_hash
+    if apply == false { return plan }
+    if request["plan_hash"] != plan_hash { return release_error("EMAIL_REPUTATION_RELEASE_PLAN_STALE") }
+    let fresh_snapshot := stable_id("rep_release",release_id)
+    let result := {"ok":true,"schema":"dev.kujolang.email.reputation.v1","code":"REPUTATION_AUTHORIZED_RELEASE","prior_state":"QUARANTINED","state":"NEW","reason_codes":["REPUTATION_AUTHORIZED_RELEASE"],"manual_release_required":false,"limits":{"rate_per_hour":10,"concurrency":1},"metrics":{"attempted":0,"acceptance_ppm":0,"complaint_ppm":0,"hard_bounce_ppm":0,"deferral_ppm":0,"velocity_percent":100},"signal_freshness":"release:" + to_string(now_epoch)}
+    mut receipt := plan
+    receipt["code"] := "EMAIL_REPUTATION_RELEASE_APPLIED"
+    receipt["mutation_applied"] := true
+    receipt["snapshot_id"] := fresh_snapshot
+    receipt["applied_at"] := now_epoch
+    release_write(db,postgres,"INSERT INTO " + releases + " (release_id,tenant_id,domain,actor_id,request_hash,plan_hash,reason,evidence_ref,receipt_json,applied_at) VALUES (?,?,?,?,?,?,?,?,?,?)",[release_id,tenant,domain,actor,request_hash,plan_hash,request["reason"],request["evidence_ref"],to_json(receipt),now_epoch])
+    for fact in facts { release_write(db,postgres,"INSERT INTO " + coverage + " (snapshot_id,release_id) VALUES (?,?)",[fact["snapshot_id"],release_id]) }
+    mut at := ""
+    if postgres == false { at = release_query(db,false,"SELECT strftime('%Y-%m-%dT%H:%M:%SZ',?,'unixepoch') AS value",[now_epoch])[0]["value"] }
+    if postgres {
+        release_write(db,true,"INSERT INTO email_cluster_reputation_snapshots (snapshot_id,tenant_id,domain,destination,message_kind,prior_state,state,metrics_json,reason_codes_json,limits_json,manual_release_required,source_key,result_json,created_at) VALUES (?,?,?,'all','all','QUARANTINED','NEW',?,?,?,FALSE,?,?,?)",[fresh_snapshot,tenant,domain,to_json(result["metrics"]),to_json(result["reason_codes"]),to_json(result["limits"]),release_id,to_json(result),now_epoch])
+        release_write(db,true,"INSERT INTO email_cluster_warmup_states (tenant_id,domain,state,ceiling_per_hour,policy_ceiling,healthy_windows,source_key,updated_at) VALUES (?,?,'WARMING',?,?,0,?,?) ON CONFLICT (tenant_id,domain) DO UPDATE SET state='WARMING',ceiling_per_hour=EXCLUDED.ceiling_per_hour,policy_ceiling=EXCLUDED.policy_ceiling,healthy_windows=0,source_key=EXCLUDED.source_key,updated_at=EXCLUDED.updated_at",[tenant,domain,reset_ceiling,policy_ceiling,release_id,now_epoch])
+        release_write(db,true,"INSERT INTO email_cluster_audit_records (audit_id,tenant_id,actor_id,action,target_id,reason,evidence_ref,occurred_at) VALUES (?,?,?,'reputation.release',?,?,?,?)",[release_id,tenant,actor,domain,request["reason"],request["evidence_ref"],now_epoch])
+        release_write(db,true,"INSERT INTO email_cluster_events (event_id,message_id,node_id,event_type,reason_code,occurred_at,metadata_json) VALUES (?,?,NULL,'email.reputation_released','REPUTATION_AUTHORIZED_RELEASE',?,?)",[stable_id("cluster_event",release_id),fresh_snapshot,now_epoch,to_json({"tenant_id":tenant,"domain":domain,"release_id":release_id})])
+    } else {
+        release_write(db,false,"INSERT INTO reputation_snapshots (id,tenant_id,domain,destination,message_kind,prior_state,state,metrics_json,reason_codes_json,limits_json,manual_release_required,source_key,result_json,created_at) VALUES (?,?,?,'all','all','QUARANTINED','NEW',?,?,?,0,?,?,?)",[fresh_snapshot,tenant,domain,to_json(result["metrics"]),to_json(result["reason_codes"]),to_json(result["limits"]),release_id,to_json(result),at])
+        release_write(db,false,"UPDATE domains SET reputation_state='NEW',warming=1 WHERE tenant_id=? AND domain=?",[tenant,domain])
+        release_write(db,false,"INSERT INTO warmup_states (tenant_id,domain,state,ceiling_per_hour,policy_ceiling,healthy_windows,updated_at) VALUES (?,?,'WARMING',?,?,0,?) ON CONFLICT (tenant_id,domain) DO UPDATE SET state='WARMING',ceiling_per_hour=excluded.ceiling_per_hour,policy_ceiling=excluded.policy_ceiling,healthy_windows=0,updated_at=excluded.updated_at",[tenant,domain,reset_ceiling,policy_ceiling,at])
+        release_write(db,false,"INSERT INTO audit_records (id,tenant_id,actor_credential_id,action,target_type,target_id,reason,evidence_ref,occurred_at) VALUES (?,?,?,'reputation.release','domain',?,?,?,?)",[release_id,tenant,actor,domain,request["reason"],request["evidence_ref"],at])
+        release_write(db,false,"INSERT INTO events (id,message_id,tenant_id,sequence,event_type,reason_code,evidence_ref,occurred_at) VALUES (?,?,?,1,'email.reputation_released','REPUTATION_AUTHORIZED_RELEASE',?,?)",[stable_id("evt",release_id + ":1:email.reputation_released"),fresh_snapshot,tenant,request["evidence_ref"],at])
+    }
+    return receipt
+}

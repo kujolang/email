@@ -1,0 +1,25 @@
+{
+  "name": "Authorized domain reputation quarantine release",
+  "goal": "Provide an explicit scoped operator release with immutable history, conservative limits and safe replay on SQLite and PostgreSQL.",
+  "version": "1.0",
+  "status": "in-progress",
+  "priority": "high",
+  "scope": "Email CLI, shared Kujo release module, storage migrations and verification.",
+  "non_goals": ["External certification", "HTTP or MCP release exposure", "Suppression or ambiguous-delivery release"],
+  "acceptance_criteria": [
+    "A dedicated authenticated release scope and current tenant/domain authority are required",
+    "Read-only plans bind actor, current facts, audit evidence, expiry and conservative limits",
+    "SQLite and PostgreSQL atomically preserve history and record explicit release coverage",
+    "New quarantine remains binding across scopes and backward clocks, including old receipt replay",
+    "Late failures roll back release state and audit together",
+    "Concurrent identical applies create exactly one release",
+    "Suppression and ambiguous delivery records remain unchanged",
+    "Oversized history fails explicitly without a partial release",
+    "Migrations recover after failure and backups preserve populated release authority",
+    "Actual emitted envelopes validate and default plans remain below 2048 bytes"
+  ],
+  "eval_requirements": [{"description":"SQLite and actual CLI release contracts","check_type":"command_succeeds","params":{"command":"python3 tests/reputation_release_sqlite.py && python3 tests/reputation_release_cli.py"}}],
+  "risks": [{"risk":"An old release could retire new quarantine","severity":"high","mitigation":"Persist exact snapshot coverage under the mutation lock and never mutate on receipt replay."}],
+  "human_approval_points": [],
+  "tags": ["email","reputation","security","determinism"]
+}

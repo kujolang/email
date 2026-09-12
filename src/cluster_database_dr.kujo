@@ -1,7 +1,7 @@
 from src.core import stable_id
 from src.cluster import cluster_database_url_load, cluster_plaintext_fixture_allowed
 
-const CLUSTER_DR_SCHEMA_VERSION := 8
+const CLUSTER_DR_SCHEMA_VERSION := 9
 const CLUSTER_DR_MAX_ARCHIVE_BYTES := 1099511627776
 const CLUSTER_DR_MIN_TIMEOUT_MS := 1000
 const CLUSTER_DR_MAX_TIMEOUT_MS := 86400000
@@ -22,6 +22,7 @@ func cluster_dr_tables() {
         "email_cluster_feedback_blob_references","email_cluster_guard_decisions","email_cluster_limit_buckets",
         "email_cluster_limit_decisions","email_cluster_migrations","email_cluster_nodes",
         "email_cluster_provider_observations","email_cluster_queue","email_cluster_recipients",
+        "email_cluster_reputation_release_coverage","email_cluster_reputation_releases",
         "email_cluster_reputation_signals","email_cluster_reputation_snapshots","email_cluster_service_connection_leases",
         "email_cluster_service_controls","email_cluster_service_events","email_cluster_service_heartbeats",
         "email_cluster_submissions","email_cluster_suppressions","email_cluster_tls_report_failures",
@@ -157,7 +158,8 @@ func cluster_dr_schema_ready(db) {
         {"version":5,"name":"shared-blob-reference-lifecycle"},
         {"version":6,"name":"shared-reputation-and-warmup-authority"},
         {"version":7,"name":"shared-service-control-and-health-authority"},
-        {"version":8,"name":"canonical-cluster-feedback-mutation"}
+        {"version":8,"name":"canonical-cluster-feedback-mutation"},
+        {"version":9,"name":"authorized-reputation-release"}
     ]
     if type(migrations) == "error" || to_json(migrations) != to_json(expected) { return cluster_dr_result(false,"EMAIL_CLUSTER_DATABASE_MIGRATION_HISTORY_INVALID",{}) }
     return cluster_dr_result(true,"EMAIL_CLUSTER_DATABASE_SCHEMA_READY",{"schema_version":CLUSTER_DR_SCHEMA_VERSION,"table_count":len(actual)})

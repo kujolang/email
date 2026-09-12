@@ -51,9 +51,9 @@ func cluster_reputation_domain_known(db, tenant, domain) {
 export func cluster_reputation_current(db, tenant, domain, destination, kind) {
     if cluster_reputation_identifier(tenant) == false || cluster_reputation_domain(domain) == false || cluster_reputation_scope(destination,kind) == false { return cluster_reputation_result(false,"EMAIL_CLUSTER_REPUTATION_SCOPE_INVALID",{}) }
     if cluster_reputation_domain_known(db,tenant,domain) == false { return cluster_reputation_result(false,"EMAIL_DOMAIN_UNKNOWN",{}) }
-    // Quarantine is binding until an authorized release contract exists. Its
-    // authority cannot depend on caller timestamps or lexical hash ordering.
-    let rows := db_query(db,"SELECT snapshot_id,state,limits_json,reason_codes_json,destination,message_kind,manual_release_required,created_at FROM email_cluster_reputation_snapshots WHERE tenant_id=$1 AND domain=$2 AND (destination=$3 OR destination='all') AND (message_kind=$4 OR message_kind='all') ORDER BY (state='QUARANTINED') DESC,CASE WHEN destination=$3 THEN 1 ELSE 0 END DESC,CASE WHEN message_kind=$4 THEN 1 ELSE 0 END DESC,created_at DESC,snapshot_id DESC LIMIT 1",[tenant,domain,destination,kind])
+    // Only explicit release coverage retires quarantine; its authority never
+    // depends on caller timestamps or lexical hash ordering.
+    let rows := db_query(db,"SELECT snapshot_id,state,limits_json,reason_codes_json,destination,message_kind,manual_release_required,created_at FROM email_cluster_reputation_snapshots WHERE NOT EXISTS (SELECT 1 FROM email_cluster_reputation_release_coverage c WHERE c.snapshot_id=email_cluster_reputation_snapshots.snapshot_id) AND tenant_id=$1 AND domain=$2 AND (destination=$3 OR destination='all') AND (message_kind=$4 OR message_kind='all') ORDER BY (state='QUARANTINED') DESC,CASE WHEN destination=$3 THEN 1 ELSE 0 END DESC,CASE WHEN message_kind=$4 THEN 1 ELSE 0 END DESC,created_at DESC,snapshot_id DESC LIMIT 1",[tenant,domain,destination,kind])
     if type(rows) == "error" { return cluster_reputation_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
     if len(rows) == 0 { return cluster_reputation_result(true,"EMAIL_CLUSTER_REPUTATION_DEFAULT_NEW",{"reputation":{"snapshot_id":null,"state":"NEW","limits":{"rate_per_hour":10,"concurrency":1},"reason_codes":["REPUTATION_DEFAULT_NEW"],"destination":"all","message_kind":"all","manual_release_required":false,"created_at":0}}) }
     let row := rows[0]
@@ -80,7 +80,7 @@ export func cluster_reputation_observed(db, tenant, domain, destination, kind, s
     let prior := db_query(db,"SELECT COALESCE(SUM(signal_count),0)::BIGINT AS total FROM email_cluster_reputation_signals WHERE tenant_id=$1 AND domain=$2 AND signal_type='attempted' AND observed_epoch>=$3 AND observed_epoch<$4 AND ($5='all' OR destination=$5) AND ($6='all' OR message_kind=$6)",[tenant,domain,prior_since_epoch,since_epoch,destination,kind])
     if type(prior) == "error" || len(prior) != 1 { return cluster_reputation_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
     signals["prior_baseline_attempted"] := prior[0]["total"]
-    let previous := db_query(db,"SELECT metrics_json FROM email_cluster_reputation_snapshots WHERE tenant_id=$1 AND domain=$2 AND destination=$3 AND message_kind=$4 ORDER BY created_at DESC,snapshot_id DESC LIMIT 3",[tenant,domain,destination,kind])
+    let previous := db_query(db,"SELECT metrics_json FROM email_cluster_reputation_snapshots WHERE NOT EXISTS (SELECT 1 FROM email_cluster_reputation_release_coverage c WHERE c.snapshot_id=email_cluster_reputation_snapshots.snapshot_id) AND NOT EXISTS (SELECT 1 FROM email_cluster_reputation_releases r WHERE r.release_id=email_cluster_reputation_snapshots.source_key) AND tenant_id=$1 AND domain=$2 AND destination=$3 AND message_kind=$4 ORDER BY created_at DESC,snapshot_id DESC LIMIT 3",[tenant,domain,destination,kind])
     if type(previous) == "error" { return cluster_reputation_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
     mut healthy := true
     mut metrics := null
@@ -161,16 +161,22 @@ export func cluster_warmup_apply(db, tenant, domain, result, healthy_windows, so
     normalized_result["ceiling_per_hour"] := to_int(result["ceiling_per_hour"])
     normalized_result["policy_ceiling"] := to_int(result["policy_ceiling"])
     let evaluation_id := stable_id("cluster_warmup",tenant + ":" + domain + ":" + source_key)
+    db_begin(db)
+    let locked := db_query(db,"SELECT pg_advisory_xact_lock(hashtextextended($1,0)) AS locked",[tenant + ":" + domain])
+    if type(locked) == "error" { db_rollback(db); return cluster_reputation_result(false,"EMAIL_CLUSTER_REPUTATION_LOCK_FAILED",{}) }
     let prior := db_query(db,"SELECT result_json FROM email_cluster_warmup_evaluations WHERE evaluation_id=$1",[evaluation_id])
-    if type(prior) == "error" { return cluster_reputation_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    if type(prior) == "error" { db_rollback(db); return cluster_reputation_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
     if len(prior) == 1 {
         mut prior_result := null
         try { prior_result = parse_json(prior[0]["result_json"]) }
-        except error { return cluster_reputation_result(false,"EMAIL_CLUSTER_WARMUP_STATE_INVALID",{}) }
-        if cluster_warmup_result_valid(prior_result) == false { return cluster_reputation_result(false,"EMAIL_CLUSTER_WARMUP_STATE_INVALID",{}) }
+        except error { db_rollback(db); return cluster_reputation_result(false,"EMAIL_CLUSTER_WARMUP_STATE_INVALID",{}) }
+        if cluster_warmup_result_valid(prior_result) == false { db_rollback(db); return cluster_reputation_result(false,"EMAIL_CLUSTER_WARMUP_STATE_INVALID",{}) }
+        db_rollback(db)
         return cluster_reputation_result(true,"EMAIL_CLUSTER_WARMUP_REPLAY",{"evaluation_id":evaluation_id,"idempotent_replay":true,"result":prior_result,"evidence_ref":"evidence:cluster-warmup:" + evaluation_id})
     }
-    db_begin(db)
+    let current := db_query(db,"SELECT ceiling_per_hour FROM email_cluster_warmup_states WHERE tenant_id=$1 AND domain=$2",[tenant,domain])
+    if type(current) == "error" { db_rollback(db); return cluster_reputation_result(false,"EMAIL_CLUSTER_DATABASE_READ_FAILED",{}) }
+    if len(current) == 1 && current[0]["ceiling_per_hour"] != normalized_result["current_ceiling"] { db_rollback(db); return cluster_reputation_result(false,"EMAIL_CLUSTER_WARMUP_PLAN_STALE",{}) }
     let evaluation := db_execute(db,"INSERT INTO email_cluster_warmup_evaluations (evaluation_id,tenant_id,domain,prior_ceiling,ceiling_per_hour,policy_ceiling,healthy_windows,state,reason_code,source_key,result_json,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",[evaluation_id,tenant,domain,normalized_result["current_ceiling"],normalized_result["ceiling_per_hour"],normalized_result["policy_ceiling"],healthy_windows,normalized_result["state"],normalized_result["code"],source_key,to_json(normalized_result),now_epoch])
     let state := db_execute(db,"INSERT INTO email_cluster_warmup_states (tenant_id,domain,state,ceiling_per_hour,policy_ceiling,healthy_windows,source_key,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (tenant_id,domain) DO UPDATE SET state=EXCLUDED.state,ceiling_per_hour=EXCLUDED.ceiling_per_hour,policy_ceiling=EXCLUDED.policy_ceiling,healthy_windows=EXCLUDED.healthy_windows,source_key=EXCLUDED.source_key,updated_at=EXCLUDED.updated_at",[tenant,domain,normalized_result["state"],normalized_result["ceiling_per_hour"],normalized_result["policy_ceiling"],healthy_windows,source_key,now_epoch])
     let event_id := stable_id("cluster_event",evaluation_id + ":warmup")

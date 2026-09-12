@@ -1,0 +1,75 @@
+// Appended to production declarations by reputation_release_sqlite.py.
+let release_test_db := open_db()
+let release_test_secret := "em_cred_release_fixture.0123456789abcdef0123456789abcdef"
+db_execute(release_test_db,"INSERT INTO domains (tenant_id,domain,host,created_at) VALUES ('default','example.com','mail.example.com','fixture')",[])
+db_execute(release_test_db,"INSERT INTO api_credentials (id,tenant_id,name,secret_hash,scopes_json,fingerprint,created_at) VALUES ('em_cred_release_fixture','default','release',?,'[\"email:reputation:release\"]',?,'fixture')",[hash_password(release_test_secret),sha256(release_test_secret)])
+let release_test_policy := {"baseline_rate_per_hour":1000,"baseline_concurrency":20}
+let release_test_signals := {"attempted":1000,"accepted":999,"deferred":0,"hard_bounces":0,"complaints":0,"auth_failures":1,"prior_baseline_attempted":1000,"healthy_windows":0}
+let release_test_quarantine := reputation_evaluate("HEALTHY",release_test_signals,release_test_policy)
+assert(reputation_snapshot_apply(release_test_db,"default","example.com","all","all",release_test_quarantine,"same-time","first")["ok"],"initial quarantine")
+db_execute(release_test_db,"INSERT INTO suppressions VALUES ('default','blocked@example.net','tenant','complaint','evidence:test:suppression','fixture')",[])
+db_execute(release_test_db,"INSERT INTO messages (id,tenant_id,idempotency_key,kind,sender,recipient,subject,state,provider,created_at) VALUES ('release-ambiguous','default','release-ambiguous','transactional','sender@example.com','blocked@example.net','fixture','QUARANTINED','generic','fixture')",[])
+db_execute(release_test_db,"INSERT INTO queue (message_id,state,last_reason_code,last_evidence_ref) VALUES ('release-ambiguous','QUARANTINED','EMAIL_AMBIGUOUS_EXECUTION','evidence:test:ambiguous')",[])
+db_execute(release_test_db,"INSERT INTO delivery_executions VALUES ('release-execution','release-ambiguous',1,'fixture-worker','fixture-route','fixture-plan','QUARANTINED',999,1000,'{\"ambiguous\":true}','evidence:test:ambiguous')",[])
+let release_test_protected := to_json([db_query(release_test_db,"SELECT * FROM suppressions",[]),db_query(release_test_db,"SELECT * FROM queue",[]),db_query(release_test_db,"SELECT * FROM delivery_executions",[])])
+mut release_test_request := {"tenant_id":"default","domain":"example.com","reason":"Authentication repaired and reviewed","evidence_ref":"evidence:test:repair","idempotency_key":"release-fixture-1","expires_at":1500,"plan_hash":""}
+let release_test_plan := reputation_release_execute(release_test_db,false,release_test_request,release_test_secret,1000,false)
+assert(release_test_plan["ok"] && release_test_plan["quarantine_count"] == 1 && release_test_plan["mutation_applied"] == false,"read-only plan")
+assert(len(to_json(release_test_plan)) < 2048,"bounded body-free plan")
+assert(db_query(release_test_db,"SELECT last_used_at FROM api_credentials",[])[0]["last_used_at"] == 0,"planning rolls back authentication telemetry")
+assert(db_query(release_test_db,"SELECT COUNT(*) AS n FROM reputation_releases",[])[0]["n"] == 0,"planning creates no authority")
+assert(reputation_release_execute(release_test_db,false,release_test_request,release_test_secret + "wrong",1000,false)["code"] == "EMAIL_AUTH_INVALID","wrong secret")
+db_execute(release_test_db,"UPDATE api_credentials SET scopes_json='[\"email:tenant:admin\"]'",[])
+assert(reputation_release_execute(release_test_db,false,release_test_request,release_test_secret,1000,false)["code"] == "EMAIL_AUTH_SCOPE_DENIED","admin is not release authority")
+db_execute(release_test_db,"UPDATE api_credentials SET scopes_json='[\"email:reputation:release\"]',expires_at=999",[])
+assert(reputation_release_execute(release_test_db,false,release_test_request,release_test_secret,1000,false)["code"] == "EMAIL_AUTH_EXPIRED","expired credential")
+db_execute(release_test_db,"UPDATE api_credentials SET expires_at=0,revoked_at='fixture'",[])
+assert(reputation_release_execute(release_test_db,false,release_test_request,release_test_secret,1000,false)["code"] == "EMAIL_AUTH_REVOKED","revoked credential")
+db_execute(release_test_db,"UPDATE api_credentials SET revoked_at=NULL",[])
+mut release_test_wrong := release_test_request
+release_test_wrong["tenant_id"] := "other"
+assert(reputation_release_execute(release_test_db,false,release_test_wrong,release_test_secret,1000,false)["code"] == "EMAIL_AUTH_TENANT_DENIED","tenant override rejected")
+release_test_request["plan_hash"] := release_test_plan["plan_hash"]
+assert(reputation_release_execute(release_test_db,false,release_test_request,release_test_secret,1500,true)["code"] == "EMAIL_REPUTATION_RELEASE_PLAN_EXPIRED","expired plan")
+assert(reputation_snapshot_apply(release_test_db,"default","example.com","google","transactional",release_test_quarantine,"same-time","second")["ok"],"quarantine after plan")
+assert(reputation_release_execute(release_test_db,false,release_test_request,release_test_secret,1000,true)["code"] == "EMAIL_REPUTATION_RELEASE_PLAN_STALE","fresh state required")
+let release_test_before_feedback := reputation_release_execute(release_test_db,false,release_test_request,release_test_secret,1000,false)
+release_test_request["plan_hash"] := release_test_before_feedback["plan_hash"]
+db_execute(release_test_db,"INSERT INTO reputation_signals VALUES ('release-feedback','default','example.com','all','all','complaints',1,'fixture','release-feedback',1000,'fixture','evidence:test:feedback')",[])
+assert(reputation_release_execute(release_test_db,false,release_test_request,release_test_secret,1000,true)["code"] == "EMAIL_REPUTATION_RELEASE_PLAN_STALE","new feedback invalidates approval before snapshot evaluation")
+let release_test_refreshed := reputation_release_execute(release_test_db,false,release_test_request,release_test_secret,1000,false)
+assert(release_test_refreshed["ok"] && release_test_refreshed["quarantine_count"] == 2,"all applicable scopes visible")
+release_test_request["plan_hash"] := release_test_refreshed["plan_hash"]
+db_execute(release_test_db,"CREATE TRIGGER release_fault BEFORE INSERT ON audit_records BEGIN SELECT RAISE(ABORT,'fixture rollback'); END",[])
+assert(reputation_release_execute(release_test_db,false,release_test_request,release_test_secret,1000,true)["ok"] == false,"late failure rejects release")
+assert(db_query(release_test_db,"SELECT COUNT(*) AS n FROM reputation_release_coverage",[])[0]["n"] == 0,"coverage rolls back")
+assert(db_query(release_test_db,"SELECT COUNT(*) AS n FROM reputation_releases",[])[0]["n"] == 0,"receipt rolls back")
+assert(reputation_current_state(release_test_db,"default","example.com","google","transactional") == "QUARANTINED","failure leaves quarantine")
+db_execute(release_test_db,"DROP TRIGGER release_fault",[])
+let release_test_applied := reputation_release_execute(release_test_db,false,release_test_request,release_test_secret,1000,true)
+assert(release_test_applied["ok"] && release_test_applied["mutation_applied"] && release_test_applied["target_state"] == "NEW","authorized release commits")
+assert(to_json([db_query(release_test_db,"SELECT * FROM suppressions",[]),db_query(release_test_db,"SELECT * FROM queue",[]),db_query(release_test_db,"SELECT * FROM delivery_executions",[])]) == release_test_protected,"release preserves suppression and ambiguous execution authority exactly")
+assert(reputation_current_state(release_test_db,"default","example.com","google","transactional") == "NEW","covered old scope cannot override reset")
+assert(db_query(release_test_db,"SELECT COUNT(*) AS n FROM reputation_snapshots WHERE state='QUARANTINED'",[])[0]["n"] == 2,"original facts preserved")
+assert(db_query(release_test_db,"SELECT signal_count FROM reputation_signals WHERE id='release-feedback'",[])[0]["signal_count"] == 1,"release preserves adverse feedback")
+assert(db_query(release_test_db,"SELECT COUNT(*) AS n FROM audit_records WHERE action='reputation.release'",[])[0]["n"] == 1,"one immutable audit")
+assert(db_query(release_test_db,"SELECT COUNT(*) AS n FROM events WHERE event_type='email.reputation_released'",[])[0]["n"] == 1,"one event")
+assert(db_query(release_test_db,"SELECT ceiling_per_hour,healthy_windows FROM warmup_states",[])[0]["ceiling_per_hour"] == 10,"conservative warmup")
+assert(db_query(release_test_db,"SELECT healthy_windows FROM warmup_states",[])[0]["healthy_windows"] == 0,"reset warmup progress")
+let release_test_effective := scheduler_reputation_snapshot(release_test_db,"default","example.com","google","transactional")
+assert(parse_json(release_test_effective["limits_json"])["rate_per_hour"] == 10 && parse_json(release_test_effective["limits_json"])["concurrency"] == 1,"conservative limits")
+let release_test_replay := reputation_release_execute(release_test_db,false,release_test_request,release_test_secret,1600,true)
+assert(release_test_replay["ok"] && release_test_replay["idempotent_replay"] && release_test_replay["mutation_applied"] == false,"completed receipt replay after plan expiry")
+release_test_wrong = release_test_request
+release_test_wrong["reason"] := "Different repair evidence"
+assert(reputation_release_execute(release_test_db,false,release_test_wrong,release_test_secret,1000,true)["code"] == "EMAIL_REPUTATION_RELEASE_IDEMPOTENCY_CONFLICT","conflicting key reuse")
+assert(reputation_snapshot_apply(release_test_db,"default","example.com","all","all",release_test_quarantine,"backward-time","third")["ok"],"new quarantine after release")
+assert(reputation_release_execute(release_test_db,false,release_test_request,release_test_secret,1600,true)["idempotent_replay"],"old receipt can be retrieved")
+assert(reputation_current_state(release_test_db,"default","example.com","google","transactional") == "QUARANTINED","old replay cannot clear new quarantine")
+db_execute(release_test_db,"WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<4097) INSERT INTO reputation_snapshots (id,tenant_id,domain,destination,message_kind,prior_state,state,metrics_json,reason_codes_json,limits_json,manual_release_required,source_key,result_json,created_at) SELECT 'bound-'||x,'default','example.com','all','all','NEW','QUARANTINED','{}','[]','{}',1,'bound-'||x,'{}','fixture' FROM n",[])
+release_test_wrong = release_test_request
+release_test_wrong["idempotency_key"] := "release-history-bound"
+assert(reputation_release_execute(release_test_db,false,release_test_wrong,release_test_secret,1000,false)["code"] == "EMAIL_REPUTATION_RELEASE_HISTORY_LIMIT","oversized history explicitly fails instead of partial release")
+assert(db_query(release_test_db,"SELECT COUNT(*) AS n FROM reputation_releases",[])[0]["n"] == 1,"history bound creates no release authority")
+db_close(release_test_db)
+print("reputation release SQLite contracts passed")

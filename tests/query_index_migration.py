@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory(prefix="email-query-index-") as directory:
     db = sqlite3.connect(Path(directory) / "email.db", cached_statements=0)
     # v40 only adds indexes: removing those and its history row reconstructs
     # the genuine v39 table format without changing earlier migration history.
-    db.executescript("DROP INDEX queue_due_idx; DROP INDEX events_tenant_cursor_idx; DELETE FROM schema_migrations WHERE version=40;")
+    db.executescript("DROP INDEX queue_due_idx; DROP INDEX events_tenant_cursor_idx; DELETE FROM schema_migrations WHERE version>=40;")
     db.execute("INSERT INTO message_submissions(id,tenant_id,idempotency_key,request_hash,kind,sender,subject,recipient_count,attachment_count,created_at) VALUES ('cas','default','cas','hash','transactional','sender@example.com','fixture',1,0,'2026-09-07')")
     db.execute("INSERT INTO message_blobs(id,submission_id,kind,ordinal,path,size,sha256,storage_backend,storage_ref,content_type,created_at) VALUES ('cas-blob','cas','text',0,'/fixture/object',7,?,'shared-filesystem-cas',?,'text/plain','2026-09-07')", ("a" * 64, "blob:sha256:" + "a" * 64))
     original_blob = db.execute("SELECT * FROM message_blobs").fetchall()
@@ -76,7 +76,7 @@ with tempfile.TemporaryDirectory(prefix="email-query-index-") as directory:
         stdout, stderr = process.communicate(timeout=120)
         assert process.returncode == 0 and json.loads(stdout)["ok"], stderr
     upgrade_ms = (time.perf_counter() - started) * 1000
-    assert db.execute("SELECT MAX(version),COUNT(*) FROM schema_migrations").fetchone() == (40, 40)
+    assert db.execute("SELECT MAX(version),COUNT(*) FROM schema_migrations").fetchone() == (41, 41)
     assert db.execute("SELECT * FROM message_blobs").fetchall() == original_blob
     assert db.execute("PRAGMA foreign_key_check").fetchall() == []
     after = measure(db)

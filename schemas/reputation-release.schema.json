@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kujolang.dev/email/schemas/reputation-release.schema.json",
+  "title": "Authorized reputation release plan, receipt or denial",
+  "type": "object",
+  "required": [
+    "ok",
+    "schema",
+    "code",
+    "mutation_applied",
+    "secret_material_included"
+  ],
+  "properties": {
+    "ok": {
+      "type": "boolean"
+    },
+    "schema": {
+      "const": "dev.kujolang.email.reputation-release.v1"
+    },
+    "code": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{1,127}$"
+    },
+    "mutation_applied": {
+      "type": "boolean"
+    },
+    "secret_material_included": {
+      "const": false
+    },
+    "idempotent_replay": {
+      "type": "boolean"
+    },
+    "release_id": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "tenant_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "domain": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 253
+    },
+    "actor_id": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "scope": {
+      "const": "domain-all-destinations-and-kinds"
+    },
+    "expires_at": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "covered_snapshot_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4096
+    },
+    "quarantine_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4096
+    },
+    "target_state": {
+      "const": "NEW"
+    },
+    "limits": {
+      "const": {
+        "rate_per_hour": 10,
+        "concurrency": 1
+      }
+    },
+    "warmup_ceiling": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10
+    },
+    "evidence_ref": {
+      "type": "string",
+      "pattern": "^evidence:",
+      "maxLength": 256
+    },
+    "snapshot_id": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "applied_at": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "request_hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "state_hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "authority_hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "plan_hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "ok": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "ok",
+          "schema",
+          "code",
+          "mutation_applied",
+          "secret_material_included",
+          "idempotent_replay",
+          "release_id",
+          "tenant_id",
+          "domain",
+          "actor_id",
+          "scope",
+          "expires_at",
+          "covered_snapshot_count",
+          "quarantine_count",
+          "target_state",
+          "limits",
+          "warmup_ceiling",
+          "evidence_ref",
+          "request_hash",
+          "state_hash",
+          "authority_hash",
+          "plan_hash"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "EMAIL_REPUTATION_RELEASE_APPLIED"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "snapshot_id",
+          "applied_at"
+        ]
+      }
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+from src.reputation_release import reputation_release_execute
 from src.core import canonical_domain, canonical_address, stable_id, address_domain, provider_group, message_policy, suppression_decision, dns_desired, dns_auth_readiness, tls_readiness, doctor_state, queue_result_decision
 from src.smtp import smtp_header_safe, smtp_message_headers, smtp_serialize_message, smtp_stream_message_headers, smtp_stream_wire, smtp_client_deliver, smtp_client_deliver_bound, smtp_client_deliver_relay
 from src.dkim import dkim_identifier_safe, dkim_domain_safe, dkim_public_key_value, dkim_dns_key_matches, dkim_sign, dkim_sign_body_hash, dkim_sha256_hex_base64
@@ -107,7 +108,8 @@ func migration_contracts() {
         {"version":37,"name":"provider-feedback-origin-policies"},
         {"version":38,"name":"deterministic-abuse-send-limits"},
         {"version":39,"name":"shared-content-addressed-message-blobs"},
-        {"version":40,"name":"indexed-queue-and-tenant-events"}
+        {"version":40,"name":"indexed-queue-and-tenant-events"},
+        {"version":41,"name":"authorized-reputation-release"}
     ]
 }
 
@@ -446,10 +448,16 @@ func open_db() {
     db_execute(db,"CREATE INDEX message_blobs_retention_idx ON message_blobs(retention_state,created_at,id)",[])
     db_execute(db,"INSERT INTO schema_migrations (version,name,applied_at) VALUES (39,'shared-content-addressed-message-blobs','1970-01-01T00:00:00Z')",[])
     }
+    if locked_history["current"] < 40 {
     db_execute(db,"CREATE INDEX IF NOT EXISTS queue_due_idx ON queue(next_attempt_at,message_id) WHERE state IN ('QUEUED','DEFERRED')",[])
     db_execute(db,"CREATE INDEX IF NOT EXISTS events_tenant_cursor_idx ON events(tenant_id)",[])
     if migration_test_fault(40) { throw("EMAIL_SCHEMA_MIGRATION_FIXTURE_INTERRUPTED") }
     db_execute(db,"INSERT INTO schema_migrations (version,name,applied_at) VALUES (40,'indexed-queue-and-tenant-events','1970-01-01T00:00:00Z')",[])
+    }
+    db_execute(db,"CREATE TABLE IF NOT EXISTS reputation_releases (release_id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,domain TEXT NOT NULL,actor_id TEXT NOT NULL,request_hash TEXT NOT NULL,plan_hash TEXT NOT NULL,reason TEXT NOT NULL,evidence_ref TEXT NOT NULL,receipt_json TEXT NOT NULL,applied_at INTEGER NOT NULL)",[])
+    db_execute(db,"CREATE TABLE IF NOT EXISTS reputation_release_coverage (snapshot_id TEXT PRIMARY KEY REFERENCES reputation_snapshots(id),release_id TEXT NOT NULL REFERENCES reputation_releases(release_id))",[])
+    if migration_test_fault(41) { throw("EMAIL_SCHEMA_MIGRATION_FIXTURE_INTERRUPTED") }
+    db_execute(db,"INSERT INTO schema_migrations (version,name,applied_at) VALUES (41,'authorized-reputation-release','1970-01-01T00:00:00Z')",[])
     let completed_history := migration_history(db)
     if completed_history["ok"] == false || completed_history["current"] != completed_history["target"] { throw("EMAIL_SCHEMA_MIGRATION_HISTORY_INVALID") }
     db_execute(db,"COMMIT",[])
@@ -1357,7 +1365,7 @@ func reputation_observed_signals(db, tenant, domain, destination, kind, since_ep
     let window := until_epoch - since_epoch
     let prior := db_query(db,"SELECT SUM(signal_count) AS total FROM reputation_signals WHERE tenant_id=? AND domain=? AND signal_type='attempted' AND observed_epoch>=? AND observed_epoch<? AND (?='all' OR destination=?) AND (?='all' OR message_kind=?)",[tenant,domain,max(0,since_epoch - window),since_epoch,destination,destination,kind,kind])
     if len(prior) == 1 && prior[0]["total"] != null { signals["prior_baseline_attempted"] := prior[0]["total"] }
-    let prior_snapshots := db_query(db,"SELECT metrics_json FROM reputation_snapshots WHERE tenant_id=? AND domain=? AND destination=? AND message_kind=? ORDER BY rowid DESC LIMIT 3",[tenant,domain,destination,kind])
+    let prior_snapshots := db_query(db,"SELECT metrics_json FROM reputation_snapshots WHERE NOT EXISTS (SELECT 1 FROM reputation_release_coverage c WHERE c.snapshot_id=reputation_snapshots.id) AND NOT EXISTS (SELECT 1 FROM reputation_releases r WHERE r.release_id=reputation_snapshots.source_key) AND tenant_id=? AND domain=? AND destination=? AND message_kind=? ORDER BY rowid DESC LIMIT 3",[tenant,domain,destination,kind])
     mut healthy := true
     mut metrics := null
     for snapshot in prior_snapshots {
@@ -2266,7 +2274,36 @@ func cmd_cluster_warmup(argv) {
     emit(applied["ok"],"warmup.evaluate",{"domain":domain,"result":get(applied,"result",result),"applied":applied["ok"],"idempotent_replay":get(applied,"idempotent_replay",false),"evaluation_id":get(applied,"evaluation_id",""),"evidence_ref":get(applied,"evidence_ref",""),"authority":"postgresql","code":applied["code"]})
 }
 
+func cmd_reputation_release(db, argv) {
+    if has_arg(argv,"--destination") || has_arg(argv,"--kind") { emit(false,"reputation.release",{"code":"EMAIL_REPUTATION_RELEASE_SCOPE_UNSUPPORTED"}); return }
+    let path := arg_value(argv,"--credential-file","")
+    mut secret := ""
+    try {
+        if path == "" || path_is_symlink(path) { emit(false,"reputation.release",{"code":"EMAIL_RELEASE_CREDENTIAL_FILE_UNSAFE"}); return }
+        let metadata := io_file_metadata(path)
+        if metadata["is_file"] == false || metadata["mode"] != 384 || metadata["size"] < 16 || metadata["size"] > 256 { emit(false,"reputation.release",{"code":"EMAIL_RELEASE_CREDENTIAL_FILE_UNSAFE"}); return }
+        let raw := io_read_bytes(path,257)
+        if type(raw) == "error" || len(raw) != metadata["size"] { emit(false,"reputation.release",{"code":"EMAIL_RELEASE_CREDENTIAL_FILE_UNSAFE"}); return }
+        secret = trim(decode_base64_utf8(encode_base64(raw)))
+        if len(secret) > 256 { emit(false,"reputation.release",{"code":"EMAIL_RELEASE_CREDENTIAL_FILE_UNSAFE"}); return }
+    } except error { emit(false,"reputation.release",{"code":"EMAIL_RELEASE_CREDENTIAL_FILE_UNSAFE"}); return }
+    let now_epoch := to_int(now())
+    let apply := has_arg(argv,"--apply")
+    mut expiry_default := to_string(now_epoch + 900)
+    if apply { expiry_default = "0" }
+    let request := {"tenant_id":arg_value(argv,"--tenant","default"),"domain":canonical_domain(arg_value(argv,"--domain","")),"reason":arg_value(argv,"--audit-reason",""),"evidence_ref":arg_value(argv,"--evidence-ref",""),"idempotency_key":arg_value(argv,"--idempotency-key",""),"expires_at":parse_int(arg_value(argv,"--expires-at",expiry_default)),"plan_hash":arg_value(argv,"--plan-hash","")}
+    mut result := null
+    if cluster_submission_enabled() {
+        let connected := cluster_dynamic_connect()
+        if connected["ok"] == false { emit(false,"reputation.release",connected); return }
+        result = reputation_release_execute(connected["db"],true,request,secret,now_epoch,apply)
+        db_close(connected["db"])
+    } else { result = reputation_release_execute(db,false,request,secret,now_epoch,apply) }
+    emit(result["ok"],"reputation.release",result)
+}
+
 func cmd_reputation(db, argv) {
+    if len(argv) >= 2 && argv[1] == "release" { cmd_reputation_release(db,argv); return }
     if cluster_submission_enabled() { cmd_cluster_reputation(argv); return }
     let tenant := arg_value(argv,"--tenant","default")
     if len(argv) >= 2 && argv[1] == "evaluate-observed" {
@@ -2333,18 +2370,18 @@ func cmd_warmup(db, argv) {
     }
     if argv[1] != "evaluate" { emit(false,"warmup",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND"}); return }
     let domain := canonical_domain(arg_value(argv,"--domain",""))
+    db_begin_immediate(db)
     let domains := db_query(db,"SELECT domain FROM domains WHERE tenant_id=? AND domain=?",[tenant,domain])
-    if len(domains) != 1 { emit(false,"warmup.evaluate",{"code":"EMAIL_DOMAIN_UNKNOWN"}); return }
+    if len(domains) != 1 { db_rollback(db); emit(false,"warmup.evaluate",{"code":"EMAIL_DOMAIN_UNKNOWN"}); return }
     let prior := db_query(db,"SELECT ceiling_per_hour,healthy_windows FROM warmup_states WHERE tenant_id=? AND domain=?",[tenant,domain])
     mut current_ceiling := 0
     if len(prior) == 1 { current_ceiling = prior[0]["ceiling_per_hour"] }
     let healthy_windows := parse_int(arg_value(argv,"--healthy-windows","0"))
     let metrics := {"complaint_ppm":parse_int(arg_value(argv,"--complaint-ppm","0")),"hard_bounce_ppm":parse_int(arg_value(argv,"--hard-bounce-ppm","0")),"deferral_ppm":parse_int(arg_value(argv,"--deferral-ppm","0"))}
     let result := warmup_evaluate(current_ceiling,parse_int(arg_value(argv,"--policy-ceiling","1000")),healthy_windows,metrics)
-    if result["ok"] == false { emit(false,"warmup.evaluate",result); return }
-    if has_arg(argv,"--apply") == false { emit(true,"warmup.evaluate.plan",{"domain":domain,"result":result,"mutation_required":true}); return }
+    if result["ok"] == false { db_rollback(db); emit(false,"warmup.evaluate",result); return }
+    if has_arg(argv,"--apply") == false { db_rollback(db); emit(true,"warmup.evaluate.plan",{"domain":domain,"result":result,"mutation_required":true}); return }
     let at := env_or("KUJO_EMAIL_NOW","1970-01-01T00:00:00Z")
-    db_begin(db)
     db_execute(db,"INSERT OR REPLACE INTO warmup_states (tenant_id,domain,state,ceiling_per_hour,policy_ceiling,healthy_windows,updated_at) VALUES (?,?,?,?,?,?,?)",[tenant,domain,result["state"],result["ceiling_per_hour"],result["policy_ceiling"],healthy_windows,at])
     db_execute(db,"UPDATE domains SET warming=? WHERE tenant_id=? AND domain=?",[result["state"] != "HEALTHY",tenant,domain])
     add_event(db,stable_id("warmup",tenant + ":" + domain),tenant,"email.warmup_changed",result["code"],at)
@@ -3141,7 +3178,7 @@ func cmd_key(db, argv) {
 func credential_scope_allowed(scope) {
     let allowed := [
         "email:send:transactional","email:send:marketing","email:message:read-own","email:domain:read",
-        "email:reputation:read","email:ip-pool:read","email:ip-pool:write","email:ip-pool:override","email:route:override","email:queue:read","email:suppression:check","email:suppression:remove",
+        "email:reputation:read","email:reputation:release","email:ip-pool:read","email:ip-pool:write","email:ip-pool:override","email:route:override","email:queue:read","email:suppression:check","email:suppression:remove",
         "email:dns:read","email:dns:write","email:key:rotate","email:doctor:read","email:events:read","email:feedback:ingest","email:blob:write","email:tenant:admin"
     ]
     return contains(allowed,scope)
@@ -5003,7 +5040,7 @@ func cmd_blob_store(argv) {
 }
 
 func print_help() {
-    emit(true,"help",{"commands":["init <domain>","migration status","cluster init|status|control|config|node|queue --database-url-file <mode-0600-path> --database-ca-file <mode-0600-path>","cluster blob collect|backup|restore --root <shared-cas> [--backup-root <path>] [--plan-hash <hash> --apply]","cluster database backup|restore --backup-root <mode-0700-path> --encryption-key-file <mode-0600-path> --pg-service-file <mode-0600-path> --psql-bin <absolute-regular-file> --pg-dump-bin|--pg-restore-bin <absolute-regular-file> [--plan-hash <hash> --apply]","cluster database restore-reconcile --backup-root <mode-0700-path> --encryption-key-file <mode-0600-path> [--plan-hash <hash> --apply]","blob-store init|status|put-file|resolve --root <absolute-mode-0700-path>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","unsubscribe configure|key-list|key-rotate|key-activate|key-retire","feedback list|ingest-inbound <inbound-id> --type dsn|arf|dmarc-failure|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","limit list|decisions|set|remove","artifact collect --now-epoch <epoch> [--terminal-retention-seconds seconds] [--orphan-grace-seconds seconds] [--max-delete count] [--plan-hash hash --apply]","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver|key-list|key-rotate|key-activate|key-retire","server start (loopback development API)","server https-service (explicitly enabled, bounded concurrent TLS API)","server scheduler-service --route-mode direct|relay|direct-then-relay (explicitly enabled, bounded supervised outbound workers)","server webhook-service (explicitly enabled, bounded supervised webhook dispatcher)","server control drain|pause|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission [--implicit-tls] (fixture only; implicit TLS is submission-only)","server smtp-inbound-service|smtp-submission-service [--implicit-tls] (explicitly enabled, bounded concurrent; implicit TLS is submission-only and defaults to port 465)","reputation evaluate|evaluate-observed","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
+    emit(true,"help",{"commands":["init <domain>","migration status","cluster init|status|control|config|node|queue --database-url-file <mode-0600-path> --database-ca-file <mode-0600-path>","cluster blob collect|backup|restore --root <shared-cas> [--backup-root <path>] [--plan-hash <hash> --apply]","cluster database backup|restore --backup-root <mode-0700-path> --encryption-key-file <mode-0600-path> --pg-service-file <mode-0600-path> --psql-bin <absolute-regular-file> --pg-dump-bin|--pg-restore-bin <absolute-regular-file> [--plan-hash <hash> --apply]","cluster database restore-reconcile --backup-root <mode-0700-path> --encryption-key-file <mode-0600-path> [--plan-hash <hash> --apply]","blob-store init|status|put-file|resolve --root <absolute-mode-0700-path>","dns plan --domain <domain>","dns verify --domain <domain> [--selector k1]","auth spf-evaluate --domain <domain> --client-ip <address> [--source fixture.json]","host check --domain <domain> [--host name] [--port 465]","host relay-key-add --probe-id <id> --public-key-file <path> [--apply]","host relay-key-list","host relay-key-revoke --probe-id <id> --audit-reason <reason> [--apply]","host relay-challenge --domain <domain> --probe-id <id> --idempotency-key <key> --now-epoch <epoch> [--apply]","host relay-verify --domain <domain> --receipt-file <path> --now-epoch <epoch> [--apply]","host relay-status --domain <domain> --now-epoch <epoch>","send --from <address> --to <address> --kind <kind> --idempotency-key <key>","trace <message-id>","inbound list|show","suppression check|add|remove","unsubscribe configure|key-list|key-rotate|key-activate|key-retire","feedback list|ingest-inbound <inbound-id> --type dsn|arf|dmarc-failure|ingest-dsn|ingest-arf|ingest-dmarc-failure|ingest-tls-rpt|ingest-dmarc","provider add|list|status|sync --provider google-postmaster","queue status|lease|recover|apply-result|deliver-direct|deliver-relay|deliver-fixture","limit list|decisions|set|remove","artifact collect --now-epoch <epoch> [--terminal-retention-seconds seconds] [--orphan-grace-seconds seconds] [--max-delete count] [--plan-hash hash --apply]","relay add|list|show|remove","route plan --destination <domain> --mode direct|relay|direct_then_relay","key list|rotate|verify|activate|retire","credential create|list|revoke","webhook add|list|deliveries|deliver|key-list|key-rotate|key-activate|key-retire","server start (loopback development API)","server https-service (explicitly enabled, bounded concurrent TLS API)","server scheduler-service --route-mode direct|relay|direct-then-relay (explicitly enabled, bounded supervised outbound workers)","server webhook-service (explicitly enabled, bounded supervised webhook dispatcher)","server control drain|pause|resume|status --service-id <id>","server spool-recover [--now-epoch epoch] [--min-age-seconds seconds] [--apply]","server smtp-inbound|smtp-submission [--implicit-tls] (fixture only; implicit TLS is submission-only)","server smtp-inbound-service|smtp-submission-service [--implicit-tls] (explicitly enabled, bounded concurrent; implicit TLS is submission-only and defaults to port 465)","reputation evaluate|evaluate-observed|release --credential-file <private-file> --domain <domain> --audit-reason <reason> --evidence-ref <reference> --idempotency-key <key> [--expires-at <epoch> --plan-hash <hash> --apply]","warmup status|evaluate","ip-pool list|create|inspect|verify|assign"]})
 }
 
 let argv := args()

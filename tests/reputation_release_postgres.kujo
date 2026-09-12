@@ -1,0 +1,82 @@
+from src.cluster import cluster_connect, cluster_initialize, cluster_control_snapshot_publish
+from src.cluster_reputation import cluster_reputation_snapshot_apply, cluster_reputation_current, cluster_warmup_apply
+from src.reputation import reputation_evaluate, warmup_evaluate
+from src.reputation_release import reputation_release_execute
+
+let release_pg_connected := cluster_connect(env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE",""),"")
+assert(release_pg_connected["ok"],"private PostgreSQL connects")
+let release_pg_db := release_pg_connected["db"]
+let release_pg_secret := "em_cred_release_pg.0123456789abcdef0123456789abcdef"
+let release_pg_mode := env_or("KUJO_EMAIL_RELEASE_TEST_MODE","")
+if release_pg_mode == "apply" {
+    let race_request := parse_json(read_file(env("KUJO_EMAIL_RELEASE_TEST_REQUEST")))
+    let race_result := reputation_release_execute(release_pg_db,true,race_request,release_pg_secret,1001,true)
+    db_close(release_pg_db)
+    print(to_json(race_result))
+    if race_result["ok"] == false { exit(1) }
+    exit(0)
+}
+assert(cluster_initialize(release_pg_db,1000)["ok"],"schema initialized")
+print("release PostgreSQL: schema initialized")
+mut release_pg_control := {"schema":"dev.kujolang.email.cluster-control-snapshot.v1","version":1,"domains":[{"tenant_id":"default","domain":"example.com","host":"mail.example.com","state":"ACTIVE"}],"credentials":[{"id":"em_cred_release_pg","tenant_id":"default","name":"release","secret_hash":hash_password(release_pg_secret),"scopes":["email:reputation:release"],"fingerprint":sha256(release_pg_secret),"expires_at":0,"revoked":false}],"dkim_keys":[],"send_limit_policies":[],"relays":[],"ip_pools":[]}
+assert(cluster_control_snapshot_publish(release_pg_db,release_pg_control,1000)["ok"],"release authority published")
+print("release PostgreSQL: control published")
+let release_pg_q := reputation_evaluate("HEALTHY",{"attempted":100,"accepted":99,"deferred":0,"hard_bounces":0,"complaints":0,"auth_failures":1,"prior_baseline_attempted":100,"healthy_windows":0},{"baseline_rate_per_hour":1000,"baseline_concurrency":20})
+assert(cluster_reputation_snapshot_apply(release_pg_db,"default","example.com","all","all",release_pg_q,"first",1000)["ok"],"quarantine applied")
+let stale_warmup := warmup_evaluate(100,1000,3,{"complaint_ppm":0,"hard_bounce_ppm":0,"deferral_ppm":0})
+db_execute(release_pg_db,"INSERT INTO email_cluster_warmup_states (tenant_id,domain,state,ceiling_per_hour,policy_ceiling,healthy_windows,source_key,updated_at) VALUES ('default','example.com','WARMING',100,1000,3,'before-release',1000)",[])
+mut release_pg_request := {"tenant_id":"default","domain":"example.com","reason":"Reviewed authentication repair","evidence_ref":"evidence:fixture:repair","idempotency_key":"release-pg-fixture","expires_at":1500,"plan_hash":""}
+let release_pg_plan := reputation_release_execute(release_pg_db,true,release_pg_request,release_pg_secret,1000,false)
+assert(release_pg_plan["ok"] && release_pg_plan["quarantine_count"] == 1,"PostgreSQL plan")
+if release_pg_mode == "plan" {
+    release_pg_request["plan_hash"] := release_pg_plan["plan_hash"]
+    write_file_atomic(env("KUJO_EMAIL_RELEASE_TEST_REQUEST"),to_json(release_pg_request),true)
+    db_close(release_pg_db)
+    exit(0)
+}
+print("release PostgreSQL: plan validated")
+assert(db_query(release_pg_db,"SELECT COUNT(*) AS n FROM email_cluster_reputation_releases",[])[0]["n"] == 0,"plan read-only")
+assert(reputation_release_execute(release_pg_db,true,release_pg_request,release_pg_secret + "bad",1000,false)["code"] == "EMAIL_AUTH_INVALID","bad secret denied")
+mut release_pg_wrong := release_pg_request
+release_pg_wrong["tenant_id"] := "other"
+assert(reputation_release_execute(release_pg_db,true,release_pg_wrong,release_pg_secret,1000,false)["code"] == "EMAIL_AUTH_TENANT_DENIED","tenant isolation")
+release_pg_request["plan_hash"] := release_pg_plan["plan_hash"]
+release_pg_control["version"] := 2
+assert(cluster_control_snapshot_publish(release_pg_db,release_pg_control,1001)["ok"],"new control identity")
+assert(reputation_release_execute(release_pg_db,true,release_pg_request,release_pg_secret,1001,true)["code"] == "EMAIL_REPUTATION_RELEASE_PLAN_STALE","control change invalidates approval")
+let release_pg_new_plan := reputation_release_execute(release_pg_db,true,release_pg_request,release_pg_secret,1001,false)
+release_pg_request["plan_hash"] := release_pg_new_plan["plan_hash"]
+db_execute(release_pg_db,"CREATE FUNCTION release_audit_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'release fixture rollback'; END $$",[])
+db_execute(release_pg_db,"CREATE TRIGGER release_audit_fault BEFORE INSERT ON email_cluster_audit_records FOR EACH ROW EXECUTE FUNCTION release_audit_fault()",[])
+assert(reputation_release_execute(release_pg_db,true,release_pg_request,release_pg_secret,1001,true)["ok"] == false,"late PostgreSQL audit failure rejects release")
+assert(db_query(release_pg_db,"SELECT COUNT(*) AS n FROM email_cluster_reputation_release_coverage",[])[0]["n"] == 0,"PostgreSQL coverage rolls back")
+assert(db_query(release_pg_db,"SELECT COUNT(*) AS n FROM email_cluster_reputation_releases",[])[0]["n"] == 0,"PostgreSQL receipt rolls back")
+assert(cluster_reputation_current(release_pg_db,"default","example.com","all","all")["reputation"]["state"] == "QUARANTINED","PostgreSQL failure preserves quarantine")
+db_execute(release_pg_db,"DROP TRIGGER release_audit_fault ON email_cluster_audit_records",[])
+db_execute(release_pg_db,"DROP FUNCTION release_audit_fault()",[])
+let release_pg_applied := reputation_release_execute(release_pg_db,true,release_pg_request,release_pg_secret,1001,true)
+assert(release_pg_applied["ok"] && release_pg_applied["mutation_applied"],"PostgreSQL release committed")
+print("release PostgreSQL: release committed")
+let stale_apply := cluster_warmup_apply(release_pg_db,"default","example.com",stale_warmup,3,"stale-after-release",1002)
+assert(stale_apply["ok"] == false && stale_apply["code"] == "EMAIL_CLUSTER_WARMUP_PLAN_STALE","stale warmup cannot overwrite release reset")
+let reset_warmup := db_query(release_pg_db,"SELECT ceiling_per_hour,healthy_windows FROM email_cluster_warmup_states",[])[0]
+assert(reset_warmup["ceiling_per_hour"] == 10 && reset_warmup["healthy_windows"] == 0,"release warmup reset preserved")
+assert(db_query(release_pg_db,"SELECT COUNT(*) AS n FROM email_cluster_warmup_evaluations WHERE source_key='stale-after-release'",[])[0]["n"] == 0,"stale warmup leaves no evaluation")
+let release_pg_state := cluster_reputation_current(release_pg_db,"default","example.com","google","transactional")
+assert(release_pg_state["reputation"]["state"] == "NEW" && release_pg_state["reputation"]["limits"]["rate_per_hour"] == 10 && release_pg_state["reputation"]["limits"]["concurrency"] == 1,"conservative new authority")
+assert(db_query(release_pg_db,"SELECT COUNT(*) AS n FROM email_cluster_reputation_snapshots WHERE state='QUARANTINED'",[])[0]["n"] == 1,"historical quarantine retained")
+assert(db_query(release_pg_db,"SELECT COUNT(*) AS n FROM email_cluster_audit_records WHERE action='reputation.release'",[])[0]["n"] == 1,"release audit retained")
+assert(reputation_release_execute(release_pg_db,true,release_pg_request,release_pg_secret,1600,true)["idempotent_replay"],"completed receipt replay")
+assert(cluster_reputation_snapshot_apply(release_pg_db,"default","example.com","all","all",release_pg_q,"after-release",999)["ok"],"backward-clock new quarantine")
+assert(reputation_release_execute(release_pg_db,true,release_pg_request,release_pg_secret,1600,true)["idempotent_replay"],"old release receipt retrieval")
+assert(cluster_reputation_current(release_pg_db,"default","example.com","google","transactional")["reputation"]["state"] == "QUARANTINED","replay cannot release a newer quarantine")
+mut release_pg_credentials := release_pg_control["credentials"]
+mut release_pg_credential := release_pg_credentials[0]
+release_pg_credential["revoked"] := true
+release_pg_credentials[0] = release_pg_credential
+release_pg_control["credentials"] := release_pg_credentials
+release_pg_control["version"] := 3
+assert(cluster_control_snapshot_publish(release_pg_db,release_pg_control,1002)["ok"],"credential revoked in authority")
+assert(reputation_release_execute(release_pg_db,true,release_pg_request,release_pg_secret,1600,true)["code"] == "EMAIL_AUTH_REVOKED","revocation checked even for receipt replay")
+db_close(release_pg_db)
+print("reputation release PostgreSQL contracts passed")

@@ -61,7 +61,7 @@ export KUJO_EMAIL_SHARED_BLOB_DIR="s3-config:${config_file}"
 "${kujo_bin}" run "${repo_dir}/tests/cluster_blob_lifecycle_setup.kujo" \
   --untrusted --allow-fs-read --allow-fs-write --allow-fs-delete --allow-env-read --allow-database --allow-net-client --allow-clock \
   >"${fixture_dir}/setup.json"
-jq -e '.ok and .schema_version == 8 and (.submissions | length) == 2' "${fixture_dir}/setup.json" >/dev/null
+jq -e '.ok and .schema_version == 9 and (.submissions | length) == 2' "${fixture_dir}/setup.json" >/dev/null
 test "$(find "${fixture_dir}/remote" -type f -name '*.blob' | wc -l | tr -d ' ')" = "5"
 
 psql -d "${db_name}" -v ON_ERROR_STOP=1 -c "UPDATE email_cluster_queue SET state='DELIVERED',reason_code='EMAIL_REMOTE_ACCEPTED' WHERE message_id='message-a'; UPDATE email_cluster_recipients SET state='DELIVERED' WHERE message_id='message-a';" >/dev/null

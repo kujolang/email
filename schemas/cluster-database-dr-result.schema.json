@@ -110,10 +110,10 @@
           "pattern": "^em_cluster_database_backup_[a-f0-9]+$"
         },
         "schema_version": {
-          "const": 8
+          "enum": [8, 9]
         },
         "table_count": {
-          "const": 38
+          "enum": [38, 40]
         },
         "table_counts_sha256": {
           "type": "string",
@@ -167,6 +167,11 @@
           "const": true
         }
       },
+      "allOf": [{
+        "if": {"properties": {"schema_version": {"const": 9}}},
+        "then": {"properties": {"table_count": {"const": 40}}},
+        "else": {"properties": {"table_count": {"const": 38}}}
+      }],
       "additionalProperties": false
     }
   ]

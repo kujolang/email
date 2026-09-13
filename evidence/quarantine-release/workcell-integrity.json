@@ -1,0 +1,14 @@
+{
+  "manifest": {
+    "bytes": 384713,
+    "files": 5,
+    "ok": true,
+    "schema_version": "workcell-manifest/v1"
+  },
+  "ok": true,
+  "receipt": {
+    "ok": true,
+    "schema_version": "workcell-receipt/v1"
+  },
+  "run_dir": ".muzzle/reports/release-workcell-ownership-output-20260912/wc-dc6da3bf792749cda5b332a36cc739de"
+}

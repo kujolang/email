@@ -2,7 +2,7 @@
   "name": "Authorized domain reputation quarantine release",
   "goal": "Provide an explicit scoped operator release with immutable history, conservative limits and safe replay on SQLite and PostgreSQL.",
   "version": "1.0",
-  "status": "in-progress",
+  "status": "completed",
   "priority": "high",
   "scope": "Email CLI, shared Kujo release module, storage migrations and verification.",
   "non_goals": ["External certification", "HTTP or MCP release exposure", "Suppression or ambiguous-delivery release"],

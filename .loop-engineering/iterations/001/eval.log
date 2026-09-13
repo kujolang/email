@@ -55,6 +55,16 @@ $ bash tests/sustained_muzzle_evidence.sh
 sustained Muzzle evidence contract passed
 gate muzzle_component_receipts: pass
 
+## gate: quarantine_release_acceptance
+$ python3 tests/quarantine_release_evidence.py
+Quarantine release acceptance evidence: passed (local fixtures only)
+gate quarantine_release_acceptance: pass
+
+## gate: quarantine_release_spec
+$ KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validate specs/quarantine-release.spec.json --strict --json
+{"errors": [], "valid": true, "warnings": []}
+gate quarantine_release_spec: pass
+
 ## gate: repository_check
 $ make check KUJO=${KUJO_BIN:-../kujo/target/release/kujo} >/dev/null
 gate repository_check: pass

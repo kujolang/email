@@ -1,0 +1,57 @@
+{
+  "schema": "kujo.fuzz-acceptance.v1",
+  "date": "2026-09-12",
+  "source_commit": "d054d87a9919544d4ac8eeb4b2ecc86500e71cb8",
+  "source_inputs_unchanged": true,
+  "source_manifest_sha256": "9741cdb3cbb9f2b4eac567f9bc8d4be96fc1351d578769facb94c9c3b878e4a0",
+  "compiler": "rustc 1.100.0-nightly (0ed41eb41 2026-09-04)",
+  "cargo_fuzz": "cargo-fuzz 0.13.2",
+  "native_compiler": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+  "platform": "Linux x86_64",
+  "fuzz_lock_sha256": "954c1ee5ac15635159eb90d1f58577c8b0016fe8e477b79e7a1220ef3126151b",
+  "sanitizer": "address",
+  "compiler_jobs": 1,
+  "max_total_time_seconds_per_target": 20,
+  "targets": [
+    {
+      "target": "lexer",
+      "executions": 221630,
+      "peak_rss_mb": 472,
+      "crash_artifacts": 0
+    },
+    {
+      "target": "parser",
+      "executions": 92068,
+      "peak_rss_mb": 459,
+      "crash_artifacts": 0
+    },
+    {
+      "target": "xml_bounded",
+      "executions": 3783,
+      "peak_rss_mb": 443,
+      "crash_artifacts": 0
+    },
+    {
+      "target": "gzip_bounded",
+      "executions": 2048,
+      "peak_rss_mb": 429,
+      "crash_artifacts": 0
+    },
+    {
+      "target": "zip_single_bounded",
+      "executions": 2179,
+      "peak_rss_mb": 428,
+      "crash_artifacts": 0
+    }
+  ],
+  "exit_code": 0,
+  "log_sha256": "aeb963e044e1941098cccde427efdd3c90e74dc60f1098b7db2989ada23558fc",
+  "log": ".muzzle/logs/email-fuzz-linux-frozen-20260912.log",
+  "artifact_root": "/var/tmp/email-fuzz-frozen-20260912",
+  "contract_tests": {
+    "passed": 5,
+    "failed": 0
+  },
+  "format_check_passed": true,
+  "production_safety_claim": false
+}

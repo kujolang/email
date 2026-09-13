@@ -1,0 +1,45 @@
+"""Check the retained release acceptance receipt and its implementation binding.
+
+An intentional implementation change requires rerunning the affected verification
+and updating the receipt; never refresh hashes alone to make this gate pass.
+"""
+import hashlib
+import json
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+# Keep discovery compact; detailed evidence belongs in linked audit artifacts.
+# Intentional growth requires reviewing this budget, not removing required context.
+assert len((root / "agent/HANDOFF.md").read_bytes()) <= 2048
+evidence = root / "evidence/quarantine-release"
+receipt = json.loads((evidence / "acceptance.json").read_text())
+assert receipt["schema"] == "dev.kujolang.email.quarantine-release-acceptance.v1"
+assert receipt["external_certification_completed"] is False
+assert receipt["full_verification"]["exit_code"] == 0
+assert receipt["product_eval"] == {"passed": 142, "failed": 0, "skipped": 0}
+assert receipt["postgres_process_kill_engines"] == ["vm", "interpreter"]
+assert receipt["workcell"]["passed"] is True
+assert receipt["workcell"]["integrity_verified"] is True
+assert receipt["workcell"]["cleanup_status"] == "complete"
+assert receipt["workcell"]["network"] == "none"
+assert receipt["workcell"]["kujo_invocations"] == 19
+assert receipt["fence"] == {"violations": 0, "warnings": 0, "skipped_imports": 0}
+assert receipt["strict_specs"] == ["email-v1", "quarantine-release"]
+assert receipt["packwrite_passed"] is True
+required = {
+    "src/reputation_release.kujo", "src/main.kujo", "src/cluster.kujo",
+    "src/cluster_reputation.kujo", "src/scheduler.kujo",
+    "src/cluster_database_dr.kujo", "schemas/reputation-release.schema.json",
+    "tests/reputation_release_cases.kujo", "tests/reputation_release_cli.py",
+    "tests/reputation_release_sqlite.py", "tests/reputation_release_postgres.kujo",
+    "tests/reputation_release_postgres.sh", "tests/reputation_release_crash.py",
+    "tests/reputation_release_isolated.sh", "tests/workcell_hostile.sh",
+    "tests/postgres_cluster_database_dr.sh", "tests/migrations.sh", "eval.json",
+    "tests/smtp_concurrent_service.sh", "tests/fixtures/concurrent-inbound-dmarc.json",
+}
+assert required <= receipt["inputs"].keys()
+for relative, expected in receipt["inputs"].items():
+    path = Path(relative)
+    assert not path.is_absolute() and ".." not in path.parts
+    assert hashlib.sha256((root / path).read_bytes()).hexdigest() == expected, relative
+print("Quarantine release acceptance evidence: passed (local fixtures only)")

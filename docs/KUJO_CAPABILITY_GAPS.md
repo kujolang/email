@@ -1,6 +1,6 @@
 # Kujo capability-gap report
 
-## Open type-metadata mismatch, 2026-09-07
+## Resolved type-metadata mismatch, 2026-09-12
 
 With the retained `114a5a9` runtime, `type(contains("abc","z"))` is `"int"`
 and its value is `0`; array membership returns Boolean. The corresponding
@@ -10,11 +10,15 @@ comparison receives a Bool/Int warning, while `== false` silently fails to
 detect absence at runtime. Email's [hardening audit](audits/repository-hardening.md)
 records reproduced routing and validation defects from this mismatch.
 
-This needs a Kujo-side signature/overload correction with VM/interpreter and
-type-checker regressions. Preserve established integer string-predicate behavior
-and Boolean array membership; changing runtime results could break consumers.
-Email uses explicit integer comparisons and documents the distinction in
-`AGENTS.md`. No sibling implementation change is included in this pass.
+Kujo commit `1b694de` corrects argument-sensitive global `contains` metadata
+with static and VM/interpreter regressions, preserving integer string predicates,
+Boolean array/dictionary membership and user-function shadowing. Commit
+`d054d87` also balances inference depth across early returns; 28 type-checker
+tests pass, including 2002 sequential shallow builtin calls. Both are pushed to
+`codex/kennel-tool-import-isolation`; this does not claim a main-branch merge.
+The retained Email acceptance runtime predates these static-diagnostic fixes.
+Email keeps explicit integer comparisons and the distinction in `AGENTS.md`.
+The unsupported string method syntax is not a replacement for global `contains`.
 
 ## Previously resolved capability work
 

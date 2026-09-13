@@ -182,6 +182,11 @@ Runtime-specific interpreter type warnings remain visible in raw logs.
 
 ## Cross-repository follow-ups
 
+These are the original audit findings. The dated
+[continuation receipt](quarantine-release-continuation.md) records subsequent
+fixes and acceptance; preserve the measurements and source provenance below as
+historical evidence.
+
 1. **Kujo, P2:** string `contains` is typed as Boolean while both engines return
    integer 0/1. Correct signature/overload metadata with dual-engine and static
    regressions; preserve runtime compatibility. Email works with explicit
@@ -204,7 +209,12 @@ Runtime-specific interpreter type warnings remain visible in raw logs.
    it does not lock the independent fuzz workspace. These are source/provenance
    bounds, not a claim that fuzz binaries match the release executable.
 
-## Remaining work classification
+## Historical remaining work classification (2026-09-07)
+
+The September 12 [continuation](quarantine-release-continuation.md) supersedes
+the open implementation and sibling follow-ups below. Quarantine release is
+implemented, pushed and accepted by uninterrupted verification and 142/142 Eval. These historical
+findings are preserved with their original verification scope.
 
 - **P0:** no validated P0 finding in this pass.
 - **P1:** certification-sized capacity evidence remains pending; query
@@ -271,7 +281,7 @@ prefix and continuation are retained separately; this is not an uninterrupted
 single-command pass. The generated continuation script preserves the Makefile
 recipes in `.muzzle/reports/mega-verify-continuation.sh`.
 
-## Final verification and provenance
+## Historical final verification and provenance (2026-09-07)
 
 Fifteen findings are fixed (six P1, nine P2); MH15 remains open. Full product
 Eval passes 140/140 and final focused Eval passes 3/3, zero failed/skipped.

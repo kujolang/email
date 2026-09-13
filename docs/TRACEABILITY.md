@@ -1,5 +1,21 @@
 # Requirement traceability
 
+## 2026-09-12 authorized quarantine release
+
+R45–R61 now include the dedicated `email:reputation:release` authority,
+fresh-state plan hash, exact historical snapshot coverage, transactional
+receipt/audit/event/reset and bounded replay contract. SQLite migration 41 and
+PostgreSQL migration 9 retain release authority through backup and recovery.
+The [release contract](QUARANTINE_RELEASE.md) defines upgrade restrictions;
+the [continuation receipt](audits/quarantine-release-continuation.md) records
+actual acceptance status and failed attempts. Regression tests include scoped
+authorization negatives, concurrent replay, stale warmup rejection, late audit
+rollback, real pre-commit worker death and populated restore. Workcell exercises
+the production SQLite release path in both engines without network access.
+`specs/quarantine-release.spec.json` and the two additive product Eval cases
+track this slice. The new evidence gate binds accepted implementation hashes;
+it does not replace the historical 140-case audit or close external gates.
+
 ## 2026-09-07 repository hardening
 
 The [audit](audits/repository-hardening.md) and

@@ -1,5 +1,11 @@
 # Evidence index
 
+- [2026-09-12 quarantine-release continuation](../docs/audits/quarantine-release-continuation.md):
+  dedicated operator authority, exact snapshot coverage, atomic release/replay,
+  warmup race prevention, PostgreSQL process-kill recovery and expanded isolated
+  Workcell execution. [Bound acceptance](quarantine-release/README.md) records
+  uninterrupted verification, 142/142 Eval, input hashes and component evidence.
+
 - [2026-09-07 repository hardening](repository-hardening/README.md): quarantine,
   typed input checks, HTTPS routing, SDK boundaries and measured migration-40
   query improvements. Fresh final verification status is recorded there.

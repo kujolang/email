@@ -2,38 +2,47 @@
 
 Verdict: **NOT READY FOR PRODUCTION OR INTERNET EXPOSURE**.
 
-Last assessed: **2026-09-07**, Email implementation through
-`c8aad0b744d7b40816e5b0aa1774e54de0c76b1d`. Canonical read-only diagnostics
+Last assessed: **2026-09-12**, continuation implementation pushed as Email
+`17fd148`, `e51b486`, `5e57c63` and `5bd0179`; local verification passes. Canonical read-only diagnostics
 remain `kujo doctor email`. Historical results below retain their dated scope.
 
 ## Current verification status
 
-The [repository audit](audits/repository-hardening.md) records 15 fixes and one
-open repository-local contract gap. The [current evidence index](../evidence/repository-hardening/README.md)
-supersedes previous current-status summaries. No external gate was completed.
+The historical [repository audit](audits/repository-hardening.md) records 15 fixes.
+Its remaining quarantine-release gap is now implemented and verified, including
+five additional fixes recorded in the [continuation audit](audits/quarantine-release-continuation.md).
+The [current acceptance receipt](../evidence/quarantine-release/README.md) binds
+the verified implementation. No external gate was completed.
 
 | Evidence | Latest result | Limit |
 | --- | --- | --- |
-| Product Eval | 140/140, zero failed/skipped | Pinned Linux runtime, local fixtures |
+| Product Eval | 142/142, zero failed/skipped | Pinned Linux runtime, local fixtures |
 | Focused hardening Eval | 3/3, zero failed/skipped | Policy/input/SDK, indexed migration and real HTTPS regressions |
-| Repository verification | Staged prefix and continuations pass, followed by complete product Eval | Not one uninterrupted make verify; failed attempts retained |
-| Strict Spec / PackWrite / Loop | 16/16 passed; [gate receipt](../.loop-engineering/SUMMARY.md) | 16 configured gates; open work still determines partial readiness |
-| Workcell | Final implementation, 17 Kujo invocations, four configuration checks, integrity verified, cleanup complete | Network none; unchanged sandbox limits |
+| Repository verification | Uninterrupted make verify passes | Prior failing baseline and host/VM interruptions retained |
+| Strict Spec / PackWrite / Loop | Product/release Specs and PackWrite pass; final [Loop verdict](../.loop-engineering/SUMMARY.md) | 18 configured gates; external work still determines partial readiness |
+| Workcell | Updated release implementation, 19 Kujo invocations, four configuration checks, integrity verified, cleanup complete | Network none; existing image emits static warnings; runtime assertions pass |
 | Protocol/parser soak | 20,500 matching assertions, five repeats per engine | Bounded deterministic corpus |
-| Native fuzz | gzip/ZIP, 120 seconds configured each; no crash, timeout or OOM artifacts | Source/toolchain/lock provenance retained; bounded campaign |
+| Native fuzz | Current five-target smoke: 321,708 executions, no crash, timeout or OOM; Email native decompression Eval passes | 20 seconds configured per target; historical 120-second gzip/ZIP campaign retained separately |
 | Security/correctness | Manual boundary review and regression tests | Deep-security-scan skipped; no exhaustive security claim |
 
 Earlier runtime callback, independent DKIM and provider work remains documented
 in [runtime follow-up evidence](../evidence/runtime-followup/README.md). The
-current audit does not rebuild or change sibling runtime source.
+completed audit did not rebuild or change sibling runtime source. The current
+continuation includes separate Workcell and runtime follow-ups, recorded in the
+[continuation receipt](audits/quarantine-release-continuation.md).
 
 ## Work remaining before a complete pre-certification claim
 
-1. **Define a supported quarantine-release workflow.** Automatic evaluation
-   must keep quarantine binding. No supported authorized release command exists.
-   Operator authority, scope, fresh-state approval, immutable audit and safe
-   post-release limits need an explicit contract. This is repository-local work,
-   not an account requirement. Do not bypass it with database edits.
+1. **Commission a controlled real-mail pilot.** Select the domain/test subdomain,
+   host, storage and delivery route. Configure public DNS/PTR and TLS, verify
+   authentication and external open-relay protection, then test with mailboxes
+   the operator controls. Live inbound/outbound delivery, bounce/suppression,
+   unsubscribe and webhook behavior need evidence from that deployment. Follow
+   the [certification handoff](../agent/PRODUCTION_CERTIFICATION_HANDOFF.md);
+   local acceptance grants no authority to provision or expose public services.
+   S3 and production PostgreSQL certification apply when those services are
+   selected. The completed [quarantine-release contract](QUARANTINE_RELEASE.md)
+   is available to operators; its upgrade and restore constraints remain binding.
 2. **Recheck provider requirements at certification.** Manual protocol review
    and independent DKIM/SMTP oracles are recorded. The [provider follow-up](PROVIDER_REQUIREMENTS_2026-09-06.md)
    checks Google/Microsoft and cached Yahoo guidance; direct Yahoo refresh was

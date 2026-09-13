@@ -1,4 +1,4 @@
-objective: "Verify Email quarantine, typed input, SDK, HTTPS and indexed-query hardening against a frozen baseline, with isolated execution and explicit external limits."
+objective: "Verify authorized quarantine release, crash recovery and retained hardening evidence with isolated execution and explicit external limits."
 checklist_file: "agent/TODO.md"
 max_iterations: 1
 max_no_progress: 2
@@ -58,6 +58,14 @@ eval_gates:
 
   - id: muzzle_component_receipts
     command: "bash tests/sustained_muzzle_evidence.sh"
+    required: true
+
+  - id: quarantine_release_acceptance
+    command: "python3 tests/quarantine_release_evidence.py"
+    required: true
+
+  - id: quarantine_release_spec
+    command: "KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validate specs/quarantine-release.spec.json --strict --json"
     required: true
 
   - id: repository_check

@@ -1,6 +1,7 @@
 # Quarantine release continuation receipt
 
-Status: local implementation accepted; final Loop closeout recorded separately.
+Status: local implementation accepted; all 18 Loop gates pass, with zero blocked
+or failed gates. Overall Loop verdict remains partial for external certification.
 No production-readiness claim.
 Starting Email main SHA: `d4dbe2724d0e6c9eb594c7f4fad2763a0c0dc6ca`.
 Implementation commits `17fd148` (atomic release), `e51b486` (offline SMTP),

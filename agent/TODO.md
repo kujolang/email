@@ -45,7 +45,7 @@ are in `agent/PRODUCTION_CERTIFICATION_HANDOFF.md`.
 - [ ] Deploy a public host with stable IP and production TLS certificates.
 - [ ] Apply and verify public DNS plus provider-controlled PTR/rDNS after DNS-provider credentials and authority are provided.
 - [ ] Obtain a fresh signed external open-relay receipt after the public listener is deployed.
-- [ ] Prove live SPF, DKIM, DMARC, MTA-STS and TLS-RPT behavior after public DNS authority is provided.
+- [ ] Prove live SPF, DKIM, DMARC, MTA-STS and TLS-RPT behavior after external DNS-provider credentials and public DNS authority are provided.
 - [ ] Exercise live direct-to-MX delivery and configured relay fallback after public-host and relay credentials are provided.
 - [ ] Exercise public inbound SMTP, unsubscribe and signed webhook endpoints after the public host is deployed.
 - [ ] Enroll and ingest real Google, Yahoo and Microsoft provider feedback using external provider accounts and credentials.

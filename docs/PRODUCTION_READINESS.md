@@ -19,7 +19,7 @@ the verified implementation. No external gate was completed.
 | Product Eval | 142/142, zero failed/skipped | Pinned Linux runtime, local fixtures |
 | Focused hardening Eval | 3/3, zero failed/skipped | Policy/input/SDK, indexed migration and real HTTPS regressions |
 | Repository verification | Uninterrupted make verify passes | Prior failing baseline and host/VM interruptions retained |
-| Strict Spec / PackWrite / Loop | Product/release Specs and PackWrite pass; final [Loop verdict](../.loop-engineering/SUMMARY.md) | 18 configured gates; external work still determines partial readiness |
+| Strict Spec / PackWrite / Loop | Product/release Specs and PackWrite pass; all 18 [Loop gates](../.loop-engineering/SUMMARY.md) pass | Overall Loop verdict is partial because external work remains |
 | Workcell | Updated release implementation, 19 Kujo invocations, four configuration checks, integrity verified, cleanup complete | Network none; existing image emits static warnings; runtime assertions pass |
 | Protocol/parser soak | 20,500 matching assertions, five repeats per engine | Bounded deterministic corpus |
 | Native fuzz | Current five-target smoke: 321,708 executions, no crash, timeout or OOM; Email native decompression Eval passes | 20 seconds configured per target; historical 120-second gzip/ZIP campaign retained separately |

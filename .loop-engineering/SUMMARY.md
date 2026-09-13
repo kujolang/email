@@ -39,7 +39,7 @@ partial
 - line 45 [needs-release-pipeline] Deploy a public host with stable IP and production TLS certificates.
 - line 46 [external-blocked] Apply and verify public DNS plus provider-controlled PTR/rDNS after DNS-provider credentials and authority are provided.
 - line 47 [needs-release-pipeline] Obtain a fresh signed external open-relay receipt after the public listener is deployed.
-- line 48 [local-fixable] Prove live SPF, DKIM, DMARC, MTA-STS and TLS-RPT behavior after public DNS authority is provided.
+- line 48 [external-blocked] Prove live SPF, DKIM, DMARC, MTA-STS and TLS-RPT behavior after external DNS-provider credentials and public DNS authority are provided.
 - line 49 [external-blocked] Exercise live direct-to-MX delivery and configured relay fallback after public-host and relay credentials are provided.
 - line 50 [needs-release-pipeline] Exercise public inbound SMTP, unsubscribe and signed webhook endpoints after the public host is deployed.
 - line 51 [external-blocked] Enroll and ingest real Google, Yahoo and Microsoft provider feedback using external provider accounts and credentials.
@@ -59,6 +59,11 @@ partial
 - production-capacity: Define and meet production-host capacity, soak and failure thresholds.
 - checklist-external-blocked-line-44: Resolve the external dependency, then rerun checklist mode.
 - checklist-external-blocked-line-46: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-49: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-51: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-44: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-46: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-48: Resolve the external dependency, then rerun checklist mode.
 - checklist-external-blocked-line-49: Resolve the external dependency, then rerun checklist mode.
 - checklist-external-blocked-line-51: Resolve the external dependency, then rerun checklist mode.
 

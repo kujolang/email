@@ -7,12 +7,21 @@ Local implementation baseline: all six PackWrite phases and the bounded local
 hardening gates in `agent/TODO.md` pass.  
 Production status: **NOT READY FOR INTERNET EXPOSURE OR PRODUCTION SEND**.
 
-The 2026-09-06 follow-up fixes the imported runtime callback defect in Kujo
-`c3522a8` and passes isolated Workcell verification. Uninterrupted `make verify`,
-137/137 product Eval, PackWrite and strict product Spec pass at Email `d85a5ff`. Read
+The September 25–26 hardening pass is pushed at Email `f55e4c5`, with verified
+program snapshot `bc188e2`. Uninterrupted `make verify`, 142/142 product Eval,
+four strict Specs, PackWrite and all 20 configured Loop gates pass. Workcell
+passes 21 top-level invocations and 14 controlled child starts with network
+disabled. The host/Workcell binaries have known hashes but unknown source
+attribution; acceptance on a selected source-pinned operator runtime remains
+required. Historical callback fixes and earlier verification remain in
 `evidence/runtime-followup/README.md`, `docs/PRODUCTION_READINESS.md` and
 `agent/TODO.md` for final-run status and limits. This document tracks the ten
 external gates; it is not an assertion that all local work is done.
+
+The [September 26 provider refresh](../docs/PROVIDER_REQUIREMENTS_2026-09-26.md)
+rechecks Google/Microsoft guidance; direct Yahoo retrieval remains rate-limited.
+The operator input sheet below has not been supplied. Repository-local receipts
+cannot establish any of these deployment identities or external results.
 
 This is the review and execution document for the work that cannot be completed
 with repository-local fixtures. Work through the gates in order. Do not check a

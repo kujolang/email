@@ -1,5 +1,9 @@
 # Evidence index
 
+- [2026-09-26 provider requirements refresh](../docs/PROVIDER_REQUIREMENTS_2026-09-26.md):
+  readable Google/Microsoft guidance; direct Yahoo retrieval remains HTTP 429.
+  Documentation review only, with no enrollment or live-delivery evidence.
+
 - [2026-09-25–26 repository hardening](../docs/audits/repository-hardening-2026-09-25.md):
   SDK credential and UTF-8 boundaries, measured response allocation removal,
   finite scheduler budgets/restart accounting, fixture portability and stronger

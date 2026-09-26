@@ -53,9 +53,9 @@ future build or deployment.
    selected. The completed [quarantine-release contract](QUARANTINE_RELEASE.md)
    is available to operators; its upgrade and restore constraints remain binding.
 2. **Recheck provider requirements at certification.** Manual protocol review
-   and independent DKIM/SMTP oracles are recorded. The [provider follow-up](PROVIDER_REQUIREMENTS_2026-09-06.md)
-   checks Google/Microsoft and cached Yahoo guidance; direct Yahoo refresh was
-   rate-limited. Deep-security-scan remains skipped at the user's direction.
+   and independent DKIM/SMTP oracles are recorded. The [September 26 refresh](PROVIDER_REQUIREMENTS_2026-09-26.md)
+   rechecks Google/Microsoft guidance; direct Yahoo refresh remains rate-limited.
+   Deep-security-scan remains skipped at the user's direction.
 3. **Continue profiling and optimization before capacity claims.** The measured
    HTTPS throughput and latency do not demonstrate medium/high-volume capacity.
    Preserve durability, tenant isolation and ambiguous-send protection while

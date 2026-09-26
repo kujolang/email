@@ -1,15 +1,25 @@
 # Quarantine-release acceptance evidence
 
-Local acceptance passes at Email `5bd0179`: uninterrupted `make verify`,
-142/142 Eval with zero failures/skips, PackWrite and strict product Spec.
+Local acceptance passes at Email program snapshot `bc188e2`: uninterrupted
+`make verify`, 142/142 Eval with zero failures/skips, PackWrite and four strict
+product/slice Specs. Fresh Workcell passes 21 top-level invocations, 14 controlled
+child starts and four configuration checks with network disabled and verified
+integrity/cleanup. Host and Workcell runtime source attribution is unknown;
+their exact binary hashes are retained. Reproduce acceptance on the selected
+source-pinned operator runtime before release.
 `acceptance.json` binds the verified inputs and component evidence; the final
 configured gate verdict is in [Loop Engineering](../../.loop-engineering/SUMMARY.md).
-The [continuation audit](../../docs/audits/quarantine-release-continuation.md)
-records the implementation, failed attempts and exact runtime provenance.
+The [current audit](../../docs/audits/repository-hardening-2026-09-25.md) and
+[current component evidence](../sdk-boundary-hardening/README.md) record the
+nine fixes, failed attempts, measurements and runtime provenance.
 The [production assessment](../../docs/PRODUCTION_READINESS.md) remains authoritative
 for the incomplete external gates.
 
-## Retained component receipts
+## Historical September 12 component receipts
+
+The unchanged `acceptance-20260912.json` preserves acceptance of `5bd0179`.
+The following files and the [continuation audit](../../docs/audits/quarantine-release-continuation.md)
+retain their September 12 scope; they are not fresh verification of `bc188e2`.
 
 - `baseline-eval-summary.json`: the failing baseline, 140 passed and two failed.
   Missing Cargo/Rustup PATH and a live-DNS-dependent performance fixture were

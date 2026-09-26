@@ -1,6 +1,7 @@
 # Email repository hardening — September 25 continuation
 
-Status: verification in progress. This record does not certify production use.
+Status: all nine fixes pass final verification; configured Loop integration is
+pending. This record does not certify production use.
 
 ## Repository and provenance
 
@@ -12,8 +13,9 @@ Status: verification in progress. This record does not certify production use.
   Initial full verification passes at program snapshot `8ca08d8`; its later
   metadata commit is `3d6de04`, with no source/test changes during that run.
   The final candidate snapshot is `bc188e2b48884789736df677751097f393013585`.
-- Ending SHA: pending acceptance commit; implementation identifiers above are
-  immutable and do not attempt a self-referential report commit hash.
+- Ending verified program SHA: `bc188e2b48884789736df677751097f393013585`.
+  Later commits contain documentation/evidence only; the final repository commit
+  is discoverable in Git and the session handoff, avoiding a self-referential hash.
 - Purpose: deterministic email submission, policy, durable scheduling and gated
   delivery with scoped CLI/API/SDK/MCP contracts.
 - Dependencies: Kujo runtime, SQLite/PostgreSQL, native TLS/DNS/crypto/storage
@@ -24,8 +26,9 @@ Status: verification in progress. This record does not certify production use.
 
 ## Baseline
 
-The clean main checkout remains the baseline while a detached worktree contains
-changes. Raw output is preserved under `.muzzle/logs/audit-20260925-*`.
+The clean starting checkout supplied the baseline; isolated detached worktrees
+preserved intermediate and final verification. Raw output is retained under
+`.muzzle/logs/audit-20260925-*` and `.muzzle/logs/audit-20260926-*`.
 Both host verification runs select retained Kujo 1.3.1 binary SHA-256
 `28490aa8367a8ef6d35efac0ae4c352262861f15e82e6e2e36ed6e3cc1c3e51f`.
 Its source attribution is unknown; this is not a test of the published 1.3.1
@@ -47,11 +50,11 @@ against the original compiled SDK with “Missing expected rejection.”
 | EH25-02 | P2 | Response integrity | Default TypeScript decoder repaired invalid UTF-8; old SDK fails the new loopback test | Use fatal UTF-8 decoding and translate failure to existing response-invalid code/status | Fixed; focused tests pass |
 | EH25-03 | P2 | Resources/performance | Default TypeScript responses were encoded again after bounded byte intake | Omit duplicate encoding only for the default transport; preserve the custom transport byte check | Fixed; measured below |
 | EH25-04 | P2 | Agent documentation | Current migration described as 40, implemented release described as absent, fixed callback described as requiring interpreter, gated live delivery described as impossible | Correct current contracts and link authoritative upgrade/readiness records | Fixed |
-| EH25-05 | P2 | Evidence integrity | Acceptance bound SDK tests but none of the three SDK implementations | Require SDK source hashes as well as regression tests in the acceptance gate | Gate strengthened; renewed acceptance pending |
+| EH25-05 | P2 | Evidence integrity | Acceptance bound SDK tests but none of the three SDK implementations | Require SDK source hashes as well as regression tests in the acceptance gate | Fixed; fresh verification and acceptance retained |
 | EH25-06 | P1 | Scheduler correctness | With three healthy queued messages, max-messages 1 and max-concurrency 4 processed all three; zero allocated quotas mean unlimited work | Cap active workers by a positive total budget and compare drain completion against actual workers | Fixed; focused real-SMTP regression passes |
 | EH25-07 | P2 | Verification portability | Untouched baseline stops before the post-DATA crash fixture because Bash 3.2 treats an empty optional argument array as unset under nounset | Build one nonempty fixture argument array and append relay options; retain all assertions and deadlines | Fixed; direct/relay campaign passes 24 checks |
-| EH25-08 | P1 | Restart accounting | One completed item followed by a child startup failure reported two completed items and successful finite completion | Distinguish supervisor cumulative RESTARTING receipts from child generation progress | Fixed; actual child fault regressions pass in both engines; renewed full verification pending |
-| EH25-09 | P2 | Fresh-checkout verification | Release SQLite/CLI fixtures assume ignored `.muzzle/reports` exists; fresh checkout stops with FileNotFoundError before exercising release | Each fixture creates its evidence parent before allocating a unique temporary directory | Fixed; both standalone fresh-directory checks pass; renewed full verification pending |
+| EH25-08 | P1 | Restart accounting | One completed item followed by a child startup failure reported two completed items and successful finite completion | Distinguish supervisor cumulative RESTARTING receipts from child generation progress | Fixed; both engines, full verification and Workcell pass |
+| EH25-09 | P2 | Fresh-checkout verification | Release SQLite/CLI fixtures assume ignored `.muzzle/reports` exists; fresh checkout stops with FileNotFoundError before exercising release | Each fixture creates its evidence parent before allocating a unique temporary directory | Fixed; standalone fresh-directory checks and full verification pass |
 
 All nine findings are high-confidence, based on reproduced behavior or direct
 implementation/documentation comparison. No P0 was identified in this pass.
@@ -228,9 +231,9 @@ may be shorter than the configured ceiling, as permitted by the existing schema.
 Baseline collection is complete: the wrapper stops at the pre-existing Bash
 failure; the separate product Eval reports 139 passed, three failed, zero
 skipped. See `evidence/sdk-boundary-hardening/baseline.json` for exact failures
-and raw-output hashes. Final static/unit/integration checks pass; the full
-product Eval and acceptance renewal are still running or pending. Do not
-substitute historical September 12 receipts for this pass.
+and raw-output hashes. Final static/unit/integration checks and all 142 product
+Eval cases pass with zero failures/skips. The current acceptance receipt binds
+the verified inputs; the September 12 receipt is archived unchanged.
 Focused SDK contract, live API, VM/interpreter, strict TypeScript, transport
 security and custom Unicode-bound tests pass. Initial test-development failures
 and infrastructure attempts are retained in Muzzle, not discarded.
@@ -257,7 +260,12 @@ receipt is retained separately and does not cover the new restart regression.
 The initial uninterrupted `make verify` finished successfully with 142/142
 product Eval cases and zero failures/skips. Its exact scope is retained in
 `evidence/sdk-boundary-hardening/verification-initial.json`. A fresh full run
-for the last two fixes is required and is not replaced by that earlier pass.
+for the last two fixes also passes at `bc188e2`: 142/142, zero failures/skips,
+2,804,553 ms for product Eval. See
+`evidence/sdk-boundary-hardening/verification-final.json` for the final runner,
+log, summary, tool checks and SHA-256 evidence references. Source and tests were
+unchanged during that uninterrupted run. Duration is verification elapsed time,
+not product latency or a before/after throughput comparison.
 
 The untouched baseline Eval also recorded a 120-second timeout in
 `Destination-aware observed reputation signals` while native compilation and
@@ -275,12 +283,39 @@ hashes, toolchain and raw log hash are retained in
 counted as a pass. Final product Eval uses the prepared native cache.
 
 - P0: none identified.
-- P1: finish current full verification and acceptance before calling this pass complete.
-- P2: finish evidence integration and configured Loop gates.
+- P1: no validated repository-local issue remains open from this pass.
+- P2: configured Loop integration pending.
 - Needs more evidence: all external certification gates, deployment-specific
   capacity, deliverability, and clean-host operator acceptance.
 - Not worth changing: broad module rewrites, removing established response
   fields, or replacing bounded standard transports without evidence.
 - Cross-repository implementation follow-ups: none introduced by these fixes.
 
-Exact commands and final outcomes will be recorded here when the campaigns end.
+## Commands and outcomes
+
+Commands run from the checkout being tested. `KUJO` and `KUJO_BIN` select the
+hash-identified retained runtime above. Sibling tool paths are absolute in the
+detached worktrees; `${ECOSYSTEM}` below denotes
+`/Users/robertdevore/2026/Kujolang/kujo-repos` and `${EMAIL}` its `email` directory.
+No credentials appear in these receipts.
+
+| Command | Outcome |
+| --- | --- |
+| `bash .muzzle/workflows/verify.sh` on untouched starting main | Exit 2: pre-existing Bash empty-array failure; baseline preserved |
+| Product Eval on untouched starting main, output `.muzzle/reports/audit-20260925-baseline-eval` | Exit 1: 139 passed, three failed, zero skipped; exact command retained in `baseline.json` |
+| `make verify EVAL_REPO=/Users/robertdevore/2026/Kujolang/kujo-repos/eval` | Exit 0; complete static/unit/integration suite and 142/142 product Eval; runner `.muzzle/reports/audit-20260926-final4.sh` preserves PATH, runtime and fuzz pins |
+| `sh tests/scheduler_restart.sh` with retained runtime | Old source exits 4 at intended regression; corrected source passes eight checks per engine with identical output |
+| `python3 tests/reputation_release_sqlite.py` and `python3 tests/reputation_release_cli.py` | Both pass independently with evidence parent initially absent |
+| `FUZZ_SECONDS=10 bash tests/native_binary_fuzz.sh` | Exit 0 after separate cold preparation; gzip 629 and ZIP 918 executions; exact environment in `native-fuzz.json` |
+| `${ECOSYSTEM}/workcell/bin/workcell run --file ${EMAIL}/.muzzle/reports/audit-20260925-workcell.json --repo ${EMAIL}/.muzzle/reports/audit-20260926-restart-worktree --output ${EMAIL}/.muzzle/reports/audit-20260926-workcell-tmp/results --no-pull --summary` | Exit 0; final run `wc-babf137179744b5380ac46175b1efb5a`; `DOCKER_CONTEXT=colima`, TMPDIR under Email, network none |
+| `${ECOSYSTEM}/workcell/bin/workcell verify --run ${EMAIL}/.muzzle/reports/audit-20260926-workcell-tmp/results/wc-babf137179744b5380ac46175b1efb5a --json` | Integrity passes; cleanup complete; task-started Colima stopped |
+| `$KUJO run ${ECOSYSTEM}/fence/fence.kujo -- check --format json` | 48 files, 121 imports, zero violations/warnings/skips |
+| `${ECOSYSTEM}/spec/scripts/spec validate specs/<name>.spec.json --strict --json` for `email-v1`, `quarantine-release`, `sdk-boundary-hardening`, `scheduler-finite-budget` | All four pass with zero errors/warnings; new slices completed, product external gates remain open |
+| `${ECOSYSTEM}/packwrite/bin/packwrite validate` | Pass, zero warnings |
+
+The native compile cache is prepared before timed Eval; its 900-second deadline
+was not increased. The exact paired SDK benchmark commands and measurements
+are retained in `performance.json`. Compact-output parity, deterministic protocol
+fuzz, tenant/auth negatives, open-relay negatives, independent DKIM/SMTP checks,
+process-kill recovery and bounded performance are included in the passing full
+campaign. Optional deep-security-scan and external certification are not included.

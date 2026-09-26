@@ -1,0 +1,83 @@
+{
+  "schema": "dev.kujolang.email.local-verification.v1",
+  "date": "2026-09-26",
+  "scope": "Final acceptance of all nine September 25-26 repository-local findings; no external certification",
+  "source_snapshot": "bc188e2b48884789736df677751097f393013585",
+  "source_or_test_changes_during_run": false,
+  "passed": true,
+  "exit_code": 0,
+  "command": "make verify EVAL_REPO=/Users/robertdevore/2026/Kujolang/kujo-repos/eval",
+  "product_eval": {
+    "active_policy_stage": "",
+    "duration_ms": 2804553,
+    "failed": 0,
+    "generated_at_ms": 1790410776924,
+    "pass_rate": 100,
+    "passed": 142,
+    "skipped": 0,
+    "status": "PASS",
+    "suite_name": "kujo-email-v1-foundation",
+    "suite_version": "0.0.0",
+    "total": 142
+  },
+  "runtime_sha256": "28490aa8367a8ef6d35efac0ae4c352262861f15e82e6e2e36ed6e3cc1c3e51f",
+  "runtime_source_commit": null,
+  "runtime_platform": "macOS x86_64",
+  "native_fuzz_source_commit": "761c75a060c1f765933c5f9586836528871ad0f1",
+  "native_fuzz_cold_build_prepared_separately": true,
+  "strict_specs": [
+    "email-v1",
+    "quarantine-release",
+    "sdk-boundary-hardening",
+    "scheduler-finite-budget"
+  ],
+  "packwrite_passed": true,
+  "fence": {
+    "violations": 0,
+    "warnings": 0,
+    "skipped_imports": 0
+  },
+  "external_certification_completed": false,
+  "raw_evidence": {
+    ".muzzle/logs/audit-20260926-final4.log": {
+      "sha256": "e40809bad1c598b29647d7f36819bdf63043e6b65fee20cdd66708501a4501c6",
+      "bytes": 1305227
+    },
+    ".muzzle/reports/audit-20260926-final4.sh": {
+      "sha256": "bee02c1073ca05c00ed0d11b3ec4c35d37b9f0d93494826bd020fdab0c8aa9e1",
+      "bytes": 817
+    },
+    ".muzzle/reports/audit-20260926-restart-worktree/.eval-results/summary.json": {
+      "sha256": "fc80289ec3aa3ec6389b82414883513f2460c2ddbad9d2e1451bb9aab6a5b12d",
+      "bytes": 224
+    },
+    ".muzzle/reports/audit-20260926-restart-worktree/.eval-results/last_run.json": {
+      "sha256": "2722d1983da3f856387db5e9bf9738f3c950bf2d595c5a80b2f97c7a91126cd2",
+      "bytes": 886927
+    },
+    ".muzzle/reports/audit-20260926-fence.json": {
+      "sha256": "2c11f2e4f4646e46bfd40330f7d3292fcf10b90f54049e2fd4276bf0d9bfd4a8",
+      "bytes": 758
+    },
+    ".muzzle/reports/audit-20260926-packwrite.json": {
+      "sha256": "de0d5eb7675848907ac2d70497eea3db36a4324f722a2357aa621264fbe9e31a",
+      "bytes": 42
+    },
+    ".muzzle/reports/audit-20260926-spec-email-v1.json": {
+      "sha256": "09c21b5aac2557bbf649848b4b1ac8ab6f7b445171af51890f6658a0a1a722f5",
+      "bytes": 46
+    },
+    ".muzzle/reports/audit-20260926-spec-quarantine-release.json": {
+      "sha256": "09c21b5aac2557bbf649848b4b1ac8ab6f7b445171af51890f6658a0a1a722f5",
+      "bytes": 46
+    },
+    ".muzzle/reports/audit-20260926-spec-sdk-boundary-hardening.json": {
+      "sha256": "09c21b5aac2557bbf649848b4b1ac8ab6f7b445171af51890f6658a0a1a722f5",
+      "bytes": 46
+    },
+    ".muzzle/reports/audit-20260926-spec-scheduler-finite-budget.json": {
+      "sha256": "09c21b5aac2557bbf649848b4b1ac8ab6f7b445171af51890f6658a0a1a722f5",
+      "bytes": 46
+    }
+  }
+}

@@ -1,15 +1,16 @@
 # Evidence index
 
-- [2026-09-25 repository hardening](../docs/audits/repository-hardening-2026-09-25.md):
+- [2026-09-25–26 repository hardening](../docs/audits/repository-hardening-2026-09-25.md):
   SDK credential and UTF-8 boundaries, measured response allocation removal,
-  finite scheduler budgets, Bash portability and stronger acceptance binding.
-  Follow the audit's current verification status; previous dated passes do not
-  independently accept this implementation.
+  finite scheduler budgets/restart accounting, fixture portability and stronger
+  acceptance binding. [Current receipts](sdk-boundary-hardening/README.md):
+  uninterrupted verification, 142/142 Eval, isolated Workcell and paired SDK
+  measurements. All external certification gates remain incomplete.
 
 - [2026-09-12 quarantine-release continuation](../docs/audits/quarantine-release-continuation.md):
   dedicated operator authority, exact snapshot coverage, atomic release/replay,
   warmup race prevention, PostgreSQL process-kill recovery and expanded isolated
-  Workcell execution. [Bound acceptance](quarantine-release/README.md) records
+  Workcell execution. [Historical acceptance](quarantine-release/acceptance-20260912.json) records
   uninterrupted verification, 142/142 Eval, input hashes and component evidence.
 
 - [2026-09-07 repository hardening](repository-hardening/README.md): quarantine,

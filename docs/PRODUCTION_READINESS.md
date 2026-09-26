@@ -2,34 +2,43 @@
 
 Verdict: **NOT READY FOR PRODUCTION OR INTERNET EXPOSURE**.
 
-Last assessed: **2026-09-12**, continuation implementation pushed as Email
-`17fd148`, `e51b486`, `5e57c63` and `5bd0179`; local verification passes. Canonical read-only diagnostics
-remain `kujo doctor email`. Historical results below retain their dated scope.
+Last assessed: **2026-09-26**, verified program snapshot `bc188e2`.
+Final local verification passes. Canonical read-only diagnostics remain
+`kujo doctor email`. Historical results below retain their dated scope.
 
 ## Current verification status
 
 The historical [repository audit](audits/repository-hardening.md) records 15 fixes.
 Its remaining quarantine-release gap is now implemented and verified, including
 five additional fixes recorded in the [continuation audit](audits/quarantine-release-continuation.md).
-The [current acceptance receipt](../evidence/quarantine-release/README.md) binds
-the verified implementation. No external gate was completed.
+The [September 25–26 audit](audits/repository-hardening-2026-09-25.md) adds nine
+validated corrections covering SDK boundaries, response allocation, scheduler
+budgets/restarts, fixture setup and evidence integrity. All nine fixes pass
+uninterrupted verification and 142/142 Eval. The
+[acceptance receipt](../evidence/quarantine-release/README.md) binds the tested
+inputs and runtime provenance. No external gate was completed.
 
 | Evidence | Latest result | Limit |
 | --- | --- | --- |
-| Product Eval | 142/142, zero failed/skipped | Pinned Linux runtime, local fixtures |
-| Focused hardening Eval | 3/3, zero failed/skipped | Policy/input/SDK, indexed migration and real HTTPS regressions |
-| Repository verification | Uninterrupted make verify passes | Prior failing baseline and host/VM interruptions retained |
-| Strict Spec / PackWrite / Loop | Product/release Specs and PackWrite pass; all 18 [Loop gates](../.loop-engineering/SUMMARY.md) pass | Overall Loop verdict is partial because external work remains |
-| Workcell | Updated release implementation, 19 Kujo invocations, four configuration checks, integrity verified, cleanup complete | Network none; existing image emits static warnings; runtime assertions pass |
-| Protocol/parser soak | 20,500 matching assertions, five repeats per engine | Bounded deterministic corpus |
-| Native fuzz | Current five-target smoke: 321,708 executions, no crash, timeout or OOM; Email native decompression Eval passes | 20 seconds configured per target; historical 120-second gzip/ZIP campaign retained separately |
+| Product Eval | Final snapshot 142/142, zero failed/skipped | Retained macOS runtime, local fixtures; source attribution of this binary is unknown |
+| Historical focused hardening Eval | 3/3, zero failed/skipped | Policy/input/SDK, indexed migration and real HTTPS regressions |
+| Repository verification | Final static, unit and integration suites pass | Baseline 139 passed / three failed is retained; no failure is relabeled as a pass |
+| Strict Spec / PackWrite / Loop | Renewal pending; 20 configured Loop gates | External checklist remains open regardless of local gate results |
+| Workcell | Final snapshot: 21 top-level Kujo invocations, 14 controlled child starts, four configuration checks, integrity verified, cleanup complete | Network none; same bounded image emits static warnings; runtime assertions pass |
+| Historical protocol/parser soak | 20,500 matching assertions, five repeats per engine | Dated bounded deterministic corpus; fresh cross-runtime protocol fuzz and repeatability Eval also pass |
+| Native fuzz | Pinned-source gzip/ZIP smoke: 1,547 executions, no crash, timeout or OOM; final native Eval passes | Ten seconds configured per target; cold build prepared separately; historical five-target and 120-second campaigns remain separate |
 | Security/correctness | Manual boundary review and regression tests | Deep-security-scan skipped; no exhaustive security claim |
 
 Earlier runtime callback, independent DKIM and provider work remains documented
 in [runtime follow-up evidence](../evidence/runtime-followup/README.md). The
 completed audit did not rebuild or change sibling runtime source. The current
 continuation includes separate Workcell and runtime follow-ups, recorded in the
-[continuation receipt](audits/quarantine-release-continuation.md).
+[continuation receipt](audits/quarantine-release-continuation.md). This new pass
+changes only Email. Its host and Workcell runtime binaries are identified by
+hash, but their exact source attribution is unknown; native fuzzing separately
+pins source `761c75a`. Reproduce acceptance on the source-pinned runtime build
+selected for an operator release. These local receipts do not certify that
+future build or deployment.
 
 ## Work remaining before a complete pre-certification claim
 
@@ -58,6 +67,13 @@ The actionable checklist is [agent/TODO.md](../agent/TODO.md). A clean working
 tree and passing configured gates do not close these items.
 
 ## Performance and agent-output limits
+
+The September 25 SDK comparison removes **6,291,524 bytes of redundant encoding
+per sampled response**, preserving the decoded result hash and all response
+bounds. Three paired medians are **69.043 → 35.920**, **41.205 → 36.661** and
+**54.884 → 38.372 ms**. This is synthetic large-response decoding work under
+local contention, not SMTP/HTTPS mail throughput, peak memory or token savings.
+[Exact measurements](../evidence/sdk-boundary-hardening/performance.json).
 
 The 2026-09-07 paired 100,000-row SQLite fixture measures due-queue query
 median **56.785 → 0.021 ms** and tenant-event paging **57.562 → 1.185 ms**,

@@ -2,7 +2,7 @@
   "name": "Preserve finite scheduler budgets below concurrency ceilings",
   "goal": "Prevent finite message budgets from creating unlimited zero-quota workers while preserving unbounded operation and service contracts.",
   "version": "1.0",
-  "status": "in-progress",
+  "status": "completed",
   "priority": "high",
   "scope": "Email scheduler worker allocation, local SMTP regression and operational documentation.",
   "non_goals": ["Changing reputation or suppression limits", "Internet mail", "Sibling runtime changes"],

@@ -2,7 +2,7 @@
   "name": "Email SDK boundary hardening and response efficiency",
   "goal": "Reject unsafe credentials and malformed UTF-8 without secret-bearing errors, remove measured duplicate response encoding, and retain compatible bounded contracts.",
   "version": "1.0",
-  "status": "in-progress",
+  "status": "completed",
   "priority": "high",
   "scope": "Email SDKs, regression tests, documentation and local verification evidence.",
   "non_goals": ["Public deployment or Internet mail", "Sibling repository changes", "Production capacity claims"],

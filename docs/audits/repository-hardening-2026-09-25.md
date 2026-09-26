@@ -1,7 +1,9 @@
 # Email repository hardening — September 25 continuation
 
-Status: all nine fixes pass final verification; configured Loop integration is
-pending. This record does not certify production use.
+Status: completed repository-local hardening. All nine fixes pass final
+verification and all 20 configured Loop gates pass. Overall Loop remains partial
+solely for ten external certification items. This record does not certify
+production use.
 
 ## Repository and provenance
 
@@ -284,7 +286,8 @@ counted as a pass. Final product Eval uses the prepared native cache.
 
 - P0: none identified.
 - P1: no validated repository-local issue remains open from this pass.
-- P2: configured Loop integration pending.
+- P2: no validated repository-local issue remains open from this pass.
+- P3: no cosmetic work proposed.
 - Needs more evidence: all external certification gates, deployment-specific
   capacity, deliverability, and clean-host operator acceptance.
 - Not worth changing: broad module rewrites, removing established response
@@ -312,6 +315,9 @@ No credentials appear in these receipts.
 | `$KUJO run ${ECOSYSTEM}/fence/fence.kujo -- check --format json` | 48 files, 121 imports, zero violations/warnings/skips |
 | `${ECOSYSTEM}/spec/scripts/spec validate specs/<name>.spec.json --strict --json` for `email-v1`, `quarantine-release`, `sdk-boundary-hardening`, `scheduler-finite-budget` | All four pass with zero errors/warnings; new slices completed, product external gates remain open |
 | `${ECOSYSTEM}/packwrite/bin/packwrite validate` | Pass, zero warnings |
+| `python3 tests/quarantine_release_evidence.py` | Pass with fresh source/test/schema/Spec binding and final Workcell receipt |
+| `${ECOSYSTEM}/kujo-workflows/loop-engineering/scripts/run-workflow.sh --config .loop-engineering/loop.yml` | Exit 0; all 20 gates pass, zero failed/blocked gates; overall partial solely for ten external checklist items; configured commit/push succeeds |
+| `git diff --check 0401092` | Pass across the complete change set |
 
 The native compile cache is prepared before timed Eval; its 900-second deadline
 was not increased. The exact paired SDK benchmark commands and measurements
@@ -319,3 +325,10 @@ are retained in `performance.json`. Compact-output parity, deterministic protoco
 fuzz, tenant/auth negatives, open-relay negatives, independent DKIM/SMTP checks,
 process-kill recovery and bounded performance are included in the passing full
 campaign. Optional deep-security-scan and external certification are not included.
+
+Final Loop evidence is in `.loop-engineering/SUMMARY.md` and
+`evidence/sdk-boundary-hardening/loop.json`; its full output remains in
+`.muzzle/logs/audit-20260926-loop.log`. Implementation/evidence integration is
+committed in small changes and pushed. No sibling repository source was changed;
+the pre-existing untracked Kujo probe outputs were preserved. Both detached
+verification worktrees remain clean so their ignored raw evidence stays available.

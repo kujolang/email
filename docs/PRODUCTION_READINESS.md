@@ -23,7 +23,7 @@ inputs and runtime provenance. No external gate was completed.
 | Product Eval | Final snapshot 142/142, zero failed/skipped | Retained macOS runtime, local fixtures; source attribution of this binary is unknown |
 | Historical focused hardening Eval | 3/3, zero failed/skipped | Policy/input/SDK, indexed migration and real HTTPS regressions |
 | Repository verification | Final static, unit and integration suites pass | Baseline 139 passed / three failed is retained; no failure is relabeled as a pass |
-| Strict Spec / PackWrite / Loop | Renewal pending; 20 configured Loop gates | External checklist remains open regardless of local gate results |
+| Strict Spec / PackWrite / Loop | Four strict Specs and PackWrite pass; all 20 Loop gates pass | Overall Loop verdict is partial solely for the ten external checklist items |
 | Workcell | Final snapshot: 21 top-level Kujo invocations, 14 controlled child starts, four configuration checks, integrity verified, cleanup complete | Network none; same bounded image emits static warnings; runtime assertions pass |
 | Historical protocol/parser soak | 20,500 matching assertions, five repeats per engine | Dated bounded deterministic corpus; fresh cross-runtime protocol fuzz and repeatability Eval also pass |
 | Native fuzz | Pinned-source gzip/ZIP smoke: 1,547 executions, no crash, timeout or OOM; final native Eval passes | Ten seconds configured per target; cold build prepared separately; historical five-target and 120-second campaigns remain separate |

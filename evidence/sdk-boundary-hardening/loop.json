@@ -1,0 +1,54 @@
+{
+  "schema": "dev.kujolang.email.local-loop-evidence.v1",
+  "date": "2026-09-26",
+  "source_snapshot": "bc188e2b48884789736df677751097f393013585",
+  "accepted_inputs_commit": "42ee7de",
+  "loop_commit": "8de29a1880a8322ce5ff0304f2796fd934c58dd0",
+  "command": "KUJO_BIN=/Users/robertdevore/2026/Kujolang/kujo-repos/email/.muzzle/reports/mega-tools-runtime/kujo ../kujo-workflows/loop-engineering/scripts/run-workflow.sh --config .loop-engineering/loop.yml",
+  "exit_code": 0,
+  "verdict": "partial",
+  "passed_gates": [
+    "production_certification_handoff",
+    "sustained_evidence",
+    "systemd_live_evidence",
+    "supervised_launcher_contract",
+    "systemd_static_contract",
+    "focused_eval",
+    "runtime_followup_eval",
+    "repository_hardening_eval",
+    "isolated_workcell_receipt",
+    "final_product_evidence",
+    "muzzle_component_receipts",
+    "quarantine_release_acceptance",
+    "quarantine_release_spec",
+    "repository_check",
+    "slice_spec_validate",
+    "product_spec_validate",
+    "sdk_boundary_spec",
+    "scheduler_budget_spec",
+    "packwrite_validate",
+    "diff_check"
+  ],
+  "failed_gates": [],
+  "blocked_gates": [],
+  "remaining_external_items": 10,
+  "external_certification_completed": false,
+  "raw_evidence": {
+    ".muzzle/logs/audit-20260926-loop.log": {
+      "sha256": "73b3c4ef1781f8fb68b61bed71b31572ceea8024c955e4f8857e5477a927373e",
+      "bytes": 105
+    },
+    ".loop-engineering/SUMMARY.md": {
+      "sha256": "a494b919550dcaecb362e75e60485e093d632d485c94313281f2050363b67426",
+      "bytes": 7491
+    },
+    ".loop-engineering/iterations/001/eval.log": {
+      "sha256": "f7d3fac8987f2c0737a71c09377a3415b9f7f33f4b3301a2340783068590513f",
+      "bytes": 4096
+    },
+    ".loop-engineering/iterations/001/verdict.yml": {
+      "sha256": "2fcb28b7bb371d1b198f8157a5605ba143c8b1d28dc68ba55ef9162c0932e4cb",
+      "bytes": 130
+    }
+  }
+}

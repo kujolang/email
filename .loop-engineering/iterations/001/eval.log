@@ -79,6 +79,16 @@ $ KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validat
 {"errors": [], "valid": true, "warnings": []}
 gate product_spec_validate: pass
 
+## gate: sdk_boundary_spec
+$ KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validate specs/sdk-boundary-hardening.spec.json --strict --json
+{"errors": [], "valid": true, "warnings": []}
+gate sdk_boundary_spec: pass
+
+## gate: scheduler_budget_spec
+$ KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validate specs/scheduler-finite-budget.spec.json --strict --json
+{"errors": [], "valid": true, "warnings": []}
+gate scheduler_budget_spec: pass
+
 ## gate: packwrite_validate
 $ KUJO=${KUJO_BIN:-../kujo/target/release/kujo} ../packwrite/bin/packwrite validate
 Validation passed (0 warnings) for agent/

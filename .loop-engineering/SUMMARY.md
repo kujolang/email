@@ -24,13 +24,13 @@ partial
 
 ## Verification
 
-- passed: production_certification_handoff, sustained_evidence, systemd_live_evidence, supervised_launcher_contract, systemd_static_contract, focused_eval, runtime_followup_eval, repository_hardening_eval, isolated_workcell_receipt, final_product_evidence, muzzle_component_receipts, quarantine_release_acceptance, quarantine_release_spec, repository_check, slice_spec_validate, product_spec_validate, packwrite_validate, diff_check
+- passed: production_certification_handoff, sustained_evidence, systemd_live_evidence, supervised_launcher_contract, systemd_static_contract, focused_eval, runtime_followup_eval, repository_hardening_eval, isolated_workcell_receipt, final_product_evidence, muzzle_component_receipts, quarantine_release_acceptance, quarantine_release_spec, repository_check, slice_spec_validate, product_spec_validate, sdk_boundary_spec, scheduler_budget_spec, packwrite_validate, diff_check
 - blocked: none
 - failed: none
 
 ## Commits
 
-- Loop engineering: Verify authorized quarantine release, crash recovery and retained hardening evidence with isolated execution and explicit external limits.
+- Loop engineering: Verify SDK credential and response boundaries, finite scheduler budgets, crash recovery and current input-bound evidence while preserving external certification gates.
 
 ## Remaining
 
@@ -59,6 +59,11 @@ partial
 - production-capacity: Define and meet production-host capacity, soak and failure thresholds.
 - checklist-external-blocked-line-44: Resolve the external dependency, then rerun checklist mode.
 - checklist-external-blocked-line-46: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-49: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-51: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-44: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-46: Resolve the external dependency, then rerun checklist mode.
+- checklist-external-blocked-line-48: Resolve the external dependency, then rerun checklist mode.
 - checklist-external-blocked-line-49: Resolve the external dependency, then rerun checklist mode.
 - checklist-external-blocked-line-51: Resolve the external dependency, then rerun checklist mode.
 - checklist-external-blocked-line-44: Resolve the external dependency, then rerun checklist mode.

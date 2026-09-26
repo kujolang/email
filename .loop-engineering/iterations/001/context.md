@@ -1,9 +1,7 @@
 # Context
 
-- objective: Verify authorized quarantine release, crash recovery and retained hardening evidence with isolated execution and explicit external limits.
-- git_head: 89943c7
+- objective: Verify SDK credential and response boundaries, finite scheduler budgets, crash recovery and current input-bound evidence while preserving external certification gates.
+- git_head: 42ee7de
 - changed_files:
-  - agent/TODO.md
-  - docs/PRODUCTION_READINESS.md
-  - docs/audits/quarantine-release-continuation.md
+  - none
 - checklist_classification: checklist.tsv

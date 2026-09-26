@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import traceback
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,6 +25,25 @@ def denied(action, code):
 
 
 cases = 0
+credential_cases = 0
+credential_marker = "synthetic-credential-marker"
+for credential in (None, 123, [], "", " ", credential_marker + "\r\nInjected: yes",
+                   credential_marker + "\t", credential_marker + "\x00",
+                   credential_marker + "\x7f", credential_marker + "é", credential_marker + "🙂"):
+    with patch("socket.create_connection") as connect:
+        try:
+            Client("http://127.0.0.1:1", credential).trace("em_msg_fixture")
+        except KujoEmailError as failure:
+            assert failure.code == "EMAIL_SDK_CLIENT_INVALID"
+            assert str(failure) == failure.code
+            assert credential_marker not in "".join(traceback.format_exception(type(failure), failure, failure.__traceback__))
+        else:
+            raise AssertionError("unsafe credential accepted")
+        connect.assert_not_called()
+    credential_cases += 1
+for base in (None, 123, []):
+    denied(lambda: Client(base, "fixture"), "EMAIL_SDK_CLIENT_INVALID")
+
 for ok in (None, 0, 1, "false", [], {}):
     body = json.dumps({"schema": "dev.kujolang.email.api.v1", "ok": ok}).encode()
     denied(lambda: Client._decode_response(200, body), "EMAIL_SDK_RESPONSE_SCHEMA_INVALID")
@@ -68,4 +88,5 @@ with tempfile.TemporaryDirectory() as directory:
                        env={**os.environ, "PYTHONPATH": str(ROOT / "sdk/python")},
                        check=True, timeout=5, capture_output=True)
 print(json.dumps({"passed": True, "malformed_envelopes": cases, "trace_transport_calls": len(calls),
+                  "credential_negatives": credential_cases, "credential_tracebacks_secret_free": True,
                   "fifo_rejected_before_transport": hasattr(os, "mkfifo"), "error_bytes_max": 128}))

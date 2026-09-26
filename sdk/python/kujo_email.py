@@ -89,6 +89,10 @@ FileTransport = Callable[[str, str, Dict[str, str], BinaryIO, int], tuple[int, b
 
 class Client:
     def __init__(self, base_url: str, credential: str, transport: Optional[Transport] = None, file_transport: Optional[FileTransport] = None):
+        # Reject unsafe bearer material before HTTP libraries can reflect it in
+        # header-validation errors. Do not normalize or echo credentials.
+        if not isinstance(base_url, str) or not isinstance(credential, str) or not credential or re.search(r"[^\x21-\x7e]", credential):
+            raise KujoEmailError("EMAIL_SDK_CLIENT_INVALID")
         base = base_url.rstrip("/")
         try:
             parsed = urlsplit(base)

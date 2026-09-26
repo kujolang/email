@@ -60,6 +60,13 @@ export func email_message(sender, recipient, kind, subject, text, consent_ref) {
 }
 
 export func email_client(base_url, credential) {
+    if type(base_url) != "string" || type(credential) != "string" || credential == "" { return {"ok":false,"code":"EMAIL_SDK_CLIENT_INVALID"} }
+    let credential_octets := decode_base64(encode_base64(credential))
+    mut credential_offset := 0
+    while credential_offset < len(credential_octets) {
+        if credential_octets[credential_offset] < 33 || credential_octets[credential_offset] > 126 { return {"ok":false,"code":"EMAIL_SDK_CLIENT_INVALID"} }
+        credential_offset += 1
+    }
     let base := trim(base_url)
     if credential == "" { return {"ok":false,"code":"EMAIL_SDK_CLIENT_INVALID"} }
     if contains(base,"@") || contains(base,"?") || contains(base,"#") || contains(base,"\\") { return {"ok":false,"code":"EMAIL_SDK_CLIENT_INVALID"} }

@@ -13,11 +13,22 @@ subsequent quarantine, typed string-predicate, HTTPS routing and SDK boundary
 regressions. Automatic reputation evaluation holds quarantine even when newer
 signals would ordinarily reduce severity. Snapshot writers recheck authoritative
 state under their transaction lock; SQLite evaluation uses the same scope
-precedence as its delivery guard. This does not add a manual-release command.
+precedence as its delivery guard.
 Retained quarantine records remain binding: a later healthy snapshot, a
 same-second hash tie or clock regression is not authorization to clear one.
 Upgrading can therefore re-enforce quarantines bypassed by older automatic
-evaluation. The missing authorized operator workflow is explicit in the audit.
+evaluation. The subsequent [authorized release workflow](QUARANTINE_RELEASE.md)
+requires its dedicated scope, a fresh plan hash, immutable audit evidence and
+exact historical snapshot coverage. New quarantine remains binding; release
+does not clear suppression or ambiguous delivery. SQLite/PostgreSQL tests cover
+atomic rollback, caller-owned transaction preservation and process-kill recovery.
+
+SDK constructors reject non-string, empty, whitespace/control-containing and
+non-ASCII bearer material before transport, returning the existing
+`EMAIL_SDK_CLIENT_INVALID` code without echoing the credential. This prevents
+HTTP header-validation exceptions from reflecting secrets into logs. The
+TypeScript default transport strictly decodes UTF-8 rather than silently
+replacing invalid bytes in an otherwise valid JSON response.
 
 DNS approval binds tenant, zone and execution profile. Legacy unbound receipts
 and fixture-to-live replays fail closed. The shared ownership marker does not

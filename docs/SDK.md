@@ -88,13 +88,18 @@ the end of the stream; Python bounds reads to 8 MiB and uses socket timeouts.
 Kujo requests explicitly cap responses at 1 MiB and disable redirects.
 Custom transports remain trusted caller code and must honor these constraints.
 
-Kujo callback injection (`*_with_transport`) currently requires interpreter
-execution when the callback is defined by the importing program. A minimal
-VM/interpreter discrepancy is retained in
-`evidence/capability-gaps/imported-callback.kujo`; see
-`docs/KUJO_CAPABILITY_GAPS.md`. The default network transport still runs in
-the VM and has a separate live loopback integration test. Interpreter fixture
-success is not evidence of callback VM parity.
+Kujo callback injection (`*_with_transport`) is verified in both engines with
+the runtime fixes `c3522a8` and `114a5a9`. Published Kujo 1.3.1 predates those
+fixes; select a build with the documented source/binary provenance in
+`docs/KUJO_CAPABILITY_GAPS.md`. The original reproducer remains historical
+evidence, not a current interpreter-only restriction.
+
+All constructors require a nonempty printable ASCII credential without spaces
+or controls. Invalid credentials and non-string base URLs return
+`EMAIL_SDK_CLIENT_INVALID` before transport without including input values.
+Credentials are never trimmed or repaired. Python and the default TypeScript
+transport reject malformed UTF-8 JSON responses as `EMAIL_SDK_RESPONSE_INVALID`;
+valid Unicode is preserved, including multibyte text split across network chunks.
 
 Python and TypeScript raise `KujoEmailError` with `code`, `status` and an optional canonical response. The Kujo SDK returns a dictionary with `ok`, `code`, `status` and `response`. All clients reject invalid message/header shapes locally, require the `dev.kujolang.email.api.v1` response schema and cap response bodies at 8 MiB where their transport exposes bytes directly.
 

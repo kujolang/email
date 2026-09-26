@@ -81,7 +81,10 @@ const boundedFetch: Transport = async (url, init) => {
     const bytes = new Uint8Array(size);
     let offset = 0;
     for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-    return {status: response.status, async text() { return new TextDecoder().decode(bytes); }};
+    let text: string;
+    try { text = new TextDecoder("utf-8", {fatal: true}).decode(bytes); }
+    catch { throw new KujoEmailError("EMAIL_SDK_RESPONSE_INVALID", response.status); }
+    return {status: response.status, async text() { return text; }};
   } catch (error) {
     if (error instanceof KujoEmailError) throw error;
     throw new KujoEmailError("EMAIL_SDK_TRANSPORT_ERROR");
@@ -93,6 +96,9 @@ const boundedFetch: Transport = async (url, init) => {
 export class KujoEmailClient {
   private readonly baseUrl: string;
   constructor(baseUrl: string, private readonly credential: string, private readonly transport: Transport = boundedFetch) {
+    if (typeof baseUrl !== "string" || typeof credential !== "string" || !credential || /[^\x21-\x7e]/.test(credential)) {
+      throw new KujoEmailError("EMAIL_SDK_CLIENT_INVALID");
+    }
     this.baseUrl = baseUrl.replace(/\/$/, "");
     let parsed: URL;
     try { parsed = new URL(this.baseUrl); } catch { throw new KujoEmailError("EMAIL_SDK_CLIENT_INVALID"); }

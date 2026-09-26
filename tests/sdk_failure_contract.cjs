@@ -3,6 +3,22 @@ const {KujoEmailClient, KujoEmailError} = require(process.argv[2]);
 
 async function main() {
   let cases = 0;
+  let credentialCases = 0;
+  let credentialCalls = 0;
+  const marker = "synthetic-credential-marker";
+  for (const credential of [null, 123, [], "", " ", marker + "\r\nInjected: yes", marker + "\t", marker + "\x00", marker + "\x7f", marker + "é", marker + "🙂"]) {
+    assert.throws(() => new KujoEmailClient("https://example.test", credential, async () => { credentialCalls++; }), error => {
+      assert(error instanceof KujoEmailError);
+      assert.equal(error.code, "EMAIL_SDK_CLIENT_INVALID");
+      assert(!error.stack.includes(marker));
+      return true;
+    });
+    credentialCases++;
+  }
+  for (const base of [null, 123, []]) {
+    assert.throws(() => new KujoEmailClient(base, "fixture"), error => error.code === "EMAIL_SDK_CLIENT_INVALID");
+  }
+  assert.equal(credentialCalls, 0);
   async function denied(payload, status, code) {
     const client = new KujoEmailClient("https://example.test", "fixture", async () => ({status, async text() { return JSON.stringify(payload); }}));
     await assert.rejects(client.trace("em_msg_fixture"), error => {
@@ -28,6 +44,6 @@ async function main() {
     await assert.rejects(client.trace(id), error => error instanceof KujoEmailError && error.code === "EMAIL_SDK_MESSAGE_ID_INVALID");
   }
   assert.equal(calls, 0);
-  console.log(JSON.stringify({passed: true, envelope_cases: cases, trace_transport_calls: calls, error_bytes_max: 128}));
+  console.log(JSON.stringify({passed: true, envelope_cases: cases, trace_transport_calls: calls, credential_negatives: credentialCases, credential_transport_calls: credentialCalls, error_bytes_max: 128}));
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

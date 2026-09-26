@@ -1,5 +1,14 @@
 from sdk.kujo.email import email_message, email_message_full, email_client, email_send_request, email_send_with_transport, email_trace_with_transport, email_blob_upload_request, email_blob_upload_with_transport
 
+mut credential_rejected := null
+for credential in [null,123,[],""," ","synthetic-marker\r\nInjected: yes","synthetic-marker\t","synthetic-marker" + decode_base64_utf8("AA=="),"synthetic-marker" + decode_base64_utf8("fw=="),"synthetic-markeré","synthetic-marker🙂"] {
+    credential_rejected = email_client("https://example.test",credential)
+    assert(credential_rejected["ok"] == false && credential_rejected["code"] == "EMAIL_SDK_CLIENT_INVALID", "unsafe bearer rejected before transport")
+    assert(contains(to_json(credential_rejected),"synthetic-marker") == 0, "credential error is secret-free")
+}
+for base in [null,123,[]] {
+    assert(email_client(base,"fixture")["code"] == "EMAIL_SDK_CLIENT_INVALID", "invalid client URL type is structured")
+}
 let transactional := email_message("Billing@Example.com","Customer@Example.net","transactional","Receipt","Thanks","")
 assert(transactional["ok"] && transactional["value"]["from"] == "Billing@example.com" && transactional["value"]["to"][0] == "Customer@example.net", "local part preserved and domain canonicalized")
 assert(email_message("bad","customer@example.net","transactional","Receipt","","")["code"] == "EMAIL_SDK_ADDRESS_INVALID", "address rejected")

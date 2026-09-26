@@ -9,6 +9,7 @@ import jsonschema
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = Path(__file__).resolve().parents[1]
+(ROOT / ".muzzle/reports").mkdir(parents=True, exist_ok=True)
 with tempfile.TemporaryDirectory(dir=ROOT / ".muzzle/reports", prefix="release-cli-") as directory:
     fixture = Path(directory)
     env = {**os.environ, "KUJO_EMAIL_STATE_DIR": str(fixture / "state"),

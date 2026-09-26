@@ -49,8 +49,9 @@ against the original compiled SDK with “Missing expected rejection.”
 | EH25-06 | P1 | Scheduler correctness | With three healthy queued messages, max-messages 1 and max-concurrency 4 processed all three; zero allocated quotas mean unlimited work | Cap active workers by a positive total budget and compare drain completion against actual workers | Fixed; focused real-SMTP regression passes |
 | EH25-07 | P2 | Verification portability | Untouched baseline stops before the post-DATA crash fixture because Bash 3.2 treats an empty optional argument array as unset under nounset | Build one nonempty fixture argument array and append relay options; retain all assertions and deadlines | Fixed; direct/relay campaign passes 24 checks |
 | EH25-08 | P1 | Restart accounting | One completed item followed by a child startup failure reported two completed items and successful finite completion | Distinguish supervisor cumulative RESTARTING receipts from child generation progress | Fixed; actual child fault regressions pass in both engines; renewed full verification pending |
+| EH25-09 | P2 | Fresh-checkout verification | Release SQLite/CLI fixtures assume ignored `.muzzle/reports` exists; fresh checkout stops with FileNotFoundError before exercising release | Each fixture creates its evidence parent before allocating a unique temporary directory | Fixed; both standalone fresh-directory checks pass; renewed full verification pending |
 
-All eight findings are high-confidence, based on reproduced behavior or direct
+All nine findings are high-confidence, based on reproduced behavior or direct
 implementation/documentation comparison. No P0 was identified in this pass.
 This does not assert absence of undiscovered defects.
 
@@ -147,6 +148,15 @@ The earlier complete verification snapshot is preserved in its original
 worktree. This last correction is developed in a separate checkout and requires
 its own final verification and updated isolated receipt; it does not inherit
 acceptance merely from the prior seven fixes.
+
+EH25-09 appeared in that fresh checkout: `make verify` passed static checks but
+stopped before release assertions because its ignored evidence parent did not
+exist. Both `tests/reputation_release_sqlite.py` and
+`tests/reputation_release_cli.py` now create their parent with idempotent
+`mkdir(parents=True, exist_ok=True)`, matching the existing quarantine fixture.
+Temporary directories remain unique and cleaned normally; assertions and
+deadlines are unchanged. The failed run remains in
+`.muzzle/logs/audit-20260926-final3.log` rather than being overwritten.
 
 ## Performance and agent efficiency
 

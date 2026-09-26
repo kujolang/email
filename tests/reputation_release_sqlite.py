@@ -10,6 +10,7 @@ source = (ROOT / "src/main.kujo").read_text()
 entry = "\nlet argv := args()\n"
 assert source.count(entry) == 1
 probe = source.split(entry)[0] + (ROOT / "tests/reputation_release_cases.kujo").read_text()
+(ROOT / ".muzzle/reports").mkdir(parents=True, exist_ok=True)
 with tempfile.TemporaryDirectory(dir=ROOT / ".muzzle/reports", prefix="release-") as directory:
     fixture = Path(directory)
     harness = fixture / "release.kujo"

@@ -62,16 +62,18 @@ run_case() {
     --now-epoch "${epoch}" --lease-seconds 5 >/dev/null
 
   local connected="${fixture_dir}/${mode}-connected"
-  local auth_args=()
+  # Keep the argument array nonempty: Bash 3.2 treats an empty array expansion
+  # as unset under nounset, before the direct-delivery fixture can start.
+  local fixture_args=(
+    --port-file "${port_file}" --cert "${fixture_dir}/cert.pem"
+    --key "${fixture_dir}/key.pem" --transcript "${transcript}"
+    --connection-established "${connected}"
+    --hang-before-message-response "${marker}" --hang-seconds 300
+  )
   if [[ "${mode}" == "relay" ]]; then
-    auth_args=(--auth-username ambiguity-user --auth-password ambiguity-password)
+    fixture_args+=(--auth-username ambiguity-user --auth-password ambiguity-password)
   fi
-  python3 "${repo_dir}/tests/smtp_fixture.py" \
-    --port-file "${port_file}" --cert "${fixture_dir}/cert.pem" \
-    --key "${fixture_dir}/key.pem" --transcript "${transcript}" \
-    --connection-established "${connected}" \
-    --hang-before-message-response "${marker}" --hang-seconds 300 \
-    "${auth_args[@]}" \
+  python3 "${repo_dir}/tests/smtp_fixture.py" "${fixture_args[@]}" \
     >"${fixture_dir}/${mode}-fixture.out" 2>"${fixture_dir}/${mode}-fixture.err" &
   fixture_pid="$!"
   for _ in $(seq 1 400); do [[ -s "${port_file}" ]] && break; sleep 0.025; done

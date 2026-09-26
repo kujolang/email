@@ -1,0 +1,154 @@
+# Email repository hardening — September 25 continuation
+
+Status: verification in progress. This record does not certify production use.
+
+## Repository and provenance
+
+- Repository: Kujo Email; target branch `main`.
+- Starting SHA: `0401092f5d5e08538540b4d29f4b29dbddd42d5c`.
+- Implementation: `229df35` (SDK boundaries), `cc15383` (response allocation),
+  `0b81261` (current documentation); verification snapshot `20573b4`.
+- Ending SHA: pending acceptance commit; implementation identifiers above are
+  immutable and do not attempt a self-referential report commit hash.
+- Purpose: deterministic email submission, policy, durable scheduling and gated
+  delivery with scoped CLI/API/SDK/MCP contracts.
+- Dependencies: Kujo runtime, SQLite/PostgreSQL, native TLS/DNS/crypto/storage
+  primitives; Python standard library and browser/Node Fetch for SDK transports.
+  Local verification uses TypeScript, Python packaging, Eval, Spec, PackWrite,
+  Workcell and Loop. No dependency was added or removed.
+- RunLedger: `2026-09-26-codex-email-repository-hardening-2026-09-25-001`.
+
+## Baseline
+
+The clean main checkout remains the baseline while a detached worktree contains
+changes. Raw output is preserved under `.muzzle/logs/audit-20260925-*`.
+Both host verification runs select retained Kujo 1.3.1 binary SHA-256
+`28490aa8367a8ef6d35efac0ae4c352262861f15e82e6e2e36ed6e3cc1c3e51f`.
+Its source attribution is unknown; this is not a test of the published 1.3.1
+release or of the current sibling runtime. Final native fuzzing separately uses
+an immutable archive of sibling source `761c75a`, with build output inside Email.
+The SDK benchmark uses Node 26.7.0; compilation uses TypeScript 4.2.4.
+
+Before changes, an invalid synthetic bearer value containing CRLF escaped the
+Python client as `ValueError`, including that value in both exception text and
+the formatted traceback. TypeScript accepted invalid UTF-8 inside JSON by
+silently replacing it with U+FFFD. The new real-loopback UTF-8 regression failed
+against the original compiled SDK with “Missing expected rejection.”
+
+## Findings
+
+| ID | Priority | Area | Finding and evidence | Action | Status |
+| --- | --- | --- | --- | --- | --- |
+| EH25-01 | P1 | Credential errors | Python HTTP header validation reflected synthetic unsafe bearer material in its exception/traceback; constructors lacked consistent type/control validation | Validate nonempty printable ASCII credentials and URL types in all three SDK constructors before transport; preserve stable error code | Fixed; focused tests pass |
+| EH25-02 | P2 | Response integrity | Default TypeScript decoder repaired invalid UTF-8; old SDK fails the new loopback test | Use fatal UTF-8 decoding and translate failure to existing response-invalid code/status | Fixed; focused tests pass |
+| EH25-03 | P2 | Resources/performance | Default TypeScript responses were encoded again after bounded byte intake | Omit duplicate encoding only for the default transport; preserve the custom transport byte check | Fixed; measured below |
+| EH25-04 | P2 | Agent documentation | Current migration described as 40, implemented release described as absent, fixed callback described as requiring interpreter, gated live delivery described as impossible | Correct current contracts and link authoritative upgrade/readiness records | Fixed |
+
+All four findings are high-confidence, based on reproduced behavior or direct
+implementation/documentation comparison. No P0 was identified in this pass.
+This does not assert absence of undiscovered defects.
+
+## Changes and regression coverage
+
+EH25-01 changes `sdk/python/kujo_email.py`, `sdk/typescript/index.ts` and
+`sdk/kujo/email.kujo`. Validation runs before header construction or an injected
+transport. It does not trim or normalize credentials. Existing valid credential
+behavior is preserved; invalid types, whitespace, controls, DEL and non-ASCII
+now return `EMAIL_SDK_CLIENT_INVALID`. Python and TypeScript tests ensure no
+transport call and no synthetic marker in the formatted exception. Kujo tests
+exercise both VM and interpreter. Coverage lives in `sdk_failure_contract.py`,
+`sdk_failure_contract.cjs` and `sdk_kujo_test.kujo` under `tests/`.
+
+EH25-02 changes only TypeScript default transport decoding. Tests in
+`tests/sdk_transport_security.cjs` use a real loopback HTTP server, including
+byte-split valid `é🙂`, an invalid byte, overlong encoding and truncated encoding.
+Valid text remains unchanged. Invalid data produces
+`EMAIL_SDK_RESPONSE_INVALID` with HTTP status and without the raw body.
+
+EH25-03 keeps the eight-MiB streaming bound. Custom transports still undergo
+the additional UTF-8 byte-size check: a Unicode overflow regression would fail
+if that check were replaced with JavaScript string length. Existing redirect
+and oversize-before-EOF tests remain active. No timing assertion is added to CI;
+functional bounds are stable regression gates, while timings are evidence.
+
+EH25-04 affects `README.md`, `docs/SDK.md`, `docs/SECURITY.md`,
+`docs/ARCHITECTURE.md` and `docs/AGENT_CONTRACTS.md`. These corrections introduce
+no migration or new operational authority.
+
+## Performance and agent efficiency
+
+See [raw paired measurements](../../evidence/sdk-boundary-hardening/performance.json).
+The reproducible driver is `tests/sdk_response_benchmark.cjs`, invoked with
+`node --expose-gc` and two compiled SDK module paths. Three alternating pairs
+use twenty measured calls each after three warmups. The wire fixture is
+6,291,524 bytes of valid Unicode JSON; Fetch returns a synthetic `Response`.
+This measures SDK decoding work, not network or mail throughput. Host baseline
+verification ran concurrently on both sides; JIT and contention affect timing.
+
+| Metric | Before | After |
+| --- | --- | --- |
+| Redundant TextEncoder output per response | 6,291,524 bytes | 0 bytes |
+| Median latency, pair 1 | 69.043 ms | 35.920 ms |
+| Median latency, pair 2 | 41.205 ms | 36.661 ms |
+| Median latency, pair 3 | 54.884 ms | 38.372 ms |
+| Decoded result SHA-256 | `877a1ed6b6b8ea9515a1339d7012ccc857e806011585e192607160c089ae0ac1` | Identical in all rounds |
+
+Byte counts measure the removed allocation, not total or peak process memory.
+Output schemas and payload sizes are unchanged. No new token reduction is
+claimed. Existing compact-output checks retain exact parsed parity and repeated
+byte identity: queue output is 301 pretty / 245 compact bytes; DNS plan is
+2,987 / 2,081 bytes on this baseline. Their 512/4,096-byte budgets remain intact.
+Detailed compiler/test output remains in Muzzle rather than normal agent context.
+No unsupported build-size, dependency-size or production-capacity claim is made.
+
+## Review coverage and security limits
+
+This pass combines source inspection, repository-wide searches and existing
+behavioral suites. The review covers SDK header/URL/response/upload boundaries,
+MCP credential and bounded projection contracts, HTTPS admission, scoped
+authentication, quarantine release transactions, queue/scheduler supervision,
+webhook destination policy, malware scanning, artifact retention, shared storage
+and cluster disaster recovery. Source and tests preserve explicit capabilities,
+tenant-scoped queries, suppression-first decisions, ambiguous-send handling,
+bounded response intake and plan/apply authority.
+
+Build/package declarations retain zero runtime SDK dependencies. Existing
+deterministic packaging and schema/parity tests supply the regression checks.
+No broad rewrite, cache, unmeasured query optimization or deletion of uncertain
+code was justified. Historical deliverability and protocol evidence remains
+dated; this pass makes no newly verified provider-policy claim.
+
+Deep-security-scan remains skipped by the user's earlier direction. This is a
+manual boundary review with tests, not an exhaustive security certification.
+Real provider behavior, production-host isolation and sustained public load are
+outside the local evidence. Fixtures never authorize Internet mail.
+
+## Compatibility
+
+Public APIs, CLI commands, emitted JSON schemas, configuration, environment
+variables, storage formats and migrations are unchanged. Existing valid SDK
+calls retain their behavior. Invalid credential inputs now fail deterministically
+before transport; malformed TypeScript UTF-8 is rejected instead of repaired.
+Custom transports remain trusted injected code subject to the existing byte
+limit. No sibling source was modified; unrelated sibling untracked files remain
+untouched. Consumers relying on invalid credentials or corrupt response bytes
+will observe the intentional error correction.
+
+## Verification receipt and remaining work
+
+Fresh full baseline/final verification and isolated acceptance are still running
+or pending. Do not substitute historical September 12 receipts for this pass.
+Focused SDK contract, live API, VM/interpreter, strict TypeScript, transport
+security and custom Unicode-bound tests pass. Initial test-development failures
+and infrastructure attempts are retained in Muzzle, not discarded.
+
+- P0: none identified.
+- P1: finish current full verification and acceptance before calling this pass complete.
+- P2: finish evidence integration and configured Loop gates.
+- Needs more evidence: all external certification gates, deployment-specific
+  capacity, deliverability, and clean-host operator acceptance.
+- Not worth changing: broad module rewrites, removing established response
+  fields, or replacing bounded standard transports without evidence.
+- Cross-repository implementation follow-ups: none introduced by the SDK fixes.
+
+Exact commands and final outcomes will be recorded here when the campaigns end.

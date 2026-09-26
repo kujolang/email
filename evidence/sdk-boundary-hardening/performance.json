@@ -1,0 +1,60 @@
+{
+  "scope": "synthetic bounded large SDK response; not mail throughput",
+  "node": "v26.7.0",
+  "results": [
+    {
+      "label": "before",
+      "samples": 20,
+      "wire_bytes": 6291524,
+      "median_ms": 69.04323899999997,
+      "p95_ms": 170.52790400000004,
+      "encoded_bytes": 125830480,
+      "result_hash": "877a1ed6b6b8ea9515a1339d7012ccc857e806011585e192607160c089ae0ac1"
+    },
+    {
+      "label": "after",
+      "samples": 20,
+      "wire_bytes": 6291524,
+      "median_ms": 35.91971300000023,
+      "p95_ms": 45.954571999999644,
+      "encoded_bytes": 0,
+      "result_hash": "877a1ed6b6b8ea9515a1339d7012ccc857e806011585e192607160c089ae0ac1"
+    },
+    {
+      "label": "after",
+      "samples": 20,
+      "wire_bytes": 6291524,
+      "median_ms": 36.661171000000195,
+      "p95_ms": 46.27612199999976,
+      "encoded_bytes": 0,
+      "result_hash": "877a1ed6b6b8ea9515a1339d7012ccc857e806011585e192607160c089ae0ac1"
+    },
+    {
+      "label": "before",
+      "samples": 20,
+      "wire_bytes": 6291524,
+      "median_ms": 41.20501200000035,
+      "p95_ms": 51.760025999999925,
+      "encoded_bytes": 125830480,
+      "result_hash": "877a1ed6b6b8ea9515a1339d7012ccc857e806011585e192607160c089ae0ac1"
+    },
+    {
+      "label": "before",
+      "samples": 20,
+      "wire_bytes": 6291524,
+      "median_ms": 54.88404199999968,
+      "p95_ms": 83.29740399999991,
+      "encoded_bytes": 125830480,
+      "result_hash": "877a1ed6b6b8ea9515a1339d7012ccc857e806011585e192607160c089ae0ac1"
+    },
+    {
+      "label": "after",
+      "samples": 20,
+      "wire_bytes": 6291524,
+      "median_ms": 38.37200500000017,
+      "p95_ms": 55.11294199999975,
+      "encoded_bytes": 0,
+      "result_hash": "877a1ed6b6b8ea9515a1339d7012ccc857e806011585e192607160c089ae0ac1"
+    }
+  ]
+}

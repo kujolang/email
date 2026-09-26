@@ -241,11 +241,15 @@ export async func scheduler_service_run(db, config) {
         if len(controls) == 0 { db_execute(db,"INSERT INTO scheduler_service_controls (service_id,state,reason,updated_at) VALUES (?,'RUNNING','scheduler service registration',?)",[config["service_id"],at]) }
         else if controls[0]["state"] != "PAUSED" { db_execute(db,"UPDATE scheduler_service_controls SET state='RUNNING',reason='scheduler service registration',updated_at=? WHERE service_id=?",[at,config["service_id"]]) }
     }
-    let quotas := scheduler_work_quotas(config["max_messages"],config["max_concurrency"])
+    // Zero is the worker's unlimited sentinel, not an idle allocation. Keep
+    // finite runs from assigning zero quotas when the budget is below the cap.
+    mut worker_count := config["max_concurrency"]
+    if config["max_messages"] > 0 && worker_count > config["max_messages"] { worker_count = config["max_messages"] }
+    let quotas := scheduler_work_quotas(config["max_messages"],worker_count)
     mut specs := []
     mut index := 0
-    while index < config["max_concurrency"] { specs = push(specs,{"config":config,"quota":quotas[index],"worker_id":index + 1}); index += 1 }
-    let workers := await parallel_map(specs,scheduler_worker_mapper,config["max_concurrency"])
+    while index < worker_count { specs = push(specs,{"config":config,"quota":quotas[index],"worker_id":index + 1}); index += 1 }
+    let workers := await parallel_map(specs,scheduler_worker_mapper,worker_count)
     mut all_ok := true
     mut processed := 0
     mut restarts := 0
@@ -260,7 +264,7 @@ export async func scheduler_service_run(db, config) {
     mut final_state := state
     mut code := "EMAIL_SCHEDULER_SERVICE_COMPLETE"
     if all_ok == false { final_state = "DEGRADED"; code = "EMAIL_SCHEDULER_WORKER_FAILED" }
-    else if drained == config["max_concurrency"] { final_state = "DRAINED"; code = "EMAIL_SCHEDULER_SERVICE_DRAINED" }
+    else if drained == worker_count { final_state = "DRAINED"; code = "EMAIL_SCHEDULER_SERVICE_DRAINED" }
     if cluster_service_runtime_enabled() == false { db_execute(db,"UPDATE scheduler_service_controls SET state=?,reason=?,updated_at=? WHERE service_id=?",[final_state,code,format_date(to_int(now()),"YYYY-MM-DDTHH:mm:ssZ"),config["service_id"]]) }
     return {"ok":all_ok,"code":code,"schema":"dev.kujolang.email.scheduler-service.v1","service_id":config["service_id"],"state":final_state,"processed":processed,"restarts":restarts,"max_concurrency":config["max_concurrency"],"route_mode":config["route_mode"],"workers":workers,"production_ready":false}
 }

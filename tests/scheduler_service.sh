@@ -35,7 +35,8 @@ KUJO_EMAIL_ALLOW_DNS_FIXTURE=1 "${repo_dir}/bin/kujo-email" key verify --domain 
 
 python3 "${repo_dir}/tests/smtp_multi_fixture.py" \
   --port-file "${fixture_dir}/port" --cert "${fixture_dir}/cert.pem" --key "${fixture_dir}/key.pem" \
-  --transcript "${fixture_dir}/transcript.json" --sessions 2 \
+  --transcript "${fixture_dir}/transcript.json" --sessions 3 \
+  --ready-file "${fixture_dir}/ready" \
   --auth-username scheduler-user --auth-password scheduler-password &
 fixture_pid="$!"
 for _ in $(seq 1 100); do [[ -s "${fixture_dir}/port" ]] && break; sleep 0.05; done
@@ -47,12 +48,31 @@ sent="$(${repo_dir}/bin/kujo-email send --from sender@example.com --to receiver@
 message_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["message_id"])' <<<"${sent}")"
 second_sent="$(${repo_dir}/bin/kujo-email send --from sender@example.com --to receiver@yahoo.com --kind transactional --subject Scheduler-Second --text delivery --idempotency-key scheduler-1b)"
 second_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["message_id"])' <<<"${second_sent}")"
+third_sent="$(${repo_dir}/bin/kujo-email send --from sender@example.com --to third@yahoo.com --kind transactional --subject Scheduler-Third --text delivery --idempotency-key scheduler-1c)"
+third_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["message_id"])' <<<"${third_sent}")"
 
 direct_worker="$(${repo_dir}/bin/kujo-email server scheduler-worker)"
 rg -q 'EMAIL_SCHEDULER_WORKER_DIRECT_INVOCATION_DENIED' <<<"${direct_worker}"
 
 disabled="$(${repo_dir}/bin/kujo-email server scheduler-service --route-mode relay --relay scheduler-relay --max-messages 1 --max-concurrency 1 --fixture-epoch 100 --ca-pem-path "${fixture_dir}/cert.pem")"
 rg -q 'EMAIL_SCHEDULER_SERVICE_DISABLED' <<<"${disabled}"
+
+# A zero worker quota means unlimited work. A finite budget smaller than the
+# concurrency ceiling must not create zero-quota workers that drain this queue.
+# Use a healthy local reputation fixture so a separate new-domain concurrency
+# guard cannot mask the scheduler's own message-budget defect.
+"${repo_dir}/bin/kujo-email" reputation evaluate --domain example.com --destination all --kind all \
+  --attempted 10 --accepted 10 --baseline-concurrency 4 --apply >/dev/null
+KUJO_EMAIL_NOW="2026-09-03T00:00:01Z" "${repo_dir}/bin/kujo-email" reputation evaluate --domain example.com --destination all --kind all \
+  --attempted 10 --accepted 10 --baseline-concurrency 4 --apply >/dev/null
+touch "${fixture_dir}/ready"
+bounded="$(KUJO_EMAIL_ENABLE_SCHEDULER_SERVICE=1 KUJO_EMAIL_ALLOW_RELAY_DELIVERY_FIXTURE=1 "${repo_dir}/bin/kujo-email" server scheduler-service \
+  --name bounded --route-mode relay --relay scheduler-relay --max-messages 1 --max-concurrency 4 \
+  --max-restarts 0 --max-idle-polls 1 --poll-interval-ms 10 --lease-seconds 30 --child-timeout-ms 180000 \
+  --fixture-epoch 100 --ca-pem-path "${fixture_dir}/cert.pem")"
+python3 -c 'import json,jsonschema,sys; p=json.load(sys.stdin); assert p["ok"],p["data"]["code"]; d=p["data"]; assert d["processed"] == 1, ("finite scheduler budget violated",d); assert d["max_concurrency"] == 4 and len(d["workers"]) == 1; jsonschema.validate(d,json.load(open(sys.argv[1])))' "${repo_dir}/schemas/scheduler-service.schema.json" <<<"${bounded}"
+test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "SELECT COUNT(*) FROM messages WHERE state='DELIVERED';")" = "1"
+test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "SELECT COUNT(*) FROM queue WHERE state='QUEUED';")" = "2"
 
 result="$(KUJO_EMAIL_ENABLE_SCHEDULER_SERVICE=1 KUJO_EMAIL_ALLOW_RELAY_DELIVERY_FIXTURE=1 "${repo_dir}/bin/kujo-email" server scheduler-service \
   --name outbound --route-mode relay --relay scheduler-relay --max-messages 2 --max-concurrency 1 \
@@ -63,9 +83,9 @@ rg -q '"processed": 2' <<<"${result}"
 rg -q '"restarts": 0' <<<"${result}"
 if rg -q 'scheduler-user|scheduler-password' <<<"${result}"; then exit 1; fi
 python3 -c 'import json,jsonschema,sys; payload=json.load(sys.stdin)["data"]; schema=json.load(open(sys.argv[1])); jsonschema.validate(payload,schema)' "${repo_dir}/schemas/scheduler-service.schema.json" <<<"${result}"
-test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "SELECT COUNT(*) FROM messages WHERE id IN ('${message_id}','${second_id}') AND state='DELIVERED';")" = "2"
-test "$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["sessions"]))' "${fixture_dir}/transcript.json")" = "2"
-test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "SELECT COUNT(*) FROM scheduler_worker_events WHERE event_code='EMAIL_SCHEDULER_MESSAGE_COMPLETED';")" = "2"
+test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "SELECT COUNT(*) FROM messages WHERE id IN ('${message_id}','${second_id}','${third_id}') AND state='DELIVERED';")" = "3"
+test "$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["sessions"]))' "${fixture_dir}/transcript.json")" = "3"
+test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "SELECT COUNT(*) FROM scheduler_worker_events WHERE event_code='EMAIL_SCHEDULER_MESSAGE_COMPLETED';")" = "3"
 wait "${fixture_pid}"
 fixture_pid=""
 
@@ -122,4 +142,4 @@ rg -q '"state": "QUARANTINED"' <<<"${trace}"
 test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "SELECT state FROM scheduler_service_controls WHERE service_id='scheduler:crash';")" = "DEGRADED"
 test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "SELECT restarts || ':' || state FROM scheduler_worker_heartbeats WHERE service_id='scheduler:crash' AND worker_id=1;")" = "1:RESTARTING"
 
-echo "scheduler service tests: 26 passed"
+echo "scheduler service tests: passed (including finite budget below concurrency ceiling)"

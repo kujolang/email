@@ -174,7 +174,10 @@ KUJO_EMAIL_ENABLE_SCHEDULER_SERVICE=1 ./bin/kujo-email server scheduler-service 
 `--max-messages 0` and `--max-idle-polls 0` are intentionally unbounded and
 require an external deployment supervisor. Each child is launched in Kujo
 untrusted mode with only filesystem read/write, environment read, network
-client, database, and clock capabilities. Direct worker invocation is denied.
+client, database, and clock capabilities. A positive message budget starts at
+most `min(max_messages, max_concurrency)` workers, each with a positive quota.
+The receipt retains the configured concurrency ceiling; its worker array lists
+only active workers. Direct worker invocation is denied.
 Private destinations are denied by default; `KUJO_EMAIL_ALLOW_SCHEDULER_PRIVATE_FIXTURE=1`
 is only valid with a fixed fixture epoch, cannot be combined with live delivery,
 and must never be set in production. Status and service receipts conform to

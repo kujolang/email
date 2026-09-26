@@ -24,7 +24,7 @@ assert receipt["workcell"]["cleanup_status"] == "complete"
 assert receipt["workcell"]["network"] == "none"
 assert receipt["workcell"]["kujo_invocations"] == 19
 assert receipt["fence"] == {"violations": 0, "warnings": 0, "skipped_imports": 0}
-assert receipt["strict_specs"] == ["email-v1", "quarantine-release"]
+assert receipt["strict_specs"] == ["email-v1", "quarantine-release", "sdk-boundary-hardening", "scheduler-finite-budget"]
 assert receipt["packwrite_passed"] is True
 required = {
     "src/reputation_release.kujo", "src/main.kujo", "src/cluster.kujo",
@@ -39,6 +39,7 @@ required = {
     "sdk/kujo/email.kujo", "sdk/python/kujo_email.py", "sdk/typescript/index.ts",
     "tests/sdk_failure_contract.py", "tests/sdk_failure_contract.cjs",
     "tests/sdk_transport_security.cjs", "tests/sdk_kujo_test.kujo",
+    "tests/scheduler_service.sh",
 }
 assert required <= receipt["inputs"].keys()
 for relative, expected in receipt["inputs"].items():

@@ -44,8 +44,10 @@ against the original compiled SDK with “Missing expected rejection.”
 | EH25-03 | P2 | Resources/performance | Default TypeScript responses were encoded again after bounded byte intake | Omit duplicate encoding only for the default transport; preserve the custom transport byte check | Fixed; measured below |
 | EH25-04 | P2 | Agent documentation | Current migration described as 40, implemented release described as absent, fixed callback described as requiring interpreter, gated live delivery described as impossible | Correct current contracts and link authoritative upgrade/readiness records | Fixed |
 | EH25-05 | P2 | Evidence integrity | Acceptance bound SDK tests but none of the three SDK implementations | Require SDK source hashes as well as regression tests in the acceptance gate | Gate strengthened; renewed acceptance pending |
+| EH25-06 | P1 | Scheduler correctness | With three healthy queued messages, max-messages 1 and max-concurrency 4 processed all three; zero allocated quotas mean unlimited work | Cap active workers by a positive total budget and compare drain completion against actual workers | Fixed; regression verification running |
+| EH25-07 | P2 | Verification portability | Untouched baseline stops before the post-DATA crash fixture because Bash 3.2 treats an empty optional argument array as unset under nounset | Build one nonempty fixture argument array and append relay options; retain all assertions and deadlines | Fixed; direct/relay campaign passes 24 checks |
 
-All five findings are high-confidence, based on reproduced behavior or direct
+All seven findings are high-confidence, based on reproduced behavior or direct
 implementation/documentation comparison. No P0 was identified in this pass.
 This does not assert absence of undiscovered defects.
 
@@ -75,6 +77,44 @@ functional bounds are stable regression gates, while timings are evidence.
 EH25-04 affects `README.md`, `docs/SDK.md`, `docs/SECURITY.md`,
 `docs/ARCHITECTURE.md` and `docs/AGENT_CONTRACTS.md`. These corrections introduce
 no migration or new operational authority.
+
+EH25-05 strengthens `tests/quarantine_release_evidence.py`: accepted inputs must
+include all three SDK implementations, their changed regression tests and the
+scheduler integration. The historical receipt fails this stronger gate until
+matching verification and hashes are retained. The four strict slice/product
+Specs are required; this is not a hash-only refresh.
+
+EH25-06 changes only scheduler allocation in `src/scheduler.kujo`. A finite
+budget now starts at most `min(max_messages, max_concurrency)` workers, so zero
+cannot accidentally become an unlimited worker quota. The configured concurrency
+field is preserved; the worker array contains the active workers. Drain compares
+against that actual count. Zero total budget retains its deliberate unbounded
+meaning. The same capping pattern already exists in SMTP and HTTPS supervisors;
+the webhook dispatcher already bounds each batch by its remaining budget.
+
+The old one-worker scheduler test passes and missed this defect. The strengthened
+`tests/scheduler_service.sh` seeds three messages and healthy reputation through
+the normal fixture CLI. Its first form was masked by the separate new-domain
+concurrency guard and returned zero processed; that failed attempt is retained.
+The corrected fixture reproduces three accepted messages against a limit of one
+on the old implementation. It asserts one delivery, two still queued, one active
+worker, the unchanged response schema, subsequent delivery of the remaining two,
+and the existing killed-child ambiguity/recovery behavior. No production
+reputation limit is changed. `docs/OPERATIONS.md` documents finite allocation.
+
+The SDK-only final campaign was deliberately stopped before changing scheduler
+behavior; its partial log is retained. Acceptance requires a new uninterrupted
+campaign with the scheduler correction included.
+
+EH25-07 changes `tests/delivery_ambiguity_campaign.sh`, preserving the exact
+direct/relay fixture arguments without an empty-array expansion. The original
+full baseline exited 2 at this pre-existing shell error, before reaching Eval.
+The corrected campaign passes all 24 post-DATA process-kill checks under the
+same `/bin/bash` 3.2.57. A separate untouched-source Eval run collects the
+remaining baseline results rather than treating the early stop as full coverage.
+The expanded scheduler test also uses the SMTP fixture's existing ready-file
+handshake so configuration time cannot consume its accept deadline. No deadline
+was increased and no security assertion was removed.
 
 ## Performance and agent efficiency
 
@@ -133,7 +173,9 @@ before transport; malformed TypeScript UTF-8 is rejected instead of repaired.
 Custom transports remain trusted injected code subject to the existing byte
 limit. No sibling source was modified; unrelated sibling untracked files remain
 untouched. Consumers relying on invalid credentials or corrupt response bytes
-will observe the intentional error correction.
+will observe the intentional error correction. Finite scheduler runs now honor
+their requested message limit when it is below concurrency; their worker arrays
+may be shorter than the configured ceiling, as permitted by the existing schema.
 
 ## Verification receipt and remaining work
 
@@ -150,6 +192,6 @@ and infrastructure attempts are retained in Muzzle, not discarded.
   capacity, deliverability, and clean-host operator acceptance.
 - Not worth changing: broad module rewrites, removing established response
   fields, or replacing bounded standard transports without evidence.
-- Cross-repository implementation follow-ups: none introduced by the SDK fixes.
+- Cross-repository implementation follow-ups: none introduced by these fixes.
 
 Exact commands and final outcomes will be recorded here when the campaigns end.

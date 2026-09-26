@@ -1,4 +1,4 @@
-objective: "Verify authorized quarantine release, crash recovery and retained hardening evidence with isolated execution and explicit external limits."
+objective: "Verify SDK credential and response boundaries, finite scheduler budgets, crash recovery and current input-bound evidence while preserving external certification gates."
 checklist_file: "agent/TODO.md"
 max_iterations: 1
 max_no_progress: 2
@@ -78,6 +78,14 @@ eval_gates:
 
   - id: product_spec_validate
     command: "KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validate specs/email-v1.spec.json --strict --json"
+    required: true
+
+  - id: sdk_boundary_spec
+    command: "KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validate specs/sdk-boundary-hardening.spec.json --strict --json"
+    required: true
+
+  - id: scheduler_budget_spec
+    command: "KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validate specs/scheduler-finite-budget.spec.json --strict --json"
     required: true
 
   - id: packwrite_validate

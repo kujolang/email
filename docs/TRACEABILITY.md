@@ -1,5 +1,21 @@
 # Requirement traceability
 
+## 2026-09-25 SDK and finite scheduler hardening
+
+R17–R21 and R62 now include constructor credential negatives in all three SDKs,
+strict TypeScript UTF-8 response validation, retained custom-transport byte limits
+and paired evidence for removing duplicate default-response encoding. R59 and
+R67–R74 include a real SMTP regression for finite message budgets below the
+concurrency ceiling: one delivery, two still queued, then normal completion and
+the existing killed-child recovery checks. The Bash 3.2 crash-campaign startup
+failure is corrected without changing its assertions or deadlines.
+`specs/sdk-boundary-hardening.spec.json` and
+`specs/scheduler-finite-budget.spec.json` define the slices; the existing product
+Eval SDK and scheduler cases execute the strengthened tests. Acceptance now
+requires SDK implementation hashes as well as test hashes.
+The [dated audit](audits/repository-hardening-2026-09-25.md) records actual
+verification status and failed attempts. No external gate is closed.
+
 ## 2026-09-12 authorized quarantine release
 
 R45–R61 now include the dedicated `email:reputation:release` authority,

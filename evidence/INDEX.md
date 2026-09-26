@@ -1,5 +1,11 @@
 # Evidence index
 
+- [2026-09-25 repository hardening](../docs/audits/repository-hardening-2026-09-25.md):
+  SDK credential and UTF-8 boundaries, measured response allocation removal,
+  finite scheduler budgets, Bash portability and stronger acceptance binding.
+  Follow the audit's current verification status; previous dated passes do not
+  independently accept this implementation.
+
 - [2026-09-12 quarantine-release continuation](../docs/audits/quarantine-release-continuation.md):
   dedicated operator authority, exact snapshot coverage, atomic release/replay,
   warmup race prevention, PostgreSQL process-kill recovery and expanded isolated

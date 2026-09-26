@@ -229,6 +229,17 @@ separate keys from archives and perform recurring restore drills.
 
 ### Shared blob-store trust boundary
 
+Tenant directories are staged beneath the private objects root, set to 0700,
+then published atomically without replacing an existing destination. A losing
+writer removes only its own empty staging directory and validates the winner;
+it never repairs permissions on an existing tenant directory. Restricted
+callers that create a new tenant directory need filesystem-read,
+filesystem-write and filesystem-delete (atomic rename/empty staging cleanup).
+Existing tenant access does not acquire additional capabilities. A process
+kill before publication can leave an empty `.tenant-*` directory under the
+private objects root; it contains no message content and is not a tenant.
+Do not remove staging directories while publishers are active.
+
 The optional shared-filesystem CAS accepts only an absolute initialized root,
 exact mode-0700 directories and mode-0600 regular non-symlink sources/objects.
 Tenant identifiers are hashed into separate directories; references contain

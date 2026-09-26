@@ -3,12 +3,20 @@ set -euo pipefail
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fixture_dir="$(mktemp -d)"
-cleanup() { rm -rf "${fixture_dir}"; }
+cleanup() {
+  status=$?
+  if [[ "${status}" -eq 0 && "${KUJO_EMAIL_KEEP_TEST_FIXTURE:-0}" != "1" ]]; then
+    rm -rf "${fixture_dir}"
+  else
+    printf 'Shared CAS fixture retained: %s\n' "${fixture_dir}" >&2
+  fi
+}
 trap cleanup EXIT
 export KUJO_BIN="${KUJO_BIN:-/Users/robertdevore/.local/bin/kujo}"
 export KUJO_EMAIL_STATE_DIR="${fixture_dir}/state"
 export KUJO_EMAIL_SHARED_BLOB_DIR="${fixture_dir}/shared"
 export KUJO_EMAIL_NOW="2026-09-05T00:00:00Z"
+python3 "${repo_dir}/tests/blob_directory_publication.py"
 
 relative="$("${repo_dir}/bin/kujo-email" blob-store init --root relative/path)"
 rg -q 'EMAIL_BLOB_STORE_ROOT_UNSAFE' <<<"${relative}"
@@ -37,14 +45,20 @@ export KUJO_EMAIL_BLOB_TEST_TENANT="tenant-a"
 export KUJO_EMAIL_BLOB_TEST_SOURCE="${source_file}"
 export KUJO_EMAIL_BLOB_TEST_SIZE="${source_size}"
 export KUJO_EMAIL_BLOB_TEST_SHA256="${source_sha}"
+pids=()
 for index in 1 2 3 4 5 6 7 8; do
   if (( index % 2 == 0 )); then
     "${KUJO_BIN}" run "${repo_dir}/tests/blob_store_put_worker.kujo" --interpreter --allow-fs --allow-env >"${fixture_dir}/put-${index}.json" 2>"${fixture_dir}/put-${index}.stderr" &
   else
     "${KUJO_BIN}" run "${repo_dir}/tests/blob_store_put_worker.kujo" --allow-fs --allow-env >"${fixture_dir}/put-${index}.json" 2>"${fixture_dir}/put-${index}.stderr" &
   fi
+  pids+=("$!")
 done
-wait
+worker_failed=0
+for pid in "${pids[@]}"; do
+  if ! wait "${pid}"; then worker_failed=1; fi
+done
+test "${worker_failed}" -eq 0
 test "$(find "${KUJO_EMAIL_SHARED_BLOB_DIR}/objects" -type f -name '*.blob' | wc -l | tr -d ' ')" = "1"
 test -z "$(find "${KUJO_EMAIL_SHARED_BLOB_DIR}" -type f ! -name '*.blob' -print)"
 object_path="$(find "${KUJO_EMAIL_SHARED_BLOB_DIR}/objects" -type f -name '*.blob')"
@@ -56,7 +70,7 @@ for output in "${fixture_dir}"/put-*.json; do
   python3 - "${output}" "${repo_dir}/schemas/blob-store.schema.json" <<'PY'
 import json, jsonschema, sys
 payload = json.load(open(sys.argv[1], encoding="utf-8"))
-assert payload["ok"]
+assert payload["ok"], {"worker": sys.argv[1].rsplit("/", 1)[-1], "code": payload.get("code")}
 jsonschema.validate(payload, json.load(open(sys.argv[2], encoding="utf-8")))
 encoded = json.dumps(payload, sort_keys=True)
 assert "internal_path" not in encoded and "source.bin" not in encoded

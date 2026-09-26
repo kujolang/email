@@ -80,8 +80,18 @@ func blob_tenant_ready(root, tenant) {
     if blob_directory_ready(root) == false || blob_directory_ready(root + "/objects") == false { return blob_result(false,"EMAIL_BLOB_STORE_NOT_READY",{}) }
     let directory := blob_tenant_dir(root,tenant)
     if path_exists(directory) == false {
-        try { create_dir(directory); io_set_permissions(directory,448) }
-        except error { return blob_result(false,"EMAIL_BLOB_STORE_TENANT_INIT_FAILED",{}) }
+        mut staging := ""
+        try {
+            staging = create_temp_dir(root + "/objects",".tenant-")
+            io_set_permissions(staging,448)
+            publish_directory_noreplace(staging,directory)
+        } except error {
+            if staging != "" && path_exists(staging) {
+                try { os_rmdir(staging) }
+                except cleanup_error { return blob_result(false,"EMAIL_BLOB_STORE_TENANT_INIT_FAILED",{}) }
+            }
+            if path_exists(directory) == false { return blob_result(false,"EMAIL_BLOB_STORE_TENANT_INIT_FAILED",{}) }
+        }
     }
     if blob_directory_ready(directory) == false { return blob_result(false,"EMAIL_BLOB_STORE_TENANT_UNSAFE",{}) }
     return blob_result(true,"EMAIL_BLOB_STORE_TENANT_READY",{"directory":directory})

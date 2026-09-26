@@ -1,5 +1,16 @@
 # Requirement traceability
 
+## 2026-09-26 shared CAS directory publication
+
+R27, R42 and R45 now stage private tenant directories before atomic no-replace
+publication. `tests/blob_directory_publication.py` observes the production
+module at filesystem boundaries and injects safe/unsafe competing winners in
+both engines. The pre-fix permission invariant fails deterministically;
+post-fix checks pass on the retained and source-pinned runtimes. The existing
+eight-process CAS integration also checks every worker exit and retains failed
+fixtures. Complete acceptance for this change is pending in
+`evidence/source-pinned-certification/`; prior acceptance remains historical.
+
 ## 2026-09-25 SDK and finite scheduler hardening
 
 R17–R21 and R62 now include constructor credential negatives in all three SDKs,

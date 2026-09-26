@@ -1,0 +1,3 @@
+let temporary := create_temp_dir(env_or("EMAIL_DIRECTORY_PROBE",""),".mode-")
+print(to_json({"mode":io_file_metadata(temporary)["mode"]}))
+os_rmdir(temporary)

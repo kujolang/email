@@ -20,6 +20,7 @@ fixture was deleted, so its error code cannot be recovered. A normal rerun and
 | CAS-01 | P1 correctness | `blob_tenant_ready` exposed a newly created directory before chmod; a filesystem-boundary observer fails deterministically on the old implementation | Stage below the private root, chmod, publish without replacement, remove only the losing empty stage, validate the winner | Fixed in `c778452`; focused tests pass |
 | TEST-01 | P2 diagnostics | Failed CAS fixture was deleted and bare `wait` discarded individual worker statuses | Retain failed fixtures, report stable error code, check every PID | Fixed in `c778452` |
 | KUJO-01 | P2 cross-repository reproducibility | Selected `scripts/fuzz_smoke.sh` uses mutable `cargo +nightly`; actual nightly identity retained in fuzz receipt | Reconcile/pin the runtime runner in Kujo; no sibling modification here | Follow-up |
+| KUJO-02 | P2 cross-repository contract | Both engines create mode-0755 temporary directories under umask 022 despite the documented private guarantee | Email stages under a private parent and chmods before publication; runtime should enforce/document its creation mode and test consumers | Email mitigated; Kujo follow-up |
 
 CAS-01 is an independently demonstrated legal interleaving, **not proof of the
 lost original failure's exact cause**. `tests/blob_directory_publication.sh`

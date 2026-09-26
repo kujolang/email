@@ -18,6 +18,19 @@ The selected runtime's `scripts/fuzz_smoke.sh` still invokes mutable
 its fuzz receipt. Pinning/reconciling that runner with the previously recorded
 dated-toolchain fix is a Kujo follow-up, not an Email implementation change.
 
+`evidence/capability-gaps/temp-directory-mode.kujo` reproduces a second runtime
+contract mismatch on the pinned source build: with shell `umask 022` and
+`EMAIL_DIRECTORY_PROBE` set to a disposable existing directory, both engines
+emit `{"mode":493}` (0755), although `docs/STANDARD_LIBRARY.md` calls
+`create_temp_dir` private. `web_data.rs` uses `tempfile::Builder::tempdir_in`
+without specifying restrictive permissions; the same implementation remains
+at inspected Kujo `6a78e37`. Email mitigates this by staging beneath its existing
+0700 root and applying 0700 before publication. Kujo should create directories
+with restrictive permissions from the outset and add mode/parity tests, or
+correct its documented guarantee and audit consumers. Other consumers were
+not assessed; no cross-project exploit is claimed. This follow-up does not
+require changing Email's stored format or broadening its capabilities.
+
 ## Resolved type-metadata mismatch, 2026-09-12
 
 With the retained `114a5a9` runtime, `type(contains("abc","z"))` is `"int"`

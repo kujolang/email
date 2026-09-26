@@ -7,8 +7,12 @@ whitespace. The [runtime follow-up](evidence/runtime-followup/README.md) resolve
 the imported callback defect and adds DNS, delivery-stage and UTF-8 storage
 regressions. Public production certification is still incomplete.
 
-Build Kujo from source at `c3522a8` or later for this checkout's callback bridge
-and `byte_length` primitive. Published v1.3.1 predates these additions.
+Use a source-pinned Kujo build with the callback bridge, `byte_length` and
+atomic directory-publication primitives. The current acceptance campaign uses
+`3efa60cf2e7dc89607a9988509b16cc125375140`; see the
+[runtime requirements](docs/KUJO_CAPABILITY_GAPS.md) and
+[verification receipts](evidence/source-pinned-certification/README.md).
+A version string alone is insufficient; published v1.3.1 predates required fixes.
 
 Kujo-native, deterministic, agent-first email infrastructure. This repository implements SMTP and HTTPS submission, durable queues, gated direct and relay delivery, and scoped machine contracts. Local mode does not send Internet mail. Live delivery requires explicit authorization and configuration; [production certification remains incomplete](docs/PRODUCTION_READINESS.md).
 

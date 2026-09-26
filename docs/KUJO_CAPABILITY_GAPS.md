@@ -1,5 +1,23 @@
 # Kujo capability-gap report
 
+## CAS directory publication runtime requirement, 2026-09-26
+
+Atomic tenant-directory publication additionally uses `create_temp_dir`,
+`publish_directory_noreplace` and `os_rmdir`, present in the immutable Kujo
+`3efa60cf2e7dc89607a9988509b16cc125375140` source snapshot. Restricted creation
+requires filesystem-read/write/delete; object access in an existing tenant
+does not grant extra capabilities. `tests/blob_directory_publication.sh` checks
+both engines. The retained host binary passes, but the older Linux Workcell
+binary fails with `Undefined variable: create_temp_dir`; its earlier receipts
+cannot certify this change. Source-pinned Linux replacement verification is
+tracked in `evidence/source-pinned-certification/README.md`. No sibling source
+change is needed, and a version string alone is not a sufficient prerequisite.
+
+The selected runtime's `scripts/fuzz_smoke.sh` still invokes mutable
+`cargo +nightly` (lines 108, 143 and 148). Email records the actual compiler in
+its fuzz receipt. Pinning/reconciling that runner with the previously recorded
+dated-toolchain fix is a Kujo follow-up, not an Email implementation change.
+
 ## Resolved type-metadata mismatch, 2026-09-12
 
 With the retained `114a5a9` runtime, `type(contains("abc","z"))` is `"int"`

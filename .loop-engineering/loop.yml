@@ -1,4 +1,4 @@
-objective: "Verify SDK credential and response boundaries, finite scheduler budgets, crash recovery and current input-bound evidence while preserving external certification gates."
+objective: "Verify source-pinned host and isolated runtimes, atomic CAS tenant publication and current input-bound evidence while preserving external certification gates."
 checklist_file: "agent/TODO.md"
 max_iterations: 1
 max_no_progress: 2

@@ -16,7 +16,7 @@ export KUJO_BIN="${KUJO_BIN:-/Users/robertdevore/.local/bin/kujo}"
 export KUJO_EMAIL_STATE_DIR="${fixture_dir}/state"
 export KUJO_EMAIL_SHARED_BLOB_DIR="${fixture_dir}/shared"
 export KUJO_EMAIL_NOW="2026-09-05T00:00:00Z"
-python3 "${repo_dir}/tests/blob_directory_publication.py"
+sh "${repo_dir}/tests/blob_directory_publication.sh"
 
 relative="$("${repo_dir}/bin/kujo-email" blob-store init --root relative/path)"
 rg -q 'EMAIL_BLOB_STORE_ROOT_UNSAFE' <<<"${relative}"

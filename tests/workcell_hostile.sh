@@ -27,3 +27,4 @@ kujo run --untrusted tests/auth_policy_test.kujo
 kujo run --untrusted --interpreter tests/auth_policy_test.kujo
 sh tests/reputation_release_isolated.sh
 sh tests/scheduler_restart.sh
+sh tests/blob_directory_publication.sh

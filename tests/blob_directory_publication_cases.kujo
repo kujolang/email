@@ -1,0 +1,26 @@
+
+func observe_permissions(path, mode) {
+    let destination := env_or("CAS_FIXTURE","") + "/objects/" + sha256("tenant")
+    if path_exists(destination) {
+        assert(io_file_metadata(destination)["mode"] == 448,"tenant directory visible before private permissions")
+    }
+    return io_set_permissions(path,mode)
+}
+
+func competing_publish(source, destination) {
+    let scenario := env_or("CAS_SCENARIO","")
+    if scenario == "winner" || scenario == "unsafe" {
+        create_dir(destination)
+        if scenario == "winner" { io_set_permissions(destination,448) }
+        else { io_set_permissions(destination,493) }
+    }
+    return publish_directory_noreplace(source,destination)
+}
+
+let observed := blob_store_public(blob_store_put_bytes(env_or("CAS_FIXTURE",""),"tenant","body"))
+if env_or("CAS_SCENARIO","") == "unsafe" {
+    assert(observed["ok"] == false,"unsafe competing directory must fail closed")
+    assert(observed["code"] == "EMAIL_BLOB_STORE_TENANT_UNSAFE","unsafe winner reason")
+} else {
+    assert(observed["ok"],"private directory publication must succeed")
+}

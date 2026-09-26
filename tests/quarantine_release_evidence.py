@@ -36,6 +36,9 @@ required = {
     "tests/reputation_release_isolated.sh", "tests/workcell_hostile.sh",
     "tests/postgres_cluster_database_dr.sh", "tests/migrations.sh", "eval.json",
     "tests/smtp_concurrent_service.sh", "tests/fixtures/concurrent-inbound-dmarc.json",
+    "sdk/kujo/email.kujo", "sdk/python/kujo_email.py", "sdk/typescript/index.ts",
+    "tests/sdk_failure_contract.py", "tests/sdk_failure_contract.cjs",
+    "tests/sdk_transport_security.cjs", "tests/sdk_kujo_test.kujo",
 }
 assert required <= receipt["inputs"].keys()
 for relative, expected in receipt["inputs"].items():

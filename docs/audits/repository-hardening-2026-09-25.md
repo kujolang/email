@@ -43,8 +43,9 @@ against the original compiled SDK with “Missing expected rejection.”
 | EH25-02 | P2 | Response integrity | Default TypeScript decoder repaired invalid UTF-8; old SDK fails the new loopback test | Use fatal UTF-8 decoding and translate failure to existing response-invalid code/status | Fixed; focused tests pass |
 | EH25-03 | P2 | Resources/performance | Default TypeScript responses were encoded again after bounded byte intake | Omit duplicate encoding only for the default transport; preserve the custom transport byte check | Fixed; measured below |
 | EH25-04 | P2 | Agent documentation | Current migration described as 40, implemented release described as absent, fixed callback described as requiring interpreter, gated live delivery described as impossible | Correct current contracts and link authoritative upgrade/readiness records | Fixed |
+| EH25-05 | P2 | Evidence integrity | Acceptance bound SDK tests but none of the three SDK implementations | Require SDK source hashes as well as regression tests in the acceptance gate | Gate strengthened; renewed acceptance pending |
 
-All four findings are high-confidence, based on reproduced behavior or direct
+All five findings are high-confidence, based on reproduced behavior or direct
 implementation/documentation comparison. No P0 was identified in this pass.
 This does not assert absence of undiscovered defects.
 

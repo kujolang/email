@@ -11,6 +11,8 @@ import subprocess
 import tempfile
 
 repo = Path(__file__).resolve().parents[1]
+# A restrictive caller umask must not hide the create-before-chmod defect.
+os.umask(0o022)
 source = (repo / "src/blob_store.kujo").read_text()
 assert "io_set_permissions(" in source
 instrumented = source.replace("io_set_permissions(", "observe_permissions(")

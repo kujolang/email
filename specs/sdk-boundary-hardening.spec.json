@@ -1,0 +1,21 @@
+{
+  "name": "Email SDK boundary hardening and response efficiency",
+  "goal": "Reject unsafe credentials and malformed UTF-8 without secret-bearing errors, remove measured duplicate response encoding, and retain compatible bounded contracts.",
+  "version": "1.0",
+  "status": "in-progress",
+  "priority": "high",
+  "scope": "Email SDKs, regression tests, documentation and local verification evidence.",
+  "non_goals": ["Public deployment or Internet mail", "Sibling repository changes", "Production capacity claims"],
+  "acceptance_criteria": [
+    "Python, TypeScript and Kujo constructors reject unsafe credentials before transport with EMAIL_SDK_CLIENT_INVALID and without echoing their values",
+    "TypeScript default transport rejects malformed UTF-8 with EMAIL_SDK_RESPONSE_INVALID and preserves valid split multibyte input",
+    "Default transport retains its streaming eight-MiB response bound and custom transports retain a UTF-8 byte bound",
+    "Before/after response measurements preserve the same decoded result and identify their synthetic scope",
+    "Existing SDK packaging, live local API and VM/interpreter checks pass",
+    "Fresh verification is distinguished from historical acceptance and all external certification gates remain incomplete"
+  ],
+  "eval_requirements": [{"description": "SDK boundary and compatibility regressions", "check_type": "command_succeeds", "params": {"command": "bash tests/sdk_clients_test.sh"}}],
+  "risks": [{"risk": "Removing duplicate encoding accidentally removes custom transport size checks", "severity": "medium", "mitigation": "Keep the custom transport byte check and test oversized Unicode as well as default streaming overflow."}],
+  "human_approval_points": [],
+  "tags": ["email", "sdk", "security", "performance"]
+}

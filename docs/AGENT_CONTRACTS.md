@@ -18,7 +18,7 @@ Inbound profiles reject `--implicit-tls` rather than changing semantics.
 Agents inspect schema state with `kujo email migration status` (or the local
 `bin/kujo-email` equivalent) and validate `data` against
 `schemas/migration-status.schema.json`. `CURRENT` requires exact contiguous
-version/name history through version 40. Startup fails closed on a gap, renamed
+version/name history through version 41. Startup fails closed on a gap, renamed
 entry or schema newer than the runtime; agents must not repair the migration
 table directly.
 
@@ -26,6 +26,10 @@ Migration 40 adds a partial due-queue index and a tenant/event-cursor index.
 It preserves version-39 CAS metadata. Stop services, back up state and upgrade
 all single-node workers together. Older binaries reject version 40; rollback
 requires restoring the matching older backup, never deleting migration rows.
+
+Migration 41 adds audited quarantine-release authority. Follow the current
+[upgrade and release contract](QUARANTINE_RELEASE.md); migration 40 is historical,
+not the current startup target.
 
 Agents inspect shared body storage through `blob-store status` and
 `blob-store resolve`. Initialization is a deterministic plan followed by an

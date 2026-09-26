@@ -10,7 +10,7 @@ regressions. Public production certification is still incomplete.
 Build Kujo from source at `c3522a8` or later for this checkout's callback bridge
 and `byte_length` primitive. Published v1.3.1 predates these additions.
 
-Kujo-native, deterministic, agent-first email infrastructure foundation. This repository currently implements the safe local control/queue core, bounded SMTP session policy and machine contracts; it is not production-ready and cannot send Internet mail.
+Kujo-native, deterministic, agent-first email infrastructure. This repository implements SMTP and HTTPS submission, durable queues, gated direct and relay delivery, and scoped machine contracts. Local mode does not send Internet mail. Live delivery requires explicit authorization and configuration; [production certification remains incomplete](docs/PRODUCTION_READINESS.md).
 
 ## Quickstart
 

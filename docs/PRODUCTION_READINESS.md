@@ -6,6 +6,13 @@ Last assessed: **2026-09-26**, verified program snapshot `bc188e2`.
 Final local verification passes. Canonical read-only diagnostics remain
 `kujo doctor email`. Historical results below retain their dated scope.
 
+**New source-pinned runtime campaign:** the first run passed 141/142 Eval,
+with one shared-CAS concurrency failure. A separately reproduced tenant-directory
+permission race is fixed; renewed full acceptance is pending. See the
+[continuation evidence](../evidence/source-pinned-certification/README.md).
+The earlier passing results below remain valid only for their recorded inputs
+and runtime. Do not treat them as acceptance of the new runtime or current fix.
+
 ## Current verification status
 
 The historical [repository audit](audits/repository-hardening.md) records 15 fixes.

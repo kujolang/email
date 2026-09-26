@@ -1,12 +1,13 @@
 # Handoff
 
 ## Current Status
-Program snapshot `bc188e2` implements nine validated hardening fixes and passes
-uninterrupted make verify with 142/142 Eval, zero failures/skips.
-Updated Workcell passes 21 top-level Kujo runs,
-14 controlled child starts and four configuration checks with network disabled.
-Read `docs/audits/repository-hardening-2026-09-25.md` for exact scope and failures.
-Input-bound acceptance: `evidence/quarantine-release/README.md`.
+Source-pinned runtime campaign is in progress: Kujo `3efa60c`, Email `d10e6f0`.
+Baseline Eval failed 141/142 at concurrent CAS publication. A separate,
+deterministically reproduced tenant-directory permission race is fixed and
+focused tests pass on both runtimes. Full verification and renewed isolated
+Workcell are pending. Read `evidence/source-pinned-certification/README.md`.
+Prior `bc188e2` acceptance passed 142/142 and isolated Workcell; preserve its
+dated scope in `evidence/quarantine-release/README.md`.
 
 SQLite is migration 41; PostgreSQL is migration 9 with 40 backup tables.
 Drain and stop all PostgreSQL nodes before upgrading. Older archives require
@@ -19,9 +20,9 @@ evidence remains indexed in `evidence/INDEX.md`; it does not close certification
 ## Known Issues
 All ten external gates remain open in `agent/TODO.md`. Capacity, deliverability
 and production-host acceptance are unproved. `docs/PRODUCTION_READINESS.md`
-is authoritative. Fresh host/Workcell binaries are identified by hash but have
-unknown source attribution; reproduce release acceptance on the selected
-source-pinned runtime. Published Kujo 1.3.1 predates required callback fixes.
+is authoritative. The new host binary has exact source/build provenance;
+the retained Linux Workcell binary's source attribution remains unknown.
+Published Kujo 1.3.1 predates required callback fixes.
 
 ## Next Agent Notes
 Canonical diagnostics are `kujo doctor email`. Use `docs/VERIFICATION.md` for

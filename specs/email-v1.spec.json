@@ -377,7 +377,7 @@
       }
     },
     {
-      "description": "Shared-filesystem CAS publication is bounded, tenant-partitioned, collision-safe, content-addressed, tamper-evident, path-redacted and independently consumable by outbound MIME",
+      "description": "Shared-filesystem CAS publication is bounded, tenant-partitioned, collision-safe, content-addressed, tamper-evident, path-redacted and independently consumable by outbound MIME; tenant directories are private before publication, competing unsafe directories remain denied, and every concurrent worker must succeed",
       "check_type": "command_succeeds",
       "params": {
         "command": "bash tests/shared_blob_store.sh"

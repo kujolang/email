@@ -3,7 +3,7 @@
 ## 2026-09-26 shared CAS directory publication
 
 R27, R42 and R45 now stage private tenant directories before atomic no-replace
-publication. `tests/blob_directory_publication.py` observes the production
+publication. `tests/blob_directory_publication.sh` observes the production
 module at filesystem boundaries and injects safe/unsafe competing winners in
 both engines. The pre-fix permission invariant fails deterministically;
 post-fix checks pass on the retained and source-pinned runtimes. The existing

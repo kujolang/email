@@ -1,0 +1,29 @@
+{
+  "schema": "dev.kujolang.email.source-pinned-native-fuzz.v1",
+  "date": "2026-09-26",
+  "runtime_source_commit": "3efa60cf2e7dc89607a9988509b16cc125375140",
+  "passed": true,
+  "exit_code": 0,
+  "command": "KUJO_ROOT=/Users/robertdevore/2026/Kujolang/kujo-repos/email/.muzzle/reports/certification-20260926/kujo-source CARGO_TARGET_DIR=/Users/robertdevore/2026/Kujolang/kujo-repos/email/.muzzle/reports/audit-20260925-fuzz-target CARGO_BUILD_JOBS=2 FUZZ_SECONDS=10 bash tests/native_binary_fuzz.sh",
+  "targets": {
+    "gzip_bounded": 1418,
+    "zip_single_bounded": 2251
+  },
+  "total_executions": 3669,
+  "configured_seconds_per_target": 10,
+  "crash_artifacts": 0,
+  "timeout_or_oom": false,
+  "first_instrumented_build_seconds": 765,
+  "warnings_retained": true,
+  "rustc_nightly": "rustc 1.97.0-nightly (d7f14d3d8 2026-05-15)",
+  "cargo_fuzz": "0.13.2",
+  "toolchain_selection": "Upstream runner uses the mutable nightly alias; observed compiler identity is recorded here. This receipt is not a claim that the upstream runner pins a dated toolchain.",
+  "root_lock_sha256": "057d96a6ad9306f8d215920250aa5d5533b23e775553203babc98b003eff9341",
+  "generated_fuzz_lock_sha256": "7b7a5ca9f2bc78487eacff0726ec399f7333925872291106284ff2f0fa607009",
+  "raw_evidence": {
+    "path": ".muzzle/logs/certification-20260926-native-fuzz.log",
+    "sha256": "301d880b7cba7be9ac0fda05f4836e1c3f70e28f00a250b61c8f202fa189b2e4",
+    "bytes": 46591
+  },
+  "external_certification_completed": false
+}

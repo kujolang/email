@@ -1,0 +1,47 @@
+{
+  "schema": "dev.kujolang.email.source-pinned-runtime-build.v1",
+  "date": "2026-09-26",
+  "email_program_snapshot": "bc188e2b48884789736df677751097f393013585",
+  "email_start_commit": "f55e4c5c697064cb8a9650821130e6834a73b627",
+  "runtime_source_commit": "3efa60cf2e7dc89607a9988509b16cc125375140",
+  "runtime_version": "1.5.0",
+  "runtime_platform": "macOS x86_64",
+  "runtime_sha256": "1dbdf860b2c8ff1122e356e237ef717ec0f130b80471cec4a29c15dd661d5cce",
+  "runtime_bytes": 43822680,
+  "source_archive_sha256": "43edd69b427c29fa2e63c31e7265318d2881d9fe27ae37b1163b0dd2433c0e3b",
+  "source_archive_path": ".muzzle/reports/certification-20260926/kujo-3efa60c.tar",
+  "source_regular_files_verified_unchanged": 1533,
+  "cargo_lock_sha256": "057d96a6ad9306f8d215920250aa5d5533b23e775553203babc98b003eff9341",
+  "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+  "cargo": "cargo 1.96.0 (30a34c682 2026-05-25)",
+  "build_command": "CARGO_TARGET_DIR=/Users/robertdevore/2026/Kujolang/kujo-repos/email/.muzzle/reports/certification-20260926/cargo-target CARGO_BUILD_JOBS=2 cargo build --locked --offline --release --bin kujo",
+  "features": "default",
+  "build_exit_code": 0,
+  "build_elapsed_seconds_reported_by_cargo": 3018,
+  "warnings_retained": true,
+  "focused_checks": {
+    "bash tests/runtime_followup.sh": 0,
+    "sh tests/scheduler_restart.sh": 0,
+    "make check": 0
+  },
+  "full_acceptance_status": "pending",
+  "external_certification_completed": false,
+  "raw_evidence": {
+    ".muzzle/logs/certification-20260926-runtime-build.log": {
+      "sha256": "826564f28bc5d560b41c3632379b2f8c70459f6b1858aaea5c836c98eaaa2f1f",
+      "bytes": 16369
+    },
+    ".muzzle/logs/certification-20260926-runtime-focused.log": {
+      "sha256": "cdd1b9c412e36eb2efa6295f7749b683c5515f6a12dd266c08d448355b55afb7",
+      "bytes": 510
+    },
+    ".muzzle/logs/certification-20260926-scheduler-restart.log": {
+      "sha256": "8ee3609f55e96f466d2def2818198eee2ad6aacd0136090080b463e57500490c",
+      "bytes": 6844
+    },
+    ".muzzle/logs/certification-20260926-check.log": {
+      "sha256": "6b52035c7fa623885a0c85c74f3c144a47db2f130a997a0dc2e14a34293d1124",
+      "bytes": 22656
+    }
+  }
+}

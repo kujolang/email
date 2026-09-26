@@ -1,0 +1,53 @@
+{
+  "schema": "dev.kujolang.email.native-fuzz-evidence.v1",
+  "status": "pass",
+  "exit_code": 0,
+  "completed_at": "2026-09-26T06:07:12.793941+00:00",
+  "source_commit": "761c75a060c1f765933c5f9586836528871ad0f1",
+  "command": "FUZZ_SECONDS=10 bash tests/native_binary_fuzz.sh",
+  "environment": {
+    "KUJO_ROOT": ".muzzle/reports/audit-20260925-kujo-source",
+    "CARGO_TARGET_DIR": ".muzzle/reports/audit-20260925-fuzz-target",
+    "CARGO_BUILD_JOBS": "2"
+  },
+  "targets": [
+    {
+      "name": "gzip_bounded",
+      "executions": 629,
+      "configured_seconds": 10
+    },
+    {
+      "name": "zip_single_bounded",
+      "executions": 918,
+      "configured_seconds": 10
+    }
+  ],
+  "crash_artifact_count": 0,
+  "timeout_or_oom": false,
+  "cold_first_target_build_seconds": 6068,
+  "limitations": [
+    "Local bounded smoke, not exhaustive fuzzing or external certification",
+    "Compilation under concurrent local tests is excluded from the per-target fuzz duration",
+    "The baseline timed Eval case failed while waiting for this cold build; final Eval uses the prepared cache"
+  ],
+  "raw_evidence": {
+    ".muzzle/logs/audit-20260925-native-fuzz.log": {
+      "sha256": "f92a1dd8a34c826e48a765ab1f5cd570f056307c9f267deca3a34b43719813de",
+      "bytes": 55450
+    },
+    ".muzzle/reports/audit-20260925-kujo-source/Cargo.lock": {
+      "sha256": "057d96a6ad9306f8d215920250aa5d5533b23e775553203babc98b003eff9341",
+      "bytes": 161510
+    },
+    ".muzzle/reports/audit-20260925-kujo-source/fuzz/Cargo.lock": {
+      "sha256": "7b7a5ca9f2bc78487eacff0726ec399f7333925872291106284ff2f0fa607009",
+      "bytes": 142616
+    },
+    ".muzzle/reports/audit-20260925-fuzz-prereqs.txt": {
+      "sha256": "93b6da3395406699adb3598073260b0c0be58e655c805349e6ef2039e63be716",
+      "bytes": 280
+    }
+  },
+  "rustc": "rustc 1.97.0-nightly (d7f14d3d8 2026-05-15)\nbinary: rustc\ncommit-hash: d7f14d3d89c39b2c12ed4b9864a0eb2c205d20bc\ncommit-date: 2026-05-15\nhost: x86_64-apple-darwin\nrelease: 1.97.0-nightly\nLLVM version: 22.1.4",
+  "cargo_fuzz": "cargo-fuzz 0.13.2"
+}

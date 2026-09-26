@@ -1,0 +1,55 @@
+{
+  "schema": "dev.kujolang.email.hardening-baseline.v1",
+  "source_commit": "0401092f5d5e08538540b4d29f4b29dbddd42d5c",
+  "repository_wrapper": {
+    "command": "bash .muzzle/workflows/verify.sh",
+    "exit_code": 2,
+    "stopped_at": "tests/delivery_ambiguity_campaign.sh",
+    "cause": "Bash 3.2 nounset expansion of empty auth_args array; fixed by 629040e"
+  },
+  "product_eval": {
+    "active_policy_stage": "",
+    "duration_ms": 5196908,
+    "failed": 3,
+    "generated_at_ms": 1790403017359,
+    "pass_rate": 97,
+    "passed": 139,
+    "skipped": 0,
+    "status": "FAIL",
+    "suite_name": "kujo-email-v1-foundation",
+    "suite_version": "0.0.0",
+    "total": 142
+  },
+  "failures": [
+    {
+      "name": "Destination-aware observed reputation signals",
+      "cause": "120-second timeout during concurrent final tests and cold compilation; not classified as a code defect"
+    },
+    {
+      "name": "Native binary attachment decompression fuzz targets",
+      "cause": "900-second timeout while waiting on cold instrumented build; separate preparation subsequently passed"
+    },
+    {
+      "name": "Post-DATA direct and relay ambiguity process-kill campaign",
+      "cause": "tests/delivery_ambiguity_campaign.sh: line 69: auth_args[@]: unbound variable"
+    }
+  ],
+  "raw_evidence": {
+    ".muzzle/logs/audit-20260925-baseline.log": {
+      "sha256": "6c33fb9bbdfec8de956ec61b5025a6ef0193529b3bde708e493e8d371ce4bdef",
+      "bytes": 32787
+    },
+    ".muzzle/logs/audit-20260925-baseline-eval.log": {
+      "sha256": "753c02fcf126731cba8aa140420bbc88dec3ed3a94edeb6d96b12bf62b10fd6b",
+      "bytes": 85184
+    },
+    ".muzzle/reports/audit-20260925-baseline-eval/summary.json": {
+      "sha256": "bd41259d4c1db19dd2f9ecff9d997203d6079672f0031691b49ee1310a961ed2",
+      "bytes": 223
+    },
+    ".muzzle/reports/audit-20260925-baseline-eval/last_run.json": {
+      "sha256": "f6c6bdf04f0d354617e83e2ff3ee9816a46be317f7a0f3f8609266e9f05a5439",
+      "bytes": 78721
+    }
+  }
+}

@@ -189,8 +189,12 @@ may be shorter than the configured ceiling, as permitted by the existing schema.
 
 ## Verification receipt and remaining work
 
-Fresh full baseline/final verification and acceptance renewal are still running
-or pending. Do not substitute historical September 12 receipts for this pass.
+Baseline collection is complete: the wrapper stops at the pre-existing Bash
+failure; the separate product Eval reports 139 passed, three failed, zero
+skipped. See `evidence/sdk-boundary-hardening/baseline.json` for exact failures
+and raw-output hashes. Final static/unit/integration checks pass; the full
+product Eval and acceptance renewal are still running or pending. Do not
+substitute historical September 12 receipts for this pass.
 Focused SDK contract, live API, VM/interpreter, strict TypeScript, transport
 security and custom Unicode-bound tests pass. Initial test-development failures
 and infrastructure attempts are retained in Muzzle, not discarded.
@@ -211,6 +215,15 @@ The untouched baseline Eval also recorded a 120-second timeout in
 the final suite ran concurrently. The same integration passes in final
 `make test`; this does not retroactively turn the timed baseline into a pass.
 The original deadline remains unchanged.
+Its native-fuzz case also reached the unchanged 900-second deadline while
+waiting on cold instrumented runtime compilation. The separate preparation
+campaign subsequently passed: 629 gzip and 918 ZIP executions at ten seconds
+configured per target, with no crash artifact, timeout or OOM. The first cold
+target build took 101 minutes 8 seconds under concurrent local work; this is
+build preparation, not fuzz execution or mail capacity. Source, generated lock
+hashes, toolchain and raw log hash are retained in
+`evidence/sdk-boundary-hardening/native-fuzz.json`. Neither baseline timeout is
+counted as a pass. Final product Eval uses the prepared native cache.
 
 - P0: none identified.
 - P1: finish current full verification and acceptance before calling this pass complete.

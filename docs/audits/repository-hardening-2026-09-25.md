@@ -78,6 +78,12 @@ EH25-04 affects `README.md`, `docs/SDK.md`, `docs/SECURITY.md`,
 `docs/ARCHITECTURE.md` and `docs/AGENT_CONTRACTS.md`. These corrections introduce
 no migration or new operational authority.
 
+`docs/VERIFICATION.md` adds load-on-demand cold-fuzz setup and focused commands,
+linked from `AGENTS.md`. The current pinned native build exceeded the product
+Eval case's 900-second deadline during compilation under concurrent local work;
+the target campaign is prepared separately without relaxing that deadline.
+This records a setup constraint, not a runtime regression or capacity result.
+
 EH25-05 strengthens `tests/quarantine_release_evidence.py`: accepted inputs must
 include all three SDK implementations, their changed regression tests and the
 scheduler integration. The historical receipt fails this stronger gate until
@@ -121,6 +127,8 @@ was increased and no security assertion was removed.
 See [raw paired measurements](../../evidence/sdk-boundary-hardening/performance.json).
 The reproducible driver is `tests/sdk_response_benchmark.cjs`, invoked with
 `node --expose-gc` and two compiled SDK module paths. Three alternating pairs
+compare `229df35` with `cc15383`, so both sides already include the credential
+and strict UTF-8 fixes and isolate the duplicate-encoding change. They
 use twenty measured calls each after three warmups. The wire fixture is
 6,291,524 bytes of valid Unicode JSON; Fetch returns a synthetic `Response`.
 This measures SDK decoding work, not network or mail throughput. Host baseline

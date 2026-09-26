@@ -1,8 +1,9 @@
 # Evidence index
 
 - [Source-pinned runtime acceptance continuation](source-pinned-certification/README.md):
-  reproducible runtime build, preserved 141/142 baseline failure, atomic tenant
-  directory publication fix and renewed acceptance campaign. External gates remain open.
+  source-pinned host/Linux builds, preserved 141/142 baseline failure, atomic
+  tenant directory publication fix, passing 142/142 final Eval and isolated
+  Workcell acceptance. External gates remain open.
 
 - [2026-09-26 provider requirements refresh](../docs/PROVIDER_REQUIREMENTS_2026-09-26.md):
   readable Google/Microsoft guidance; direct Yahoo retrieval remains HTTP 429.

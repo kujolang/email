@@ -1,30 +1,31 @@
 {
   "schema": "dev.kujolang.email.quarantine-release-acceptance.v1",
   "date": "2026-09-26",
-  "starting_commit": "0401092f5d5e08538540b4d29f4b29dbddd42d5c",
-  "source_commit": "bc188e2b48884789736df677751097f393013585",
+  "starting_commit": "f55e4c5c697064cb8a9650821130e6834a73b627",
+  "source_commit": "72286f5eb473e58ed331542117023f4446079184",
   "external_certification_completed": false,
   "full_verification": {
     "exit_code": 0,
-    "command": "make verify EVAL_REPO=/Users/robertdevore/2026/Kujolang/kujo-repos/eval",
+    "command": "make verify",
     "includes": [
       "make check",
       "make test",
       "142-case product Eval",
       "git diff --check"
     ],
-    "log": ".muzzle/logs/audit-20260926-final4.log",
-    "log_sha256": "e40809bad1c598b29647d7f36819bdf63043e6b65fee20cdd66708501a4501c6",
-    "runner": ".muzzle/reports/audit-20260926-final4.sh",
-    "runner_sha256": "bee02c1073ca05c00ed0d11b3ec4c35d37b9f0d93494826bd020fdab0c8aa9e1",
+    "log": ".muzzle/logs/certification-20260926-verify-final.log",
+    "log_sha256": "da47bfe0d2eb3f69d7dc3ec695ad2afbc209d89744167e47f94e9e2f1b14e6a2",
+    "runner": ".muzzle/reports/certification-20260926/verify-final.sh",
+    "runner_sha256": "c07400682184b9a46bde77161c58ea5411de5a3673aa95517d565eb57dfb736f",
     "network": "macOS host with local loopback fixtures; not a network-isolated host campaign",
-    "receipt": "evidence/sdk-boundary-hardening/verification-final.json"
+    "receipt": "evidence/source-pinned-certification/verification-final.json"
   },
   "runtime": {
-    "source_commit": null,
-    "source_attribution": "unknown; reproduce acceptance on the selected source-pinned operator release",
-    "sha256": "28490aa8367a8ef6d35efac0ae4c352262861f15e82e6e2e36ed6e3cc1c3e51f",
-    "platform": "macOS x86_64"
+    "source_commit": "3efa60cf2e7dc89607a9988509b16cc125375140",
+    "source_attribution": "immutable git archive; source, lock, compiler and binary hashes retained",
+    "sha256": "1dbdf860b2c8ff1122e356e237ef717ec0f130b80471cec4a29c15dd661d5cce",
+    "platform": "macOS x86_64",
+    "receipt": "evidence/source-pinned-certification/runtime-build.json"
   },
   "product_eval": {
     "passed": 142,
@@ -36,20 +37,20 @@
     "interpreter"
   ],
   "workcell": {
-    "run_id": "wc-babf137179744b5380ac46175b1efb5a",
+    "run_id": "wc-b97e133281a549b7925d5bb5261dabba",
     "passed": true,
     "integrity_verified": true,
     "cleanup_status": "complete",
     "network": "none",
-    "kujo_invocations": 21,
+    "kujo_invocations": 27,
     "controlled_child_invocations": 14,
     "config_checks": 4,
-    "runtime_sha256": "02bda39a48bfd578b73ed658dafc7fb68961b1c454aa58c853f343bfb94ab5a8",
-    "runtime_source_commit": null,
+    "runtime_sha256": "e2f79f499f2498da06a9eb95435d47738b58a5724119031ad663d1c2d1546abb",
+    "runtime_source_commit": "3efa60cf2e7dc89607a9988509b16cc125375140",
     "static_diagnostic_warnings": true,
-    "source_snapshot": "bc188e2b48884789736df677751097f393013585",
-    "image_sha256": "046141947ffc6e89b9fe6f0183dcd569c8e0f8a860889d09bab5661ff60bca09",
-    "receipt": "evidence/sdk-boundary-hardening/workcell-restart.json"
+    "source_snapshot": "72286f5eb473e58ed331542117023f4446079184",
+    "image_sha256": "fe06da752b89918bf4c37da30e765dd0f2dd6bd17cc49765313631ab55f6acbc",
+    "receipt": "evidence/source-pinned-certification/workcell.json"
   },
   "fence": {
     "violations": 0,
@@ -64,8 +65,8 @@
   ],
   "packwrite_passed": true,
   "context_bytes": {
-    "handoff_before": 1679,
-    "handoff_after": 1692,
+    "handoff_before": 1692,
+    "handoff_after": 1767,
     "budget": 2048,
     "token_measurement": false
   },
@@ -168,14 +169,14 @@
     "sdk/kujo/email.kujo": "f1859df449024365354ce2aa4a70790dded9d9262e49ee0818ef7366c8953f37",
     "sdk/python/kujo_email.py": "2a332f5ea853c6cd1576056ac27d601050c3e6136eda1e725d2faa00f02ae1aa",
     "sdk/typescript/index.ts": "30ee1df2373875c30b6414fd5eea4f585a0ab480e6736470d34c143fc2835d4b",
-    "specs/email-v1.spec.json": "339ccfbad88298db604c415cd6cd9d29a58276a6b92c858d273dad1dc16d701f",
+    "specs/email-v1.spec.json": "4c06b87361d6c1d4145e90317b1e9e36acda4d55429a1e38cb621df2a3d4859c",
     "specs/quarantine-release.spec.json": "7723ac4dd4839903deab8a70f40343aaaeb95408e9e82b3a0e30535c3bca3bfc",
     "specs/scheduler-finite-budget.spec.json": "716d9284045c3f6da7d4d1ae36f4915832b0815b3e11a7ebe572f83bb496bd2b",
     "specs/sdk-boundary-hardening.spec.json": "51cf1591bb60485dada8c25cbc0a32e72766cc7edd5c0f712999ebdbe7c307f3",
     "src/abuse_limits.kujo": "856d60e375806ff8f545bd39b691af472ce065325ebd4bff28eb5271605e878c",
     "src/artifact_lifecycle.kujo": "07333b120424cb4319a86401b288cedd56d601c1fa4253edf6f56b51983aeccc",
     "src/auth_policy.kujo": "42c59ccc5b220f5ca3a1587b184ee0fb2930da0c172b4124ee0f940180dca15d",
-    "src/blob_store.kujo": "b7f3a2caa183c6bbb3b6d3c199ff6c3256104cb6df7473f13cf7a2b293b84c4f",
+    "src/blob_store.kujo": "a100ed2bce24daa2cb15bd42bbefcb1559a468897bf02f9ad868d75aa3d897d9",
     "src/cluster.kujo": "066979e233caecfb3325594fdd3b983e4320a96b52168845d94ba0bdfafed320",
     "src/cluster_blob_lifecycle.kujo": "0dfc0fcc94a81ddf3dba5efd161eb4297d4260197952c1252b80cc4e8944ddd6",
     "src/cluster_control_runtime.kujo": "c8aa62acd13faaeadb6a6875df985d44fe4d0fbbf9d69c849c7d49016cf61fdb",
@@ -223,6 +224,8 @@
     "tests/arf_complaint.fixture": "c09e59a134f2d0e71a5d1128b111bbe61988c858149507f0211df795233d0fca",
     "tests/artifact_lifecycle.sh": "d061cb2009a671760b854146aa14b8f27c445c024de598531c44f4a28d2fcef6",
     "tests/auth_policy_test.kujo": "ff8d559679380b4716efa4b76ad8bc49d635f4b12b7e63fb16fae48a51edc586",
+    "tests/blob_directory_publication.sh": "84fc542863d096c33d00935a7a00a1ea8150bbd60a01c8d3273fda113e919af5",
+    "tests/blob_directory_publication_cases.kujo": "0b100ef2a43557fd2e4e9b0681b9ca5f9fe44f76694ead735d6c1737e84ef6c7",
     "tests/blob_store_mime_worker.kujo": "2db0020b9b429576d07f932004b3e7a00c1b0d9ff41441739ad66744313e1b5f",
     "tests/blob_store_put_worker.kujo": "a44d3471182c6de57a24be77e05b09f5c38777f04774ab039b2f08e1893cc42f",
     "tests/blob_store_unit.kujo": "4b7a21f90c7cf34457d9d5ce51311294d8cdfa544474de00b3762ef099e8624f",
@@ -357,7 +360,7 @@
     "tests/provider_feedback_integration.sh": "6975bd2ddec7b340a70ea3d2a2365eb41b0b548d45cd7b65d7f48639b8bcfe9a",
     "tests/provider_feedback_test.kujo": "0e3d72d5ab7af38ae9699de183e35007395325c851545a2997fc9e9634ac9e09",
     "tests/provider_reporter_integration.sh": "70bed29f789f5474e9b9e7478e733aea46d39fc1648ca9f308b1b3b87d97e2e5",
-    "tests/quarantine_release_evidence.py": "a7d74c91b9c75ca37b3eb1b550785359a15654ab606f34bbc9a83df5b89f5656",
+    "tests/quarantine_release_evidence.py": "bf8a3e333bd6c757d9d9cdd2b8992b01ea8444005edafd6f763f5085fc5c1f34",
     "tests/quarantine_snapshot_test.kujo": "a01645680997a98681d74da0ccc5ffd1ebba8e280db253b2c67fe7cb3d8bc698",
     "tests/query_index_migration.py": "9b744ca1d89c8c4f0e36724bfd88e8ab2e768d03dba5c69e044822d173c2d422",
     "tests/relay_integration.sh": "db40024b928234c1f03cad20747d0213a2c76de9b7a5a39f3cd652fc8a7f193f",
@@ -402,7 +405,7 @@
     "tests/sdk_transport_security.py": "e649b17e2433d3ff718434b2af23ad6fce7719854ea77980561effe7b09f8cb0",
     "tests/sdk_typescript_test.ts": "2ca3b135d8ad3da00260512aa853f0b4e99d297a1508b67378867c445142932a",
     "tests/sdk_upload_bound.py": "b65e62619ba12b2282da467f3739b45356adef09567aa978717ca29f1174d0a4",
-    "tests/shared_blob_store.sh": "403227c702235f99006bdcb4b8dbdc07dfb515c0644b7f27f7c6b7fd13e5e754",
+    "tests/shared_blob_store.sh": "4721128b0584722b65c49b78f3c9a1db512e7f36643e39489eb85e241a219dd7",
     "tests/slow_http_upload.py": "4d9e7514ace50b6ee56c83a7d70d8c53d17ca351f5beb2aab69c5ee8af8a7a44",
     "tests/smtp_certificate_reload.sh": "518f5d30f0570f4dcb1072f58cd2104e5dcc8d52d90455b94eb0233a7b233aae",
     "tests/smtp_concurrent_service.sh": "6a013d4bb578c2aa4e45e92cf6f60310446d07f7de28d95f11c8334c9863fefe",
@@ -440,6 +443,6 @@
     "tests/webhook_service_fixture.py": "9223de4357a143d7aa1e8efb74a9c458c7d3e839d60d468ae5c36bc079c517d5",
     "tests/webhook_service_test.kujo": "a81680b195c6dfb42be357eb5903e6cf82c674f53ca465e20bd49a0b87ca9114",
     "tests/webhook_test.kujo": "d95bd9a91a2f9cdc2eec59b798761a2ccd4a0ee7b04daddb03a255de33e19130",
-    "tests/workcell_hostile.sh": "42a21fdbca4c3a04956cc1e196715e1f3e927c4027f369f52aa9a2a5a9ff837b"
+    "tests/workcell_hostile.sh": "652b41de2d57e3f18b93c0ce683ead28118de905741753864de9e6c5219832df"
   }
 }

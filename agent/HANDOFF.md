@@ -1,13 +1,13 @@
 # Handoff
 
 ## Current Status
-Source-pinned runtime campaign is in progress: Kujo `3efa60c`, Email `d10e6f0`.
-Baseline Eval failed 141/142 at concurrent CAS publication. A separate,
-deterministically reproduced tenant-directory permission race is fixed and
-focused tests pass on both runtimes. Full verification and renewed isolated
-Workcell are pending. Read `evidence/source-pinned-certification/README.md`.
-Prior `bc188e2` acceptance passed 142/142 and isolated Workcell; preserve its
-dated scope in `evidence/quarantine-release/README.md`.
+Source-pinned acceptance passes: Kujo `3efa60c`, Email checkpoint `72286f5`.
+Uninterrupted `make verify` passes 142/142 Eval. Linux Workcell passes 27
+top-level calls, 14 controlled children and four config checks; network none,
+integrity and cleanup verified. Both runtime builds have exact source pins.
+The CAS directory permission race is fixed with dual-engine boundary tests
+and 160 successful concurrent writes. The initial 141/142 failure and failed
+isolation attempts remain in `evidence/source-pinned-certification/README.md`.
 
 SQLite is migration 41; PostgreSQL is migration 9 with 40 backup tables.
 Drain and stop all PostgreSQL nodes before upgrading. Older archives require
@@ -20,8 +20,8 @@ evidence remains indexed in `evidence/INDEX.md`; it does not close certification
 ## Known Issues
 All ten external gates remain open in `agent/TODO.md`. Capacity, deliverability
 and production-host acceptance are unproved. `docs/PRODUCTION_READINESS.md`
-is authoritative. The new host binary has exact source/build provenance;
-the retained Linux Workcell binary's source attribution remains unknown.
+is authoritative. Kujo follow-ups concern temporary-directory permissions
+(mitigated here) and the mutable native-fuzz nightly selector.
 Published Kujo 1.3.1 predates required callback fixes.
 
 ## Next Agent Notes

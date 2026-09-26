@@ -7,13 +7,13 @@ Local implementation baseline: all six PackWrite phases and the bounded local
 hardening gates in `agent/TODO.md` pass.  
 Production status: **NOT READY FOR INTERNET EXPOSURE OR PRODUCTION SEND**.
 
-The September 25–26 hardening pass is pushed at Email `f55e4c5`, with verified
-program snapshot `bc188e2`. Uninterrupted `make verify`, 142/142 product Eval,
-four strict Specs, PackWrite and all 20 configured Loop gates pass. Workcell
-passes 21 top-level invocations and 14 controlled child starts with network
-disabled. The host/Workcell binaries have known hashes but unknown source
-attribution; acceptance on a selected source-pinned operator runtime remains
-required. Historical callback fixes and earlier verification remain in
+The source-pinned continuation verifies Email checkpoint `72286f5` on Kujo
+`3efa60c`: uninterrupted `make verify` and 142/142 product Eval pass. Workcell
+passes 27 top-level invocations and 14 controlled child starts with network
+disabled. Host and Linux binaries have matching source provenance and separate
+build receipts in `evidence/source-pinned-certification/README.md`. These
+bounded fixtures do not certify a different runtime build or deployment.
+Historical callback fixes and earlier verification remain in
 `evidence/runtime-followup/README.md`, `docs/PRODUCTION_READINESS.md` and
 `agent/TODO.md` for final-run status and limits. This document tracks the ten
 external gates; it is not an assertion that all local work is done.

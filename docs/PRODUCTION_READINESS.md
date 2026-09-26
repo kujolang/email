@@ -2,16 +2,17 @@
 
 Verdict: **NOT READY FOR PRODUCTION OR INTERNET EXPOSURE**.
 
-Last assessed: **2026-09-26**, verified program snapshot `bc188e2`.
+Last assessed: **2026-09-26**, verified program checkpoint `72286f5`.
 Final local verification passes. Canonical read-only diagnostics remain
 `kujo doctor email`. Historical results below retain their dated scope.
 
-**New source-pinned runtime campaign:** the first run passed 141/142 Eval,
-with one shared-CAS concurrency failure. A separately reproduced tenant-directory
-permission race is fixed; renewed full acceptance is pending. See the
+**Source-pinned runtime campaign:** final verification passes 142/142 Eval on
+Kujo `3efa60c`; source-matched Linux Workcell also passes. The first run's
+141/142 result remains preserved. A separately reproduced tenant-directory
+permission race is fixed with deterministic regression coverage. See the
 [continuation evidence](../evidence/source-pinned-certification/README.md).
 The earlier passing results below remain valid only for their recorded inputs
-and runtime. Do not treat them as acceptance of the new runtime or current fix.
+and runtime; the current receipt binds the new binaries and tested inputs.
 
 ## Current verification status
 
@@ -27,25 +28,22 @@ inputs and runtime provenance. No external gate was completed.
 
 | Evidence | Latest result | Limit |
 | --- | --- | --- |
-| Product Eval | Final snapshot 142/142, zero failed/skipped | Retained macOS runtime, local fixtures; source attribution of this binary is unknown |
+| Product Eval | Final checkpoint 142/142, zero failed/skipped | macOS runtime built from Kujo `3efa60c`, local fixtures |
 | Historical focused hardening Eval | 3/3, zero failed/skipped | Policy/input/SDK, indexed migration and real HTTPS regressions |
-| Repository verification | Final static, unit and integration suites pass | Baseline 139 passed / three failed is retained; no failure is relabeled as a pass |
+| Repository verification | Final static, unit and integration suites pass | Source-pinned baseline 141/142 and older failed campaigns are retained |
 | Strict Spec / PackWrite / Loop | Four strict Specs and PackWrite pass; all 20 Loop gates pass | Overall Loop verdict is partial solely for the ten external checklist items |
-| Workcell | Final snapshot: 21 top-level Kujo invocations, 14 controlled child starts, four configuration checks, integrity verified, cleanup complete | Network none; same bounded image emits static warnings; runtime assertions pass |
+| Workcell | Final checkpoint: 27 top-level Kujo invocations, 14 controlled child starts, four configuration checks, integrity verified, cleanup complete | Network none; Linux binary built from the same Kujo source; static warnings retained |
 | Historical protocol/parser soak | 20,500 matching assertions, five repeats per engine | Dated bounded deterministic corpus; fresh cross-runtime protocol fuzz and repeatability Eval also pass |
-| Native fuzz | Pinned-source gzip/ZIP smoke: 1,547 executions, no crash, timeout or OOM; final native Eval passes | Ten seconds configured per target; cold build prepared separately; historical five-target and 120-second campaigns remain separate |
+| Native fuzz | Pinned-source preparation: 3,669 gzip/ZIP executions, no crash, timeout or OOM; final native Eval also passes | Ten seconds configured per target; cold build prepared separately; actual nightly compiler recorded, mutable upstream selector remains a follow-up |
 | Security/correctness | Manual boundary review and regression tests | Deep-security-scan skipped; no exhaustive security claim |
 
 Earlier runtime callback, independent DKIM and provider work remains documented
 in [runtime follow-up evidence](../evidence/runtime-followup/README.md). The
-completed audit did not rebuild or change sibling runtime source. The current
-continuation includes separate Workcell and runtime follow-ups, recorded in the
-[continuation receipt](audits/quarantine-release-continuation.md). This new pass
-changes only Email. Its host and Workcell runtime binaries are identified by
-hash, but their exact source attribution is unknown; native fuzzing separately
-pins source `761c75a`. Reproduce acceptance on the source-pinned runtime build
-selected for an operator release. These local receipts do not certify that
-future build or deployment.
+current continuation changes only Email and builds immutable Kujo `3efa60c`
+archives, without editing sibling source. Host and Linux build settings differ
+and are recorded separately. The older source-unknown binaries and `761c75a`
+fuzz campaign remain historical evidence. These local receipts certify only
+their bounded fixtures and exact inputs, not a future build or deployment.
 
 ## Work remaining before a complete pre-certification claim
 

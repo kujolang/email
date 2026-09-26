@@ -1,0 +1,54 @@
+{
+  "schema": "dev.kujolang.email.source-pinned-linux-build.v1",
+  "date": "2026-09-26",
+  "runtime_source_commit": "3efa60cf2e7dc89607a9988509b16cc125375140",
+  "source_archive_sha256": "43edd69b427c29fa2e63c31e7265318d2881d9fe27ae37b1163b0dd2433c0e3b",
+  "source_regular_files_verified_unchanged": 1533,
+  "cargo_lock_sha256": "057d96a6ad9306f8d215920250aa5d5533b23e775553203babc98b003eff9341",
+  "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+  "cargo": "cargo 1.96.0 (30a34c682 2026-05-25)",
+  "build_exit_code": 0,
+  "runtime_version": "1.5.0",
+  "platform": "Linux x86_64; existing Ubuntu 24.04 Colima VM",
+  "runtime_sha256": "e2f79f499f2498da06a9eb95435d47738b58a5724119031ad663d1c2d1546abb",
+  "runtime_bytes": 55408984,
+  "build_command": "CARGO_BUILD_JOBS=2 CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo build --locked --release --bin kujo",
+  "features": "default",
+  "strip": "symbols (source profile)",
+  "dependency_downloads": "locked crates.io dependencies in a task-specific Cargo home; no production credentials",
+  "image_id": "sha256:fe06da752b89918bf4c37da30e765dd0f2dd6bd17cc49765313631ab55f6acbc",
+  "base_image_id": "sha256:046141947ffc6e89b9fe6f0183dcd569c8e0f8a860889d09bab5661ff60bca09",
+  "libraries": {
+    "ld-linux-x86-64.so.2": "c20a2dc8917c755f02b94049356320fe1f62ac7d9f8994731f807d9df39302da",
+    "libc.so.6": "3a15d66867d83762c7f2f1e37359cb8f6c5743edb369c65285cb0b1c4f7498bf",
+    "libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
+    "libm.so.6": "fce00b6f25f459cf4ae0b7fae4257909a1a8a86f9149e7c029a5d617baf1ccd0"
+  },
+  "external_certification_completed": false,
+  "raw_evidence": {
+    ".muzzle/logs/certification-20260926-linux-build.log": {
+      "sha256": "2be4c796ada2c48273c21c6476f1f52b0a1da41f7291112f7797312661811697",
+      "bytes": 35482
+    },
+    ".muzzle/logs/certification-20260926-linux-prereqs.log": {
+      "sha256": "88785ff8d0a9fe2db58d0085167babea354d2685399e81bfbbf51a8c6b43e8a5",
+      "bytes": 31959
+    },
+    ".muzzle/logs/certification-20260926-linux-image.log": {
+      "sha256": "7ec5b92e01603ec7f01e3539b1854a9c897a6bb38d6d93b5b23446de4317898b",
+      "bytes": 1749
+    },
+    ".muzzle/reports/certification-20260926/build-linux.sh": {
+      "sha256": "41a7b14f5787d675c6b75929233bf093c2d5fe8afc6920645e6ae71b929d1b8a",
+      "bytes": 1100
+    },
+    ".muzzle/reports/certification-20260926/linux-source-integrity.json": {
+      "sha256": "5bfd2ce97fbd9f3046533148120eb1ba5f87791602c79a053353a350006bb781",
+      "bytes": 136
+    },
+    ".muzzle/reports/certification-20260926/linux-image/Dockerfile": {
+      "sha256": "f2a69f4d1fa87f884cfeac56ce75691cb4439c071099447b8389630068c4c031",
+      "bytes": 249
+    }
+  }
+}

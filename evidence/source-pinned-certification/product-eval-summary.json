@@ -1,0 +1,13 @@
+{
+  "active_policy_stage": "",
+  "duration_ms": 2116733,
+  "failed": 0,
+  "generated_at_ms": 1790434376134,
+  "pass_rate": 100,
+  "passed": 142,
+  "skipped": 0,
+  "status": "PASS",
+  "suite_name": "kujo-email-v1-foundation",
+  "suite_version": "1.0.0",
+  "total": 142
+}

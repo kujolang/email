@@ -28,9 +28,10 @@ absence or production capacity. The ten external gates below remain separate.
 
 ## Repository audit follow-ups
 
+- [x] Source-pinned host/Linux acceptance at Email `72286f5` and Kujo `3efa60c`: atomic CAS tenant publication, six dual-engine boundary cases, 160 successful concurrent writes, full 142/142 Eval and isolated 27-call Workcell pass. See `evidence/source-pinned-certification/README.md`.
 - [x] MH15 — Authorized quarantine-release CLI and Kujo module implemented and pushed through `5bd0179`. Uninterrupted verification and 142/142 Eval pass, including SQLite/PostgreSQL authority, replay, caller-transaction preservation and process-kill recovery. Updated isolated Workcell passes with integrity and cleanup verified. See `evidence/quarantine-release/README.md`.
 - [x] Upstream Kujo: global `contains` type metadata matches established runtime results (`1b694de`), and early returns preserve the inference depth budget (`d054d87`). Static and dual-engine regressions pass; both commits are pushed to the runtime branch. Preserve Email's integer-predicate handling.
-- [x] Upstream Kujo: `4c64b91` pins nightly-2026-09-05, cargo-fuzz 0.13.2 and the independent lock. Five runner contracts and five bounded native targets pass with unchanged source/lock hashes and no crash artifacts. See `../kujo/docs/FUZZ_REPRODUCIBILITY.md`.
+- [x] Historical upstream Kujo: `4c64b91` pins nightly-2026-09-05, cargo-fuzz 0.13.2 and the independent lock. Five runner contracts and five bounded native targets passed. This change is absent from the selected `3efa60c` source; reconcile the active runner separately. Current actual compiler identity and the cross-repository follow-up are in `evidence/source-pinned-certification/README.md`.
 - [x] Upstream Workcell: `e2915a3` preserves Docker selectors, forbids implicit pulls and excludes undeclared config proxies. Required Kujo 1.2.1 gates pass, including 249 release checks and 23 adapter tests. Real Colima and isolated Email runs pass without the endpoint wrapper; see `../workcell/docs/email-endpoint-hardening.md`.
 
 ## Remaining production-certification gates

@@ -8,8 +8,10 @@ module at filesystem boundaries and injects safe/unsafe competing winners in
 both engines. The pre-fix permission invariant fails deterministically;
 post-fix checks pass on the retained and source-pinned runtimes. The existing
 eight-process CAS integration also checks every worker exit and retains failed
-fixtures. Complete acceptance for this change is pending in
-`evidence/source-pinned-certification/`; prior acceptance remains historical.
+fixtures. Full verification passes 142/142 Eval; source-matched Linux Workcell
+passes 27 top-level calls and 14 controlled children. Both binaries bind Kujo
+`3efa60c`. Evidence is in `evidence/source-pinned-certification/`; prior
+acceptance remains historical. No external gate is completed.
 
 ## 2026-09-25 SDK and finite scheduler hardening
 

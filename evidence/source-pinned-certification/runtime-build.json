@@ -1,7 +1,7 @@
 {
   "schema": "dev.kujolang.email.source-pinned-runtime-build.v1",
   "date": "2026-09-26",
-  "email_program_snapshot": "bc188e2b48884789736df677751097f393013585",
+  "email_program_snapshot": "72286f5eb473e58ed331542117023f4446079184",
   "email_start_commit": "f55e4c5c697064cb8a9650821130e6834a73b627",
   "runtime_source_commit": "3efa60cf2e7dc89607a9988509b16cc125375140",
   "runtime_version": "1.5.0",
@@ -24,7 +24,7 @@
     "sh tests/scheduler_restart.sh": 0,
     "make check": 0
   },
-  "full_acceptance_status": "pending",
+  "full_acceptance_status": "passed; see verification-final.json and workcell.json",
   "external_certification_completed": false,
   "raw_evidence": {
     ".muzzle/logs/certification-20260926-runtime-build.log": {

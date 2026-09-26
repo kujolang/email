@@ -1,0 +1,60 @@
+{
+  "schema": "dev.kujolang.email.source-pinned-verification.v1",
+  "date": "2026-09-26",
+  "source_commit": "72286f5eb473e58ed331542117023f4446079184",
+  "runtime_source_commit": "3efa60cf2e7dc89607a9988509b16cc125375140",
+  "exit_code": 0,
+  "passed": true,
+  "command": "make verify",
+  "runner": ".muzzle/reports/certification-20260926/verify-final.sh",
+  "product_eval": {
+    "active_policy_stage": "",
+    "duration_ms": 2116733,
+    "failed": 0,
+    "generated_at_ms": 1790434376134,
+    "pass_rate": 100,
+    "passed": 142,
+    "skipped": 0,
+    "status": "PASS",
+    "suite_name": "kujo-email-v1-foundation",
+    "suite_version": "1.0.0",
+    "total": 142
+  },
+  "cas_stress": {
+    "successful_writes": 160,
+    "tenants": 20,
+    "writers_per_tenant": 8,
+    "engines": [
+      "vm",
+      "interpreter"
+    ],
+    "staging_residue": 0
+  },
+  "external_certification_completed": false,
+  "raw_evidence": {
+    ".muzzle/logs/certification-20260926-verify-final.log": {
+      "sha256": "da47bfe0d2eb3f69d7dc3ec695ad2afbc209d89744167e47f94e9e2f1b14e6a2",
+      "bytes": 216230
+    },
+    ".muzzle/reports/certification-20260926/verify-final.sh": {
+      "sha256": "c07400682184b9a46bde77161c58ea5411de5a3673aa95517d565eb57dfb736f",
+      "bytes": 766
+    },
+    ".eval-results/summary.json": {
+      "sha256": "63f9e92c0a038933c1d11e92bb97471a60d57b59b5a0e49704469e0b92a5dc71",
+      "bytes": 224
+    },
+    ".eval-results/last_run.json": {
+      "sha256": "f9c970090ac01b8ce574acbac5abde05b91b93cc531f84be021c45b129958e54",
+      "bytes": 153930
+    },
+    ".muzzle/logs/certification-20260926-cas-stress-after.log": {
+      "sha256": "bca743a25a76c7d0bd51a98343b335ed8a14ec355ec8557501cf3d0e750419cf",
+      "bytes": 78
+    },
+    ".muzzle/reports/certification-20260926/cas-stress-after.jsonl": {
+      "sha256": "c022b8797cb05534693410d195446c45ddd6d4595430787f756b9c63d6aee36b",
+      "bytes": 69340
+    }
+  }
+}

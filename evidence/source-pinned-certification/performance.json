@@ -1,0 +1,279 @@
+{
+  "schema": "dev.kujolang.email.runtime-performance-comparison.v1",
+  "executed_date": "2026-09-26",
+  "email_source_commit": "72286f5eb473e58ed331542117023f4446079184",
+  "command": "KUJO_BIN=<identified runtime> KUJO_EMAIL_PERFORMANCE_COUNT=8 KUJO_EMAIL_PERFORMANCE_CONCURRENCY=2 KUJO_EMAIL_PERFORMANCE_OUTPUT=<retained output> bash tests/performance_load.sh",
+  "order": [
+    "retained",
+    "pinned"
+  ],
+  "runs_per_runtime": 1,
+  "fixture_clock": "2026-09-05T00:00:00Z",
+  "scope": "Same Email code and host; sequential loopback samples with Colima stopped. Runtime/build comparison, not a CAS speedup or statistically established regression. No production capacity claim.",
+  "runtime_sha256": {
+    "retained": "28490aa8367a8ef6d35efac0ae4c352262861f15e82e6e36ed6e3cc1c3e51f",
+    "pinned": "1dbdf860b2c8ff1122e356e237ef717ec0f130b80471cec4a29c15dd661d5cce"
+  },
+  "results": {
+    "retained": {
+      "api": {
+        "completed": 8,
+        "concurrency": 2,
+        "connections": 8,
+        "duration_ms": 14815.7,
+        "environment": {
+          "logical_cpus": 12,
+          "machine": "x86_64",
+          "platform": "darwin",
+          "python": "3.10.5"
+        },
+        "error_samples": [],
+        "errors": 0,
+        "latency_ms": {
+          "max": 4017.924,
+          "mean": 3438.795,
+          "min": 2170.676,
+          "p50": 3455.441,
+          "p95": 4017.924,
+          "p99": 4017.924
+        },
+        "mode": "api",
+        "peak_server_rss_kib": 175788,
+        "schema": "dev.kujolang.email.load-client.v1",
+        "throughput_per_second": 0.54
+      },
+      "claim_scope": "development evidence only; not a production capacity guarantee",
+      "environment": {
+        "logical_cpus": 12,
+        "machine": "x86_64",
+        "release": "25.6.0",
+        "system": "Darwin"
+      },
+      "measured_at": "2026-09-05T00:00:00Z",
+      "primitives": {
+        "dkim": {
+          "algorithm": "rsa-sha256",
+          "duration_ms": 574.2841619999999,
+          "iterations": 32,
+          "operations_per_second": 55.7215436493267
+        },
+        "dns_plan": {
+          "duration_ms": 2149.6520499999997,
+          "iterations": 200,
+          "operations_per_second": 93.03831287486737,
+          "plan_hash": "em_dns_plan_86119aac996279a40b59ae3c"
+        },
+        "policy_retry": {
+          "duration_ms": 1836.5570199999997,
+          "iterations": 1000,
+          "operations_per_second": 544.4971155864249,
+          "policy_code": "EMAIL_POLICY_ALLOWED",
+          "retry_code": "EMAIL_SMTP_TEMPORARY"
+        },
+        "schema": "dev.kujolang.email.performance-primitives.v1"
+      },
+      "profile": "bounded-single-node-loopback",
+      "queue": {
+        "duration_ms": 24554.856,
+        "lease_and_result_latency_ms": {
+          "max": 3581.551,
+          "min": 2862.794,
+          "p50": 2942.968,
+          "p95": 3581.551,
+          "p99": 3581.551
+        },
+        "measurement_boundary": "two fresh CLI processes plus durable SQLite lease, attempt, reputation, event and state transitions; eight operations remain below the conservative fixture warmup ceiling",
+        "operations": 8,
+        "operations_per_second": 0.326,
+        "schema": "dev.kujolang.email.queue-performance.v1"
+      },
+      "schema": "dev.kujolang.email.performance-report.v1",
+      "smtp": {
+        "completed": 8,
+        "concurrency": 2,
+        "connections": 8,
+        "duration_ms": 806.751,
+        "environment": {
+          "logical_cpus": 12,
+          "machine": "x86_64",
+          "platform": "darwin",
+          "python": "3.10.5"
+        },
+        "error_samples": [],
+        "errors": 0,
+        "latency_ms": {
+          "max": 280.171,
+          "mean": 192.82,
+          "min": 149.958,
+          "p50": 170.591,
+          "p95": 280.171,
+          "p99": 280.171
+        },
+        "mode": "smtp",
+        "peak_server_rss_kib": 102672,
+        "schema": "dev.kujolang.email.load-client.v1",
+        "throughput_per_second": 9.916
+      },
+      "storage": {
+        "attempt_rows": 8,
+        "database_bytes": 798720,
+        "event_rows": 89,
+        "event_types": {
+          "email.abuse_checked": 8,
+          "email.accepted": 16,
+          "email.authentication_observed": 8,
+          "email.credential_created": 1,
+          "email.dkim_observed": 8,
+          "email.dmarc_observed": 8,
+          "email.inbound_parsed": 8,
+          "email.policy_passed": 8,
+          "email.queued": 8,
+          "email.remote_accepted": 8,
+          "email.sending": 8
+        },
+        "inbound_rows": 8,
+        "message_rows": 8,
+        "raw_content_bytes": 0
+      }
+    },
+    "pinned": {
+      "api": {
+        "completed": 8,
+        "concurrency": 2,
+        "connections": 8,
+        "duration_ms": 17477.492,
+        "environment": {
+          "logical_cpus": 12,
+          "machine": "x86_64",
+          "platform": "darwin",
+          "python": "3.10.5"
+        },
+        "error_samples": [],
+        "errors": 0,
+        "latency_ms": {
+          "max": 4702.063,
+          "mean": 4084.584,
+          "min": 2470.942,
+          "p50": 4314.458,
+          "p95": 4702.063,
+          "p99": 4702.063
+        },
+        "mode": "api",
+        "peak_server_rss_kib": 183172,
+        "schema": "dev.kujolang.email.load-client.v1",
+        "throughput_per_second": 0.458
+      },
+      "claim_scope": "development evidence only; not a production capacity guarantee",
+      "environment": {
+        "logical_cpus": 12,
+        "machine": "x86_64",
+        "release": "25.6.0",
+        "system": "Darwin"
+      },
+      "measured_at": "2026-09-05T00:00:00Z",
+      "primitives": {
+        "dkim": {
+          "algorithm": "rsa-sha256",
+          "duration_ms": 573.653373,
+          "iterations": 32,
+          "operations_per_second": 55.78281503454178
+        },
+        "dns_plan": {
+          "duration_ms": 1916.5826819999997,
+          "iterations": 200,
+          "operations_per_second": 104.35239860943292,
+          "plan_hash": "em_dns_plan_86119aac996279a40b59ae3c"
+        },
+        "policy_retry": {
+          "duration_ms": 1795.7895489999996,
+          "iterations": 1000,
+          "operations_per_second": 556.8581243592037,
+          "policy_code": "EMAIL_POLICY_ALLOWED",
+          "retry_code": "EMAIL_SMTP_TEMPORARY"
+        },
+        "schema": "dev.kujolang.email.performance-primitives.v1"
+      },
+      "profile": "bounded-single-node-loopback",
+      "queue": {
+        "duration_ms": 21021.551,
+        "lease_and_result_latency_ms": {
+          "max": 3093.392,
+          "min": 2471.14,
+          "p50": 2525.342,
+          "p95": 3093.392,
+          "p99": 3093.392
+        },
+        "measurement_boundary": "two fresh CLI processes plus durable SQLite lease, attempt, reputation, event and state transitions; eight operations remain below the conservative fixture warmup ceiling",
+        "operations": 8,
+        "operations_per_second": 0.381,
+        "schema": "dev.kujolang.email.queue-performance.v1"
+      },
+      "schema": "dev.kujolang.email.performance-report.v1",
+      "smtp": {
+        "completed": 8,
+        "concurrency": 2,
+        "connections": 8,
+        "duration_ms": 683.945,
+        "environment": {
+          "logical_cpus": 12,
+          "machine": "x86_64",
+          "platform": "darwin",
+          "python": "3.10.5"
+        },
+        "error_samples": [],
+        "errors": 0,
+        "latency_ms": {
+          "max": 230.951,
+          "mean": 163.166,
+          "min": 126.84,
+          "p50": 147.191,
+          "p95": 230.951,
+          "p99": 230.951
+        },
+        "mode": "smtp",
+        "peak_server_rss_kib": 107120,
+        "schema": "dev.kujolang.email.load-client.v1",
+        "throughput_per_second": 11.697
+      },
+      "storage": {
+        "attempt_rows": 8,
+        "database_bytes": 798720,
+        "event_rows": 89,
+        "event_types": {
+          "email.abuse_checked": 8,
+          "email.accepted": 16,
+          "email.authentication_observed": 8,
+          "email.credential_created": 1,
+          "email.dkim_observed": 8,
+          "email.dmarc_observed": 8,
+          "email.inbound_parsed": 8,
+          "email.policy_passed": 8,
+          "email.queued": 8,
+          "email.remote_accepted": 8,
+          "email.sending": 8
+        },
+        "inbound_rows": 8,
+        "message_rows": 8,
+        "raw_content_bytes": 0
+      }
+    }
+  },
+  "raw_evidence": {
+    ".muzzle/reports/certification-20260926/performance-retained.json": {
+      "sha256": "cee3a532935159d872772e4ba1c3b8f433666e061e31d0dff2394d7a96f2dc3f",
+      "bytes": 2700
+    },
+    ".muzzle/logs/certification-20260926-performance-retained.log": {
+      "sha256": "eede2da8bccb01a0f8434a0b5258ac16beda04fc65df287e93ce3a9138007bac",
+      "bytes": 2749
+    },
+    ".muzzle/reports/certification-20260926/performance-pinned.json": {
+      "sha256": "f3ca39ce06dfb9632a776a3a8e3e095e27a3e1a47ba16b1e2742d51919d5e134",
+      "bytes": 2698
+    },
+    ".muzzle/logs/certification-20260926-performance-pinned.log": {
+      "sha256": "7b12ef24fff0ef85c0f77d004fd6e5e761f8587c6462fcbf68ee46cb5106a478",
+      "bytes": 2747
+    }
+  }
+}

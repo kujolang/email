@@ -7,7 +7,9 @@ Status: verification in progress. This record does not certify production use.
 - Repository: Kujo Email; target branch `main`.
 - Starting SHA: `0401092f5d5e08538540b4d29f4b29dbddd42d5c`.
 - Implementation: `229df35` (SDK boundaries), `cc15383` (response allocation),
-  `0b81261` (current documentation); verification snapshot `20573b4`.
+  `7c01783` (finite scheduler budget), `629040e` (Bash fixture portability).
+  Full verification and isolated Workcell use program snapshot `8ca08d8`;
+  subsequent changes are documentation, contract and evidence metadata.
 - Ending SHA: pending acceptance commit; implementation identifiers above are
   immutable and do not attempt a self-referential report commit hash.
 - Purpose: deterministic email submission, policy, durable scheduling and gated
@@ -44,7 +46,7 @@ against the original compiled SDK with “Missing expected rejection.”
 | EH25-03 | P2 | Resources/performance | Default TypeScript responses were encoded again after bounded byte intake | Omit duplicate encoding only for the default transport; preserve the custom transport byte check | Fixed; measured below |
 | EH25-04 | P2 | Agent documentation | Current migration described as 40, implemented release described as absent, fixed callback described as requiring interpreter, gated live delivery described as impossible | Correct current contracts and link authoritative upgrade/readiness records | Fixed |
 | EH25-05 | P2 | Evidence integrity | Acceptance bound SDK tests but none of the three SDK implementations | Require SDK source hashes as well as regression tests in the acceptance gate | Gate strengthened; renewed acceptance pending |
-| EH25-06 | P1 | Scheduler correctness | With three healthy queued messages, max-messages 1 and max-concurrency 4 processed all three; zero allocated quotas mean unlimited work | Cap active workers by a positive total budget and compare drain completion against actual workers | Fixed; regression verification running |
+| EH25-06 | P1 | Scheduler correctness | With three healthy queued messages, max-messages 1 and max-concurrency 4 processed all three; zero allocated quotas mean unlimited work | Cap active workers by a positive total budget and compare drain completion against actual workers | Fixed; focused real-SMTP regression passes |
 | EH25-07 | P2 | Verification portability | Untouched baseline stops before the post-DATA crash fixture because Bash 3.2 treats an empty optional argument array as unset under nounset | Build one nonempty fixture argument array and append relay options; retain all assertions and deadlines | Fixed; direct/relay campaign passes 24 checks |
 
 All seven findings are high-confidence, based on reproduced behavior or direct
@@ -187,11 +189,28 @@ may be shorter than the configured ceiling, as permitted by the existing schema.
 
 ## Verification receipt and remaining work
 
-Fresh full baseline/final verification and isolated acceptance are still running
+Fresh full baseline/final verification and acceptance renewal are still running
 or pending. Do not substitute historical September 12 receipts for this pass.
 Focused SDK contract, live API, VM/interpreter, strict TypeScript, transport
 security and custom Unicode-bound tests pass. Initial test-development failures
 and infrastructure attempts are retained in Muzzle, not discarded.
+
+Fresh Workcell run `wc-b1da52adc5aa44d2b8b35efbf027bb47` passed all 19
+Kujo invocations and four configuration checks with network disabled, verified
+output integrity and complete cleanup. Source snapshot is `8ca08d8`. The image
+digest is `sha256:046141947ffc6e89b9fe6f0183dcd569c8e0f8a860889d09bab5661ff60bca09`;
+its Linux runtime binary SHA-256 is
+`02bda39a48bfd578b73ed658dafc7fb68961b1c454aa58c853f343bfb94ab5a8`.
+That binary's source attribution is unknown. Static diagnostic warnings are
+retained; runtime assertions pass. Docker Desktop was rejected by Workcell's
+AppArmor policy. A local Colima run satisfied that policy without weakening it;
+both task-started VMs were stopped afterward. No public listener was deployed.
+
+The untouched baseline Eval also recorded a 120-second timeout in
+`Destination-aware observed reputation signals` while native compilation and
+the final suite ran concurrently. The same integration passes in final
+`make test`; this does not retroactively turn the timed baseline into a pass.
+The original deadline remains unchanged.
 
 - P0: none identified.
 - P1: finish current full verification and acceptance before calling this pass complete.

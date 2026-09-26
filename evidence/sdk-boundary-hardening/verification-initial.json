@@ -1,0 +1,40 @@
+{
+  "schema": "dev.kujolang.email.local-verification.v1",
+  "scope": "Intermediate acceptance of first seven findings; excludes subsequent restart-accounting and fresh-fixture fixes",
+  "source_snapshot_at_start": "8ca08d8e9a9d02a13a782810241b690ca62292af",
+  "source_snapshot_at_end": "3d6de04ed86999aad07421111bc76c96ed6406c9",
+  "source_or_test_changes_during_run": false,
+  "passed": true,
+  "exit_code": 0,
+  "command": "make verify EVAL_REPO=/Users/robertdevore/2026/Kujolang/kujo-repos/eval",
+  "product_eval": {
+    "active_policy_stage": "",
+    "duration_ms": 3055264,
+    "failed": 0,
+    "generated_at_ms": 1790405396523,
+    "pass_rate": 100,
+    "passed": 142,
+    "skipped": 0,
+    "status": "PASS",
+    "suite_name": "kujo-email-v1-foundation",
+    "suite_version": "0.0.0",
+    "total": 142
+  },
+  "runtime_sha256": "28490aa8367a8ef6d35efac0ae4c352262861f15e82e6e2e36ed6e3cc1c3e51f",
+  "runtime_source_commit": null,
+  "external_certification_completed": false,
+  "raw_evidence": {
+    ".muzzle/logs/audit-20260925-final2.log": {
+      "sha256": "c03731883f8b3e0858d04fe610646f5ed0c9790569671f9b3f5c48093fb45eba",
+      "bytes": 187705
+    },
+    ".muzzle/reports/audit-20260925-worktree/.eval-results/summary.json": {
+      "sha256": "dcba8e916267eb3af4755de126a7468f2a13ea8e57cdcf8ee7b55ddef6fde8d2",
+      "bytes": 224
+    },
+    ".muzzle/reports/audit-20260925-final2.sh": {
+      "sha256": "ef4486270148ec34a804431612e17f51307ff6717a3512f3fa646a268b90ee04",
+      "bytes": 809
+    }
+  }
+}

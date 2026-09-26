@@ -1,0 +1,41 @@
+{
+  "schema": "dev.kujolang.email.local-workcell-evidence.v1",
+  "run_id": "wc-babf137179744b5380ac46175b1efb5a",
+  "source_commit": "bc188e2b48884789736df677751097f393013585",
+  "passed": true,
+  "integrity_verified": true,
+  "cleanup_status": "complete",
+  "network": "none",
+  "kujo_invocations": 21,
+  "kujo_invocation_scope": "top-level harness invocations",
+  "controlled_child_invocations": 14,
+  "config_checks": 4,
+  "elapsed_ms": 146332,
+  "image_id": "sha256:046141947ffc6e89b9fe6f0183dcd569c8e0f8a860889d09bab5661ff60bca09",
+  "runtime_sha256": "02bda39a48bfd578b73ed658dafc7fb68961b1c454aa58c853f343bfb94ab5a8",
+  "runtime_source_commit": null,
+  "static_diagnostic_warnings": true,
+  "external_certification_completed": false,
+  "raw_evidence": {
+    ".muzzle/reports/audit-20260926-workcell-tmp/results/wc-babf137179744b5380ac46175b1efb5a/receipt.json": {
+      "sha256": "08d8e7955d4e56810ec51472e2d5ab2ff073f39912f778c7c0ab017b6726076d",
+      "bytes": 8852
+    },
+    ".muzzle/reports/audit-20260926-workcell-tmp/results/wc-babf137179744b5380ac46175b1efb5a/stdout.log": {
+      "sha256": "61c9517de2926ea147d9e253a158ddf8fa1be6c57b8cacae9b4b64ac3835cb08",
+      "bytes": 797
+    },
+    ".muzzle/reports/audit-20260926-workcell-tmp/results/wc-babf137179744b5380ac46175b1efb5a/stderr.log": {
+      "sha256": "319f0ed015d146efdd9cf29c136413ac8965a1582939f1e8e7696f5c911cb33f",
+      "bytes": 746138
+    },
+    ".muzzle/reports/audit-20260926-workcell-tmp/results/wc-babf137179744b5380ac46175b1efb5a/manifest.json": {
+      "sha256": "1c920f659f556ba5ad78f4cd190f97d848a902243541105fd1d3f03d5ee723a8",
+      "bytes": 1685
+    },
+    ".muzzle/reports/audit-20260926-workcell-integrity.json": {
+      "sha256": "32bbe52bfc749c2e0470d8225455910dc682e6846502c3d4a279194b213830ab",
+      "bytes": 371
+    }
+  }
+}

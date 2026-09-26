@@ -7,9 +7,11 @@ Status: verification in progress. This record does not certify production use.
 - Repository: Kujo Email; target branch `main`.
 - Starting SHA: `0401092f5d5e08538540b4d29f4b29dbddd42d5c`.
 - Implementation: `229df35` (SDK boundaries), `cc15383` (response allocation),
-  `7c01783` (finite scheduler budget), `629040e` (Bash fixture portability).
-  Full verification and isolated Workcell use program snapshot `8ca08d8`;
-  subsequent changes are documentation, contract and evidence metadata.
+  `7c01783` (finite scheduler budget), `629040e` (Bash fixture portability),
+  `8bdec61` (restart accounting), `bc188e2` (fresh fixture setup).
+  Initial full verification passes at program snapshot `8ca08d8`; its later
+  metadata commit is `3d6de04`, with no source/test changes during that run.
+  The final candidate snapshot is `bc188e2b48884789736df677751097f393013585`.
 - Ending SHA: pending acceptance commit; implementation identifiers above are
   immutable and do not attempt a self-referential report commit hash.
 - Purpose: deterministic email submission, policy, durable scheduling and gated
@@ -243,6 +245,19 @@ That binary's source attribution is unknown. Static diagnostic warnings are
 retained; runtime assertions pass. Docker Desktop was rejected by Workcell's
 AppArmor policy. A local Colima run satisfied that policy without weakening it;
 both task-started VMs were stopped afterward. No public listener was deployed.
+
+The updated snapshot `bc188e2` also passes fresh Workcell run
+`wc-babf137179744b5380ac46175b1efb5a`: 21 top-level Kujo invocations,
+14 controlled child starts and four configuration checks, with the same
+network-disabled image and unchanged resource limits. Integrity and cleanup
+pass, no repository files changed, and Colima was stopped again. See
+`evidence/sdk-boundary-hardening/workcell-restart.json`. The earlier 19-run
+receipt is retained separately and does not cover the new restart regression.
+
+The initial uninterrupted `make verify` finished successfully with 142/142
+product Eval cases and zero failures/skips. Its exact scope is retained in
+`evidence/sdk-boundary-hardening/verification-initial.json`. A fresh full run
+for the last two fixes is required and is not replaced by that earlier pass.
 
 The untouched baseline Eval also recorded a 120-second timeout in
 `Destination-aware observed reputation signals` while native compilation and

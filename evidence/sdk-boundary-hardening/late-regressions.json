@@ -1,0 +1,61 @@
+{
+  "schema": "dev.kujolang.email.late-hardening-regressions.v1",
+  "findings": [
+    {
+      "id": "EH25-08",
+      "before_source": "3d6de04",
+      "after_source": "8bdec61",
+      "command": "KUJO_BIN=/Users/robertdevore/2026/Kujolang/kujo-repos/email/.muzzle/reports/mega-tools-runtime/kujo sh tests/scheduler_restart.sh",
+      "before_exit": 4,
+      "before_observation": "One completed item and a subsequent child startup failure reported successful completion with processed=2",
+      "after_exit": 0,
+      "checks_per_engine": 8,
+      "engines": [
+        "vm",
+        "interpreter"
+      ],
+      "output_identical": true,
+      "controlled_child_invocations": 14,
+      "scope": "Actual supervisor and production migrations with controlled Kujo child failures; no SMTP or network calls"
+    },
+    {
+      "id": "EH25-09",
+      "before_source": "8bdec61",
+      "after_source": "bc188e2",
+      "before_command": "make verify EVAL_REPO=/Users/robertdevore/2026/Kujolang/kujo-repos/eval",
+      "before_exit": 2,
+      "before_observation": "FileNotFoundError creating release fixture under missing .muzzle/reports",
+      "after_commands": [
+        "python3 tests/reputation_release_sqlite.py",
+        "python3 tests/reputation_release_cli.py"
+      ],
+      "after_exit_codes": [
+        0,
+        0
+      ],
+      "evidence_parent_absent_before_each": true
+    }
+  ],
+  "raw_evidence": {
+    ".muzzle/logs/audit-20260926-restart-before.log": {
+      "sha256": "0accd1c041bcc1d4286b7be3579f42b3d868adac3e3abe84048abb4ceaf58282",
+      "bytes": 641
+    },
+    ".muzzle/logs/audit-20260926-restart-after-final.log": {
+      "sha256": "74c4da0b19c734a4601078430f29a08b77cae2f4e110766d65742d0fdf9c92d3",
+      "bytes": 368270
+    },
+    ".muzzle/logs/audit-20260926-final3.log": {
+      "sha256": "01f24a9fed01e181f7fddd212810c492a192fefa3795b085e1d883d1c07adb48",
+      "bytes": 22588
+    },
+    ".muzzle/logs/audit-20260926-fresh-sqlite.log": {
+      "sha256": "494c57fbd76b3e7a6c6e149c588a410ffbc7d9fb5787222ed75dd3db8c057a25",
+      "bytes": 47
+    },
+    ".muzzle/logs/audit-20260926-fresh-cli.log": {
+      "sha256": "2790d2c3aa92e073ea59da8076b7f4917d2cf22326d02e57ea0b7cac161cdcb8",
+      "bytes": 105
+    }
+  }
+}

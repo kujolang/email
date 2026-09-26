@@ -48,8 +48,9 @@ against the original compiled SDK with “Missing expected rejection.”
 | EH25-05 | P2 | Evidence integrity | Acceptance bound SDK tests but none of the three SDK implementations | Require SDK source hashes as well as regression tests in the acceptance gate | Gate strengthened; renewed acceptance pending |
 | EH25-06 | P1 | Scheduler correctness | With three healthy queued messages, max-messages 1 and max-concurrency 4 processed all three; zero allocated quotas mean unlimited work | Cap active workers by a positive total budget and compare drain completion against actual workers | Fixed; focused real-SMTP regression passes |
 | EH25-07 | P2 | Verification portability | Untouched baseline stops before the post-DATA crash fixture because Bash 3.2 treats an empty optional argument array as unset under nounset | Build one nonempty fixture argument array and append relay options; retain all assertions and deadlines | Fixed; direct/relay campaign passes 24 checks |
+| EH25-08 | P1 | Restart accounting | One completed item followed by a child startup failure reported two completed items and successful finite completion | Distinguish supervisor cumulative RESTARTING receipts from child generation progress | Fixed; actual child fault regressions pass in both engines; renewed full verification pending |
 
-All seven findings are high-confidence, based on reproduced behavior or direct
+All eight findings are high-confidence, based on reproduced behavior or direct
 implementation/documentation comparison. No P0 was identified in this pass.
 This does not assert absence of undiscovered defects.
 
@@ -123,6 +124,29 @@ remaining baseline results rather than treating the early stop as full coverage.
 The expanded scheduler test also uses the SMTP fixture's existing ready-file
 handshake so configuration time cannot consume its accept deadline. No deadline
 was increased and no security assertion was removed.
+
+EH25-08 was reproduced during the final scheduler review. The supervisor writes
+cumulative progress into its next-generation `RESTARTING` heartbeat. If that
+child exits before replacing the heartbeat, the old reconciliation code adds
+the same progress again and may report successful completion without doing the
+remaining work. The fix selects heartbeat state and adds progress only after a
+child has replaced that supervisor receipt. Last-message diagnostics remain
+preserved; no schema, migration or restart limit changes.
+
+`tests/scheduler_restart.sh` appends regression cases to production declarations
+and uses real migrations and supervised Kujo child processes. Three scenarios
+cover failed startup after progress, genuine progress from two failed children,
+and eventual third-generation recovery. Eight checks per engine include public
+schema validation, with identical VM/interpreter output. The old source fails
+the first assertion with processed=2 instead of 1; corrected source passes.
+The fixture makes no network calls. Unit, existing scheduler Eval and Workcell
+gates include it. Raw reproduction and focused results are in
+`.muzzle/logs/audit-20260926-restart-{before,after-final}.log`.
+
+The earlier complete verification snapshot is preserved in its original
+worktree. This last correction is developed in a separate checkout and requires
+its own final verification and updated isolated receipt; it does not inherit
+acceptance merely from the prior seven fixes.
 
 ## Performance and agent efficiency
 

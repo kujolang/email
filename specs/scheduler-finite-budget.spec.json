@@ -11,9 +11,11 @@
     "Finite worker allocation never assigns zero as an unlimited quota",
     "Configured max_concurrency remains an upper bound and the existing response schema remains valid",
     "Drain completion compares against the actual active worker count",
-    "Unbounded max-messages 0 behavior, child recovery and ambiguity protection remain unchanged"
+    "Unbounded max-messages 0 behavior, child recovery and ambiguity protection remain unchanged",
+    "A child that fails before its first heartbeat does not recount cumulative progress from the supervisor's RESTARTING receipt",
+    "Genuine progress across failed generations and eventual recovery is counted exactly once with VM/interpreter parity"
   ],
-  "eval_requirements": [{"description": "Finite scheduling and child crash recovery", "check_type": "command_succeeds", "params": {"command": "bash tests/scheduler_service.sh"}}],
+  "eval_requirements": [{"description": "Finite scheduling and child crash recovery", "check_type": "command_succeeds", "params": {"command": "bash tests/scheduler_service.sh && sh tests/scheduler_restart.sh"}}],
   "risks": [{"risk": "New-domain reputation limits hide the scheduler budget defect", "severity": "medium", "mitigation": "Set healthy fixture reputation through the existing CLI and assert persisted delivery and queue counts."}],
   "human_approval_points": [],
   "tags": ["email", "scheduler", "correctness", "regression"]

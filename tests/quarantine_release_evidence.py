@@ -22,7 +22,8 @@ assert receipt["workcell"]["passed"] is True
 assert receipt["workcell"]["integrity_verified"] is True
 assert receipt["workcell"]["cleanup_status"] == "complete"
 assert receipt["workcell"]["network"] == "none"
-assert receipt["workcell"]["kujo_invocations"] == 19
+assert receipt["workcell"]["kujo_invocations"] == 21
+assert receipt["workcell"]["controlled_child_invocations"] == 14
 assert receipt["fence"] == {"violations": 0, "warnings": 0, "skipped_imports": 0}
 assert receipt["strict_specs"] == ["email-v1", "quarantine-release", "sdk-boundary-hardening", "scheduler-finite-budget"]
 assert receipt["packwrite_passed"] is True
@@ -40,6 +41,8 @@ required = {
     "tests/sdk_failure_contract.py", "tests/sdk_failure_contract.cjs",
     "tests/sdk_transport_security.cjs", "tests/sdk_kujo_test.kujo",
     "tests/scheduler_service.sh",
+    "tests/scheduler_restart.sh", "tests/scheduler_restart_cases.kujo",
+    "tests/scheduler_restart_child.kujo",
 }
 assert required <= receipt["inputs"].keys()
 for relative, expected in receipt["inputs"].items():

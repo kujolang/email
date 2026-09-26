@@ -43,6 +43,7 @@ Use the same exported runtime for focused work:
 bash tests/sdk_clients_test.sh
 bash tests/sdk_packaging.sh
 bash tests/scheduler_service.sh
+sh tests/scheduler_restart.sh
 bash tests/delivery_ambiguity_campaign.sh
 ```
 

@@ -1,0 +1,28 @@
+// Appended to production declarations; use the real migrations and supervisor.
+let restart_test_db := open_db()
+async func restart_test_case(service_id, budget, restarts) {
+    let restart_test_state := env_or("KUJO_EMAIL_STATE_DIR","")
+    let restart_test_config := {
+        "service_id":service_id,"route_mode":"direct","relay_name":"","max_concurrency":1,"max_messages":budget,
+        "max_restarts":restarts,"max_idle_polls":1,"poll_interval_ms":10,"lease_seconds":30,"child_timeout_ms":5000,
+        "kujo_bin":env_or("KUJO_BIN","kujo"),"entry_path":"tests/scheduler_restart_child.kujo",
+        "state_dir":restart_test_state,"database_path":restart_test_state + "/email.db",
+        "now_text":"2026-09-26T00:00:00Z","fixture_epoch":100,"allow_private_fixture":false,"live_delivery_enabled":false,
+        "ca_pem_path":"","mx_host":"","mx_port":0,"server_name":"localhost"
+    }
+    return await scheduler_service_run(restart_test_db,restart_test_config)
+}
+let restart_failed := await restart_test_case("scheduler:startup",2,1)
+assert(restart_failed["ok"] == false && restart_failed["processed"] == 1,"startup failure must not count prior progress twice: " + to_json(restart_failed))
+assert(restart_failed["workers"][0]["code"] == "EMAIL_SCHEDULER_RESTART_BUDGET_EXHAUSTED","startup failure exhausts restart budget")
+let restart_progress := await restart_test_case("scheduler:progress",3,1)
+assert(restart_progress["ok"] == false && restart_progress["processed"] == 2,"actual progress from two failed generations must be counted")
+let restart_recovered := await restart_test_case("scheduler:recover",2,2)
+assert(restart_recovered["ok"] && restart_recovered["processed"] == 2 && restart_recovered["restarts"] == 2,"third generation must run after failed startup")
+let restart_heartbeat := db_query(restart_test_db,"SELECT generation,processed,state FROM scheduler_worker_heartbeats WHERE service_id='scheduler:recover' AND worker_id=1",[])[0]
+assert(restart_heartbeat["generation"] == 3 && restart_heartbeat["processed"] == 2 && restart_heartbeat["state"] == "STOPPED","recovered heartbeat preserves cumulative progress")
+let restart_schema := parse_json(read_file("schemas/scheduler-service.schema.json"))
+for restart_result in [restart_failed,restart_progress,restart_recovered] {
+    assert(json_schema_validate(restart_result,restart_schema)["valid"],"restart result preserves public schema")
+}
+print("Scheduler restart accounting: 8 checks passed")

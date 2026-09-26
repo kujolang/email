@@ -9,6 +9,11 @@ R67–R74 include a real SMTP regression for finite message budgets below the
 concurrency ceiling: one delivery, two still queued, then normal completion and
 the existing killed-child recovery checks. The Bash 3.2 crash-campaign startup
 failure is corrected without changing its assertions or deadlines.
+The restart-accounting regression uses actual supervised Kujo children and
+production migrations: failed startup cannot recount prior work, genuine
+generation progress remains counted, and a later child can recover. Both
+engines produce identical output and valid service schemas. It runs in unit,
+product Eval and network-disabled Workcell verification.
 `specs/sdk-boundary-hardening.spec.json` and
 `specs/scheduler-finite-budget.spec.json` define the slices; the existing product
 Eval SDK and scheduler cases execute the strengthened tests. Acceptance now

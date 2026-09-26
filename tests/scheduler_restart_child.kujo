@@ -1,0 +1,17 @@
+// Controlled child fault fixture. It never delivers mail or opens a socket.
+let restart_child_args := args()
+mut restart_child_service := ""
+mut restart_child_generation := 0
+mut restart_child_index := 0
+while restart_child_index + 1 < len(restart_child_args) {
+    if restart_child_args[restart_child_index] == "--service-id" { restart_child_service = restart_child_args[restart_child_index + 1] }
+    if restart_child_args[restart_child_index] == "--generation" { restart_child_generation = to_int(restart_child_args[restart_child_index + 1]) }
+    restart_child_index += 1
+}
+assert(restart_child_service != "" && restart_child_generation > 0,"fixture arguments")
+// Fail before replacing the supervisor's RESTARTING heartbeat.
+if restart_child_generation == 2 && restart_child_service != "scheduler:progress" { exit(1) }
+let restart_child_db := db_connect("sqlite",env_or("KUJO_EMAIL_STATE_DIR","") + "/email.db")
+db_execute(restart_child_db,"UPDATE scheduler_worker_heartbeats SET processed=1,state='RUNNING',last_code='EMAIL_SCHEDULER_MESSAGE_COMPLETED',generation=? WHERE service_id=? AND worker_id=1",[restart_child_generation,restart_child_service])
+if restart_child_generation < 3 { exit(1) }
+print(to_json({"schema":"dev.kujolang.email.cli.v1","ok":true,"command":"server.scheduler-worker","data":{"ok":true,"code":"EMAIL_SCHEDULER_WORKER_COMPLETE","last_code":"EMAIL_SCHEDULER_MESSAGE_COMPLETED","worker_id":1,"processed":1,"restarts":0,"consecutive_failures":0,"drained":false}}))

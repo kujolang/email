@@ -97,6 +97,7 @@ check:
 	$(KUJO) check tests/open_relay_probe_result_test.kujo
 	$(KUJO) check tests/message_test.kujo
 	$(KUJO) check tests/scheduler_test.kujo
+	$(KUJO) check tests/scheduler_restart_child.kujo
 	$(KUJO) check tests/migration_legacy_probe.kujo
 	$(KUJO) check tests/dns_provider_test.kujo
 	$(KUJO) check tests/performance_primitives.kujo
@@ -150,6 +151,7 @@ unit:
 	$(KUJO) run tests/dmarc_report_test.kujo
 	$(KUJO) run tests/message_test.kujo
 	$(KUJO) run tests/scheduler_test.kujo
+	KUJO_BIN=$(KUJO) sh tests/scheduler_restart.sh
 	$(KUJO) run tests/dns_provider_test.kujo
 
 test: unit

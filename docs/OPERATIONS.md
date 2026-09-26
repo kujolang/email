@@ -178,6 +178,9 @@ client, database, and clock capabilities. A positive message budget starts at
 most `min(max_messages, max_concurrency)` workers, each with a positive quota.
 The receipt retains the configured concurrency ceiling; its worker array lists
 only active workers. Direct worker invocation is denied.
+A child that fails before publishing its first heartbeat adds no processed
+messages. The supervisor's `RESTARTING` heartbeat retains cumulative progress
+for status reporting; it is not counted again as new child progress.
 Private destinations are denied by default; `KUJO_EMAIL_ALLOW_SCHEDULER_PRIVATE_FIXTURE=1`
 is only valid with a fixed fixture epoch, cannot be combined with live delivery,
 and must never be set in production. Status and service receipts conform to

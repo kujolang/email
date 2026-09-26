@@ -199,9 +199,11 @@ func scheduler_worker(config, quota, worker_id) {
             return summary
         }
         mut last_message_id := ""
-        let heartbeat := db_query(db,"SELECT processed,last_code,last_message_id FROM scheduler_worker_heartbeats WHERE service_id=? AND worker_id=? AND generation=?",[config["service_id"],worker_id,generation])
+        let heartbeat := db_query(db,"SELECT state,processed,last_code,last_message_id FROM scheduler_worker_heartbeats WHERE service_id=? AND worker_id=? AND generation=?",[config["service_id"],worker_id,generation])
         if len(heartbeat) == 1 {
-            processed_total += heartbeat[0]["processed"]
+            // RESTARTING is our cumulative receipt, not this child's progress.
+            // A child that fails before its first heartbeat has added no work.
+            if heartbeat[0]["state"] != "RESTARTING" { processed_total += heartbeat[0]["processed"] }
             last_code = heartbeat[0]["last_code"]
             last_message_id = heartbeat[0]["last_message_id"]
         }

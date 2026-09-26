@@ -112,7 +112,9 @@ export class KujoEmailClient {
     const response = await this.transport(this.baseUrl + path, {...init, redirect: "manual"});
     if (response.status >= 300 && response.status < 400) throw new KujoEmailError("EMAIL_SDK_REDIRECT_DENIED", response.status);
     const text = await response.text();
-    if (new TextEncoder().encode(text).length > 8 * 1024 * 1024) throw new KujoEmailError("EMAIL_SDK_RESPONSE_TOO_LARGE", response.status);
+    // The default transport already counts raw bytes and strictly decodes UTF-8.
+    // Only trusted custom transports need a second byte check after text intake.
+    if (this.transport !== boundedFetch && new TextEncoder().encode(text).length > 8 * 1024 * 1024) throw new KujoEmailError("EMAIL_SDK_RESPONSE_TOO_LARGE", response.status);
     let payload: any;
     try { payload = JSON.parse(text); } catch { throw new KujoEmailError("EMAIL_SDK_RESPONSE_INVALID", response.status); }
     if (payload?.schema !== "dev.kujolang.email.api.v1" || typeof payload.ok !== "boolean") throw new KujoEmailError("EMAIL_SDK_RESPONSE_SCHEMA_INVALID", response.status, payload);

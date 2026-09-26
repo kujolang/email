@@ -44,6 +44,10 @@ async function main() {
     await assert.rejects(client.trace(id), error => error instanceof KujoEmailError && error.code === "EMAIL_SDK_MESSAGE_ID_INVALID");
   }
   assert.equal(calls, 0);
+  const oversized = new KujoEmailClient("https://example.test", "fixture", async () => ({status:200, async text() {
+    return JSON.stringify({schema:"dev.kujolang.email.api.v1",ok:true,data:{value:"é".repeat(4*1024*1024)}});
+  }}));
+  await assert.rejects(oversized.trace("em_msg_fixture"), error => error.code === "EMAIL_SDK_RESPONSE_TOO_LARGE");
   console.log(JSON.stringify({passed: true, envelope_cases: cases, trace_transport_calls: calls, credential_negatives: credentialCases, credential_transport_calls: credentialCalls, error_bytes_max: 128}));
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

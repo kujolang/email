@@ -1,15 +1,17 @@
 # Email hardening continuation — 2026-10-12
 
 Status: implementation and focused verification complete; the fresh unchanged
-baseline failed in an SMTP fixture accept timeout. Final full verification and
-host campaign also hit the SMTP fixture timeout. A bounded readiness handshake
-now separates setup from connection timing; focused and full reruns remain
-pending. Isolated acceptance passes. No production claim.
+baseline failed in an SMTP fixture accept timeout. The first final host
+campaign also hit the SMTP fixture timeout. A bounded readiness handshake
+now separates setup from connection timing; the focused rerun passes all 78
+assertions. Full acceptance remains pending. Isolated acceptance passes.
+No production claim.
 
 Repository: `kujolang/email`, `main` starting at
 `0478038c8a172be2214c52bb8ebfa28ce691b38c`. Changes are isolated in a detached
 worktree so the fresh baseline reads unchanged source. Implementation checkpoint:
-`1a8745a77bbe76337c205ace5b2c92af0f3adbd9`. Later documentation/evidence commits
+`1a8745a77bbe76337c205ace5b2c92af0f3adbd9`; isolated harness correction `58fcd75`
+and SMTP startup correction `89b0f09` follow. Documentation/evidence-only commits
 do not imply a different program was tested.
 
 Email is a Kujo-native submission, delivery and inbound-processing service with
@@ -44,7 +46,7 @@ skipped deep-security-scan remains skipped.
 | OCT-02 | P2 | Authentication failures | Malformed stored bcrypt data raised a runtime exception rather than a stable denial; no authentication bypass was observed | Contain verifier failure and require a Boolean true | Fixed with corrupt-hash regression |
 | OCT-03 | P1 | SDK memory | 262,212 response bytes in 262,146 fragments retained 61,837,544 bytes of JS heap at EOF; one-MiB fragmentation fails a 96-MiB heap | Replace per-chunk retention with one geometrically grown, byte-bounded buffer | Fixed; original fails new resource gate, changed client passes |
 | OCT-04 | P2 | SDK response parity | Python accepted UTF-16/32 and NaN/Infinity literals where other clients reject them | Strict UTF-8 decode with optional UTF-8 BOM and reject non-JSON numeric literals | Fixed; invalid-input and valid-input coverage passes |
-| OCT-05 | P2 | Verification reliability | Single-session SMTP fixture started its accept deadline before queue/configuration/plan commands; both baseline and first final campaign timed out | Use the existing multi-session bounded readiness protocol for single-session setup, share its wait helper, signal just before delivery | Six startup boundary tests pass; complete interoperability rerun pending |
+| OCT-05 | P2 | Verification reliability | Single-session SMTP fixture started its accept deadline before queue/configuration/plan commands; both baseline and first final campaign timed out | Use the existing multi-session bounded readiness protocol for single-session setup, share its wait helper, signal just before delivery | Six startup boundary tests and all 78 interoperability assertions pass |
 
 OCT-01 does not permit guessing an arbitrary user's credential: an accepted
 alias still needs the entire authenticated prefix. It violates exact bearer
@@ -128,6 +130,7 @@ reproducer programs are under `.muzzle/reports/audit-20261012/`.
 | `KUJO_BIN=<pinned> bash -x tests/smtp_interop.sh` on unchanged main | rerun passed all 78 assertions with unchanged code and deadlines; original failure retained |
 | `make verify` in implementation worktree | failed at the same SMTP fixture accept deadline; retained as `audit-20261012-final.log` |
 | `python3 tests/smtp_fixture_startup_test.py` | six boundary cases pass, including separate setup and accept failures |
+| `KUJO_BIN=<pinned> bash tests/smtp_interop.sh` after readiness correction | 78 assertions pass; raw log `audit-20261013-smtp-ready.log` |
 | `KUJO_BIN=<pinned> bash tests/sdk_clients_test.sh` | passed |
 | `<pinned> run tests/credential_auth_test.kujo`, repeated with `--interpreter` | passed |
 | `KUJO=<pinned> bash tests/postgres_cluster_control.sh` | passed, both engines |
@@ -146,6 +149,14 @@ executed container exposed an incorrect newly added `--allow-db` argument; it
 was corrected to the runtime's documented `--allow-database`. That failed
 container exited before the hostile tests and completed cleanup; it is not
 passing evidence. All attempts remain under `.muzzle/reports/audit-20261012/`.
+
+During the corrected SMTP rerun the host's one-minute load average reached
+approximately 589, with concurrent compilation and around 1,000 processes.
+The read-only `host-load.json` receipt records executable names without arguments.
+The corrected focused test passed, but its elapsed time exceeded the existing
+480-second combined Eval case deadline. This is not a capacity benchmark or a
+passing timed Eval result. No unrelated jobs were stopped and no deadline was
+increased. Final acceptance must retain the original timed gates.
 
 ## Remaining work
 

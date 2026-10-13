@@ -1,7 +1,8 @@
 # Email hardening continuation — 2026-10-12
 
-Status: implementation and focused verification complete; baseline, final full
-verification and isolated acceptance are still running. No production claim.
+Status: implementation and focused verification complete; the fresh unchanged
+baseline failed in an SMTP fixture accept timeout. Final full verification and
+host acceptance remains pending. Isolated acceptance passes. No production claim.
 
 Repository: `kujolang/email`, `main` starting at
 `0478038c8a172be2214c52bb8ebfa28ce691b38c`. Changes are isolated in a detached
@@ -24,7 +25,7 @@ use the retained source-pinned Kujo `3efa60c` executable (SHA-256
 `1dbdf860b2c8ff1122e356e237ef717ec0f130b80471cec4a29c15dd661d5cce`).
 Native fuzz source and target cache are explicit. Node is v26.7.0, Python 3.10.5
 and TypeScript 4.2.4. The runner's UTC date may be October 13; the user-facing
-session date is October 12 in America/Detroit.
+session began October 12 and continued October 13 in America/Detroit.
 
 The continuation reviews authentication and canonical control snapshots,
 SDK transport/response allocation, HTTPS framing/body limits, shared CAS
@@ -113,7 +114,8 @@ reproducer programs are under `.muzzle/reports/audit-20261012/`.
 
 | Command | Result |
 | --- | --- |
-| `make verify` on unchanged main | running |
+| `make verify` on unchanged main | failed in `smtp_interop.sh`: the fixture's 60-second accept deadline elapsed; static/unit and preceding integration checks passed, including 108 integration assertions |
+| `KUJO_BIN=<pinned> bash -x tests/smtp_interop.sh` on unchanged main | rerun passed all 78 assertions with unchanged code and deadlines; original failure retained |
 | `make verify` in implementation worktree | running |
 | `KUJO_BIN=<pinned> bash tests/sdk_clients_test.sh` | passed |
 | `<pinned> run tests/credential_auth_test.kujo`, repeated with `--interpreter` | passed |
@@ -122,7 +124,17 @@ reproducer programs are under `.muzzle/reports/audit-20261012/`.
 | `node --expose-gc fragmentation.cjs <compiled SDK>` | exact payload before/after; measurements above |
 | `spec validate specs/credential-identity.spec.json --strict --json` | passed after correcting the draft status spelling |
 | `workcell inspect --file <retained definition> --summary` | passed; network none, 2 CPU / 1 GiB / 300 seconds |
-| `workcell run --file <retained definition> --repo <worktree> --no-pull --summary` | running; initial output-directory preflight rejected before execution, preserved separately |
+| `workcell run --file <retained definition> --repo <exact-commit shallow clone> --no-pull --summary` | passed at `58fcd75`, 29 top-level invocations, 14 controlled children, four configuration checks; network none and cleanup complete |
+| `workcell verify --run <run-directory> --json` | passed manifest and receipt integrity; [receipt](../../evidence/hardening-20261012/workcell.json) |
+
+Workcell preparation rejected an output directory outside its permitted root,
+then a dirty source, then timed out cloning the full loose-object history. A
+task-owned shallow clone retains the exact source commit and tree and completes
+the same isolated-clone preparation without increasing any deadline. The first
+executed container exposed an incorrect newly added `--allow-db` argument; it
+was corrected to the runtime's documented `--allow-database`. That failed
+container exited before the hostile tests and completed cleanup; it is not
+passing evidence. All attempts remain under `.muzzle/reports/audit-20261012/`.
 
 ## Remaining work
 

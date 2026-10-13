@@ -1,0 +1,38 @@
+{
+  "schema": "email.audit-sdk-fragment-memory.v1",
+  "date": "2026-10-13",
+  "before_source_commit": "0478038c8a172be2214c52bb8ebfa28ce691b38c",
+  "after_source_commit": "1a8745a77bbe76337c205ace5b2c92af0f3adbd9",
+  "measurement": "Retained memory after explicit GC at stream EOF before JSON decoding; one local synthetic pair, not process peak or network throughput. Concurrent verification makes elapsed timing unsuitable for speedup claims.",
+  "before": {
+    "bytes": 262212,
+    "fragments": 262146,
+    "duration_ms": 610.245847,
+    "heap_retained_at_eof": 61837544,
+    "array_buffers_at_eof": 0,
+    "rss_at_eof": 169893888,
+    "correct": true,
+    "node": "v26.7.0"
+  },
+  "after": {
+    "bytes": 262212,
+    "fragments": 262146,
+    "duration_ms": 1120.639529,
+    "heap_retained_at_eof": 29136,
+    "array_buffers_at_eof": 524288,
+    "rss_at_eof": 46243840,
+    "correct": true,
+    "node": "v26.7.0"
+  },
+  "regression": {
+    "heap_limit_mib": 96,
+    "one_byte_fragments": 1048576,
+    "old_passed": false,
+    "new_passed": true,
+    "exact_payload": true
+  },
+  "logs": {
+    ".muzzle/logs/audit-20261012-fragmentation-before-gate.log": "3e2ca08fa9f0e63f8c7209913e3555a00097edbee7a6673cd36d12ad701eb530",
+    ".muzzle/logs/audit-20261012-sdk-after.log": "1d8848bb169a95bd8eda7452a1bbe7400ded2cb16e0929c0d589962418118a1f"
+  }
+}

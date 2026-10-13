@@ -1,14 +1,14 @@
 {
   "schema": "email.audit-isolated-verification.v1",
   "date": "2026-10-13",
-  "source_commit": "58fcd7509e15919bb784928fc2e995116a53c0f4",
-  "source_tree": "ac71334972c42674f0991365b9762a8b0cda96a3",
-  "run_id": "wc-40fcd0d88df84db68531ddac89fd2189",
+  "source_commit": "701d95e6184962cb13eef1fb70e3f036133ca322",
+  "source_tree": "f76bd94db97fba372d977f69cab45ebcae7327a0",
+  "run_id": "wc-755fdb4b7dc54b70810ec233c136d91d",
   "passed": true,
   "integrity_verified": true,
   "cleanup_status": "complete",
   "network": "none",
-  "kujo_invocations": 29,
+  "kujo_invocations": 31,
   "controlled_child_invocations": 14,
   "config_checks": 4,
   "limits": {
@@ -27,18 +27,19 @@
   "stdout_truncated": false,
   "stderr_truncated": false,
   "static_diagnostic_warnings": true,
-  "raw_directory": ".muzzle/reports/audit-20261012/workcell-tmp/capability-results/wc-40fcd0d88df84db68531ddac89fd2189",
+  "raw_directory": ".muzzle/reports/audit-20261012/workcell-tmp/lease-results/wc-755fdb4b7dc54b70810ec233c136d91d",
   "raw_hashes": {
-    "reexecution.json": "3aa8d093a1545e0a921ecd4d7494d57a7fd7e9865b3e936f536b3d42c69cc324",
+    "reexecution.json": "43c5c893a984c647dd8d343c0fc0ffbcc78e04f2ea9f164beb76ac6b3fe8c1f3",
     "reexecution-input.json": "79214e69bfff37a8895a6738fd89218e6b0e2a3b137cb4d62c15036fc64920aa",
-    "stderr.log": "e6dbe009c94c6c3e3ced95e0d2f460773d5edd97aa9e35a07625e9f514e87fcd",
+    "stderr.log": "661194060b90f1b33f90a5535bf88d95353958a16ec0a4585f1706a31d1eecb1",
     "changes.patch": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "preservation.json": "0c33678b780e81b7ca61dd3302c631e29f4c65c474463101d9bfb0494754ebf6",
-    "stdout.log": "249a09295ccf060c3ab971100d4471deb808fb6af28f6f024bb0dcca9b6e84ba",
-    "manifest.json": "d74246922ab32eb8a63ce6b12661dcfcd3025ee5d235963f759232fb64344578",
-    "execution-result.json": "b728ad097d214d76b0b8f81c823f0b2b390de9213f18a42e4f6412f26e3e8eb0",
-    "changes.json": "fe089cb775a773f85f99ead89046520aaf73c6bd987c5a5f019bfdab10baccbf",
-    "receipt.json": "6f625044fce3309387904953196348779928aba5552a6c0e004eeb1aa5f5aa40"
+    "preservation.json": "f444b56730f31a72e7220438e07d64e11eeeef2f569194c50fb3e2dfa53a6429",
+    "stdout.log": "7224619886b84a9f1d99f9282378aa9f7e1182fc4086c4d81ad81d2fe74b2dcd",
+    "manifest.json": "e7896f2907d8ddf58e1434a70dd1f09ead0bb93726c9ab106a6890c7b3b0ed5e",
+    "execution-result.json": "aa7774099d30ba3eb6fe47870c5f9e415cbcbc69b0cd8a783904278dfc5a081f",
+    "changes.json": "0f436d0bcc0c3e8493d6a96fcddeed60c2fa6b9fedb5d1b61017f5c77de8764f",
+    "receipt.json": "28f533d6bdbc7a67a56028479aec2f914b5145933d13debf035e98d74af78828"
   },
-  "preparation": "Exact-commit shallow Git clone, then Workcell isolated clone; original resource/deadline gates unchanged. Full-history clone timed out. Failed attempts retained separately."
+  "preparation": "Exact-commit shallow Git clone, then Workcell isolated clone; original resource/deadline gates unchanged. Full-history clone timed out. Failed attempts retained separately.",
+  "supersedes": "evidence/hardening-20261012/workcell-before-webhook.json"
 }

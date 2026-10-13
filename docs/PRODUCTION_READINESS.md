@@ -2,11 +2,15 @@
 
 Verdict: **NOT READY FOR PRODUCTION OR INTERNET EXPOSURE**.
 
-Last assessed: **2026-10-13**. The latest credential/SDK hardening is at
-`58fcd75`; focused tests and isolated Workcell pass, but its full host acceptance
+Last assessed: **2026-10-13**. The latest credential/SDK, SMTP fixture and webhook
+lease hardening is at `701d95e`; focused tests and 31-invocation isolated Workcell
+pass, but full host acceptance
 is still pending. The new unchanged-source baseline failed in an SMTP fixture
 timeout; the unchanged focused rerun passed all 78 assertions. No deadline was
-relaxed. See the [current audit](audits/repository-hardening-2026-10-12.md).
+relaxed. A repeated fixture timeout was corrected with explicit setup readiness;
+stale webhook completion now preserves replacement leases. The full campaign
+restarted after both corrections. See the
+[current audit](audits/repository-hardening-2026-10-12.md).
 Canonical read-only diagnostics remain `kujo doctor email`. The September 26
 passing results below are historical acceptance at checkpoint `72286f5`.
 

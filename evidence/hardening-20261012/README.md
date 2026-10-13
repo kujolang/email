@@ -1,7 +1,7 @@
 # October 12–13 hardening evidence
 
 The [audit](../../docs/audits/repository-hardening-2026-10-12.md) records four
-credential/SDK corrections and a fixture startup fix. Full host acceptance
+credential/SDK corrections, fixture startup and stale webhook completion fixes. Full host acceptance
 is pending; these component receipts do not replace final acceptance.
 
 - [SDK memory](sdk-memory.json): same synthetic fragmented response before and
@@ -12,6 +12,10 @@ is pending; these component receipts do not replace final acceptance.
   The shallow source copy preserves the original commit/tree while avoiding a
   full-history clone timeout. Failed preparation and harness attempts remain under
   `.muzzle/reports/audit-20261012/`; none count as passing runs.
+- [Webhook lease](webhook-lease.json): real HTTP counterexample before the fix,
+  preserved replacement after the fix, and dual-engine completion boundaries.
+  Current Workcell includes 31 invocations. Its earlier 29-invocation component
+  receipt is retained as `workcell-before-webhook.json`.
 
 The fresh unchanged baseline failed in `smtp_interop.sh` with an accept timeout;
 the unchanged focused rerun passed all 78 assertions. The first final host run
@@ -27,7 +31,8 @@ source from `.muzzle/reports/certification-20260926/`. Native fuzz uses the reta
 first final campaign ran in `.muzzle/reports/audit-20261012/worktree`; task-owned
 sibling `eval` and `fence` symlinks resolve existing dependency paths. The next
 full campaign runs from the main checkout using
-`.muzzle/reports/audit-20261012/verify-final-retry.sh`.
+`.muzzle/reports/audit-20261012/verify-final-lease.sh`. The preceding retry was
+intentionally stopped before modifying source after reproducing the webhook race.
 No sibling source or production service was modified.
 
 All ten external gates remain incomplete. See the authoritative

@@ -1,0 +1,43 @@
+{
+  "schema": "email.webhook-lease-regression.v1",
+  "date": "2026-10-13",
+  "before_commit": "3e1db96",
+  "after_commit": "701d95e6184962cb13eef1fb70e3f036133ca322",
+  "before": {
+    "old_expiry": 1788134405,
+    "new_expiry": 1788134411,
+    "emitted_ok": true,
+    "emitted_state": "DELIVERED",
+    "stored_state": "DELIVERED",
+    "stored_owner": null,
+    "stored_expiry": null,
+    "stale_result_overwrote_reclaimed_lease": true
+  },
+  "after": {
+    "old_expiry": 1788134405,
+    "new_expiry": 1788134411,
+    "emitted_ok": false,
+    "emitted_state": null,
+    "stored_state": "SENDING",
+    "stored_owner": "same-worker",
+    "stored_expiry": 1788134411,
+    "stale_result_overwrote_reclaimed_lease": false
+  },
+  "regression_engines": [
+    "vm",
+    "interpreter"
+  ],
+  "real_http_statuses": [
+    204,
+    503
+  ],
+  "network": "loopback fixture only",
+  "handover": "A valid expired-lease claim is deterministically scheduled in the HTTP receiver before the original response returns. This tests a race boundary without sleeps or a second VM startup race.",
+  "remote_semantics": "at least once; no exactly-once or production certification claim",
+  "logs": {
+    ".muzzle/logs/audit-20261013-webhook-lease-probe.log": "e63dcfccbd89c6810ad9be4baf6901dfdcbf3a9368bbab5413b66d4c1b80115b",
+    ".muzzle/logs/audit-20261013-webhook-lease-fixed.log": "8252727cad8ad0825b8f036805d918fef106421acb9eec2f0dac99b804492aa4",
+    ".muzzle/logs/audit-20261013-webhook-lease-unit.log": "f30722e98c5dd92ca9eba31d993e5f95de5b07871f233512e9d9d9c4792aa091",
+    ".muzzle/logs/audit-20261013-webhook-lease-integration.log": "87844131fcbe1e7c7be380bf65204783c7b48c5765148cc8eb65b94ab512d6cc"
+  }
+}

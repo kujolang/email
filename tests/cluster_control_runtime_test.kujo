@@ -28,6 +28,11 @@ if expected == "revoked" {
     return
 }
 assert(auth["ok"] && auth["tenant_id"] == "default","canonical credential authorizes")
+assert(byte_length(credential_secret) == 97,"issued credential exceeds bcrypt's byte window")
+for credential_variant in [substring(credential_secret,0,72),substring(credential_secret,0,72) + "changed-suffix",credential_secret + "extra"] {
+    let alias_auth := cluster_control_runtime_authenticate(db,credential_id,credential_variant,["email:send:transactional"],1700000100)
+    assert(alias_auth["ok"] == false && alias_auth["code"] == "EMAIL_AUTH_INVALID","canonical snapshot binds the complete credential")
+}
 let domain := cluster_control_runtime_domain_authorize(db,"default","example.com")
 assert(domain["ok"],"canonical sender domain authorizes")
 let key_rows := db_query(db,"SELECT selector,fingerprint,public_value,public_key_pem,private_key_path FROM dkim_keys WHERE tenant_id='default' AND domain='example.com' AND state='ACTIVE'",[])

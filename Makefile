@@ -3,6 +3,7 @@ EVAL_REPO ?= $(abspath ../eval)
 
 .PHONY: check unit test smoke eval verify sdk-packages performance sustained-hardening systemd-live-certification cluster cluster-http cluster-control cluster-blob-lifecycle cluster-database-dr cluster-reputation cluster-service cluster-feedback cluster-tls shared-blobs s3-object-store
 check:
+	$(KUJO) check tests/credential_auth_test.kujo
 	$(KUJO) check tests/missing_fields_test.kujo
 	$(KUJO) check src/core.kujo
 	$(KUJO) check src/imf.kujo
@@ -124,6 +125,8 @@ check:
 	$(KUJO) check tools/open_relay_probe.kujo
 
 unit:
+	$(KUJO) run tests/credential_auth_test.kujo
+	$(KUJO) run --interpreter tests/credential_auth_test.kujo
 	$(KUJO) run tests/missing_fields_test.kujo
 	$(KUJO) run tests/core_test.kujo
 	$(KUJO) run tests/smtp_test.kujo

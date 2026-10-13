@@ -7,6 +7,8 @@ grep -q '"max_nesting":10' config/security-limits.json
 grep -q '"deny_private_networks":true' config/security-limits.json
 
 echo "hostile fixture policy configuration checks: 4 passed"
+kujo run --untrusted --allow-db tests/credential_auth_test.kujo
+kujo run --untrusted --allow-db --interpreter tests/credential_auth_test.kujo
 # Exercise product validators instead of assertions about shell-generated text.
 kujo run --untrusted tests/core_test.kujo
 kujo run --untrusted tests/missing_fields_test.kujo

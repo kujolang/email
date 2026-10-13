@@ -1,13 +1,14 @@
 # Handoff
 
 ## Current Status
-Source-pinned acceptance passes: Kujo `3efa60c`, Email checkpoint `72286f5`.
-Uninterrupted `make verify` passes 142/142 Eval. Linux Workcell passes 27
-top-level calls, 14 controlled children and four config checks; network none,
-integrity and cleanup verified. Both runtime builds have exact source pins.
-The CAS directory permission race is fixed with dual-engine boundary tests
-and 160 successful concurrent writes. The initial 141/142 failure and failed
-isolation attempts remain in `evidence/source-pinned-certification/README.md`.
+October 13: complete-token authentication and bounded SDK response intake are
+fixed at checkpoint `58fcd75`. Focused regressions and Linux Workcell pass
+(29 top-level calls, 14 children, four config checks; network none, integrity
+and cleanup verified). Full host verification is still running. The unchanged
+baseline hit an SMTP fixture timeout; its unchanged focused rerun passed 78
+assertions. See `docs/audits/repository-hardening-2026-10-12.md` for current
+evidence. September 26 acceptance remains historical: 142/142 Eval, source-pinned
+Kujo `3efa60c`, CAS publication tests and 160 successful concurrent writes.
 
 SQLite is migration 41; PostgreSQL is migration 9 with 40 backup tables.
 Drain and stop all PostgreSQL nodes before upgrading. Older archives require

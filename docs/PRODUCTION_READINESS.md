@@ -2,9 +2,13 @@
 
 Verdict: **NOT READY FOR PRODUCTION OR INTERNET EXPOSURE**.
 
-Last assessed: **2026-09-26**, verified program checkpoint `72286f5`.
-Final local verification passes. Canonical read-only diagnostics remain
-`kujo doctor email`. Historical results below retain their dated scope.
+Last assessed: **2026-10-13**. The latest credential/SDK hardening is at
+`58fcd75`; focused tests and isolated Workcell pass, but its full host acceptance
+is still pending. The new unchanged-source baseline failed in an SMTP fixture
+timeout; the unchanged focused rerun passed all 78 assertions. No deadline was
+relaxed. See the [current audit](audits/repository-hardening-2026-10-12.md).
+Canonical read-only diagnostics remain `kujo doctor email`. The September 26
+passing results below are historical acceptance at checkpoint `72286f5`.
 
 **Source-pinned runtime campaign:** final verification passes 142/142 Eval on
 Kujo `3efa60c`; source-matched Linux Workcell also passes. The first run's
@@ -14,7 +18,7 @@ permission race is fixed with deterministic regression coverage. See the
 The earlier passing results below remain valid only for their recorded inputs
 and runtime; the current receipt binds the new binaries and tested inputs.
 
-## Current verification status
+## September 26 acceptance (historical while current verification runs)
 
 The historical [repository audit](audits/repository-hardening.md) records 15 fixes.
 Its remaining quarantine-release gap is now implemented and verified, including

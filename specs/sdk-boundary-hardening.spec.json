@@ -7,6 +7,8 @@
   "scope": "Email SDKs, regression tests, documentation and local verification evidence.",
   "non_goals": ["Public deployment or Internet mail", "Sibling repository changes", "Production capacity claims"],
   "acceptance_criteria": [
+    "A one-MiB response fragmented into one-byte chunks succeeds within a 96-MiB V8 heap; the byte ceiling must also bound retained chunk metadata",
+    "Python rejects UTF-16/32 and non-JSON numeric constants with EMAIL_SDK_RESPONSE_INVALID while retaining valid UTF-8 and optional UTF-8 BOM support",
     "Python, TypeScript and Kujo constructors reject unsafe credentials before transport with EMAIL_SDK_CLIENT_INVALID and without echoing their values",
     "TypeScript default transport rejects malformed UTF-8 with EMAIL_SDK_RESPONSE_INVALID and preserves valid split multibyte input",
     "Default transport retains its streaming eight-MiB response bound and custom transports retain a UTF-8 byte bound",

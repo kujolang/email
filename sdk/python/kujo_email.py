@@ -26,6 +26,10 @@ class _DenyRedirect(request.HTTPRedirectHandler):
         return None
 
 
+def _invalid_json_constant(value: str) -> None:
+    raise ValueError("non-JSON numeric constant")
+
+
 def _canonical_address(value: str) -> str:
     cleaned = value.strip()
     local, separator, domain = cleaned.rpartition("@")
@@ -155,8 +159,10 @@ class Client:
         if len(response_body) > 8 * 1024 * 1024:
             raise KujoEmailError("EMAIL_SDK_RESPONSE_TOO_LARGE", status)
         try:
-            payload = json.loads(response_body)
-        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+            # Match the other SDKs: strict UTF-8, optional UTF-8 BOM, JSON
+            # numbers only. json.loads(bytes) otherwise auto-detects UTF-16/32.
+            payload = json.loads(response_body.decode("utf-8-sig"), parse_constant=_invalid_json_constant)
+        except (UnicodeDecodeError, ValueError, RecursionError):
             raise KujoEmailError("EMAIL_SDK_RESPONSE_INVALID", status) from None
         if not isinstance(payload, dict) or payload.get("schema") != "dev.kujolang.email.api.v1" or type(payload.get("ok")) is not bool:
             raise KujoEmailError("EMAIL_SDK_RESPONSE_SCHEMA_INVALID", status, payload if isinstance(payload, dict) else None)

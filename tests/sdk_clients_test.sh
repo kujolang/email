@@ -26,6 +26,7 @@ tsc --strict --target ES2020 --module commonjs --lib ES2020,DOM --rootDir "${rep
 node "${fixture_dir}/typescript/tests/sdk_typescript_test.js"
 node "${repo_dir}/tests/sdk_transport_security.cjs" "${fixture_dir}/typescript/sdk/typescript/index.js"
 node "${repo_dir}/tests/sdk_failure_contract.cjs" "${fixture_dir}/typescript/sdk/typescript/index.js"
+node "${repo_dir}/tests/sdk_fragmented_response.cjs" "${fixture_dir}/typescript/sdk/typescript/index.js"
 "${KUJO_BIN}" run --interpreter "${repo_dir}/tests/sdk_kujo_test.kujo"
 "${KUJO_BIN}" run "${repo_dir}/tests/sdk_kujo_test.kujo"
 

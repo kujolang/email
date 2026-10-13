@@ -63,7 +63,9 @@ const boundedFetch: Transport = async (url, init) => {
       throw new KujoEmailError("EMAIL_SDK_REDIRECT_DENIED", response.status);
     }
     const reader = response.body?.getReader();
-    const chunks: Uint8Array[] = [];
+    // A byte ceiling must also bound memory for highly fragmented responses.
+    // Grow one owned buffer instead of retaining one object per network chunk.
+    let bytes = new Uint8Array(0);
     let size = 0;
     if (reader) {
       while (true) {
@@ -75,14 +77,16 @@ const boundedFetch: Transport = async (url, init) => {
           await reader.cancel();
           throw new KujoEmailError("EMAIL_SDK_RESPONSE_TOO_LARGE", response.status);
         }
-        chunks.push(value);
+        if (size > bytes.byteLength) {
+          const grown = new Uint8Array(Math.min(8 * 1024 * 1024, Math.max(size, bytes.byteLength * 2, 4096)));
+          grown.set(bytes);
+          bytes = grown;
+        }
+        bytes.set(value, size - value.byteLength);
       }
     }
-    const bytes = new Uint8Array(size);
-    let offset = 0;
-    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
     let text: string;
-    try { text = new TextDecoder("utf-8", {fatal: true}).decode(bytes); }
+    try { text = new TextDecoder("utf-8", {fatal: true}).decode(bytes.subarray(0, size)); }
     catch { throw new KujoEmailError("EMAIL_SDK_RESPONSE_INVALID", response.status); }
     return {status: response.status, async text() { return text; }};
   } catch (error) {

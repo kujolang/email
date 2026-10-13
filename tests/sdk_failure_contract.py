@@ -25,6 +25,15 @@ def denied(action, code):
 
 
 cases = 0
+valid_json = b'{"schema":"dev.kujolang.email.api.v1","ok":true,"data":{"value":"ok"}}'
+for encoding in ("utf-16", "utf-32"):
+    denied(lambda: Client._decode_response(200, valid_json.decode().encode(encoding)), "EMAIL_SDK_RESPONSE_INVALID")
+for constant in ("NaN", "Infinity", "-Infinity"):
+    raw_constant = b'{"schema":"dev.kujolang.email.api.v1","ok":true,"data":{"value":' + constant.encode() + b'}}'
+    denied(lambda: Client._decode_response(200, raw_constant), "EMAIL_SDK_RESPONSE_INVALID")
+assert Client._decode_response(200, valid_json)["ok"] is True
+assert Client._decode_response(200, b"\xef\xbb\xbf" + valid_json)["ok"] is True
+assert Client._decode_response(200, valid_json.replace(b'"value":"ok"', b'"value":"NaN"'))["data"]["value"] == "NaN"
 credential_cases = 0
 credential_marker = "synthetic-credential-marker"
 for credential in (None, 123, [], "", " ", credential_marker + "\r\nInjected: yes",

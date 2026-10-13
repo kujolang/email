@@ -12,6 +12,7 @@ import time
 from email import policy
 from email.parser import BytesParser
 from pathlib import Path
+from smtp_fixture_setup import wait_for_setup
 
 
 def read_line(reader, maximum=2048):
@@ -28,6 +29,9 @@ def main():
     parser.add_argument("--key", required=True)
     parser.add_argument("--transcript", required=True)
     parser.add_argument("--connection-established")
+    parser.add_argument("--ready-file", help="Begin acceptance after fixture configuration is complete")
+    parser.add_argument("--setup-timeout-seconds", type=int, default=180)
+    parser.add_argument("--accept-timeout-seconds", type=int, default=60)
     parser.add_argument("--omit-starttls", action="store_true")
     parser.add_argument("--omit-8bitmime", action="store_true")
     parser.add_argument("--auth-username")
@@ -37,16 +41,17 @@ def main():
     parser.add_argument("--hang-before-message-response")
     parser.add_argument("--hang-seconds", type=int, default=60)
     args = parser.parse_args()
+    if args.accept_timeout_seconds < 1 or args.accept_timeout_seconds > 300:
+        raise RuntimeError("accept timeout must be between 1 and 300 seconds")
 
     transcript = []
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     listener.bind(("127.0.0.1", 0))
     listener.listen(1)
-    # Kujo's first VM/key-generation startup can exceed ten seconds on loaded CI hosts.
-    listener.settimeout(60)
+    listener.settimeout(args.accept_timeout_seconds)
     Path(args.port_file).write_text(str(listener.getsockname()[1]), encoding="ascii")
-
+    wait_for_setup(args.ready_file, args.setup_timeout_seconds)
     connection, _ = listener.accept()
     if args.connection_established:
         Path(args.connection_established).write_text("CONNECTED\n", encoding="ascii")

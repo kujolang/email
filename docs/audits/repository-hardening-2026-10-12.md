@@ -2,7 +2,9 @@
 
 Status: implementation and focused verification complete; the fresh unchanged
 baseline failed in an SMTP fixture accept timeout. Final full verification and
-host acceptance remains pending. Isolated acceptance passes. No production claim.
+host campaign also hit the SMTP fixture timeout. A bounded readiness handshake
+now separates setup from connection timing; focused and full reruns remain
+pending. Isolated acceptance passes. No production claim.
 
 Repository: `kujolang/email`, `main` starting at
 `0478038c8a172be2214c52bb8ebfa28ce691b38c`. Changes are isolated in a detached
@@ -42,6 +44,7 @@ skipped deep-security-scan remains skipped.
 | OCT-02 | P2 | Authentication failures | Malformed stored bcrypt data raised a runtime exception rather than a stable denial; no authentication bypass was observed | Contain verifier failure and require a Boolean true | Fixed with corrupt-hash regression |
 | OCT-03 | P1 | SDK memory | 262,212 response bytes in 262,146 fragments retained 61,837,544 bytes of JS heap at EOF; one-MiB fragmentation fails a 96-MiB heap | Replace per-chunk retention with one geometrically grown, byte-bounded buffer | Fixed; original fails new resource gate, changed client passes |
 | OCT-04 | P2 | SDK response parity | Python accepted UTF-16/32 and NaN/Infinity literals where other clients reject them | Strict UTF-8 decode with optional UTF-8 BOM and reject non-JSON numeric literals | Fixed; invalid-input and valid-input coverage passes |
+| OCT-05 | P2 | Verification reliability | Single-session SMTP fixture started its accept deadline before queue/configuration/plan commands; both baseline and first final campaign timed out | Use the existing multi-session bounded readiness protocol for single-session setup, share its wait helper, signal just before delivery | Six startup boundary tests pass; complete interoperability rerun pending |
 
 OCT-01 does not permit guessing an arbitrary user's credential: an accepted
 alias still needs the entire authenticated prefix. It violates exact bearer
@@ -72,6 +75,13 @@ needed. Incorrect externally imported fingerprints fail closed.
 - Makefile, existing product Eval cases, slice Spec and isolated harness gain
   the regressions. Product Eval case count stays 142; coverage within cases grows.
   No tests, limits, timeouts or safety gates were disabled or relaxed.
+- Single-session SMTP fixtures now use the same explicit readiness protocol as
+  scheduler fixtures. A shared helper bounds setup separately (180 seconds,
+  matching the existing multi-session default). The network accept deadline
+  stays 60 seconds; the Eval deadline stays 480 seconds. Setup publishes readiness
+  immediately before the delivery command. Three new tests distinguish delayed
+  readiness, missing readiness and a missing client after readiness; the earlier
+  three startup/connection tests remain. This changes test orchestration only.
 
 Public APIs, CLI commands, supported file formats, database schemas, configuration
 and environment variables are unchanged. Valid credentials and valid JSON retain
@@ -116,7 +126,8 @@ reproducer programs are under `.muzzle/reports/audit-20261012/`.
 | --- | --- |
 | `make verify` on unchanged main | failed in `smtp_interop.sh`: the fixture's 60-second accept deadline elapsed; static/unit and preceding integration checks passed, including 108 integration assertions |
 | `KUJO_BIN=<pinned> bash -x tests/smtp_interop.sh` on unchanged main | rerun passed all 78 assertions with unchanged code and deadlines; original failure retained |
-| `make verify` in implementation worktree | running |
+| `make verify` in implementation worktree | failed at the same SMTP fixture accept deadline; retained as `audit-20261012-final.log` |
+| `python3 tests/smtp_fixture_startup_test.py` | six boundary cases pass, including separate setup and accept failures |
 | `KUJO_BIN=<pinned> bash tests/sdk_clients_test.sh` | passed |
 | `<pinned> run tests/credential_auth_test.kujo`, repeated with `--interpreter` | passed |
 | `KUJO=<pinned> bash tests/postgres_cluster_control.sh` | passed, both engines |

@@ -11,6 +11,48 @@ import time
 from pathlib import Path
 
 
+def single_startup_cases(fixture, root, cert, key):
+    for case in ("delayed-ready", "never-ready", "ready-without-client"):
+        port, ready, transcript = [root / f"single-{case}.{suffix}" for suffix in ("port", "ready", "json")]
+        process = subprocess.Popen([
+            sys.executable, str(fixture), "--port-file", str(port),
+            "--cert", str(cert), "--key", str(key), "--transcript", str(transcript),
+            "--omit-starttls", "--ready-file", str(ready),
+            "--accept-timeout-seconds", "1", "--setup-timeout-seconds",
+            "1" if case == "never-ready" else "5",
+        ], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            deadline = time.monotonic() + 5
+            while not port.is_file():
+                assert process.poll() is None
+                assert time.monotonic() < deadline
+                time.sleep(0.02)
+            if case == "delayed-ready":
+                time.sleep(1.5)  # Deliberately exceed the network deadline during setup.
+                assert process.poll() is None, "accept deadline included configuration"
+                ready.touch()
+                client = smtplib.SMTP("localhost", int(port.read_text()), timeout=5)
+                try:
+                    assert client.ehlo()[0] == 250
+                finally:
+                    client.close()
+                _, errors = process.communicate(timeout=5)
+                assert process.returncode == 0, errors.decode()
+                assert json.loads(transcript.read_text())["commands"] == ["EHLO"]
+            else:
+                if case == "ready-without-client":
+                    ready.touch()
+                _, errors = process.communicate(timeout=3)
+                assert process.returncode != 0
+                expected = b"fixture setup did not become ready" if case == "never-ready" else b"timed out"
+                assert expected in errors, errors.decode()
+                assert not transcript.exists()
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.communicate(timeout=5)
+
+
 def main():
     fixture = Path(__file__).with_name("smtp_multi_fixture.py")
     with tempfile.TemporaryDirectory(prefix="email-smtp-startup-") as temporary:
@@ -64,6 +106,7 @@ def main():
                 process.communicate(timeout=5)
         # Crash tests must distinguish VM startup from connected SMTP work.
         single = fixture.with_name("smtp_fixture.py")
+        single_startup_cases(single, root, cert, key)
         port, connected, transcript = [root / f"connected.{suffix}" for suffix in ("port", "marker", "json")]
         process = subprocess.Popen([
             sys.executable, str(single), "--port-file", str(port),
@@ -90,7 +133,7 @@ def main():
             if process.poll() is None:
                 process.kill()
             process.communicate(timeout=5)
-    print("SMTP fixture startup boundaries: 3 passed")
+    print("SMTP fixture startup boundaries: 6 passed")
 
 
 if __name__ == "__main__":

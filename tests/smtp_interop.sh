@@ -52,6 +52,7 @@ test "$(sqlite3 "${fixture_dir}/state/email.db" "SELECT signing_key_id FROM unsu
 
 python3 "${repo_dir}/tests/smtp_fixture.py" \
   --port-file "${fixture_dir}/port" \
+  --ready-file "${fixture_dir}/port.ready" \
   --cert "${fixture_dir}/cert.pem" \
   --key "${fixture_dir}/key.pem" \
   --transcript "${fixture_dir}/transcript.json" &
@@ -64,6 +65,7 @@ test -s "${fixture_dir}/port"
 fixture_port="$(<"${fixture_dir}/port")"
 
 "${repo_dir}/bin/kujo-email" queue lease --worker smtp-fixture --now-epoch 100 --lease-seconds 60 >/dev/null
+touch "${fixture_dir}/port.ready"
 delivery_out="$("${repo_dir}/bin/kujo-email" queue deliver-fixture \
   --message-id "${message_id}" --worker smtp-fixture --now-epoch 100 \
   --host 127.0.0.1 --port "${fixture_port}" --server-name localhost \
@@ -92,6 +94,7 @@ rg -q 'email.remote_accepted' <<<"${trace_out}"
 
 python3 "${repo_dir}/tests/smtp_fixture.py" \
   --port-file "${fixture_dir}/downgrade-port" \
+  --ready-file "${fixture_dir}/downgrade-port.ready" \
   --cert "${fixture_dir}/cert.pem" \
   --key "${fixture_dir}/key.pem" \
   --transcript "${fixture_dir}/downgrade-transcript.json" \
@@ -110,6 +113,7 @@ downgrade_send="$("${repo_dir}/bin/kujo-email" send \
 downgrade_id="$(sed -n 's/.*"message_id": "\([^"]*\)".*/\1/p' <<<"${downgrade_send}")"
 "${repo_dir}/bin/kujo-email" queue lease --worker smtp-downgrade --now-epoch 200 --lease-seconds 60 >/dev/null
 set +e
+touch "${fixture_dir}/downgrade-port.ready"
 downgrade_out="$("${repo_dir}/bin/kujo-email" queue deliver-fixture \
   --message-id "${downgrade_id}" --worker smtp-downgrade --now-epoch 200 \
   --host 127.0.0.1 --port "${downgrade_port}" --server-name localhost \
@@ -128,6 +132,7 @@ rg -q '"commands": \["EHLO"\]' "${fixture_dir}/downgrade-transcript.json"
 
 python3 "${repo_dir}/tests/smtp_fixture.py" \
   --port-file "${fixture_dir}/eight-bit-port" \
+  --ready-file "${fixture_dir}/eight-bit-port.ready" \
   --cert "${fixture_dir}/cert.pem" \
   --key "${fixture_dir}/key.pem" \
   --transcript "${fixture_dir}/eight-bit-transcript.json" \
@@ -145,6 +150,7 @@ eight_bit_send="$("${repo_dir}/bin/kujo-email" send \
 eight_bit_id="$(sed -n 's/.*"message_id": "\([^"]*\)".*/\1/p' <<<"${eight_bit_send}")"
 "${repo_dir}/bin/kujo-email" queue recover --now-epoch 250 >/dev/null
 "${repo_dir}/bin/kujo-email" queue lease --worker smtp-eight-bit --now-epoch 250 --lease-seconds 60 >/dev/null
+touch "${fixture_dir}/eight-bit-port.ready"
 eight_bit_out="$("${repo_dir}/bin/kujo-email" queue deliver-fixture \
   --message-id "${eight_bit_id}" --worker smtp-eight-bit --now-epoch 250 \
   --host 127.0.0.1 --port "${eight_bit_port}" --server-name localhost \
@@ -161,6 +167,7 @@ rg -q '"eight_bit_mime": false' "${fixture_dir}/eight-bit-transcript.json"
 
 python3 "${repo_dir}/tests/smtp_fixture.py" \
   --port-file "${fixture_dir}/direct-port" \
+  --ready-file "${fixture_dir}/direct-port.ready" \
   --cert "${fixture_dir}/cert.pem" \
   --key "${fixture_dir}/key.pem" \
   --transcript "${fixture_dir}/direct-transcript.json" &
@@ -188,6 +195,7 @@ direct_plan="$(KUJO_EMAIL_ALLOW_DIRECT_DELIVERY_FIXTURE=1 "${repo_dir}/bin/kujo-
 rg -q 'queue.deliver-direct.plan' <<<"${direct_plan}"
 rg -q '"network_attempted": false' <<<"${direct_plan}"
 rg -q '"bindable": true' <<<"${direct_plan}"
+touch "${fixture_dir}/direct-port.ready"
 direct_delivery="$(KUJO_EMAIL_ALLOW_DIRECT_DELIVERY_FIXTURE=1 "${repo_dir}/bin/kujo-email" queue deliver-direct \
   --message-id "${direct_id}" --worker durable-direct --now-epoch 300 \
   --mx-host 127.0.0.1 --mx-port "${direct_port}" --server-name localhost \
@@ -204,6 +212,7 @@ rg -q 'direct:example.net' <<<"${direct_trace}"
 
 python3 "${repo_dir}/tests/smtp_fixture.py" \
   --port-file "${fixture_dir}/relay-port" \
+  --ready-file "${fixture_dir}/relay-port.ready" \
   --cert "${fixture_dir}/cert.pem" \
   --key "${fixture_dir}/key.pem" \
   --transcript "${fixture_dir}/relay-transcript.json" \
@@ -216,6 +225,7 @@ done
 test -s "${fixture_dir}/relay-port"
 relay_port="$(<"${fixture_dir}/relay-port")"
 set +e
+touch "${fixture_dir}/relay-port.ready"
 relay_out="$(KUJO_EMAIL_RELAY_FIXTURE_CA="${fixture_dir}/cert.pem" \
   KUJO_EMAIL_RELAY_FIXTURE_PORT="${relay_port}" \
   KUJO_EMAIL_RELAY_FIXTURE_WIRE_PATH="${fixture_dir}/relay-wire.eml" \
@@ -241,6 +251,7 @@ fi
 
 python3 "${repo_dir}/tests/smtp_fixture.py" \
   --port-file "${fixture_dir}/durable-relay-port" \
+  --ready-file "${fixture_dir}/durable-relay-port.ready" \
   --cert "${fixture_dir}/cert.pem" \
   --key "${fixture_dir}/key.pem" \
   --transcript "${fixture_dir}/durable-relay-transcript.json" \
@@ -273,6 +284,7 @@ relay_plan="$(KUJO_EMAIL_ALLOW_RELAY_DELIVERY_FIXTURE=1 "${repo_dir}/bin/kujo-em
   --relay durable-fixture --ca-pem-path "${fixture_dir}/cert.pem")"
 rg -q 'queue.deliver-relay.plan' <<<"${relay_plan}"
 rg -q '"network_attempted": false' <<<"${relay_plan}"
+touch "${fixture_dir}/durable-relay-port.ready"
 relay_delivery="$(KUJO_EMAIL_ALLOW_RELAY_DELIVERY_FIXTURE=1 "${repo_dir}/bin/kujo-email" queue deliver-relay \
   --message-id "${durable_id}" --worker durable-relay --now-epoch 400 \
   --relay durable-fixture --ca-pem-path "${fixture_dir}/cert.pem" --apply)"
@@ -302,6 +314,7 @@ fallback_dkim_record="$(python3 -c 'import json,sys; print(json.load(sys.stdin)[
 "${repo_dir}/bin/kujo-email" key activate --domain example.com --selector k1 >/dev/null
 python3 "${repo_dir}/tests/smtp_fixture.py" \
   --port-file "${fixture_dir}/fallback-relay-port" \
+  --ready-file "${fixture_dir}/fallback-relay-port.ready" \
   --cert "${fixture_dir}/cert.pem" \
   --key "${fixture_dir}/key.pem" \
   --transcript "${fixture_dir}/fallback-relay-transcript.json" \
@@ -325,6 +338,7 @@ fallback_send="$("${repo_dir}/bin/kujo-email" send \
   --subject Fallback --text delivered --idempotency-key smtp-direct-relay-fallback-1)"
 fallback_id="$(sed -n 's/.*"message_id": "\([^"]*\)".*/\1/p' <<<"${fallback_send}")"
 "${repo_dir}/bin/kujo-email" queue lease --worker fallback-worker --now-epoch 500 --lease-seconds 60 >/dev/null
+touch "${fixture_dir}/fallback-relay-port.ready"
 fallback_delivery="$(KUJO_EMAIL_ALLOW_DIRECT_DELIVERY_FIXTURE=1 "${repo_dir}/bin/kujo-email" queue deliver-direct \
   --message-id "${fallback_id}" --worker fallback-worker --now-epoch 500 \
   --mx-host 127.0.0.1 --mx-port "${fallback_direct_port}" --server-name localhost \

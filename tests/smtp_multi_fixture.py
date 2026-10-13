@@ -6,8 +6,8 @@ import base64
 import json
 import socket
 import ssl
-import time
 from pathlib import Path
+from smtp_fixture_setup import wait_for_setup
 
 
 def read_line(reader, maximum=2048):
@@ -105,12 +105,7 @@ def main():
     Path(args.port_file).write_text(str(listener.getsockname()[1]), encoding="ascii")
     results = []
     try:
-        if args.ready_file:
-            deadline = time.monotonic() + args.setup_timeout_seconds
-            while not Path(args.ready_file).is_file():
-                if time.monotonic() >= deadline:
-                    raise TimeoutError("fixture setup did not become ready")
-                time.sleep(0.02)
+        wait_for_setup(args.ready_file, args.setup_timeout_seconds)
         for _ in range(args.sessions):
             results.append(serve_session(listener, context, args.auth_username, args.auth_password))
     finally:

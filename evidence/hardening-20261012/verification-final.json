@@ -1,0 +1,51 @@
+{
+  "schema": "email.audit-full-verification.v1",
+  "date": "2026-10-13",
+  "source_commit": "701d95e6184962cb13eef1fb70e3f036133ca322",
+  "full_verification": {
+    "exit_code": 0,
+    "command": "make verify",
+    "includes": [
+      "make check",
+      "make test",
+      "142-case product Eval",
+      "git diff --check"
+    ],
+    "log": ".muzzle/logs/audit-20261013-final-lease.log",
+    "log_sha256": "4485156c9e25d30e507c5f09c4ec5638f815011242a110e31e2f38a897ccfbd5",
+    "runner": ".muzzle/reports/audit-20261012/verify-final-lease.sh",
+    "runner_sha256": "662c47fdd66a9767d23226758c16749894a6de63793984b673d477b64881c02b",
+    "network": "macOS host with local loopback fixtures; not a network-isolated host campaign",
+    "receipt": "evidence/hardening-20261012/verification-final.json"
+  },
+  "runtime": {
+    "source_commit": "3efa60cf2e7dc89607a9988509b16cc125375140",
+    "source_attribution": "immutable git archive; source, lock, compiler and binary hashes retained",
+    "sha256": "1dbdf860b2c8ff1122e356e237ef717ec0f130b80471cec4a29c15dd661d5cce",
+    "platform": "macOS x86_64",
+    "receipt": "evidence/source-pinned-certification/runtime-build.json"
+  },
+  "product_eval": {
+    "passed": 142,
+    "failed": 0,
+    "skipped": 0
+  },
+  "baseline": {
+    "exit_code": 2,
+    "log": ".muzzle/logs/audit-20261012-baseline.log",
+    "sha256": "7c0a02f2ae9b7fafbbf1321c653933a0b93cce6669502af65c97830416a7d966"
+  },
+  "preceding_final_attempt": {
+    "exit_code": 2,
+    "log": ".muzzle/logs/audit-20261012-final.log",
+    "sha256": "82a4a53b4c8417788b3c58799ac2501fa25fd8cc3a0b5d9195ad1edb0a02b92e"
+  },
+  "external_certification_completed": false,
+  "interrupted_retry": {
+    "completed": false,
+    "reason": "Intentionally stopped before changing source after reproducing stale webhook lease overwrite",
+    "log": ".muzzle/logs/audit-20261013-final.log",
+    "log_sha256": "82e0b2b67658a2053796e033ec334b38d9a0618b3bfefe60f769e4d7da6e3969",
+    "receipt": ".muzzle/reports/audit-20261012/final-retry-interruption.json"
+  }
+}

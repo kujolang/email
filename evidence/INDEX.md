@@ -2,7 +2,9 @@
 
 - [2026-10-12 hardening continuation](../docs/audits/repository-hardening-2026-10-12.md):
   complete credential identity, malformed-verifier denial, measured SDK
-  fragmentation memory and Python response parity; full acceptance in progress.
+  fragmentation memory, Python response parity, SMTP fixture readiness and
+  fenced webhook completion. Final full verification passes 142/142 Eval;
+  isolated Workcell passes 31 top-level invocations. [Current receipts](hardening-20261012/README.md).
 
 - [Source-pinned runtime acceptance continuation](source-pinned-certification/README.md):
   source-pinned host/Linux builds, preserved 141/142 baseline failure, atomic

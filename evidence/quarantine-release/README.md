@@ -1,16 +1,20 @@
 # Quarantine-release acceptance evidence
 
-Local acceptance passes at Email program checkpoint `72286f5`: uninterrupted
-`make verify`, 142/142 Eval with zero failures/skips, PackWrite and four strict
-product/slice Specs. Fresh Workcell passes 27 top-level invocations, 14 controlled
+Local acceptance passes at Email program checkpoint `701d95e`: uninterrupted
+`make verify`, 142/142 Eval with zero failures/skips, PackWrite and all seven
+configured strict Specs (six bound product/behavior Specs plus the repository
+audit Spec). Fresh Workcell passes 31 top-level invocations, 14 controlled
 child starts and four configuration checks with network disabled and verified
 integrity/cleanup. Host and Linux runtimes both bind Kujo source `3efa60c`, with
 separate compiler/build/binary receipts. The previous source-unknown acceptance
-is preserved in `acceptance-20260926-retained-runtime.json`.
+is preserved in `acceptance-20260926-retained-runtime.json`; September 26
+source-pinned acceptance is preserved in `acceptance-20260926-source-pinned.json`.
 `acceptance.json` binds the verified inputs and component evidence; the final
 configured gate verdict is in [Loop Engineering](../../.loop-engineering/SUMMARY.md).
+The [October hardening continuation](../hardening-20261012/README.md) records
+six fixes, current verification and retained failed/interrupted attempts.
 The [source-pinned continuation](../source-pinned-certification/README.md)
-records the CAS fix, failed attempts, measurements and runtime provenance.
+retains the earlier CAS fix, failed attempts, measurements and runtime provenance.
 The [September 25–26 audit](../../docs/audits/repository-hardening-2026-09-25.md)
 retains the preceding nine fixes and their historical acceptance.
 The [production assessment](../../docs/PRODUCTION_READINESS.md) remains authoritative

@@ -4,11 +4,12 @@
 October 13: credential identity, SDK intake, SMTP fixture readiness and stale
 webhook completion are fixed at checkpoint `701d95e`. Focused regressions and
 Linux Workcell pass (31 top-level calls, 14 children, four config checks;
-network none, integrity and cleanup verified). Full host verification is running
-again after the last fix. Failed and intentionally interrupted attempts remain
-preserved. See `docs/audits/repository-hardening-2026-10-12.md` for current
-evidence. September 26 acceptance remains historical: 142/142 Eval, source-pinned
-Kujo `3efa60c`, CAS publication tests and 160 successful concurrent writes.
+network none, integrity and cleanup verified). Uninterrupted full host verification
+passes with 142/142 Eval and zero failures/skips on source-pinned Kujo `3efa60c`.
+Failed and intentionally interrupted attempts remain preserved. See
+`docs/audits/repository-hardening-2026-10-12.md` and
+`evidence/quarantine-release/acceptance.json` for current evidence. September 26
+acceptance and its CAS publication/concurrent-write receipts remain historical.
 
 SQLite is migration 41; PostgreSQL is migration 9 with 40 backup tables.
 Drain and stop all PostgreSQL nodes before upgrading. Older archives require

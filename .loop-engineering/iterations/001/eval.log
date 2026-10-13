@@ -1,4 +1,14 @@
 
+## gate: webhook_lease_spec
+$ KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validate specs/webhook-lease-fencing.spec.json --strict --json
+{"errors": [], "valid": true, "warnings": []}
+gate webhook_lease_spec: pass
+
+## gate: credential_identity_spec
+$ KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validate specs/credential-identity.spec.json --strict --json
+{"errors": [], "valid": true, "warnings": []}
+gate credential_identity_spec: pass
+
 ## gate: production_certification_handoff
 $ bash tests/production_certification_handoff.sh
 production certification handoff contract passed

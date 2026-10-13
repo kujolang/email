@@ -1,19 +1,19 @@
 # Email hardening continuation — 2026-10-12
 
-Status: implementation and focused verification complete; the fresh unchanged
-baseline failed in an SMTP fixture accept timeout. The first final host
-campaign also hit the SMTP fixture timeout. A bounded readiness handshake
-now separates setup from connection timing; the focused rerun passes all 78
-assertions. A subsequently reproduced stale webhook completion is fixed with
-focused regression coverage; full and isolated acceptance must now include that
-change. No production claim.
+Status: six fixes complete; uninterrupted final `make verify` passes, including
+142/142 Eval with zero failures or skips. Source-matched isolated Workcell passes
+31 top-level invocations with verified integrity and complete cleanup. The fresh
+unchanged baseline and first final campaign failed in SMTP fixture startup;
+both failures and the intentionally interrupted retry remain preserved. Explicit
+setup readiness and fenced webhook completion pass final regression coverage.
+All ten external certification gates remain incomplete. No production claim.
 
 Repository: `kujolang/email`, `main` starting at
-`0478038c8a172be2214c52bb8ebfa28ce691b38c`. Changes are isolated in a detached
-worktree so the fresh baseline reads unchanged source. Implementation checkpoint:
-`1a8745a77bbe76337c205ace5b2c92af0f3adbd9`; isolated harness correction `58fcd75`
-and SMTP startup correction `89b0f09` follow. Documentation/evidence-only commits
-do not imply a different program was tested.
+`0478038c8a172be2214c52bb8ebfa28ce691b38c`. Initial fixes used a detached worktree
+so the baseline read unchanged source. Ending verified program/test SHA:
+`701d95e6184962cb13eef1fb70e3f036133ca322`; final verification ran from main.
+Subsequent documentation, Spec status and evidence commits do not change the
+verified program. The final metadata commit is recorded in Git and Strata.
 
 Email is a Kujo-native submission, delivery and inbound-processing service with
 deterministic policy, scoped machine interfaces and durable queue state. Core
@@ -42,14 +42,14 @@ contracts. This is bounded manual review with executable negatives, not a claim
 that every possible defect or attack path has been eliminated. The previously
 skipped deep-security-scan remains skipped.
 
-| ID | Priority | Area | Finding and evidence | Action | Status |
-| --- | --- | --- | --- | --- | --- |
-| OCT-01 | P1 | Credential identity | Actual 97-byte tokens accepted altered suffixes beyond byte 72 in the selected bcrypt primitive and SQLite authenticator | Check existing full-token fingerprint and bcrypt in shared SQLite/PostgreSQL verifier | Fixed, focused dual-engine and PostgreSQL tests pass |
-| OCT-02 | P2 | Authentication failures | Malformed stored bcrypt data raised a runtime exception rather than a stable denial; no authentication bypass was observed | Contain verifier failure and require a Boolean true | Fixed with corrupt-hash regression |
-| OCT-03 | P1 | SDK memory | 262,212 response bytes in 262,146 fragments retained 61,837,544 bytes of JS heap at EOF; one-MiB fragmentation fails a 96-MiB heap | Replace per-chunk retention with one geometrically grown, byte-bounded buffer | Fixed; original fails new resource gate, changed client passes |
-| OCT-04 | P2 | SDK response parity | Python accepted UTF-16/32 and NaN/Infinity literals where other clients reject them | Strict UTF-8 decode with optional UTF-8 BOM and reject non-JSON numeric literals | Fixed; invalid-input and valid-input coverage passes |
-| OCT-05 | P2 | Verification reliability | Single-session SMTP fixture started its accept deadline before queue/configuration/plan commands; both baseline and first final campaign timed out | Use the existing multi-session bounded readiness protocol for single-session setup, share its wait helper, signal just before delivery | Six startup boundary tests and all 78 interoperability assertions pass |
-| OCT-06 | P1 | Webhook correctness | A real HTTP response after a deterministic legal lease reclaim overwrote the replacement when the worker name was reused | Bind every completion to tenant, SENDING state, owner and acquired expiry; require one committed row before reporting a result | Dual-engine boundaries and real HTTP success/failure regressions pass |
+| ID | Priority | Area | Finding | Evidence | Action | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| OCT-01 | P1 | Credential identity | Issued 97-byte credentials accepted suffix aliases beyond bcrypt byte 72 | Actual authenticator probe; `credential_auth_test.kujo`; PostgreSQL control regressions | Bind the existing full-token fingerprint and bcrypt in the shared verifier | Fixed; both engines and PostgreSQL pass |
+| OCT-02 | P2 | Authentication failures | Corrupt bcrypt data raised instead of returning a stable denial | Malformed-verifier probe and unit regression; no authentication bypass observed | Contain verifier exceptions and require Boolean true | Fixed; regression passes |
+| OCT-03 | P1 | SDK memory | Small fragments retained excessive per-chunk objects despite a byte limit | [Memory receipt](../../evidence/hardening-20261012/sdk-memory.json); original fails the new 96-MiB heap gate | Use one geometrically grown, byte-bounded buffer | Fixed; exact payload and heap gate pass |
+| OCT-04 | P2 | SDK response parity | Python accepted UTF-16/32 and non-JSON numeric constants | `tests/sdk_failure_contract.py` includes invalid and valid controls | Decode strict UTF-8 with optional BOM; reject NaN/Infinity literals | Fixed; regressions pass |
+| OCT-05 | P2 | Verification reliability | SMTP accept time included queue/configuration/plan setup | Both failed campaigns; six startup boundary cases; corrected 78-assertion interoperability run | Explicit bounded setup readiness before connection acceptance | Fixed; focused regressions pass |
+| OCT-06 | P1 | Webhook correctness | A stale HTTP result overwrote a replacement lease when the worker name was reused | [Before/after HTTP receipt](../../evidence/hardening-20261012/webhook-lease.json) and dual-engine boundaries | Fence completion by tenant, state, owner and acquired expiry; require one updated row | Fixed; stale success/failure and valid completion tests pass |
 
 Confidence is high for all six findings: each has an executable reproduction or
 counterexample and regression coverage. OCT-06 raw before/after probes are
@@ -85,7 +85,8 @@ needed. Incorrect externally imported fingerprints fail closed.
   The failure-contract test preserves UTF-8/BOM and string-literal controls.
 - Makefile, existing product Eval cases, slice Spec and isolated harness gain
   the regressions. Product Eval case count stays 142; coverage within cases grows.
-  No tests, limits, timeouts or safety gates were disabled or relaxed.
+  No tests or assertions were removed. Transport limits and Eval deadlines
+  remain unchanged; fixture setup gains the separate bounded phase below.
 - Single-session SMTP fixtures now use the same explicit readiness protocol as
   scheduler fixtures. A shared helper bounds setup separately (180 seconds,
   matching the existing multi-session default). The network accept deadline
@@ -162,8 +163,10 @@ reproducer programs are under `.muzzle/reports/audit-20261012/`.
 | `node --expose-gc fragmentation.cjs <compiled SDK>` | exact payload before/after; measurements above |
 | `spec validate specs/credential-identity.spec.json --strict --json` | passed after correcting the draft status spelling |
 | `workcell inspect --file <retained definition> --summary` | passed; network none, 2 CPU / 1 GiB / 300 seconds |
-| `workcell run --file <retained definition> --repo <exact-commit shallow clone> --no-pull --summary` | passed at `58fcd75`, 29 top-level invocations, 14 controlled children, four configuration checks; network none and cleanup complete |
+| `workcell run --file <retained definition> --repo <exact-commit shallow clone> --no-pull --summary` | passed at `701d95e`, 31 top-level invocations, 14 controlled children, four configuration checks; network none and cleanup complete; prior 29-call receipt retained separately |
 | `workcell verify --run <run-directory> --json` | passed manifest and receipt integrity; [receipt](../../evidence/hardening-20261012/workcell.json) |
+| `bash .muzzle/reports/audit-20261012/verify-final-lease.sh` | uninterrupted `make verify` passed: static/unit/integration checks, 142/142 Eval, zero failed/skipped and `git diff --check`; [receipt](../../evidence/hardening-20261012/verification-final.json) binds exact runner/log hashes |
+| strict validation of all seven configured product/slice Specs; PackWrite validation; Fence and coverage checks | passed; Fence has zero violations/warnings and the denied-dependency control passes |
 
 Workcell preparation rejected an output directory outside its permitted root,
 then a dirty source, then timed out cloning the full loose-object history. A
@@ -180,13 +183,13 @@ The read-only `host-load.json` receipt records executable names without argument
 The corrected focused test passed, but its elapsed time exceeded the existing
 480-second combined Eval case deadline. This is not a capacity benchmark or a
 passing timed Eval result. No unrelated jobs were stopped and no deadline was
-increased. Final acceptance must retain the original timed gates.
+increased. The subsequent complete campaign passed the original timed gates.
 
 ## Remaining work
 
 - P0: none validated in this bounded pass.
-- P1: final regression acceptance pending; public-host capacity and operational
-  certification remain unproved. Do not ship a readiness claim from focused tests.
+- P1: public-host capacity and operational certification remain unproved.
+  Complete local regression acceptance does not establish deployment readiness.
 - P2: previously recorded upstream temporary-directory guarantees and nightly
   selector follow-ups remain separate from Email source changes; no new runtime
   dependency was introduced by these fixes.

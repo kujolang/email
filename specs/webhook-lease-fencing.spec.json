@@ -2,7 +2,7 @@
   "name": "Webhook completion lease fencing",
   "goal": "Prevent stale webhook attempts from overwriting a replacement lease or claiming a result that was not committed.",
   "version": "1.0",
-  "status": "in-progress",
+  "status": "completed",
   "priority": "high",
   "scope": "Single-node webhook delivery completion, preflight failures and deterministic regression evidence.",
   "non_goals": ["Exactly-once remote delivery", "New database migrations", "Public webhook commissioning"],

@@ -1,0 +1,23 @@
+{
+  "name": "Webhook completion lease fencing",
+  "goal": "Prevent stale webhook attempts from overwriting a replacement lease or claiming a result that was not committed.",
+  "version": "1.0",
+  "status": "in-progress",
+  "priority": "high",
+  "scope": "Single-node webhook delivery completion, preflight failures and deterministic regression evidence.",
+  "non_goals": ["Exactly-once remote delivery", "New database migrations", "Public webhook commissioning"],
+  "acceptance_criteria": [
+    "Completion binds delivery identity, tenant, SENDING state, owner and the acquired expiry",
+    "Reusing a worker name does not allow an old HTTP success or failure to overwrite a new lease",
+    "A lost lease produces EMAIL_WEBHOOK_LEASE_LOST without claiming a committed delivery state",
+    "Preflight failures use the same lease boundary and preserve prior transport telemetry",
+    "Current success and deterministic retry behavior remain compatible in both engines"
+  ],
+  "eval_requirements": [
+    {"description":"Lease completion and preflight boundaries","check_type":"command_succeeds","params":{"command":"$KUJO_BIN run tests/webhook_lease_test.kujo && $KUJO_BIN run --interpreter tests/webhook_lease_test.kujo"}},
+    {"description":"Real HTTP result after deterministic lease handover","check_type":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN python3 tests/webhook_lease_integration.py"}}
+  ],
+  "risks": [{"risk":"The remote endpoint may have accepted a request before ownership is lost","severity":"medium","mitigation":"Preserve stable delivery IDs and existing at-least-once retry semantics; do not claim exactly-once delivery or retry outside owned-lease reconciliation."}],
+  "human_approval_points": [],
+  "tags": ["email","webhook","concurrency","correctness"]
+}

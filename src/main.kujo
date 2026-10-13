@@ -8,7 +8,7 @@ from src.reputation import reputation_evaluate, warmup_evaluate, ip_pool_definit
 from src.feedback import dsn_parse, arf_parse, dmarc_failure_parse, feedback_mime_extract, feedback_origin_authenticate
 from src.tls_report import tls_report_parse
 from src.mta_sts import mta_sts_policy
-from src.webhook import webhook_destination, webhook_event_types, webhook_delivery_artifact, webhook_retry_decision, webhook_transport_classify
+from src.webhook import webhook_destination, webhook_event_types, webhook_delivery_artifact, webhook_retry_decision, webhook_transport_classify, webhook_delivery_commit
 from src.routing import delivery_route_plan, route_fallback_decision, route_delivery_outcome
 from src.relay import relay_definition, relay_credentials_load
 from src.dmarc_report import dmarc_aggregate_parse
@@ -3311,6 +3311,12 @@ func cmd_limit(db, argv) {
     emit(true,"limit." + action,{"schema":"dev.kujolang.email.send-limit-receipt.v1","policy_id":policy_id,"state":receipt_state,"plan_hash":plan_hash,"audit_reason_recorded":true,"mutation_applied":true,"secret_material_included":false})
 }
 
+func webhook_finish(db, lease, decision, at) {
+    if webhook_delivery_commit(db,lease,decision,at) { return true }
+    emit(false,"webhook.deliver",{"code":"EMAIL_WEBHOOK_LEASE_LOST","delivery_id":lease["id"]})
+    return false
+}
+
 func cmd_webhook(db, argv) {
     if len(argv) < 2 { emit(false,"webhook",{"code":"EMAIL_USAGE_SUBCOMMAND_REQUIRED"}); return }
     let action := argv[1]
@@ -3370,22 +3376,22 @@ func cmd_webhook(db, argv) {
         let current := db_query(db,"SELECT state FROM webhook_deliveries WHERE id=? AND tenant_id=?",[delivery_id,tenant])
         if len(current) == 0 { emit(false,"webhook.deliver",{"code":"EMAIL_WEBHOOK_DELIVERY_UNKNOWN"}); return }
         if current[0]["state"] == "DELIVERED" || current[0]["state"] == "DEAD_LETTER" { emit(true,"webhook.deliver",{"delivery_id":delivery_id,"state":current[0]["state"],"idempotent_replay":true,"request_sent":false}); return }
-        let leased := db_query(db,"UPDATE webhook_deliveries SET state='SENDING',lease_owner=?,lease_until=?,updated_at=? WHERE id=? AND tenant_id=? AND next_attempt_at<=? AND ((state IN ('PENDING','DEFERRED')) OR (state='SENDING' AND lease_until<=?)) RETURNING id,webhook_id,event_id,tenant_id,state,attempt,lease_owner,lease_until",[worker,now_epoch + lease_seconds,at,delivery_id,tenant,now_epoch,now_epoch])
+        let leased := db_query(db,"UPDATE webhook_deliveries SET state='SENDING',lease_owner=?,lease_until=?,updated_at=? WHERE id=? AND tenant_id=? AND next_attempt_at<=? AND ((state IN ('PENDING','DEFERRED')) OR (state='SENDING' AND lease_until<=?)) RETURNING id,webhook_id,event_id,tenant_id,state,attempt,lease_owner,lease_until,next_attempt_at,last_status,last_evidence_ref",[worker,now_epoch + lease_seconds,at,delivery_id,tenant,now_epoch,now_epoch])
         if len(leased) == 0 { emit(false,"webhook.deliver",{"code":"EMAIL_WEBHOOK_LEASE_UNAVAILABLE"}); return }
         let joined := db_query(db,"SELECT d.id,d.webhook_id,d.attempt,w.url,k.id AS signing_key_id,k.secret_path,k.fingerprint,w.fixture_loopback,e.id AS event_id,e.message_id,e.tenant_id,e.sequence,e.event_type,e.reason_code,e.evidence_ref,e.occurred_at FROM webhook_deliveries d JOIN webhooks w ON w.id=d.webhook_id JOIN signing_keys k ON k.owner_id=w.id AND k.purpose='webhook' AND k.state='ACTIVE' JOIN events e ON e.id=d.event_id WHERE d.id=? AND w.state='ACTIVE'",[delivery_id])
         if len(joined) != 1 {
-            db_execute(db,"UPDATE webhook_deliveries SET state='DEAD_LETTER',lease_owner=NULL,lease_until=NULL,last_reason_code='EMAIL_WEBHOOK_CONFIGURATION_MISSING',updated_at=? WHERE id=? AND lease_owner=?",[at,delivery_id,worker])
+            if webhook_finish(db,leased[0],{"state":"DEAD_LETTER","code":"EMAIL_WEBHOOK_CONFIGURATION_MISSING"},at) == false { return }
             emit(false,"webhook.deliver",{"code":"EMAIL_WEBHOOK_CONFIGURATION_MISSING","state":"DEAD_LETTER"}); return
         }
         let row := joined[0]
         let active_secret := signing_key_read(row)
         if active_secret["ok"] == false {
-            db_execute(db,"UPDATE webhook_deliveries SET state='DEAD_LETTER',lease_owner=NULL,lease_until=NULL,last_reason_code=?,updated_at=? WHERE id=? AND lease_owner=?",[active_secret["code"],at,delivery_id,worker])
+            if webhook_finish(db,leased[0],{"state":"DEAD_LETTER","code":active_secret["code"]},at) == false { return }
             emit(false,"webhook.deliver",{"code":active_secret["code"],"state":"DEAD_LETTER"}); return
         }
         let artifact := webhook_delivery_artifact(active_secret["secret"],delivery_id,row,now_epoch)
         if artifact["ok"] == false {
-            db_execute(db,"UPDATE webhook_deliveries SET state='DEAD_LETTER',lease_owner=NULL,lease_until=NULL,last_reason_code=?,updated_at=? WHERE id=? AND lease_owner=?",[artifact["code"],at,delivery_id,worker])
+            if webhook_finish(db,leased[0],{"state":"DEAD_LETTER","code":artifact["code"]},at) == false { return }
             emit(false,"webhook.deliver",artifact); return
         }
         mut headers := {
@@ -3396,13 +3402,13 @@ func cmd_webhook(db, argv) {
         }
         let grace_keys := db_query(db,"SELECT id,secret_path,fingerprint FROM signing_keys WHERE tenant_id=? AND purpose='webhook' AND owner_id=? AND state='GRACE' AND grace_until>=? ORDER BY id",[row["tenant_id"],row["webhook_id"],now_epoch])
         if len(grace_keys) > 1 {
-            db_execute(db,"UPDATE webhook_deliveries SET state='DEAD_LETTER',lease_owner=NULL,lease_until=NULL,last_reason_code='EMAIL_SIGNING_KEY_STATE_INVALID',updated_at=? WHERE id=? AND lease_owner=?",[at,delivery_id,worker])
+            if webhook_finish(db,leased[0],{"state":"DEAD_LETTER","code":"EMAIL_SIGNING_KEY_STATE_INVALID"},at) == false { return }
             emit(false,"webhook.deliver",{"code":"EMAIL_SIGNING_KEY_STATE_INVALID","state":"DEAD_LETTER"}); return
         }
         if len(grace_keys) == 1 {
             let grace_secret := signing_key_read(grace_keys[0])
             if grace_secret["ok"] == false {
-                db_execute(db,"UPDATE webhook_deliveries SET state='DEAD_LETTER',lease_owner=NULL,lease_until=NULL,last_reason_code=?,updated_at=? WHERE id=? AND lease_owner=?",[grace_secret["code"],at,delivery_id,worker])
+                if webhook_finish(db,leased[0],{"state":"DEAD_LETTER","code":grace_secret["code"]},at) == false { return }
                 emit(false,"webhook.deliver",{"code":grace_secret["code"],"state":"DEAD_LETTER"}); return
             }
             let grace_artifact := webhook_delivery_artifact(grace_secret["secret"],delivery_id,row,now_epoch)
@@ -3425,7 +3431,9 @@ func cmd_webhook(db, argv) {
         if transport_error && transport["retryable"] == false { decision = {"state":"DEAD_LETTER","code":transport["code"],"next_attempt_at":0,"attempt":row["attempt"] + 1} }
         let evidence_id := stable_id("whe",delivery_id + ":" + to_string(row["attempt"]) + ":" + to_string(status) + ":" + decision["code"])
         let evidence := "evidence:webhook:" + evidence_id
-        db_execute(db,"UPDATE webhook_deliveries SET state=?,attempt=?,lease_owner=NULL,lease_until=NULL,next_attempt_at=?,last_status=?,last_reason_code=?,last_evidence_ref=?,updated_at=? WHERE id=? AND lease_owner=?",[decision["state"],decision["attempt"],decision["next_attempt_at"],status,decision["code"],evidence,at,delivery_id,worker])
+        decision["last_status"] := status
+        decision["last_evidence_ref"] := evidence
+        if webhook_finish(db,leased[0],decision,at) == false { return }
         emit(true,"webhook.deliver",{"delivery_id":delivery_id,"event_id":row["event_id"],"state":decision["state"],"attempt":decision["attempt"],"next_attempt_at":decision["next_attempt_at"],"status":status,"transport_error":transport_error,"reason_code":decision["code"],"evidence_ref":evidence,"request_signed":true,"response_body_included":false,"secret_material_included":false}); return
     }
     emit(false,"webhook",{"code":"EMAIL_USAGE_UNKNOWN_SUBCOMMAND"})

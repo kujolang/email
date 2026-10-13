@@ -85,6 +85,7 @@ check:
 	$(KUJO) check tests/sdk_kujo_live.kujo
 	$(KUJO) check tests/mta_sts_test.kujo
 	$(KUJO) check tests/webhook_test.kujo
+	$(KUJO) check tests/webhook_lease_test.kujo
 	$(KUJO) check tests/webhook_service_test.kujo
 	$(KUJO) check tests/routing_test.kujo
 	$(KUJO) check tests/routing_acceptance_fixture.kujo
@@ -148,6 +149,8 @@ unit:
 	$(KUJO) run tests/tls_report_test.kujo
 	$(KUJO) run tests/mta_sts_test.kujo
 	$(KUJO) run tests/webhook_test.kujo
+	$(KUJO) run tests/webhook_lease_test.kujo
+	$(KUJO) run --interpreter tests/webhook_lease_test.kujo
 	$(KUJO) run tests/webhook_service_test.kujo
 	$(KUJO) run tests/routing_test.kujo
 	$(KUJO) run tests/relay_test.kujo
@@ -194,6 +197,7 @@ test: unit
 	bash tests/examples_test.sh
 	KUJO_BIN=$(KUJO) bash tests/mta_sts_integration.sh
 	KUJO_BIN=$(KUJO) bash tests/webhook_integration.sh
+	KUJO_BIN=$(KUJO) python3 tests/webhook_lease_integration.py
 	KUJO_BIN=$(KUJO) bash tests/webhook_key_rotation.sh
 	KUJO_BIN=$(KUJO) bash tests/webhook_service.sh
 	KUJO_BIN=$(KUJO) bash tests/routing_integration.sh

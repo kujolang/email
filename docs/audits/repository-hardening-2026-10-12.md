@@ -4,8 +4,9 @@ Status: implementation and focused verification complete; the fresh unchanged
 baseline failed in an SMTP fixture accept timeout. The first final host
 campaign also hit the SMTP fixture timeout. A bounded readiness handshake
 now separates setup from connection timing; the focused rerun passes all 78
-assertions. Full acceptance remains pending. Isolated acceptance passes.
-No production claim.
+assertions. A subsequently reproduced stale webhook completion is fixed with
+focused regression coverage; full and isolated acceptance must now include that
+change. No production claim.
 
 Repository: `kujolang/email`, `main` starting at
 `0478038c8a172be2214c52bb8ebfa28ce691b38c`. Changes are isolated in a detached
@@ -33,7 +34,8 @@ session began October 12 and continued October 13 in America/Detroit.
 
 The continuation reviews authentication and canonical control snapshots,
 SDK transport/response allocation, HTTPS framing/body limits, shared CAS
-publication, MCP dispatch/pagination, packaging/dependency inputs and verification
+publication, webhook lease completion, DNS/S3 request boundaries,
+MCP dispatch/pagination, packaging/dependency inputs and verification
 contracts. Existing architecture/security/traceability and earlier audit records
 cover the unchanged wider service; fresh regression campaigns exercise those
 contracts. This is bounded manual review with executable negatives, not a claim
@@ -47,6 +49,13 @@ skipped deep-security-scan remains skipped.
 | OCT-03 | P1 | SDK memory | 262,212 response bytes in 262,146 fragments retained 61,837,544 bytes of JS heap at EOF; one-MiB fragmentation fails a 96-MiB heap | Replace per-chunk retention with one geometrically grown, byte-bounded buffer | Fixed; original fails new resource gate, changed client passes |
 | OCT-04 | P2 | SDK response parity | Python accepted UTF-16/32 and NaN/Infinity literals where other clients reject them | Strict UTF-8 decode with optional UTF-8 BOM and reject non-JSON numeric literals | Fixed; invalid-input and valid-input coverage passes |
 | OCT-05 | P2 | Verification reliability | Single-session SMTP fixture started its accept deadline before queue/configuration/plan commands; both baseline and first final campaign timed out | Use the existing multi-session bounded readiness protocol for single-session setup, share its wait helper, signal just before delivery | Six startup boundary tests and all 78 interoperability assertions pass |
+| OCT-06 | P1 | Webhook correctness | A real HTTP response after a deterministic legal lease reclaim overwrote the replacement when the worker name was reused | Bind every completion to tenant, SENDING state, owner and acquired expiry; require one committed row before reporting a result | Dual-engine boundaries and real HTTP success/failure regressions pass |
+
+Confidence is high for all six findings: each has an executable reproduction or
+counterexample and regression coverage. OCT-06 raw before/after probes are
+`audit-20261013-webhook-lease-probe.log` and
+`audit-20261013-webhook-lease-fixed.log`; the committed reproducer is
+`tests/webhook_lease_integration.py`.
 
 OCT-01 does not permit guessing an arbitrary user's credential: an accepted
 alias still needs the entire authenticated prefix. It violates exact bearer
@@ -84,13 +93,25 @@ needed. Incorrect externally imported fingerprints fail closed.
   immediately before the delivery command. Three new tests distinguish delayed
   readiness, missing readiness and a missing client after readiness; the earlier
   three startup/connection tests remain. This changes test orchestration only.
+- `webhook_delivery_commit` centralizes the owned-lease completion predicate.
+  The existing acquired expiry fences worker-name reuse without a migration.
+  All five preflight-error exits and normal transport completion use the same
+  conditional update; zero updated rows returns `EMAIL_WEBHOOK_LEASE_LOST`
+  without a committed-state claim. Unit tests cover changed owner/tenant/expiry,
+  terminal state, replay, preserved preflight telemetry and valid retry/success.
+  The independent HTTP fixture deterministically reclaims an expired lease
+  before returning 204 or 503 and verifies the entire replacement row survives.
+  Remote delivery remains at least once; a lost lease cannot undo a request
+  already accepted by its endpoint.
 
 Public APIs, CLI commands, supported file formats, database schemas, configuration
 and environment variables are unchanged. Valid credentials and valid JSON retain
 their response shapes and error contracts. Altered token aliases, corrupt
 verifier state and non-contract response encodings are intentionally denied.
 External callers relying on those invalid inputs must correct their inputs.
-The helper export is additive. No package/release was published.
+The helper exports and lost-lease error code are additive. A stale worker now
+receives failure instead of a false success; valid owned completion is unchanged.
+No package/release was published.
 
 ## Measured impact
 
@@ -131,6 +152,9 @@ reproducer programs are under `.muzzle/reports/audit-20261012/`.
 | `make verify` in implementation worktree | failed at the same SMTP fixture accept deadline; retained as `audit-20261012-final.log` |
 | `python3 tests/smtp_fixture_startup_test.py` | six boundary cases pass, including separate setup and accept failures |
 | `KUJO_BIN=<pinned> bash tests/smtp_interop.sh` after readiness correction | 78 assertions pass; raw log `audit-20261013-smtp-ready.log` |
+| first main-checkout retry via `verify-final-retry.sh` | intentionally stopped during integration before changing webhook source; interruption receipt retained, not a completed campaign |
+| `<pinned> run tests/webhook_lease_test.kujo`, repeated with `--interpreter` | passed |
+| `KUJO_BIN=<pinned> python3 tests/webhook_lease_integration.py` | passed for stale 204 and 503 responses |
 | `KUJO_BIN=<pinned> bash tests/sdk_clients_test.sh` | passed |
 | `<pinned> run tests/credential_auth_test.kujo`, repeated with `--interpreter` | passed |
 | `KUJO=<pinned> bash tests/postgres_cluster_control.sh` | passed, both engines |

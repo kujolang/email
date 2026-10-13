@@ -1,0 +1,45 @@
+from src.webhook import webhook_delivery_commit, webhook_retry_decision
+
+func acquired_lease(db) {
+    db_execute(db,"DELETE FROM webhook_deliveries",[])
+    db_execute(db,"INSERT INTO webhook_deliveries VALUES ('delivery','tenant-a','SENDING',2,'worker',105,100,503,'prior','evidence:prior','before')",[])
+    return db_query(db,"SELECT * FROM webhook_deliveries",[])[0]
+}
+
+let lease_db := db_connect("sqlite",":memory:")
+db_execute(lease_db,"CREATE TABLE webhook_deliveries (id TEXT PRIMARY KEY,tenant_id TEXT,state TEXT,attempt INTEGER,lease_owner TEXT,lease_until INTEGER,next_attempt_at INTEGER,last_status INTEGER,last_reason_code TEXT,last_evidence_ref TEXT,updated_at TEXT)",[])
+mut binding := acquired_lease(lease_db)
+let reclaimed := db_query(lease_db,"UPDATE webhook_deliveries SET lease_until=111 WHERE id='delivery' AND state='SENDING' AND lease_until<=106 RETURNING id",[])
+assert(len(reclaimed) == 1,"replacement lease is a valid expired-lease claim")
+let replacement := to_json(db_query(lease_db,"SELECT * FROM webhook_deliveries",[]))
+let delivered := {"state":"DELIVERED","attempt":3,"next_attempt_at":0,"last_status":204,"code":"EMAIL_WEBHOOK_DELIVERED","last_evidence_ref":"evidence:new"}
+assert(webhook_delivery_commit(lease_db,binding,delivered,"after") == false,"reused worker cannot finish its old lease")
+assert(to_json(db_query(lease_db,"SELECT * FROM webhook_deliveries",[])) == replacement,"stale success preserves the entire replacement")
+for failure_code in ["EMAIL_WEBHOOK_CONFIGURATION_MISSING","EMAIL_SIGNING_KEY_FILE_UNSAFE","EMAIL_WEBHOOK_EVENT_INVALID","EMAIL_SIGNING_KEY_STATE_INVALID"] {
+    assert(webhook_delivery_commit(lease_db,binding,{"state":"DEAD_LETTER","code":failure_code},"after") == false,"stale preflight failure cannot finish a replacement lease")
+}
+assert(to_json(db_query(lease_db,"SELECT * FROM webhook_deliveries",[])) == replacement,"stale failures preserve the entire replacement")
+binding = acquired_lease(lease_db)
+db_execute(lease_db,"UPDATE webhook_deliveries SET lease_owner='other'",[])
+assert(webhook_delivery_commit(lease_db,binding,delivered,"after") == false,"different owner is fenced")
+binding = acquired_lease(lease_db)
+binding["tenant_id"] := "tenant-b"
+assert(webhook_delivery_commit(lease_db,binding,delivered,"after") == false,"wrong tenant is fenced")
+binding = acquired_lease(lease_db)
+db_execute(lease_db,"UPDATE webhook_deliveries SET state='DEAD_LETTER'",[])
+assert(webhook_delivery_commit(lease_db,binding,delivered,"after") == false,"terminal state cannot be overwritten")
+binding = acquired_lease(lease_db)
+assert(webhook_delivery_commit(lease_db,binding,delivered,"after"),"current success commits")
+let finished := db_query(lease_db,"SELECT * FROM webhook_deliveries",[])[0]
+assert(finished["state"] == "DELIVERED" && finished["attempt"] == 3 && finished["last_status"] == 204 && finished["last_evidence_ref"] == "evidence:new" && finished["lease_until"] == null && finished["lease_owner"] == null,"success retains its exact result and releases ownership")
+assert(webhook_delivery_commit(lease_db,binding,delivered,"again") == false,"completion cannot be replayed as a second write")
+binding = acquired_lease(lease_db)
+assert(webhook_delivery_commit(lease_db,binding,{"state":"DEAD_LETTER","code":"EMAIL_WEBHOOK_CONFIGURATION_MISSING"},"after"),"owned preflight failure commits")
+let failed := db_query(lease_db,"SELECT * FROM webhook_deliveries",[])[0]
+assert(failed["attempt"] == 2 && failed["next_attempt_at"] == 100 && failed["last_status"] == 503 && failed["last_evidence_ref"] == "evidence:prior","preflight failure preserves prior transport telemetry")
+binding = acquired_lease(lease_db)
+let retry := webhook_retry_decision("delivery",2,503,100)
+assert(webhook_delivery_commit(lease_db,binding,retry,"after"),"owned retry commits")
+assert(db_query(lease_db,"SELECT next_attempt_at FROM webhook_deliveries",[])[0]["next_attempt_at"] == retry["next_attempt_at"],"deterministic retry time is preserved")
+db_close(lease_db)
+print("Webhook lease completion boundaries: passed")

@@ -2,6 +2,19 @@ func webhook_error(code) {
     return {"ok":false,"code":code,"schema":"dev.kujolang.email.webhook.v1"}
 }
 
+// A worker name can be reused after expiry. Bind completion to the particular
+// acquired lease, including configuration failures before the HTTP request.
+export func webhook_delivery_commit(db, lease, decision, at) {
+    let updated := db_query(db,"UPDATE webhook_deliveries SET state=?,attempt=?,lease_owner=NULL,lease_until=NULL,next_attempt_at=?,last_status=?,last_reason_code=?,last_evidence_ref=?,updated_at=? WHERE id=? AND tenant_id=? AND state='SENDING' AND lease_owner=? AND lease_until=? RETURNING id",[
+        decision["state"],get(decision,"attempt",lease["attempt"]),
+        get(decision,"next_attempt_at",lease["next_attempt_at"]),
+        get(decision,"last_status",lease["last_status"]),decision["code"],
+        get(decision,"last_evidence_ref",lease["last_evidence_ref"]),at,
+        lease["id"],lease["tenant_id"],lease["lease_owner"],lease["lease_until"]
+    ])
+    return len(updated) == 1
+}
+
 func webhook_loopback_authority(authority) {
     let lower := to_lower(authority)
     return starts_with(lower,"127.0.0.1:") || starts_with(lower,"localhost:") || starts_with(lower,"[::1]:")

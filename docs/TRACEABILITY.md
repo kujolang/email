@@ -2,6 +2,11 @@
 
 ## 2026-10-12 credential identity and SDK intake
 
+Webhook completion now fences the acquired expiry as well as owner, tenant and
+state. `tests/webhook_lease_test.kujo` and `tests/webhook_lease_integration.py`
+cover reused owners, stale HTTP success/failure, preflight errors and valid
+completion; `specs/webhook-lease-fencing.spec.json` retains that contract.
+
 R45–R46 now bind every issued token byte through the existing full-token
 fingerprint in SQLite and canonical PostgreSQL authentication. R17–R21 include
 fragmentation-bounded TypeScript response storage and strict Python JSON

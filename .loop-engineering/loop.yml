@@ -16,6 +16,10 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
+  - id: webhook_lease_spec
+    command: "KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validate specs/webhook-lease-fencing.spec.json --strict --json"
+    required: true
+
   - id: credential_identity_spec
     command: "KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validate specs/credential-identity.spec.json --strict --json"
     required: true

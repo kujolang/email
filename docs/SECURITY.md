@@ -38,6 +38,11 @@ corrupt verifier material returns a stable denial. SDK response intake bounds
 fragment metadata as well as total bytes; Python uses strict UTF-8 and rejects
 non-JSON numeric constants. See the
 [October 12 audit](audits/repository-hardening-2026-10-12.md) for scoped evidence.
+Webhook completion additionally binds the acquired lease expiry, owner, tenant
+and SENDING state. A stale worker receives `EMAIL_WEBHOOK_LEASE_LOST` and cannot
+overwrite a replacement or claim an uncommitted result. The remote endpoint may
+already have accepted the request; stable delivery IDs and at-least-once semantics
+remain necessary. Real HTTP and dual-engine lease regressions cover this boundary.
 
 DNS approval binds tenant, zone and execution profile. Legacy unbound receipts
 and fixture-to-live replays fail closed. The shared ownership marker does not

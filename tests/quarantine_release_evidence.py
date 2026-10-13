@@ -22,14 +22,14 @@ assert receipt["workcell"]["passed"] is True
 assert receipt["workcell"]["integrity_verified"] is True
 assert receipt["workcell"]["cleanup_status"] == "complete"
 assert receipt["workcell"]["network"] == "none"
-assert receipt["workcell"]["kujo_invocations"] == 29
+assert receipt["workcell"]["kujo_invocations"] == 31
 assert receipt["workcell"]["controlled_child_invocations"] == 14
 runtime_source = receipt["runtime"]["source_commit"]
 assert isinstance(runtime_source, str) and len(runtime_source) == 40
 assert all(character in "0123456789abcdef" for character in runtime_source)
 assert receipt["workcell"]["runtime_source_commit"] == runtime_source
 assert receipt["fence"] == {"violations": 0, "warnings": 0, "skipped_imports": 0}
-assert receipt["strict_specs"] == ["email-v1", "quarantine-release", "sdk-boundary-hardening", "scheduler-finite-budget", "credential-identity"]
+assert receipt["strict_specs"] == ["email-v1", "quarantine-release", "sdk-boundary-hardening", "scheduler-finite-budget", "credential-identity", "webhook-lease-fencing"]
 assert receipt["packwrite_passed"] is True
 required = {
     "src/reputation_release.kujo", "src/main.kujo", "src/cluster.kujo",
@@ -51,6 +51,8 @@ required = {
     "src/credential_auth.kujo", "tests/credential_auth_test.kujo",
     "tests/cluster_control_runtime_test.kujo", "tests/sdk_fragmented_response.cjs",
     "specs/credential-identity.spec.json",
+    "src/webhook.kujo", "tests/webhook_lease_test.kujo", "tests/webhook_lease_integration.py",
+    "specs/webhook-lease-fencing.spec.json",
     "tests/smtp_fixture_setup.py", "tests/smtp_fixture.py", "tests/smtp_multi_fixture.py",
     "tests/smtp_fixture_startup_test.py", "tests/smtp_interop.sh",
     "tests/blob_directory_publication.sh", "tests/blob_directory_publication_cases.kujo",

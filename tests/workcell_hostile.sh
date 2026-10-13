@@ -9,6 +9,8 @@ grep -q '"deny_private_networks":true' config/security-limits.json
 echo "hostile fixture policy configuration checks: 4 passed"
 kujo run --untrusted --allow-database tests/credential_auth_test.kujo
 kujo run --untrusted --allow-database --interpreter tests/credential_auth_test.kujo
+kujo run --untrusted --allow-database tests/webhook_lease_test.kujo
+kujo run --untrusted --allow-database --interpreter tests/webhook_lease_test.kujo
 # Exercise product validators instead of assertions about shell-generated text.
 kujo run --untrusted tests/core_test.kujo
 kujo run --untrusted tests/missing_fields_test.kujo

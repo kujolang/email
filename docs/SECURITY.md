@@ -30,6 +30,15 @@ HTTP header-validation exceptions from reflecting secrets into logs. The
 TypeScript default transport strictly decodes UTF-8 rather than silently
 replacing invalid bytes in an otherwise valid JSON response.
 
+Credential verification additionally checks the existing SHA-256 fingerprint
+of the complete token in both SQLite and canonical PostgreSQL snapshots.
+Issued tokens exceed bcrypt's input window; truncated, extended or altered
+suffixes must not alias a valid token. Bcrypt still verifies exact tokens, and
+corrupt verifier material returns a stable denial. SDK response intake bounds
+fragment metadata as well as total bytes; Python uses strict UTF-8 and rejects
+non-JSON numeric constants. See the
+[October 12 audit](audits/repository-hardening-2026-10-12.md) for scoped evidence.
+
 DNS approval binds tenant, zone and execution profile. Legacy unbound receipts
 and fixture-to-live replays fail closed. The shared ownership marker does not
 authorize deleting another domain's records or PTR records; automatic stale

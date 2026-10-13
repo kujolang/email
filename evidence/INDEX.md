@@ -1,5 +1,9 @@
 # Evidence index
 
+- [2026-10-12 hardening continuation](../docs/audits/repository-hardening-2026-10-12.md):
+  complete credential identity, malformed-verifier denial, measured SDK
+  fragmentation memory and Python response parity; full acceptance in progress.
+
 - [Source-pinned runtime acceptance continuation](source-pinned-certification/README.md):
   source-pinned host/Linux builds, preserved 141/142 baseline failure, atomic
   tenant directory publication fix, passing 142/142 final Eval and isolated

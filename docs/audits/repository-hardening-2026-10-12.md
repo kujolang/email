@@ -1,0 +1,142 @@
+# Email hardening continuation — 2026-10-12
+
+Status: implementation and focused verification complete; baseline, final full
+verification and isolated acceptance are still running. No production claim.
+
+Repository: `kujolang/email`, `main` starting at
+`0478038c8a172be2214c52bb8ebfa28ce691b38c`. Changes are isolated in a detached
+worktree so the fresh baseline reads unchanged source. Implementation checkpoint:
+`1a8745a77bbe76337c205ace5b2c92af0f3adbd9`. Later documentation/evidence commits
+do not imply a different program was tested.
+
+Email is a Kujo-native submission, delivery and inbound-processing service with
+deterministic policy, scoped machine interfaces and durable queue state. Core
+dependencies remain Kujo, SQLite/PostgreSQL and TLS/crypto runtime primitives;
+independent Python/OpenSSL protocol fixtures and Spec/Eval/Workcell provide
+verification. Python and TypeScript SDK runtime dependency counts remain zero.
+No dependency was added, removed or updated; no sibling source was changed.
+
+## Baseline and review scope
+
+The unchanged starting commit has September 26 acceptance. This is historical
+evidence, not a substitute for the new `make verify` baseline. Both host campaigns
+use the retained source-pinned Kujo `3efa60c` executable (SHA-256
+`1dbdf860b2c8ff1122e356e237ef717ec0f130b80471cec4a29c15dd661d5cce`).
+Native fuzz source and target cache are explicit. Node is v26.7.0, Python 3.10.5
+and TypeScript 4.2.4. The runner's UTC date may be October 13; the user-facing
+session date is October 12 in America/Detroit.
+
+The continuation reviews authentication and canonical control snapshots,
+SDK transport/response allocation, HTTPS framing/body limits, shared CAS
+publication, MCP dispatch/pagination, packaging/dependency inputs and verification
+contracts. Existing architecture/security/traceability and earlier audit records
+cover the unchanged wider service; fresh regression campaigns exercise those
+contracts. This is bounded manual review with executable negatives, not a claim
+that every possible defect or attack path has been eliminated. The previously
+skipped deep-security-scan remains skipped.
+
+| ID | Priority | Area | Finding and evidence | Action | Status |
+| --- | --- | --- | --- | --- | --- |
+| OCT-01 | P1 | Credential identity | Actual 97-byte tokens accepted altered suffixes beyond byte 72 in the selected bcrypt primitive and SQLite authenticator | Check existing full-token fingerprint and bcrypt in shared SQLite/PostgreSQL verifier | Fixed, focused dual-engine and PostgreSQL tests pass |
+| OCT-02 | P2 | Authentication failures | Malformed stored bcrypt data raised a runtime exception rather than a stable denial; no authentication bypass was observed | Contain verifier failure and require a Boolean true | Fixed with corrupt-hash regression |
+| OCT-03 | P1 | SDK memory | 262,212 response bytes in 262,146 fragments retained 61,837,544 bytes of JS heap at EOF; one-MiB fragmentation fails a 96-MiB heap | Replace per-chunk retention with one geometrically grown, byte-bounded buffer | Fixed; original fails new resource gate, changed client passes |
+| OCT-04 | P2 | SDK response parity | Python accepted UTF-16/32 and NaN/Infinity literals where other clients reject them | Strict UTF-8 decode with optional UTF-8 BOM and reject non-JSON numeric literals | Fixed; invalid-input and valid-input coverage passes |
+
+OCT-01 does not permit guessing an arbitrary user's credential: an accepted
+alias still needs the entire authenticated prefix. It violates exact bearer
+identity and weakens the intended full-token binding. All supported credentials
+already store a SHA-256 fingerprint of the complete random token, including in
+immutable cluster snapshots. No hash-format migration or token replacement is
+needed. Incorrect externally imported fingerprints fail closed.
+
+## Changes and compatibility
+
+- `src/credential_auth.kujo` now owns the shared complete-token check;
+  `src/cluster.kujo` uses it after the existing canonical snapshot, revocation
+  and expiry checks. Neither scope nor tenant authority changes. The new
+  `tests/credential_auth_test.kujo` exercises exact/altered/truncated/extended
+  tokens, telemetry non-mutation, corrupt hashes, fingerprint mismatch, expiry,
+  revocation and scopes in both engines. Existing PostgreSQL control tests now
+  deny altered issued tokens against real canonical snapshots.
+- `sdk/typescript/index.ts` grows one owned byte buffer up to the existing
+  eight-MiB limit. Redirect refusal, intake cancellation, UTF-8 validation,
+  request deadline and custom-transport byte checks remain. The new
+  `tests/sdk_fragmented_response.cjs` runs one million one-byte fragments in a
+  child with a 96-MiB V8 heap and verifies exact decoded content. This budget
+  may be intentionally revised with a new measured baseline; do not remove the
+  gate or merely increase it to hide per-fragment retention.
+- `sdk/python/kujo_email.py` explicitly decodes UTF-8 and rejects non-JSON
+  numeric constants, returning the existing `EMAIL_SDK_RESPONSE_INVALID`.
+  The failure-contract test preserves UTF-8/BOM and string-literal controls.
+- Makefile, existing product Eval cases, slice Spec and isolated harness gain
+  the regressions. Product Eval case count stays 142; coverage within cases grows.
+  No tests, limits, timeouts or safety gates were disabled or relaxed.
+
+Public APIs, CLI commands, supported file formats, database schemas, configuration
+and environment variables are unchanged. Valid credentials and valid JSON retain
+their response shapes and error contracts. Altered token aliases, corrupt
+verifier state and non-contract response encodings are intentionally denied.
+External callers relying on those invalid inputs must correct their inputs.
+The helper export is additive. No package/release was published.
+
+## Measured impact
+
+The synthetic fetch-stream probe compares the same 262,212-byte JSON and exact
+decoded value. It samples retained memory after GC at EOF, before JSON decoding.
+No network is used. Existing baseline/final test processes were also active;
+wall-clock timing and process RSS are therefore retained as observations, not
+claimed throughput or peak-memory improvements.
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| Retained JS heap delta at EOF | 61,837,544 bytes | 29,136 bytes |
+| Retained array-buffer delta at EOF | 0 bytes | 524,288 bytes |
+| Probe elapsed observation | 610.246 ms | 1,120.640 ms |
+| One-MiB / one-byte-fragment / 96-MiB heap gate | fails (heap exhaustion) | passes |
+| Decoded 262,212-byte probe payload | exact | exact |
+
+The optimization trades per-fragment object retention for bounded contiguous
+storage; this pair does not demonstrate a latency improvement. Normal small
+responses initially allocate at most a four-KiB buffer, rather than reserving
+eight MiB for every request. Production capacity remains unproved.
+
+Agent output keeps stable envelopes, existing compact projections, 128-byte
+SDK error-code checks and the 2,048-byte handoff gate. No tokenizer reduction is
+claimed. Raw logs and synthetic payload handling stay outside normal context.
+No speculative cache, unsupported dead-code deletion or cosmetic rewrite was
+introduced.
+
+## Verification receipt
+
+Full output is retained under `.muzzle/logs/audit-20261012-*`; compact JSON and
+reproducer programs are under `.muzzle/reports/audit-20261012/`.
+
+| Command | Result |
+| --- | --- |
+| `make verify` on unchanged main | running |
+| `make verify` in implementation worktree | running |
+| `KUJO_BIN=<pinned> bash tests/sdk_clients_test.sh` | passed |
+| `<pinned> run tests/credential_auth_test.kujo`, repeated with `--interpreter` | passed |
+| `KUJO=<pinned> bash tests/postgres_cluster_control.sh` | passed, both engines |
+| `node tests/sdk_fragmented_response.cjs <compiled SDK>` | old fails bounded heap; new passes |
+| `node --expose-gc fragmentation.cjs <compiled SDK>` | exact payload before/after; measurements above |
+| `spec validate specs/credential-identity.spec.json --strict --json` | passed after correcting the draft status spelling |
+| `workcell inspect --file <retained definition> --summary` | passed; network none, 2 CPU / 1 GiB / 300 seconds |
+| `workcell run --file <retained definition> --repo <worktree> --no-pull --summary` | running; initial output-directory preflight rejected before execution, preserved separately |
+
+## Remaining work
+
+- P0: none validated in this bounded pass.
+- P1: final regression acceptance pending; public-host capacity and operational
+  certification remain unproved. Do not ship a readiness claim from focused tests.
+- P2: previously recorded upstream temporary-directory guarantees and nightly
+  selector follow-ups remain separate from Email source changes; no new runtime
+  dependency was introduced by these fixes.
+- Needs more evidence: all ten external certification gates, current provider
+  requirements at commissioning, repeated deployment-representative profiling.
+- Not worth changing: speculative abstractions, supported response schemas,
+  mature crypto/HTTP dependencies and retained historical evidence.
+
+Use `agent/PRODUCTION_CERTIFICATION_HANDOFF.md` for operator-selected domain,
+host, route, budget and public-service authority. No infrastructure, public DNS,
+Internet mail or production credentials were used during this continuation.

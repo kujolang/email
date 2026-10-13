@@ -1,4 +1,4 @@
-objective: "Verify source-pinned host and isolated runtimes, atomic CAS tenant publication and current input-bound evidence while preserving external certification gates."
+objective: "Verify full credential identity, bounded fragmented SDK intake and response parity with renewed input-bound evidence; preserve external certification gates."
 checklist_file: "agent/TODO.md"
 max_iterations: 1
 max_no_progress: 2
@@ -16,6 +16,9 @@ blocked_actions:
   - production_config_change
 
 eval_gates:
+  - id: credential_identity_spec
+    command: "KUJO_BIN=${KUJO_BIN:-../kujo/target/release/kujo} ../spec/scripts/spec validate specs/credential-identity.spec.json --strict --json"
+    required: true
   - id: production_certification_handoff
     command: "bash tests/production_certification_handoff.sh"
     required: true

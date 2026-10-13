@@ -1,5 +1,14 @@
 # Requirement traceability
 
+## 2026-10-12 credential identity and SDK intake
+
+R45–R46 now bind every issued token byte through the existing full-token
+fingerprint in SQLite and canonical PostgreSQL authentication. R17–R21 include
+fragmentation-bounded TypeScript response storage and strict Python JSON
+encoding/numeric-literal parity. Focused negatives and compatibility checks pass;
+fresh full acceptance is tracked in
+`docs/audits/repository-hardening-2026-10-12.md`. External gates remain open.
+
 ## 2026-09-26 shared CAS directory publication
 
 R27, R42 and R45 now stage private tenant directories before atomic no-replace

@@ -1,0 +1,29 @@
+# October 12–13 hardening evidence
+
+The [audit](../../docs/audits/repository-hardening-2026-10-12.md) records four
+credential/SDK corrections and their compatibility limits. Full host acceptance
+is pending; these component receipts do not replace final acceptance.
+
+- [SDK memory](sdk-memory.json): same synthetic fragmented response before and
+  after, exact decoded content, retained-at-EOF memory and bounded-heap regression.
+  This is not a production latency, throughput or token measurement.
+- [Workcell](workcell.json): exact source commit, network-disabled execution,
+  unchanged resource limits, verified manifest, complete cleanup and raw hashes.
+  The shallow source copy preserves the original commit/tree while avoiding a
+  full-history clone timeout. Failed preparation and harness attempts remain under
+  `.muzzle/reports/audit-20261012/`; none count as passing runs.
+
+The fresh unchanged baseline failed in `smtp_interop.sh` with an accept timeout;
+the unchanged focused rerun passed all 78 assertions. Preserve both outcomes.
+The original logs are `.muzzle/logs/audit-20261012-baseline.log` and
+`.muzzle/logs/audit-20261012-smtp-baseline-trace.log`.
+
+Both host campaigns use the retained Kujo `3efa60c` binary and immutable runtime
+source from `.muzzle/reports/certification-20260926/`. Native fuzz uses the retained
+`.muzzle/reports/audit-20260925-fuzz-target` cache and two build jobs. The final
+campaign runs in `.muzzle/reports/audit-20261012/worktree`; a task-owned sibling
+`eval` symlink resolves the existing Makefile dependency to the real Eval checkout.
+No sibling source or production service was modified.
+
+All ten external gates remain incomplete. See the authoritative
+[production assessment](../../docs/PRODUCTION_READINESS.md).

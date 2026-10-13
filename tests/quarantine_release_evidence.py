@@ -51,6 +51,8 @@ required = {
     "src/credential_auth.kujo", "tests/credential_auth_test.kujo",
     "tests/cluster_control_runtime_test.kujo", "tests/sdk_fragmented_response.cjs",
     "specs/credential-identity.spec.json",
+    "tests/smtp_fixture_setup.py", "tests/smtp_fixture.py", "tests/smtp_multi_fixture.py",
+    "tests/smtp_fixture_startup_test.py", "tests/smtp_interop.sh",
     "tests/blob_directory_publication.sh", "tests/blob_directory_publication_cases.kujo",
 }
 assert required <= receipt["inputs"].keys()

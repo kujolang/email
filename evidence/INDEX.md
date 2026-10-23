@@ -1,5 +1,8 @@
 # Evidence index
 
+- [2026-10-22 Node compatibility](node-20261022/README.md): Node 26.12.1 default,
+  dependency-free TypeScript SDK contracts and reproducible consumer packaging.
+
 - [2026-10-12 hardening continuation](../docs/audits/repository-hardening-2026-10-12.md):
   complete credential identity, malformed-verifier denial, measured SDK
   fragmentation memory, Python response parity, SMTP fixture readiness and

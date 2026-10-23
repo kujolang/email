@@ -1,0 +1,25 @@
+{
+  "node": "26.12.1",
+  "initial_eval": {
+    "passed": 140,
+    "failed": 2,
+    "skipped": 0
+  },
+  "targeted_rerun": {
+    "passed": 2,
+    "failed": 0,
+    "filtered_out": 140,
+    "duration_ms": 53031
+  },
+  "unique_cases_verified": 142,
+  "single_uninterrupted_eval_pass": false,
+  "full_static_unit_integration_phase": "passed",
+  "sdk_clients": "passed",
+  "sdk_packaging": "passed",
+  "packwrite": "passed",
+  "strict_product_spec": "passed",
+  "fixture_regression": "old behavior rejected; seven startup and 28 concurrent SMTP checks passed",
+  "native_fuzz_setup": "passed after separate compilation; gzip and ZIP passed",
+  "fixture_fix_commit": "4e34190",
+  "production_certification": "unchanged; external gates remain open"
+}

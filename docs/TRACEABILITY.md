@@ -1,5 +1,14 @@
 # Requirement traceability
 
+## 2026-10-22 Node compatibility
+
+R17–R21 retain their SDK contracts on Node 26.12.1. Client boundary and
+reproducible packaging checks pass; the SDK remains dependency-free and
+existing production gates remain open. R57–R58 fixture readiness now publishes
+ports atomically; a deterministic empty-file observer regression and the
+concurrent SMTP suite cover the fix. See
+[verification evidence](../evidence/node-20261022/README.md).
+
 ## 2026-10-12 credential identity and SDK intake
 
 Webhook completion now fences the acquired expiry as well as owner, tenant and

@@ -1,6 +1,6 @@
 # Kujo Email TypeScript SDK
 
-Typed zero-dependency client for modern browsers and Node.js 18+.
+Typed zero-dependency client for modern browsers and patched Node.js versions matching `package.json` engines. The repository default is Node.js 26.12.1 (`.nvmrc`).
 
 ```typescript
 import {KujoEmailClient} from "@kujolang/email";

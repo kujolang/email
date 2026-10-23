@@ -8,7 +8,34 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from unittest.mock import patch
 from pathlib import Path
+from smtp_fixture_setup import publish_port
+
+
+def atomic_port_publication_case(root):
+    port = root / "atomic.port"
+    writing, release = Event(), Event()
+    original_write = Path.write_text
+
+    def interrupted_write(path, text, **kwargs):
+        original_write(path, "", **kwargs)
+        writing.set()
+        assert release.wait(5), "publication test did not release writer"
+        return original_write(path, text, **kwargs)
+
+    with patch.object(Path, "write_text", interrupted_write), ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(publish_port, port, 2525)
+        try:
+            assert writing.wait(5), "writer did not reach the empty-file boundary"
+            assert not port.exists(), "readiness path exposed an incomplete port"
+        finally:
+            release.set()
+        pending.result(timeout=5)
+    assert port.read_text() == "2525"
+    assert list(root.glob("atomic.port.*")) == [], "staging file leaked"
 
 
 def single_startup_cases(fixture, root, cert, key):
@@ -57,6 +84,7 @@ def main():
     fixture = Path(__file__).with_name("smtp_multi_fixture.py")
     with tempfile.TemporaryDirectory(prefix="email-smtp-startup-") as temporary:
         root = Path(temporary)
+        atomic_port_publication_case(root)
         cert, key = root / "cert.pem", root / "key.pem"
         subprocess.run([
             "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
@@ -133,7 +161,7 @@ def main():
             if process.poll() is None:
                 process.kill()
             process.communicate(timeout=5)
-    print("SMTP fixture startup boundaries: 6 passed")
+    print("SMTP fixture startup boundaries: 7 passed")
 
 
 if __name__ == "__main__":

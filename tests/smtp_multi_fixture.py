@@ -7,7 +7,7 @@ import json
 import socket
 import ssl
 from pathlib import Path
-from smtp_fixture_setup import wait_for_setup
+from smtp_fixture_setup import publish_port, wait_for_setup
 
 
 def read_line(reader, maximum=2048):
@@ -102,7 +102,7 @@ def main():
     listener.bind(("127.0.0.1", 0))
     listener.listen(args.sessions)
     listener.settimeout(args.accept_timeout_seconds)
-    Path(args.port_file).write_text(str(listener.getsockname()[1]), encoding="ascii")
+    publish_port(args.port_file, listener.getsockname()[1])
     results = []
     try:
         wait_for_setup(args.ready_file, args.setup_timeout_seconds)

@@ -12,7 +12,7 @@ import time
 from email import policy
 from email.parser import BytesParser
 from pathlib import Path
-from smtp_fixture_setup import wait_for_setup
+from smtp_fixture_setup import publish_port, wait_for_setup
 
 
 def read_line(reader, maximum=2048):
@@ -50,7 +50,7 @@ def main():
     listener.bind(("127.0.0.1", 0))
     listener.listen(1)
     listener.settimeout(args.accept_timeout_seconds)
-    Path(args.port_file).write_text(str(listener.getsockname()[1]), encoding="ascii")
+    publish_port(args.port_file, listener.getsockname()[1])
     wait_for_setup(args.ready_file, args.setup_timeout_seconds)
     connection, _ = listener.accept()
     if args.connection_established:

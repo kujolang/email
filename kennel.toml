@@ -1,0 +1,30 @@
+[package]
+name = "email"
+version = "0.1.0"
+description = "Kujo-native email infrastructure with deterministic policy and local fixtures"
+license = "MIT"
+authors = ["Kujolang <contact@kujolang.ai>"]
+repository = "https://github.com/kujolang/email"
+documentation = "https://github.com/kujolang/email#readme"
+readme = "README.md"
+
+[package.exports]
+cli = "src/main.kujo"
+sdk = "sdk/kujo/email.kujo"
+
+[kujo]
+minimum_version = "1.5.0"
+entry = "src/main.kujo"
+sources = ["src", "sdk/kujo"]
+includes = ["README.md", "LICENSE", "kujo.toml", "Makefile", "eval.json", "bin", "config", "deploy", "docs", "examples", "schemas", "sdk", "openapi", "tools", "tests"]
+excludes = [".git", ".email", ".email-test", ".kennel_tmp", "kennel_packages", "node_modules", "target", "dist", "tmp", "evidence", ".eval-results"]
+
+[dependencies]
+
+[scripts]
+verify = "make verify"
+
+# The version floor does not replace the source-pinned capability contract.
+[package.metadata]
+runtime_revision = "3efa60cf2e7dc89607a9988509b16cc125375140"
+runtime_requirements = "docs/KUJO_CAPABILITY_GAPS.md"

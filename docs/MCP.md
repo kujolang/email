@@ -17,11 +17,11 @@ export KUJO_EMAIL_STATE_DIR=.email
   --scopes email:send:transactional,email:message:read-own,email:suppression:check,email:domain:read,email:reputation:read,email:queue:read,email:events:read,email:dns:read,email:doctor:read \
   --secret-output-file .email/application-agent.secret \
   --apply
-./bin/kujo-email server start --host 127.0.0.1 --port 8787
+./bin/kujo-email server start --host 127.0.0.1 --port 8082
 ./bin/kujo-email-mcp \
   --host 127.0.0.1 \
-  --port 8941 \
-  --api-base-url http://127.0.0.1:8787 \
+  --port 8942 \
+  --api-base-url http://127.0.0.1:8082 \
   --credential-file .email/application-agent.secret
 ```
 

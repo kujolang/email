@@ -11,7 +11,7 @@ export KUJO_EMAIL_NOW=2026-08-31T00:00:00Z
 ./bin/kujo-email host check --domain example.com --port 465
 kujo doctor email --deep --json
 ./bin/kujo-email credential create --name local-api --scopes email:send:transactional,email:message:read-own --secret-output-file .email/local-api.secret --apply
-./bin/kujo-email server start --host 127.0.0.1 --port 8080
+./bin/kujo-email server start --host 127.0.0.1 --port 8082
 ```
 
 `dns verify` performs bounded MX/SPF/DKIM/DMARC/MTA-STS/TLS-RPT lookups and only promotes the stored gates when the required records match the configured host. `host check` performs mandatory hostname/certificate verification and only promotes TLS readiness after a TLS 1.2+ handshake with a certificate fingerprint. Doctor remains DNS_PENDING/SECURITY_FAILED/AUTH_INCOMPLETE while any required observation is missing. `queue deliver-fixture` is denied unless `KUJO_EMAIL_ALLOW_FIXTURE_DELIVERY=1` and the destination is loopback; it exists only for deterministic interoperability evidence. Live direct and relay workers remain disabled by default and require a fresh signed external open-relay receipt in addition to their other readiness gates.

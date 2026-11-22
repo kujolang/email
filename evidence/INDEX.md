@@ -1,5 +1,7 @@
 # Evidence index
 
+- [Local HTTP and MCP port verification](../docs/TRACEABILITY.md#local-http-and-mcp-port-defaults): both development health routes returned HTTP 200 on their new default ports.
+
 - [2026-10-22 Node compatibility](node-20261022/README.md): Node 26.12.1 default,
   dependency-free TypeScript SDK contracts and reproducible consumer packaging.
 

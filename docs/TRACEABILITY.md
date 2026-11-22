@@ -1,5 +1,12 @@
 # Requirement traceability
 
+## Local HTTP and MCP port defaults
+
+The development API and MCP service default to 8082 and 8942, respectively.
+A temporary state directory and scoped fixture credential verified both
+loopback health routes without passing port flags. Explicit port overrides
+and deployment service configuration remain supported.
+
 ## 2026-10-22 Node compatibility
 
 R17–R21 retain their SDK contracts on Node 26.12.1. Client boundary and

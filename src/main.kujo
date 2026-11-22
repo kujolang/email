@@ -4684,7 +4684,7 @@ func cmd_server(db, argv) {
     }
     if len(argv) < 2 || argv[1] != "start" { emit(false,"server",{"code":"EMAIL_USAGE_SERVER_START_REQUIRED"}); return }
     let host := arg_value(argv,"--host","127.0.0.1")
-    let port := parse_int(arg_value(argv,"--port","8787"))
+    let port := parse_int(arg_value(argv,"--port","8082"))
     if (host != "127.0.0.1" && host != "localhost" && host != "::1") || port < 1 || port > 65535 {
         emit(false,"server.start",{"code":"EMAIL_API_LOOPBACK_REQUIRED"}); return
     }

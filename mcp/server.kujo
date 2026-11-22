@@ -268,13 +268,13 @@ if has_arg(argv,"--self-check") {
 }
 
 let host := arg_value(argv,"--host","127.0.0.1")
-let port := parse_int(arg_value(argv,"--port","8941"))
+let port := parse_int(arg_value(argv,"--port","8942"))
 let timeout_seconds := parse_int(arg_value(argv,"--timeout-seconds","30"))
 if (host != "127.0.0.1" && host != "localhost" && host != "::1") || port < 1 || port > 65535 || timeout_seconds < 1 || timeout_seconds > 120 {
     print(to_json(mcp_error("EMAIL_MCP_SERVER_CONFIG_INVALID","MCP server must use loopback and bounded timeouts")))
     exit(2)
 }
-let upstream := base_url_normalize(arg_value(argv,"--api-base-url","http://127.0.0.1:8787"))
+let upstream := base_url_normalize(arg_value(argv,"--api-base-url","http://127.0.0.1:8082"))
 if upstream["ok"] == false { print(to_json(upstream)); exit(2) }
 let credential := credential_load(arg_value(argv,"--credential-file",""))
 if credential["ok"] == false { print(to_json(credential)); exit(2) }

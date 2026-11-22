@@ -49,12 +49,12 @@ KUJO_EMAIL_ENABLE_LIVE_DELIVERY=1 ./bin/kujo-email queue deliver-relay --message
 ./bin/kujo-email credential create --name local-api --scopes email:send:transactional,email:message:read-own,email:blob:write --secret-output-file .email/local-api.secret --apply
 # A separate owner-only credential constrains the local MCP adapter.
 ./bin/kujo-email credential create --name local-mcp --scopes email:send:transactional,email:message:read-own,email:suppression:check --secret-output-file .email/local-mcp.secret --apply
-./bin/kujo-email-mcp --api-base-url http://127.0.0.1:8080 --credential-file .email/local-mcp.secret
+./bin/kujo-email-mcp --api-base-url http://127.0.0.1:8082 --port 8942 --credential-file .email/local-mcp.secret
 ./bin/kujo-email unsubscribe configure --base-url https://mail.example.com --apply
 ./bin/kujo-email unsubscribe key-rotate --secret-output-file .email/unsubscribe-next.secret --apply
 ./bin/kujo-email unsubscribe key-activate --key-id em_sign_... --now-epoch 1788180000 --apply
 ./bin/kujo-email webhook add --name inbound-app --url https://app.example.net/email/inbound --events email.inbound_parsed --secret-output-file .email/inbound-app.secret --apply
-./bin/kujo-email server start --host 127.0.0.1 --port 8080
+./bin/kujo-email server start --host 127.0.0.1 --port 8082
 # Retention mutation always requires a reviewed, exact plan hash.
 ./bin/kujo-email artifact collect --now-epoch 1788220800
 ```

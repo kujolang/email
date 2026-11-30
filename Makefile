@@ -1,4 +1,4 @@
-KUJO ?= kujo
+KUJO ?= $(or $(shell command -v kujo),kujo)
 EVAL_REPO ?= $(abspath ../eval)
 
 .PHONY: check unit test smoke eval verify sdk-packages performance sustained-hardening systemd-live-certification cluster cluster-http cluster-control cluster-blob-lifecycle cluster-database-dr cluster-reputation cluster-service cluster-feedback cluster-tls shared-blobs s3-object-store

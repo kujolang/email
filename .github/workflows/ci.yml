@@ -32,8 +32,19 @@ jobs:
           sudo apt-get install -y --no-install-recommends postgresql libpq-dev sqlite3 jq ripgrep openssl
           python3 -m venv "$RUNNER_TEMP/email-python"
           "$RUNNER_TEMP/email-python/bin/python" -m pip install build==1.2.2.post1 setuptools==58.1.0 wheel==0.45.1 jsonschema==4.26.0
-          npm install --global --ignore-scripts --no-audit --no-fund @kujolang/kujo-runtime@1.10.0 typescript@5.9.3
+          npm install --global --ignore-scripts --no-audit --no-fund typescript@5.9.3
           printf '%s\n' "$RUNNER_TEMP/email-python/bin" "$(pg_config --bindir)" >> "$GITHUB_PATH"
+      - name: Install the checksum-pinned native Kujo runtime
+        run: |
+          archive=kujo-v1.10.0-linux-x64.tar.gz
+          mkdir "$RUNNER_TEMP/email-kujo"
+          cd "$RUNNER_TEMP/email-kujo"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/kujolang/kujo/releases/download/v1.10.0/$archive" -o "$archive"
+          printf '%s  %s\n' a2ad3ebb599ef860281f3b30fa229586c2131b1cdd3bffba636ae8cb256b967a "$archive" | sha256sum -c -
+          tar -xzf "$archive"
+          test -x "$PWD/kujo"
+          printf '%s\n' "$PWD" >> "$GITHUB_PATH"
       - name: Start disposable PostgreSQL fixture
         run: |
           sudo systemctl stop postgresql

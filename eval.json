@@ -64,7 +64,7 @@
     {"name":"DKIM signing and independent verification","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/dkim_test.sh"},"timeout_seconds":120},
     {"name":"Authenticated API integration","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/api_integration.sh"},"timeout_seconds":420},
     {"name":"Bounded HTTP blob upload interruption recovery","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/http_blob_upload_recovery.sh"},"timeout_seconds":180},
-    {"name":"Canonical complete message and idempotency contract","check":"command_succeeds","params":{"command":"$KUJO_BIN run --interpreter tests/message_test.kujo && $KUJO_BIN run tests/message_test.kujo"},"timeout_seconds":120},
+    {"name":"Canonical complete message and idempotency contract","check":"command_succeeds","params":{"command":"$KUJO_BIN run --interpreter tests/message_test.kujo && $KUJO_BIN run tests/message_test.kujo && python3 tests/message_submit_schema.py"},"timeout_seconds":120},
     {"name":"Bounded outbound MIME and SMTP artifact streaming","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/mime_outbound.sh"},"timeout_seconds":180},
     {"name":"Authenticated feedback API integration","check":"command_succeeds","params":{"command":"KUJO_BIN=$KUJO_BIN bash tests/feedback_api_integration.sh"},"timeout_seconds":180},
     {"name":"Authenticated inbound DSN ARF and DMARC failure MIME ingestion","check":"command_succeeds","params":{"command":"$KUJO_BIN run tests/feedback_test.kujo && $KUJO_BIN run --interpreter tests/feedback_test.kujo && KUJO_BIN=$KUJO_BIN bash tests/feedback_mime_integration.sh"},"timeout_seconds":180},

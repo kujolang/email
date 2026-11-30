@@ -156,6 +156,8 @@ unit:
 	$(KUJO) run tests/relay_test.kujo
 	$(KUJO) run tests/dmarc_report_test.kujo
 	$(KUJO) run tests/message_test.kujo
+	$(KUJO) run --interpreter tests/message_test.kujo
+	python3 tests/message_submit_schema.py
 	$(KUJO) run tests/scheduler_test.kujo
 	KUJO_BIN=$(KUJO) sh tests/scheduler_restart.sh
 	$(KUJO) run tests/dns_provider_test.kujo

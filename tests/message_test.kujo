@@ -19,10 +19,6 @@ let original_attachment := message_normalize({"kind":"transactional","from":"Sen
 let changed_attachment := message_normalize({"kind":"transactional","from":"Sender@Example.com","to":["a@example.net"],"subject":"Attachment contract","text":"plain","attachments":[{"filename":"receipt.txt","content_type":"text/plain","content_base64":"ZGlmZmVyZW50","disposition":"attachment"}]})
 assert(message_idempotency_hash(original_attachment["message"]) != message_idempotency_hash(changed_attachment["message"]),"idempotency hash binds attachment content")
 assert(keys(complete["message"]["tags"])[0] == "a","tag order canonical")
-let submit_schema := parse_json(read_file("schemas/message-submit.schema.json"))
-assert(json_schema_validate({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"x","text":"plain","html":"<p>html</p>"},submit_schema)["valid"],"text plus HTML schema accepted")
-assert(json_schema_validate({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"x"},submit_schema)["valid"] == false,"bodyless schema denied")
-
 assert(message_normalize({"kind":"transactional","from":"a@example.com","to":[],"subject":"x","text":"x"})["code"] == "EMAIL_MESSAGE_TO_REQUIRED","To required")
 assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"x"})["code"] == "EMAIL_MESSAGE_BODY_INVALID","body field required")
 assert(message_normalize({"kind":"marketing","from":"a@example.com","to":["b@example.net"],"subject":"x","text":"x"})["code"] == "EMAIL_POLICY_CONSENT_REQUIRED","marketing consent required")
@@ -45,4 +41,4 @@ assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b
 assert(message_normalize({"kind":"transactional","from":"a@example.com","to":["b@example.net"],"subject":"x","text":"x","attachments":[{"upload_id":"em_upload_0123456789abcdef0123456g"}]})["code"] == "EMAIL_MESSAGE_ATTACHMENT_UPLOAD_INVALID","upload identifiers match the canonical schema")
 assert(message_resolve_uploads(upload_message["message"],{})["code"] == "EMAIL_MESSAGE_ATTACHMENT_UPLOAD_UNAVAILABLE","unknown upload reference fails closed")
 
-print("message contract tests: 28 passed")
+print("message contract tests: 26 passed")

@@ -8,6 +8,7 @@ export KUJO_BIN
 "${KUJO_BIN}" run --interpreter tests/inbound_smtp_test.kujo
 "${KUJO_BIN}" run tests/message_test.kujo
 "${KUJO_BIN}" run --interpreter tests/message_test.kujo
+python3 tests/message_submit_schema.py
 "${KUJO_BIN}" run tests/smtp_test.kujo
 "${KUJO_BIN}" run --interpreter tests/smtp_test.kujo
 bash tests/inbound_smtp_interop.sh

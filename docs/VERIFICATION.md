@@ -6,6 +6,28 @@ patched build. See [runtime requirements](KUJO_CAPABILITY_GAPS.md). Use an
 explicit `KUJO_ROOT` snapshot when running native fuzzing so concurrent work in
 the sibling runtime cannot change the tested source.
 
+## Preview runtime and clean install
+
+CI runs `make check test` on Linux with the published Kujo 1.10.0 binary,
+Python 3.10 or newer, Node from `.nvmrc` and local PostgreSQL fixtures.
+The Kujo message tests exercise normalization and policy in both engines.
+The declared Draft 2020-12 wire schema is checked separately using Python
+`jsonschema`, which also validates the schema itself.
+
+From a committed candidate, point the clean-install check at a Kennel 1.2.1
+source checkout:
+
+```bash
+KENNEL_ROOT=/absolute/path/to/kennel KUJO_BIN="$(command -v kujo)" \
+  bash tests/kennel_preview_install.sh
+```
+
+The check builds the commit with Kennel's registry packager and extracts the
+verified archive in an empty directory. It initializes fresh local state and
+checks migration status, MCP self-check, and Doctor discovery. The test tag and
+fixture metadata are local to a temporary clone. The CI workflow has read-only
+repository permissions.
+
 ## Cold native-fuzz setup
 
 The product Eval includes two native decompression targets with a 900-second

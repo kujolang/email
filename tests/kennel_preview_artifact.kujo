@@ -1,0 +1,21 @@
+from src.registry_archive import extract_registry_archive
+from src.registry_package import package_build, package_git
+
+let argv := args()
+let repo := argv[0]
+let target := argv[1]
+let manifest := parse_toml(read_file(repo + "/kennel.toml"))
+let tag := "v" + manifest["package"]["version"]
+package_git(repo, ["-c", "tag.gpgSign=false", "tag", "--force", tag, argv[2]])
+let repository := "kujolang/email"
+let fixture_time := "2000-01-01T00:00:00Z"
+
+# These records exist only to exercise the registry builder in an isolated fixture.
+let release := {"repository":repository,"repository_id":1,"id":1,"draft":false,"prerelease":false,"tag_name":tag,"published_at":fixture_time}
+let policy := {"packages":{"email":{"repository":repository,"repository_id":1,"official":true,"enabled":true}}}
+let workflow := {"run":"fixture","ref":"fixture","sha":argv[2],"published_at":fixture_time}
+let built := package_build(repo, argv[2], release, policy, workflow, "https://example.invalid")
+let archive := built["artifacts"]["package.tar.gz"]
+assert_equal(sha256(archive), built["metadata"]["archive_sha256"])
+extract_registry_archive(archive, target, built["metadata"]["file_count"])
+print("Kennel preview artifact installed.")

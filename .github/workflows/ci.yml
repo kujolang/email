@@ -1,0 +1,53 @@
+name: Email preview verification
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+      - name: Install verification tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql libpq-dev sqlite3 jq ripgrep openssl
+          python3 -m venv "$RUNNER_TEMP/email-python"
+          "$RUNNER_TEMP/email-python/bin/python" -m pip install build==1.2.2.post1 setuptools==58.1.0 wheel==0.45.1 jsonschema==4.26.0
+          npm install --global --ignore-scripts --no-audit --no-fund @kujolang/kujo-runtime@1.10.0 typescript@5.9.3
+          printf '%s\n' "$RUNNER_TEMP/email-python/bin" "$(pg_config --bindir)" >> "$GITHUB_PATH"
+      - name: Start disposable PostgreSQL fixture
+        run: |
+          sudo systemctl stop postgresql
+          initdb -D "$RUNNER_TEMP/email-postgres" --no-locale --encoding=UTF8 --auth=trust
+          pg_ctl -D "$RUNNER_TEMP/email-postgres" -l "$RUNNER_TEMP/email-postgres.log" \
+            -o "-h localhost -k '$RUNNER_TEMP' -p 5432" -w start
+          printf 'PGHOST=localhost\n' >> "$GITHUB_ENV"
+      - name: Check and test on the published Kujo runtime
+        run: |
+          test "$(kujo --version)" = 'kujo 1.10.0'
+          make check test KUJO="$(command -v kujo)"
+          git diff --exit-code
+      - name: Verify a clean Kennel install
+        run: |
+          kennel_root="$RUNNER_TEMP/kennel"
+          git clone --quiet --depth 1 --branch v1.2.1 https://github.com/kujolang/kennel.git "$kennel_root"
+          test "$(git -C "$kennel_root" rev-parse HEAD)" = 03aa34283b441ca869a91584fd35ec90ca0e9103
+          KENNEL_ROOT="$kennel_root" bash tests/kennel_preview_install.sh
+      - name: Stop disposable PostgreSQL
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/email-postgres/postmaster.pid"; then
+            "$(pg_config --bindir)/pg_ctl" -D "$RUNNER_TEMP/email-postgres" -m fast -w stop
+          fi

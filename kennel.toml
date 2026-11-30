@@ -13,10 +13,10 @@ cli = "src/main.kujo"
 sdk = "sdk/kujo/email.kujo"
 
 [kujo]
-minimum_version = "1.5.0"
+minimum_version = "1.10.0"
 entry = "src/main.kujo"
 sources = ["src", "sdk/kujo"]
-includes = ["README.md", "LICENSE", "kujo.toml", "Makefile", "eval.json", "bin", "config", "deploy", "docs", "examples", "schemas", "sdk", "openapi", "tools", "tests"]
+includes = ["README.md", "CHANGELOG.md", "LICENSE", "kujo.toml", "Makefile", "eval.json", "bin", "mcp", ".kujo/packs/email", "config", "deploy", "docs", "examples", "schemas", "sdk", "openapi", "tools", "tests"]
 excludes = [".git", ".email", ".email-test", ".kennel_tmp", "kennel_packages", "node_modules", "target", "dist", "tmp", "evidence", ".eval-results"]
 
 [dependencies]
@@ -24,7 +24,6 @@ excludes = [".git", ".email", ".email-test", ".kennel_tmp", "kennel_packages", "
 [scripts]
 verify = "make verify"
 
-# The version floor does not replace the source-pinned capability contract.
 [package.metadata]
-runtime_revision = "3efa60cf2e7dc89607a9988509b16cc125375140"
+runtime_revision = "5d1eeca402f0dfbd1450452f796417fad0c5aa00"
 runtime_requirements = "docs/KUJO_CAPABILITY_GAPS.md"

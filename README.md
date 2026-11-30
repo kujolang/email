@@ -11,14 +11,30 @@ whitespace. The [runtime follow-up](evidence/runtime-followup/README.md) resolve
 the imported callback defect and adds DNS, delivery-stage and UTF-8 storage
 regressions. Public production certification is still incomplete.
 
-Use a source-pinned Kujo build with the callback bridge, `byte_length` and
-atomic directory-publication primitives. The current acceptance campaign uses
-`3efa60cf2e7dc89607a9988509b16cc125375140`; see the
-[runtime requirements](docs/KUJO_CAPABILITY_GAPS.md) and
-[verification receipts](evidence/source-pinned-certification/README.md).
-A version string alone is insufficient; published v1.3.1 predates required fixes.
+The local preview targets the published **Kujo 1.10.0** runtime. Install that
+version using the [Kujo installation guide](https://github.com/kujolang/kujo/blob/v1.10.0/INSTALLATION.md).
+See [verification](docs/VERIFICATION.md) for maintainer checks and runtime
+provenance.
 
 Kujo-native, deterministic, agent-first email infrastructure. This repository implements SMTP and HTTPS submission, durable queues, gated direct and relay delivery, and scoped machine contracts. Local mode does not send Internet mail. Live delivery requires explicit authorization and configuration; [production certification remains incomplete](docs/PRODUCTION_READINESS.md).
+
+## Local preview
+
+Start in the Email checkout or the installed Kennel package directory so Kujo
+can discover the bundled Doctor profile. The steps below use local state and
+the reserved example domain.
+
+```bash
+export KUJO_EMAIL_STATE_DIR="$PWD/.email"
+./bin/kujo-email init example.com
+./bin/kujo-email migration status
+./bin/kujo-email-mcp --self-check
+kujo doctor email --json
+```
+
+Doctor returns exit code 1 for this local setup because the public mail checks
+are unmet. The 0.1.0 preview is unpublished. Maintainers can build and install
+a local test artifact using the [clean-install check](docs/VERIFICATION.md).
 
 ## Quickstart
 

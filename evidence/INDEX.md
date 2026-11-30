@@ -1,5 +1,9 @@
 # Evidence index
 
+- [Local preview checks](../docs/VERIFICATION.md#preview-runtime-and-clean-install):
+  dual-engine message and wire-schema verification, plus a clean install
+  built with the Kennel registry packager and exercised with fresh local state.
+
 - [Local HTTP and MCP port verification](../docs/TRACEABILITY.md#local-http-and-mcp-port-defaults): both development health routes returned HTTP 200 on their new default ports.
 
 - [2026-10-22 Node compatibility](node-20261022/README.md): Node 26.12.1 default,

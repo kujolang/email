@@ -1,5 +1,14 @@
 # Requirement traceability
 
+## Local preview distribution
+
+The message normalization and policy checks run in the Kujo VM and
+interpreter. The independent Draft 2020-12 test covers the message submission
+wire schema. The clean-install check uses Kennel's registry archive builder
+and installer to exercise CLI initialization, migration status, MCP
+self-check and discovery of the bundled Email Doctor profile. See
+[preview verification](VERIFICATION.md#preview-runtime-and-clean-install).
+
 ## Local HTTP and MCP port defaults
 
 The development API and MCP service default to 8082 and 8942, respectively.

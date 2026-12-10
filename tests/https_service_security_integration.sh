@@ -225,7 +225,12 @@ set -e
 server_pid=""
 client_pid=""
 test "$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "SELECT COUNT(*) FROM https_connection_leases WHERE service_id='${service_id}';")" = "1"
-sleep 6
+# Wait for the recorded lease expiry, including the socket-close grace.
+expires_at="$(sqlite3 "${KUJO_EMAIL_STATE_DIR}/email.db" "SELECT expires_at FROM https_connection_leases WHERE service_id='${service_id}';")"
+now_epoch="$(date +%s)"
+test "${expires_at}" -gt 0
+test "${expires_at}" -le "$((now_epoch + 8))"
+while [[ "$(date +%s)" -lt "${expires_at}" ]]; do sleep 0.1; done
 KUJO_EMAIL_ENABLE_HTTPS_SERVICE=1 "${repo_dir}/bin/kujo-email" server https-service \
   --host 127.0.0.1 --port "${port}" --max-connections 1 --max-concurrency 1 --collect-results \
   --max-session-seconds 5 --write-timeout-ms 100 --certificate-path "${active_certificate}" \

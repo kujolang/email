@@ -16,6 +16,14 @@ kujo doctor email --deep --json
 
 `dns verify` performs bounded MX/SPF/DKIM/DMARC/MTA-STS/TLS-RPT lookups and only promotes the stored gates when the required records match the configured host. `host check` performs mandatory hostname/certificate verification and only promotes TLS readiness after a TLS 1.2+ handshake with a certificate fingerprint. Doctor remains DNS_PENDING/SECURITY_FAILED/AUTH_INCOMPLETE while any required observation is missing. `queue deliver-fixture` is denied unless `KUJO_EMAIL_ALLOW_FIXTURE_DELIVERY=1` and the destination is loopback; it exists only for deterministic interoperability evidence. Live direct and relay workers remain disabled by default and require a fresh signed external open-relay receipt in addition to their other readiness gates.
 
+Keep `KUJO_EMAIL_STATE_DIR` in a dedicated service-owned directory under a
+trusted parent. Local initialization restricts the directory to mode 0700
+and the CLI launcher creates files with a restrictive umask. Startup rejects
+group- or world-writable state directories and symbolic links at the state
+directory and SQLite file paths. For an existing permissive install, stop
+the service before the upgrade and review permissions on historical copies
+of the database and its journals.
+
 Evaluate SPF authorization as a read-only machine contract:
 
 ```bash

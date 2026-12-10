@@ -141,9 +141,44 @@ func migration_test_fault(version) {
     return env_or("KUJO_EMAIL_ALLOW_MIGRATION_FIXTURE","") == "1" && env_or("KUJO_EMAIL_MIGRATION_FAIL_BEFORE_VERSION","") == to_string(version)
 }
 
+func state_path_is_symlink(path) {
+    try { return path_is_symlink(path) }
+    except error {
+        if path_exists(path) == false { return false }
+        throw("EMAIL_STATE_PATH_INSPECTION_FAILED")
+    }
+}
+
+func ensure_private_state_directory(state_dir) {
+    mut directory := state_dir
+    while len(directory) > 1 && ends_with(directory,"/") {
+        directory = substring(directory,0,len(directory) - 1)
+    }
+    if directory == "." || directory == ".." || directory == "/" || ends_with(directory,"/.") || ends_with(directory,"/..") || state_path_is_symlink(directory) {
+        throw("EMAIL_STATE_DIRECTORY_UNSAFE")
+    }
+    if path_exists(directory) == false && create_dir(directory) != true { throw("EMAIL_STATE_DIRECTORY_CREATE_FAILED") }
+    let metadata := io_file_metadata(directory)
+    if type(metadata) != "dict" || get(metadata,"is_dir",false) == false { throw("EMAIL_STATE_DIRECTORY_UNSAFE") }
+    let mode := get(metadata,"mode",-1)
+    if mode < 0 || mode % 4 >= 2 || to_int(mode / 8) % 4 >= 2 {
+        throw("EMAIL_STATE_DIRECTORY_UNSAFE")
+    }
+    if mode != 448 {
+        let permission := io_set_permissions(directory,448)
+        if type(permission) != "dict" || get(permission,"verified",false) != true { throw("EMAIL_STATE_DIRECTORY_PERMISSION_FAILED") }
+    }
+    for file in ["email.db","email.db-wal","email.db-shm","email.db-journal"] {
+        let path := directory + "/" + file
+        if state_path_is_symlink(path) || (path_is_file(path) == false && path_exists(path)) {
+            throw("EMAIL_STATE_DATABASE_PATH_UNSAFE")
+        }
+    }
+}
+
 func open_db() {
     let state_dir := env_or("KUJO_EMAIL_STATE_DIR", ".email")
-    if path_exists(state_dir) == false { create_dir(state_dir) }
+    ensure_private_state_directory(state_dir)
     let db := db_connect("sqlite", state_dir + "/email.db")
     // Install the busy handler before any pragma or DDL that may contend with
     // another process starting the same deterministic migration.

@@ -7,6 +7,32 @@ cleanup() { rm -rf "${fixture_dir}"; }
 trap cleanup EXIT
 export KUJO_BIN="${KUJO_BIN:-/Users/robertdevore/.local/bin/kujo}"
 
+# A permissive caller umask must not expose a new database. An existing
+# dedicated, owner-writable state directory is tightened before opening it.
+legacy_mode_dir="${fixture_dir}/legacy-mode"
+mkdir -m 755 "${legacy_mode_dir}"
+(
+  umask 022
+  KUJO_EMAIL_STATE_DIR="${legacy_mode_dir}" "${repo_dir}/bin/kujo-email" init example.com >/dev/null
+)
+python3 - "${legacy_mode_dir}" <<'PYTHON'
+from pathlib import Path
+import stat
+import sys
+
+root = Path(sys.argv[1])
+assert stat.S_IMODE(root.stat().st_mode) == 0o700
+assert stat.S_IMODE((root / "email.db").stat().st_mode) == 0o600
+PYTHON
+
+mkdir -m 0777 "${fixture_dir}/shared-state"
+if KUJO_EMAIL_STATE_DIR="${fixture_dir}/shared-state" "${repo_dir}/bin/kujo-email" init example.com >"${fixture_dir}/shared-state.log" 2>&1; then
+  echo "Shared writable state was accepted" >&2
+  exit 1
+fi
+rg -q 'EMAIL_STATE_DIRECTORY_UNSAFE' "${fixture_dir}/shared-state.log"
+test ! -e "${fixture_dir}/shared-state/email.db"
+
 new_state() {
   local name="$1"
   local state="${fixture_dir}/${name}"

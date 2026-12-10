@@ -45,3 +45,13 @@ with its existing lease cleanup assertion.
 Local focused checks, CI results, and any full-gate limitations are
 recorded below. Public mail certification remains open under
 [production readiness](../PRODUCTION_READINESS.md).
+
+- [Linux CI](https://github.com/kujolang/email/actions/runs/48459263983)
+  passed `make check test` and the clean Kennel install.
+- Local `make check`, VM/interpreter credential tests, migrations and focused
+  SMTP and HTTPS integration tests passed. The authenticated SMTP submission
+  Eval case passed.
+- Full local `make verify` stopped during the SQLite-backed integration suite
+  with a disk I/O error on the low-space host. The separate concurrent SMTP
+  Eval rerun reported SQLite disk-full. Full product Eval was therefore
+  unverified for this revision.

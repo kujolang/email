@@ -1,5 +1,7 @@
 # Evidence index
 
+- [December 2026 defensive hardening](../docs/audits/repository-hardening-2026-12-09.md).
+
 - [Local preview checks](../docs/VERIFICATION.md#preview-runtime-and-clean-install):
   dual-engine message and wire-schema verification, plus a clean install
   built with the Kennel registry packager and exercised with fresh local state.

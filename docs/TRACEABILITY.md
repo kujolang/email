@@ -1,5 +1,10 @@
 # Requirement traceability
 
+## December 2026 security hardening
+
+State privacy, credential lifecycle, SMTP deadlines and concurrent receipt
+allocation are covered in the [audit ledger](audits/repository-hardening-2026-12-09.md).
+
 ## Local preview distribution
 
 The message normalization and policy checks run in the Kujo VM and

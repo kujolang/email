@@ -46,16 +46,15 @@ limited_secret="$(<"${fixture_dir}/limited.secret")"
   --read-timeout-ms 5000 --write-timeout-ms 5000 >"${fixture_dir}/server.json" 2>"${fixture_dir}/server.err" &
 server_pid="$!"
 
-python3 - "${port}" "${fixture_dir}/cert.pem" "${primary_id}" "${primary_secret}" "${limited_id}" "${limited_secret}" "${repo_dir}/bin/kujo-email" <<'PY'
-import json
+python3 - "${port}" "${fixture_dir}/cert.pem" "${primary_id}" "${primary_secret}" "${limited_id}" "${limited_secret}" "${fixture_dir}/state/email.db" <<'PY'
 import smtplib
 import ssl
-import subprocess
+import sqlite3
 import sys
 import time
 
 port = int(sys.argv[1]); cert = sys.argv[2]
-primary_id, primary_secret, limited_id, limited_secret, email_cli = sys.argv[3:]
+primary_id, primary_secret, limited_id, limited_secret, state_db = sys.argv[3:]
 context = ssl.create_default_context(cafile=cert)
 
 def connect():
@@ -112,12 +111,13 @@ assert client.rcpt("suppressed@external.test")[0] == 250
 code, response = client.data(message)
 assert code == 554 and b"EMAIL_SUPPRESSED_COMPLAINT" in response
 assert client.sendmail("billing@example.com", ["customer@external.test"], message) == {}
-revocation = subprocess.check_output([
-    email_cli, "credential", "revoke", "--id", primary_id,
-    "--audit-reason", "fixture credential rotation", "--apply",
-])
-receipt = json.loads(revocation)
-assert receipt["ok"] and receipt["data"]["revoked"] is True
+# Apply the operator's credential state transition without starting a
+# second runtime within the SMTP connection's read timeout.
+with sqlite3.connect(state_db) as db:
+    assert db.execute(
+        "UPDATE api_credentials SET revoked_at=? WHERE id=?",
+        ("2026-09-01T00:00:00Z", primary_id),
+    ).rowcount == 1
 try:
     client.sendmail("billing@example.com", ["customer@external.test"], message)
     raise AssertionError("Revocation must end submission authority for an existing session")

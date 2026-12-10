@@ -3,6 +3,7 @@ from src.inbound_smtp import inbound_smtp_new, inbound_smtp_step, inbound_smtp_t
 from src.mime import mime_parse_file
 from src.smtp import smtp_byte_length, smtp_header_safe
 from src.cluster_control_runtime import cluster_control_local_verify, cluster_control_runtime_authenticate, cluster_control_runtime_domain_authorize
+from src.credential_auth import credential_session_active
 from src.spf import spf_evaluate_fixture_context, spf_evaluate_live_context
 from src.dkim_verify import dkim_verify_message_file
 from src.dmarc import dmarc_evaluate_message
@@ -25,10 +26,21 @@ func smtp_server_send(client, secure, tls_on, value) {
     return tcp_send(client,value)
 }
 
-func smtp_server_receive(client, secure, tls_on) {
+func smtp_server_session_expired(deadline_epoch) {
+    return deadline_epoch > 0 && to_int(now()) >= deadline_epoch
+}
+
+func smtp_server_auth_epoch(fixture_epoch, deadline_epoch) {
+    if deadline_epoch > 0 { return to_int(now()) }
+    return fixture_epoch
+}
+
+func smtp_server_receive(client, secure, tls_on, deadline_epoch) {
+    if smtp_server_session_expired(deadline_epoch) { return smtp_server_empty_bytes() }
     mut chunk := null
     if tls_on { chunk = tls_receive(secure,SMTP_SERVER_READ_CHUNK) }
     else { chunk = tcp_receive(client,SMTP_SERVER_READ_CHUNK) }
+    if smtp_server_session_expired(deadline_epoch) { return smtp_server_empty_bytes() }
     if type(chunk) == "string" { return decode_base64(encode_base64(chunk)) }
     return chunk
 }
@@ -102,11 +114,11 @@ func smtp_server_capabilities(host, tls_on, mode) {
     return join(lines,"\r\n") + "\r\n"
 }
 
-func smtp_server_read_line(client, secure, tls_on, initial) {
+func smtp_server_read_line(client, secure, tls_on, initial, deadline_epoch) {
     mut buffer := initial
     mut line_end := smtp_server_bytes_crlf(buffer)
     while line_end < 0 && len(buffer) <= 512 {
-        let chunk := smtp_server_receive(client,secure,tls_on)
+        let chunk := smtp_server_receive(client,secure,tls_on,deadline_epoch)
         if type(chunk) != "bytes" || len(chunk) == 0 { return {"ok":false,"code":"SMTP_AUTH_CONNECTION_CLOSED","line":"","buffer":smtp_server_empty_bytes()} }
         buffer = smtp_server_bytes_concat(buffer,chunk)
         line_end = smtp_server_bytes_crlf(buffer)
@@ -124,7 +136,7 @@ func smtp_server_decode_auth(value) {
     except error { return {"ok":false,"value":""} }
 }
 
-func smtp_server_auth_exchange(db, client, secure, tls_on, raw_line, initial_buffer, now_epoch) {
+func smtp_server_auth_exchange(db, client, secure, tls_on, raw_line, initial_buffer, now_epoch, deadline_epoch) {
     let command := trim(substring(raw_line,0,len(raw_line) - 2))
     let parts := split(command," ")
     if len(parts) < 2 { return {"ok":false,"code":"SMTP_AUTH_INVALID","tenant_id":"","credential_id":"","buffer":initial_buffer} }
@@ -137,7 +149,7 @@ func smtp_server_auth_exchange(db, client, secure, tls_on, raw_line, initial_buf
         if len(parts) == 3 { token = parts[2] }
         else if len(parts) == 2 {
             smtp_server_send(client,secure,tls_on,"334 \r\n")
-            let credential_line := smtp_server_read_line(client,secure,tls_on,buffer)
+            let credential_line := smtp_server_read_line(client,secure,tls_on,buffer,deadline_epoch)
             if credential_line["ok"] == false { return {"ok":false,"code":credential_line["code"],"tenant_id":"","credential_id":"","buffer":""} }
             token = credential_line["line"]
             buffer = credential_line["buffer"]
@@ -155,7 +167,7 @@ func smtp_server_auth_exchange(db, client, secure, tls_on, raw_line, initial_buf
         if len(parts) == 3 { username_token = parts[2] }
         else if len(parts) == 2 {
             smtp_server_send(client,secure,tls_on,"334 VXNlcm5hbWU6\r\n")
-            let username_line := smtp_server_read_line(client,secure,tls_on,buffer)
+            let username_line := smtp_server_read_line(client,secure,tls_on,buffer,deadline_epoch)
             if username_line["ok"] == false { return {"ok":false,"code":username_line["code"],"tenant_id":"","credential_id":"","buffer":""} }
             username_token = username_line["line"]
             buffer = username_line["buffer"]
@@ -164,7 +176,7 @@ func smtp_server_auth_exchange(db, client, secure, tls_on, raw_line, initial_buf
         if username_decoded["ok"] == false { return {"ok":false,"code":"SMTP_AUTH_INVALID","tenant_id":"","credential_id":"","buffer":buffer} }
         username = username_decoded["value"]
         smtp_server_send(client,secure,tls_on,"334 UGFzc3dvcmQ6\r\n")
-        let password_line := smtp_server_read_line(client,secure,tls_on,buffer)
+        let password_line := smtp_server_read_line(client,secure,tls_on,buffer,deadline_epoch)
         if password_line["ok"] == false { return {"ok":false,"code":password_line["code"],"tenant_id":"","credential_id":"","buffer":""} }
         buffer = password_line["buffer"]
         let password_decoded := smtp_server_decode_auth(password_line["line"])
@@ -172,7 +184,7 @@ func smtp_server_auth_exchange(db, client, secure, tls_on, raw_line, initial_buf
         password = password_decoded["value"]
     } else { return {"ok":false,"code":"SMTP_AUTH_INVALID","tenant_id":"","credential_id":"","buffer":buffer} }
     if username == "" || password == "" { return {"ok":false,"code":"SMTP_AUTH_INVALID","tenant_id":"","credential_id":"","buffer":buffer} }
-    let auth := cluster_control_runtime_authenticate(db,username,password,["email:send:transactional"],now_epoch)
+    let auth := cluster_control_runtime_authenticate(db,username,password,["email:send:transactional"],smtp_server_auth_epoch(now_epoch,deadline_epoch))
     if auth["ok"] == false { return {"ok":false,"code":auth["code"],"tenant_id":"","credential_id":"","buffer":buffer} }
     return {"ok":true,"code":"SMTP_AUTH_SUCCEEDED","tenant_id":auth["tenant_id"],"credential_id":auth["credential_id"],"buffer":buffer}
 }
@@ -347,7 +359,7 @@ func smtp_server_open_spool(state_dir, connection_id, sequence) {
     return {"ok":false,"code":"SMTP_SPOOL_ID_EXHAUSTED"}
 }
 
-func smtp_server_receive_data_to_spool(client, secure, tls_on, initial, state_dir, connection_id, sequence) {
+func smtp_server_receive_data_to_spool(client, secure, tls_on, initial, state_dir, connection_id, sequence, deadline_epoch) {
     let opened := smtp_server_open_spool(state_dir,connection_id,sequence)
     if opened["ok"] == false { return {"ok":false,"code":opened["code"],"buffer":smtp_server_empty_bytes(),"path":""} }
     let spool := opened["spool"]
@@ -355,16 +367,22 @@ func smtp_server_receive_data_to_spool(client, secure, tls_on, initial, state_di
     mut pending := smtp_server_empty_bytes()
     mut has_pending := false
     loop {
+        if smtp_server_session_expired(deadline_epoch) {
+            try { io_private_spool_abort(spool) } except error {}
+            return {"ok":false,"code":"SMTP_SESSION_DEADLINE_EXCEEDED","buffer":smtp_server_empty_bytes(),"path":""}
+        }
         let line_end := smtp_server_bytes_crlf(buffer)
         if line_end < 0 {
             if len(buffer) + 2 > SMTP_SERVER_MAX_DATA_LINE {
                 try { io_private_spool_abort(spool) } except error {}
                 return {"ok":false,"code":"SMTP_DATA_LINE_TOO_LONG","buffer":smtp_server_empty_bytes(),"path":""}
             }
-            let chunk := smtp_server_receive(client,secure,tls_on)
+            let chunk := smtp_server_receive(client,secure,tls_on,deadline_epoch)
             if type(chunk) != "bytes" || len(chunk) == 0 {
                 try { io_private_spool_abort(spool) } except error {}
-                return {"ok":false,"code":"SMTP_DATA_CONNECTION_CLOSED","buffer":smtp_server_empty_bytes(),"path":""}
+                mut code := "SMTP_DATA_CONNECTION_CLOSED"
+                if smtp_server_session_expired(deadline_epoch) { code = "SMTP_SESSION_DEADLINE_EXCEEDED" }
+                return {"ok":false,"code":code,"buffer":smtp_server_empty_bytes(),"path":""}
             }
             buffer = smtp_server_bytes_concat(buffer,chunk)
         } else {
@@ -419,7 +437,7 @@ func smtp_server_receive_data_to_spool(client, secure, tls_on, initial, state_di
     }
 }
 
-func smtp_server_persist_submission(db, state, parsed, raw_path, message_hash, message_size, peer_address, tenant, credential_id, at) {
+func smtp_server_persist_submission(db, state, parsed, raw_path, message_hash, message_size, peer_address, tenant, credential_id, at, now_epoch, deadline_epoch) {
     if len(state["recipients"]) != 1 { return {"ok":false,"code":"SMTP_SUBMISSION_SINGLE_RECIPIENT_REQUIRED"} }
     if parsed["ok"] == false { return {"ok":false,"code":parsed["code"]} }
     if get(parsed,"content_policy","accept") != "accept" { return {"ok":false,"code":"SMTP_SUBMISSION_CONTENT_QUARANTINED"} }
@@ -438,24 +456,16 @@ func smtp_server_persist_submission(db, state, parsed, raw_path, message_hash, m
     except error { return {"ok":false,"code":"SMTP_SUBMISSION_BODY_UTF8_INVALID"} }
     let recipient := canonical_address(state["recipients"][0])
     let cluster_mode := env_or("KUJO_EMAIL_CLUSTER_DATABASE_URL_FILE","") != ""
-    if cluster_mode == false {
-        let suppressed_rows := db_query(db,"SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id IN (?, 'global') AND recipient=? ORDER BY scope LIMIT 1",[tenant,recipient])
-        let suppression := suppression_decision(suppressed_rows)
-        if suppression["suppressed"] { return {"ok":false,"code":suppression["code"]} }
-    }
     if parsed["message_sha256"] != message_hash || parsed["message_size"] != message_size { return {"ok":false,"code":"SMTP_SPOOL_RECEIPT_MISMATCH"} }
     let idem := "smtp:" + message_hash + ":" + recipient
-    let existing := db_query(db,"SELECT id FROM messages WHERE tenant_id=? AND idempotency_key=?",[tenant,idem])
-    if cluster_mode == false && len(existing) == 1 {
-        mut removed := false
-        try { removed = delete_file(raw_path) }
-        except error { return {"ok":false,"code":"SMTP_SPOOL_CLEANUP_FAILED"} }
-        if removed == false { return {"ok":false,"code":"SMTP_SPOOL_CLEANUP_FAILED"} }
-        return {"ok":true,"code":"SMTP_MESSAGE_ACCEPTED","message_id":existing[0]["id"],"idempotent_replay":true}
-    }
     let message_id := stable_id("msg",tenant + ":" + idem)
     let provider := provider_group(address_domain(recipient))
     if cluster_mode {
+        let authority := cluster_control_local_verify(db)
+        if authority["ok"] == false { return {"ok":false,"code":authority["code"]} }
+        if credential_session_active(db,tenant,credential_id,"email:send:transactional",smtp_server_auth_epoch(now_epoch,deadline_epoch)) == false {
+            return {"ok":false,"code":"SMTP_AUTH_SESSION_INVALID","smtp_reply":"535 5.7.8 SMTP_AUTH_SESSION_INVALID"}
+        }
         let shared_root := env_or("KUJO_EMAIL_SHARED_BLOB_DIR","")
         let config_version := parse_int(env_or("KUJO_EMAIL_CLUSTER_CONFIG_VERSION","0"))
         let config_digest := env_or("KUJO_EMAIL_CLUSTER_CONFIG_DIGEST","")
@@ -487,6 +497,22 @@ func smtp_server_persist_submission(db, state, parsed, raw_path, message_hash, m
         return {"ok":true,"code":"SMTP_MESSAGE_ACCEPTED","message_id":message_id,"evidence_ref":"evidence:cluster-submission:" + message_id,"idempotent_replay":accepted["idempotent_replay"],"spool_cleanup_pending":removed == false}
     }
     db_begin_immediate(db)
+    if credential_session_active(db,tenant,credential_id,"email:send:transactional",smtp_server_auth_epoch(now_epoch,deadline_epoch)) == false {
+        db_rollback(db)
+        return {"ok":false,"code":"SMTP_AUTH_SESSION_INVALID","smtp_reply":"535 5.7.8 SMTP_AUTH_SESSION_INVALID"}
+    }
+    let suppressed_rows := db_query(db,"SELECT reason,evidence_ref,scope FROM suppressions WHERE tenant_id IN (?, 'global') AND recipient=? ORDER BY scope LIMIT 1",[tenant,recipient])
+    let suppression := suppression_decision(suppressed_rows)
+    if suppression["suppressed"] { db_rollback(db); return {"ok":false,"code":suppression["code"]} }
+    let existing := db_query(db,"SELECT id FROM messages WHERE tenant_id=? AND idempotency_key=?",[tenant,idem])
+    if len(existing) == 1 {
+        db_commit(db)
+        mut removed := false
+        try { removed = delete_file(raw_path) }
+        except error { return {"ok":false,"code":"SMTP_SPOOL_CLEANUP_FAILED"} }
+        if removed == false { return {"ok":false,"code":"SMTP_SPOOL_CLEANUP_FAILED"} }
+        return {"ok":true,"code":"SMTP_MESSAGE_ACCEPTED","message_id":existing[0]["id"],"idempotent_replay":true}
+    }
     mut observed_epoch := to_int(now())
     let fixture_epoch := parse_int(env_or("KUJO_EMAIL_NOW_EPOCH","-1"))
     if fixture_epoch >= 0 { observed_epoch = fixture_epoch }
@@ -534,9 +560,9 @@ func smtp_server_persist(db, state, authentication, parsed, malware, raw_path, m
     }
     if parsed["ok"] == false { return {"ok":false,"code":parsed["code"]} }
     if parsed["message_sha256"] != message_hash || parsed["message_size"] != message_size { return {"ok":false,"code":"SMTP_SPOOL_RECEIPT_MISMATCH"} }
+    db_begin_immediate(db)
     let counts := db_query(db,"SELECT COUNT(*) AS count FROM inbound_messages WHERE message_sha256=? AND tenant_id=?",[message_hash,tenant])
     let message_id := stable_id("inbound",tenant + ":" + message_hash + ":" + to_string(counts[0]["count"] + 1))
-    db_begin(db)
     mut inbound_state := "RECEIVED"
     if get(authentication,"dmarc_evaluated",false) && get(authentication["dmarc"],"disposition","") == "quarantine" { inbound_state = "QUARANTINED" }
     if get(malware,"effective_content_policy",get(parsed,"content_policy","accept")) == "quarantine" { inbound_state = "QUARANTINED" }
@@ -570,9 +596,9 @@ func smtp_server_persist_mime_terminal(db, state, authentication, parsed, messag
         else if tenant != rows[0]["tenant_id"] { return {"ok":false,"code":"SMTP_CROSS_TENANT_TRANSACTION_DENIED"} }
     }
     let reason_code := get(parsed,"code","MIME_PARSE_FAILED")
+    db_begin_immediate(db)
     let counts := db_query(db,"SELECT COUNT(*) AS count FROM inbound_messages WHERE message_sha256=? AND tenant_id=?",[message_hash,tenant])
     let message_id := stable_id("inbound",tenant + ":" + message_hash + ":" + to_string(counts[0]["count"] + 1))
-    db_begin(db)
     db_execute(db,"INSERT INTO inbound_messages (id,tenant_id,mail_from,recipients_json,peer_address,message_sha256,message_size,raw_path,mime_json,authentication_json,state,received_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[message_id,tenant,state["mail_from"],to_json(state["recipients"]),peer_address,message_hash,message_size,"",to_json(parsed),to_json(authentication),"REJECTED",at])
     let evidence := smtp_server_add_event(db,message_id,tenant,1,"email.rejected",reason_code,at)
     db_commit(db)
@@ -595,9 +621,9 @@ func smtp_server_persist_dmarc_terminal(db, state, authentication, parsed, messa
     mut event_code := "SMTP_DMARC_POLICY_REJECT"
     mut smtp_reply := "550 5.7.1 SMTP_DMARC_POLICY_REJECT"
     if disposition == "defer" { terminal_state = "DEFERRED"; event_code = "SMTP_DMARC_TEMPERROR"; smtp_reply = "451 4.7.1 SMTP_DMARC_TEMPERROR" }
+    db_begin_immediate(db)
     let counts := db_query(db,"SELECT COUNT(*) AS count FROM inbound_messages WHERE message_sha256=? AND tenant_id=?",[message_hash,tenant])
     let message_id := stable_id("inbound",tenant + ":" + message_hash + ":" + to_string(counts[0]["count"] + 1))
-    db_begin(db)
     db_execute(db,"INSERT INTO inbound_messages (id,tenant_id,mail_from,recipients_json,peer_address,message_sha256,message_size,raw_path,mime_json,authentication_json,state,received_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",[message_id,tenant,state["mail_from"],to_json(state["recipients"]),peer_address,message_hash,message_size,"",to_json(parsed),to_json(authentication),terminal_state,at])
     smtp_server_add_event(db,message_id,tenant,1,"email.authentication_observed",authentication["reason_code"],at)
     mut sequence := 2
@@ -668,7 +694,7 @@ func smtp_server_authentication_with_dmarc(authentication, parsed, mode, fixture
     return authentication
 }
 
-func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domains, host, mode, implicit_tls, read_timeout_ms, write_timeout_ms, at, now_epoch, connection_id, spf_mode, spf_fixture, dkim_mode, dkim_fixture, dmarc_mode, dmarc_fixture, malware_config) {
+func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domains, host, mode, implicit_tls, read_timeout_ms, write_timeout_ms, at, now_epoch, deadline_epoch, connection_id, spf_mode, spf_fixture, dkim_mode, dkim_fixture, dmarc_mode, dmarc_fixture, malware_config) {
     let control := cluster_control_local_verify(db)
     if control["ok"] == false {
         if implicit_tls == false { smtp_server_send(client,null,false,"421 4.7.0 " + control["code"] + "\r\n") }
@@ -677,7 +703,15 @@ func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domain
     }
     let info := tcp_info(client)
     if type(info) == "error" { tcp_close(client); return {"ok":false,"code":"SMTP_PEER_INFO_FAILED"} }
-    if tcp_set_timeouts(client,read_timeout_ms,write_timeout_ms) != true { tcp_close(client); return {"ok":false,"code":"SMTP_TIMEOUT_POLICY_FAILED"} }
+    if smtp_server_session_expired(deadline_epoch) { tcp_close(client); return {"ok":false,"code":"SMTP_SESSION_DEADLINE_EXCEEDED","accepted_messages":0} }
+    mut read_ms := read_timeout_ms
+    mut write_ms := write_timeout_ms
+    if deadline_epoch > 0 {
+        let remaining_ms := to_int(max(1,(deadline_epoch - to_int(now())) * 1000))
+        read_ms = to_int(min(read_ms,remaining_ms))
+        write_ms = to_int(min(write_ms,remaining_ms))
+    }
+    if tcp_set_timeouts(client,read_ms,write_ms) != true { tcp_close(client); return {"ok":false,"code":"SMTP_TIMEOUT_POLICY_FAILED"} }
     let peer_address := info["peer_address"]
     let peer_ip := info["peer_ip"]
     mut state := inbound_smtp_new(mode)
@@ -705,18 +739,18 @@ func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domain
         transport_tls = tls_info(secure)
         state = inbound_smtp_implicit_tls_result(state,true)["state"]
     }
-    smtp_server_send(client,secure,tls_on,"220 " + host + " ESMTP Kujo Email\r\n")
+    if smtp_server_session_expired(deadline_epoch) == false { smtp_server_send(client,secure,tls_on,"220 " + host + " ESMTP Kujo Email\r\n") }
     loop {
-        if state["closed"] { break }
+        if state["closed"] || smtp_server_session_expired(deadline_epoch) { break }
         if state["phase"] == "DATA" {
             let envelope_state := state
             data_sequence += 1
-            let streamed := smtp_server_receive_data_to_spool(client,secure,tls_on,buffer,state_dir,connection_id,data_sequence)
+            let streamed := smtp_server_receive_data_to_spool(client,secure,tls_on,buffer,state_dir,connection_id,data_sequence,deadline_epoch)
             buffer = streamed["buffer"]
             if streamed["ok"] == false {
                 mut reply_code := "554 5.6.0 "
                 if streamed["code"] == "SMTP_MESSAGE_TOO_LARGE" { reply_code = "552 5.3.4 " }
-                smtp_server_send(client,secure,tls_on,reply_code + streamed["code"] + "\r\n")
+                if smtp_server_session_expired(deadline_epoch) == false { smtp_server_send(client,secure,tls_on,reply_code + streamed["code"] + "\r\n") }
                 break
             }
             let data_result := inbound_smtp_accept_streamed_data(state,streamed["message_size"],streamed["message_sha256"])
@@ -724,7 +758,9 @@ func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domain
             if data_result["ok"] {
                 mut persisted := {"ok":false,"code":"SMTP_SERVER_MODE_INVALID"}
                 let parsed := mime_parse_file(streamed["path"],streamed["message_size"],streamed["message_sha256"])
-                if parsed["ok"] == false {
+                if smtp_server_session_expired(deadline_epoch) {
+                    persisted = {"ok":false,"code":"SMTP_SESSION_DEADLINE_EXCEEDED"}
+                } else if parsed["ok"] == false {
                     if mode == "inbound" { persisted = smtp_server_persist_mime_terminal(db,envelope_state,authentication,parsed,streamed["message_sha256"],streamed["message_size"],peer_address,at) }
                     else { persisted = {"ok":false,"code":parsed["code"]} }
                 }
@@ -739,13 +775,16 @@ func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domain
                         persisted = smtp_server_persist(db,envelope_state,authentication,parsed,malware,streamed["path"],streamed["message_sha256"],streamed["message_size"],peer_address,at)
                     }
                 }
-                else { persisted = smtp_server_persist_submission(db,envelope_state,parsed,streamed["path"],streamed["message_sha256"],streamed["message_size"],peer_address,authenticated_tenant,authenticated_credential,at) }
+                else {
+                    persisted = smtp_server_persist_submission(db,envelope_state,parsed,streamed["path"],streamed["message_sha256"],streamed["message_size"],peer_address,authenticated_tenant,authenticated_credential,at,now_epoch,deadline_epoch)
+                }
                 if persisted["ok"] { accepted += 1; smtp_server_send(client,secure,tls_on,"250 2.0.0 SMTP_MESSAGE_ACCEPTED\r\n") }
                 else {
                     mut removed := false
                     try { removed = delete_file(streamed["path"]) }
                     except error { removed = false }
                     if removed == false { persisted = {"ok":false,"code":"SMTP_SPOOL_CLEANUP_FAILED"} }
+                    if persisted["code"] == "SMTP_SESSION_DEADLINE_EXCEEDED" { break }
                     if contains(keys(persisted),"smtp_reply") { smtp_server_send(client,secure,tls_on,persisted["smtp_reply"] + "\r\n") }
                     else { smtp_server_send(client,secure,tls_on,"554 5.6.0 " + persisted["code"] + "\r\n") }
                 }
@@ -754,7 +793,7 @@ func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domain
             let line_end := smtp_server_bytes_crlf(buffer)
             if line_end < 0 {
                 if len(buffer) > 512 { smtp_server_send(client,secure,tls_on,"500 5.5.2 SMTP_LINE_TOO_LONG\r\n"); break }
-                let chunk := smtp_server_receive(client,secure,tls_on)
+                let chunk := smtp_server_receive(client,secure,tls_on,deadline_epoch)
                 if type(chunk) != "bytes" || len(chunk) == 0 { break }
                 buffer = smtp_server_bytes_concat(buffer,chunk)
             } else {
@@ -785,7 +824,8 @@ func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domain
                     transport_tls = tls_info(secure)
                     state = inbound_smtp_tls_result(state,true)["state"]
                 } else if result["action"] == "authenticate" {
-                    let auth := smtp_server_auth_exchange(db,client,secure,tls_on,raw_line,buffer,now_epoch)
+                    let auth := smtp_server_auth_exchange(db,client,secure,tls_on,raw_line,buffer,now_epoch,deadline_epoch)
+                    if smtp_server_session_expired(deadline_epoch) { break }
                     buffer = auth["buffer"]
                     let auth_result := inbound_smtp_auth_result(state,auth["ok"])
                     state = auth_result["state"]
@@ -814,7 +854,9 @@ func smtp_server_handle_connection(db, state_dir, client, acceptor, local_domain
     smtp_server_close(client,secure,tls_on)
     mut transport := "starttls"
     if implicit_tls { transport = "implicit_tls" }
-    return {"ok":true,"code":"SMTP_CONNECTION_CLOSED","accepted_messages":accepted,"authenticated":authenticated_tenant != "","peer_address":peer_address,"transport":transport,"tls":transport_tls}
+    mut close_code := "SMTP_CONNECTION_CLOSED"
+    if smtp_server_session_expired(deadline_epoch) { close_code = "SMTP_SESSION_DEADLINE_EXCEEDED" }
+    return {"ok":true,"code":close_code,"accepted_messages":accepted,"authenticated":authenticated_tenant != "","peer_address":peer_address,"transport":transport,"tls":transport_tls}
 }
 
 export func smtp_server_run(db, config) {
@@ -845,7 +887,7 @@ export func smtp_server_run(db, config) {
             if config["implicit_tls"] == false { smtp_server_send(client,null,false,"421 4.7.0 SMTP_TLS_CERTIFICATE_RELOAD_FAILED\r\n") }
             tcp_close(client)
         } else {
-            result = smtp_server_handle_connection(db,config["state_dir"],client,loaded_acceptor["acceptor"],local_domains,config["smtp_host"],mode,config["implicit_tls"],config["read_timeout_ms"],config["write_timeout_ms"],config["now"],config["now_epoch"],connection_id,config["spf_mode"],config["spf_fixture"],config["dkim_mode"],config["dkim_fixture"],config["dmarc_mode"],config["dmarc_fixture"],config["malware"])
+            result = smtp_server_handle_connection(db,config["state_dir"],client,loaded_acceptor["acceptor"],local_domains,config["smtp_host"],mode,config["implicit_tls"],config["read_timeout_ms"],config["write_timeout_ms"],config["now"],config["now_epoch"],0,connection_id,config["spf_mode"],config["spf_fixture"],config["dkim_mode"],config["dkim_fixture"],config["dmarc_mode"],config["dmarc_fixture"],config["malware"])
         }
         connections = push(connections,result)
         i += 1
@@ -893,6 +935,9 @@ func smtp_server_service_worker(listener, config, local_domains, quota, worker_i
         }
         if tcp_set_nonblocking(client,false) != true { tcp_close(client); continue }
         let now_epoch := to_int(now())
+        let deadline_epoch := now_epoch + config["max_session_seconds"]
+        // Keep the admission slot while a native socket call is unwinding.
+        let close_grace := to_int((min(config["max_session_seconds"] * 1000,max(config["read_timeout_ms"],config["write_timeout_ms"])) + 999) / 1000) + 1
         mut observed_at := config["now"]
         if observed_at == "" { observed_at = format_date(now_epoch,"YYYY-MM-DDTHH:mm:ssZ") }
         let info := tcp_info(client)
@@ -904,7 +949,7 @@ func smtp_server_service_worker(listener, config, local_domains, quota, worker_i
             mut lease_id := stable_id("smtp_connection",service_id + ":" + peer_address + ":" + to_string(now_epoch) + ":" + to_string(worker_id) + ":" + to_string(handled))
             mut admission_code := "SMTP_CONNECTION_ADMITTED"
             if cluster_service_runtime_enabled() {
-                let reserved := cluster_service_runtime_reserve(service_id,worker_name,peer_ip,peer_address,config["max_connections_per_ip"],config["max_connections_per_minute"],now_epoch,config["max_session_seconds"])
+                let reserved := cluster_service_runtime_reserve(service_id,worker_name,peer_ip,peer_address,config["max_connections_per_ip"],config["max_connections_per_minute"],now_epoch,config["max_session_seconds"] + close_grace)
                 if reserved["ok"] == false { admission_code = reserved["code"] }
                 else if reserved["admitted"] == false {
                     if reserved["code"] == "EMAIL_CLUSTER_SERVICE_CONNECTION_RATE_LIMIT" { admission_code = "SMTP_CONNECTION_RATE_LIMIT" }
@@ -924,7 +969,7 @@ func smtp_server_service_worker(listener, config, local_domains, quota, worker_i
             let event_id := stable_id("smtp_connection_event",lease_id + ":" + admission_code)
             db_execute(worker_db,"INSERT INTO smtp_connection_events (id,service_id,peer_ip,peer_address,admitted,reason_code,observed_epoch) VALUES (?,?,?,?,?,?,?)",[event_id,service_id,peer_ip,peer_address,admitted,admission_code,now_epoch])
             if cluster_service_runtime_enabled() == false {
-                if admitted { db_execute(worker_db,"INSERT INTO smtp_connection_leases (id,service_id,peer_ip,peer_address,worker_id,started_at,expires_at) VALUES (?,?,?,?,?,?,?)",[lease_id,service_id,peer_ip,peer_address,to_string(worker_id),now_epoch,now_epoch + config["max_session_seconds"]]) }
+                if admitted { db_execute(worker_db,"INSERT INTO smtp_connection_leases (id,service_id,peer_ip,peer_address,worker_id,started_at,expires_at) VALUES (?,?,?,?,?,?,?)",[lease_id,service_id,peer_ip,peer_address,to_string(worker_id),now_epoch,deadline_epoch + close_grace]) }
                 db_commit(worker_db)
             }
             if admitted {
@@ -935,7 +980,7 @@ func smtp_server_service_worker(listener, config, local_domains, quota, worker_i
                     result = {"ok":false,"code":"SMTP_TLS_CERTIFICATE_RELOAD_FAILED","accepted_messages":0,"peer_address":peer_address}
                     rejected += 1
                 } else {
-                    result = smtp_server_handle_connection(worker_db,config["state_dir"],client,loaded_acceptor["acceptor"],local_domains,config["smtp_host"],config["mode"],config["implicit_tls"],config["read_timeout_ms"],config["write_timeout_ms"],observed_at,now_epoch,lease_id,config["spf_mode"],config["spf_fixture"],config["dkim_mode"],config["dkim_fixture"],config["dmarc_mode"],config["dmarc_fixture"],config["malware"])
+                    result = smtp_server_handle_connection(worker_db,config["state_dir"],client,loaded_acceptor["acceptor"],local_domains,config["smtp_host"],config["mode"],config["implicit_tls"],config["read_timeout_ms"],config["write_timeout_ms"],observed_at,now_epoch,deadline_epoch,lease_id,config["spf_mode"],config["spf_fixture"],config["dkim_mode"],config["dkim_fixture"],config["dmarc_mode"],config["dmarc_fixture"],config["malware"])
                     if result["ok"] == false { rejected += 1 }
                 }
                 if cluster_service_runtime_enabled() { cluster_service_runtime_release(lease_id) }

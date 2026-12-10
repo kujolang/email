@@ -360,9 +360,9 @@ export func cluster_control_credential_authenticate(db, credential_id, secret, r
     for credential in loaded["snapshot"]["credentials"] { if credential["id"] == credential_id { matches = push(matches,credential) } }
     if len(matches) != 1 { return cluster_result(false,"EMAIL_AUTH_INVALID",{"status":401}) }
     let credential := matches[0]
+    if credential_secret_matches(secret,credential["secret_hash"],credential["fingerprint"]) == false { return cluster_result(false,"EMAIL_AUTH_INVALID",{"status":401}) }
     if credential["revoked"] { return cluster_result(false,"EMAIL_AUTH_REVOKED",{"status":401}) }
     if credential["expires_at"] > 0 && credential["expires_at"] <= now_epoch { return cluster_result(false,"EMAIL_AUTH_EXPIRED",{"status":401}) }
-    if credential_secret_matches(secret,credential["secret_hash"],credential["fingerprint"]) == false { return cluster_result(false,"EMAIL_AUTH_INVALID",{"status":401}) }
     mut authorized := false
     for scope in required_scopes { if contains(credential["scopes"],scope) { authorized = true } }
     if authorized == false { return cluster_result(false,"EMAIL_AUTH_SCOPE_DENIED",{"status":403,"required_scopes":required_scopes}) }

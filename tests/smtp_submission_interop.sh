@@ -46,14 +46,15 @@ limited_secret="$(<"${fixture_dir}/limited.secret")"
   --read-timeout-ms 5000 --write-timeout-ms 5000 >"${fixture_dir}/server.json" 2>"${fixture_dir}/server.err" &
 server_pid="$!"
 
-python3 - "${port}" "${fixture_dir}/cert.pem" "${primary_id}" "${primary_secret}" "${limited_id}" "${limited_secret}" <<'PY'
+python3 - "${port}" "${fixture_dir}/cert.pem" "${primary_id}" "${primary_secret}" "${limited_id}" "${limited_secret}" "${repo_dir}/bin/kujo-email" <<'PY'
 import smtplib
 import ssl
+import subprocess
 import sys
 import time
 
 port = int(sys.argv[1]); cert = sys.argv[2]
-primary_id, primary_secret, limited_id, limited_secret = sys.argv[3:]
+primary_id, primary_secret, limited_id, limited_secret, email_cli = sys.argv[3:]
 context = ssl.create_default_context(cafile=cert)
 
 def connect():
@@ -110,6 +111,17 @@ assert client.rcpt("suppressed@external.test")[0] == 250
 code, response = client.data(message)
 assert code == 554 and b"EMAIL_SUPPRESSED_COMPLAINT" in response
 assert client.sendmail("billing@example.com", ["customer@external.test"], message) == {}
+revocation = subprocess.check_output([
+    email_cli, "credential", "revoke", "--id", primary_id,
+    "--audit-reason", "fixture credential rotation", "--apply",
+])
+assert b"EMAIL_CREDENTIAL_REVOKED" in revocation
+try:
+    client.sendmail("billing@example.com", ["customer@external.test"], message)
+    raise AssertionError("Revocation must end submission authority for an existing session")
+except smtplib.SMTPDataError as error:
+    assert error.smtp_code == 535
+    assert b"SMTP_AUTH_SESSION_INVALID" in error.smtp_error
 client.quit()
 PY
 
@@ -132,4 +144,4 @@ test "$(python3 "${repo_dir}/tests/file_stat.py" mode "${raw_file}")" = "600"
 test "$(python3 "${repo_dir}/tests/file_stat.py" mode "${fixture_dir}/state/smtp-spool")" = "700"
 test "$(find "${fixture_dir}/state/smtp-spool" -type f -name '.kujo-private-spool-*.tmp' | wc -l | tr -d ' ')" = "0"
 
-echo "SMTP submission interoperability tests: 35 passed"
+echo "SMTP submission interoperability and session revocation tests passed"

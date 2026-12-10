@@ -84,15 +84,15 @@ def deliver(index):
         barrier.wait(timeout=15)
         message = (
             "Date: Fri, 21 Nov 1997 09:55:06 -0600\r\n"
-            f"From: sender-{index}@remote.test\r\n"
-            f"To: user{index}@example.com\r\n"
-            f"Subject: Concurrent inbound {index}\r\n"
+            "From: sender@remote.test\r\n"
+            "To: user@example.com\r\n"
+            "Subject: Concurrent inbound\r\n"
             "MIME-Version: 1.0\r\n"
             "Content-Type: text/plain; charset=UTF-8\r\n"
             "\r\n"
-            f"bounded concurrent body {index}\r\n"
+            "bounded concurrent body\r\n"
         )
-        assert client.sendmail(f"sender-{index}@remote.test", [f"user{index}@example.com"], message) == {}
+        assert client.sendmail("sender@remote.test", ["user@example.com"], message) == {}
         client.quit()
     except BaseException as exc:
         errors.append((index, repr(exc), traceback.format_exc()))
@@ -110,6 +110,7 @@ rg -q 'SMTP_SERVICE_COMPLETE' "${fixture_dir}/inbound-server.json"
 rg -q '"handled_connections": 2' "${fixture_dir}/inbound-server.json"
 rg -q '"max_concurrency": 2' "${fixture_dir}/inbound-server.json"
 test "$(sqlite3 "${fixture_dir}/state/email.db" 'SELECT COUNT(*) FROM inbound_messages;')" = "2"
+test "$(sqlite3 "${fixture_dir}/state/email.db" 'SELECT COUNT(DISTINCT message_sha256) FROM inbound_messages;')" = "1"
 test "$(sqlite3 "${fixture_dir}/state/email.db" "SELECT COUNT(*) FROM inbound_messages WHERE state='RECEIVED' AND json_extract(authentication_json,'$.dmarc.result')='pass';")" = "2"
 
 limit_port="$(port_for_test)"
@@ -224,4 +225,42 @@ if rg -q "${credential_secret}" "${fixture_dir}/submission-server.json" "${fixtu
 test "$(sqlite3 "${fixture_dir}/state/email.db" 'SELECT COUNT(*) FROM smtp_submissions;')" = "2"
 test "$(sqlite3 "${fixture_dir}/state/email.db" "SELECT COUNT(*) FROM queue WHERE state='QUEUED';")" = "2"
 
-echo "bounded concurrent SMTP service tests: 28 passed"
+
+deadline_port="$(port_for_test)"
+KUJO_EMAIL_ENABLE_SMTP_SERVICE=1 "${repo_dir}/bin/kujo-email" server smtp-inbound-service \
+  --host 127.0.0.1 --port "${deadline_port}" --smtp-host mail.example.com \
+  --max-connections 1 --max-concurrency 1 --collect-results --max-session-seconds 2 \
+  --certificate-path "${fixture_dir}/cert.pem" --private-key-path "${fixture_dir}/key.pem" \
+  --read-timeout-ms 15000 --write-timeout-ms 5000 \
+  >"${fixture_dir}/deadline-server.json" 2>"${fixture_dir}/deadline-server.err" &
+server_pid="$!"
+
+python3 - "${deadline_port}" <<'PYTHON'
+import smtplib
+import sys
+import time
+
+port = int(sys.argv[1])
+for _ in range(1200):
+    try:
+        client = smtplib.SMTP("127.0.0.1", port, timeout=6)
+        break
+    except ConnectionRefusedError:
+        time.sleep(0.05)
+else:
+    raise AssertionError("SMTP deadline fixture did not start")
+try:
+    assert client.getreply()[0] == -1, "Session should close at the configured deadline"
+except smtplib.SMTPServerDisconnected as error:
+    assert "timed out" not in str(error), error
+finally:
+    client.close()
+PYTHON
+
+wait "${server_pid}"
+server_pid=""
+rg -q 'SMTP_SERVICE_COMPLETE' "${fixture_dir}/deadline-server.json"
+rg -q 'SMTP_SESSION_DEADLINE_EXCEEDED' "${fixture_dir}/deadline-server.json"
+test "$(sqlite3 "${fixture_dir}/state/email.db" 'SELECT COUNT(*) FROM smtp_connection_leases;')" = "0"
+
+echo "bounded concurrent SMTP, admission and session deadline tests passed"

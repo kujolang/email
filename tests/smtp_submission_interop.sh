@@ -47,6 +47,7 @@ limited_secret="$(<"${fixture_dir}/limited.secret")"
 server_pid="$!"
 
 python3 - "${port}" "${fixture_dir}/cert.pem" "${primary_id}" "${primary_secret}" "${limited_id}" "${limited_secret}" "${repo_dir}/bin/kujo-email" <<'PY'
+import json
 import smtplib
 import ssl
 import subprocess
@@ -115,7 +116,8 @@ revocation = subprocess.check_output([
     email_cli, "credential", "revoke", "--id", primary_id,
     "--audit-reason", "fixture credential rotation", "--apply",
 ])
-assert b"EMAIL_CREDENTIAL_REVOKED" in revocation
+receipt = json.loads(revocation)
+assert receipt["ok"] and receipt["data"]["revoked"] is True
 try:
     client.sendmail("billing@example.com", ["customer@external.test"], message)
     raise AssertionError("Revocation must end submission authority for an existing session")

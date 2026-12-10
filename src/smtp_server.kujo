@@ -38,8 +38,10 @@ func smtp_server_auth_epoch(fixture_epoch, deadline_epoch) {
 func smtp_server_receive(client, secure, tls_on, deadline_epoch) {
     if smtp_server_session_expired(deadline_epoch) { return smtp_server_empty_bytes() }
     mut chunk := null
-    if tls_on { chunk = tls_receive(secure,SMTP_SERVER_READ_CHUNK) }
-    else { chunk = tcp_receive(client,SMTP_SERVER_READ_CHUNK) }
+    try {
+        if tls_on { chunk = tls_receive(secure,SMTP_SERVER_READ_CHUNK) }
+        else { chunk = tcp_receive(client,SMTP_SERVER_READ_CHUNK) }
+    } except error { return smtp_server_empty_bytes() }
     if smtp_server_session_expired(deadline_epoch) { return smtp_server_empty_bytes() }
     if type(chunk) == "string" { return decode_base64(encode_base64(chunk)) }
     return chunk

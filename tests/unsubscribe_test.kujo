@@ -28,6 +28,9 @@ assert(other["token"] != artifact["token"], "recipient-bound token")
 
 let request := unsubscribe_request_validate(artifact["token"],"application/x-www-form-urlencoded","List-Unsubscribe=One-Click")
 assert(request["ok"] && request["token_hash"] == artifact["token_hash"], "one-click request accepted")
+assert(unsubscribe_request_validate(artifact["token"],"Application/X-Www-Form-Urlencoded ; charset=UTF-8","List-Unsubscribe=One-Click")["ok"], "type parameters and case are preserved")
+assert(unsubscribe_request_validate(artifact["token"],"application/x-www-form-urlencoded-extra","List-Unsubscribe=One-Click")["code"] == "EMAIL_UNSUBSCRIBE_CONTENT_TYPE_REQUIRED", "media type must match exactly")
+
 assert(unsubscribe_request_validate("bad","application/x-www-form-urlencoded","List-Unsubscribe=One-Click")["code"] == "EMAIL_UNSUBSCRIBE_TOKEN_INVALID", "malformed token rejected")
 assert(unsubscribe_request_validate(artifact["token"],"application/json","List-Unsubscribe=One-Click")["code"] == "EMAIL_UNSUBSCRIBE_CONTENT_TYPE_REQUIRED", "content type enforced")
 assert(unsubscribe_request_validate(artifact["token"],"application/x-www-form-urlencoded","anything=else")["code"] == "EMAIL_UNSUBSCRIBE_BODY_INVALID", "exact body enforced")

@@ -1,7 +1,5 @@
 # Evidence index
 
-- [One-click unsubscribe media type](../docs/audits/unsubscribe-media-type.md).
-
 - [December 2026 defensive hardening](../docs/audits/repository-hardening-2026-12-09.md).
 
 - [Local preview checks](../docs/VERIFICATION.md#preview-runtime-and-clean-install):

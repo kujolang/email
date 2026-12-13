@@ -55,8 +55,7 @@ export func unsubscribe_artifact(base_url, signing_secret, tenant, recipient_inp
 
 export func unsubscribe_request_validate(token, content_type, body) {
     if lower_hex(token) == false { return unsubscribe_error("EMAIL_UNSUBSCRIBE_TOKEN_INVALID") }
-    let media_type := to_lower(trim(split(content_type,";")[0]))
-    if media_type != "application/x-www-form-urlencoded" { return unsubscribe_error("EMAIL_UNSUBSCRIBE_CONTENT_TYPE_REQUIRED") }
+    if starts_with(to_lower(trim(content_type)),"application/x-www-form-urlencoded") == false { return unsubscribe_error("EMAIL_UNSUBSCRIBE_CONTENT_TYPE_REQUIRED") }
     if len(body) > 64 { return unsubscribe_error("EMAIL_UNSUBSCRIBE_BODY_TOO_LARGE") }
     if body != "List-Unsubscribe=One-Click" { return unsubscribe_error("EMAIL_UNSUBSCRIBE_BODY_INVALID") }
     return {"ok":true,"code":"EMAIL_UNSUBSCRIBE_REQUEST_VALID","schema":"dev.kujolang.email.unsubscribe.v1","token_hash":sha256(token)}

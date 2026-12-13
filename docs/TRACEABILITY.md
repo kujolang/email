@@ -361,5 +361,3 @@ request; lease expiry then retries the same delivery identity and idempotency ke
 and reaches `DELIVERED`. Fourteen unit and 29 integration checks pass. Managed
 signing-key rotation, sustained load and live public destinations remain release
 gates.
-
-- R32–R38 verification includes the [one-click media type regression](audits/unsubscribe-media-type.md).

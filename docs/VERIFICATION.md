@@ -8,7 +8,7 @@ the sibling runtime cannot change the tested source.
 
 ## Preview runtime and clean install
 
-CI runs `make check test` on Linux with the published Kujo 1.10.0 binary,
+CI runs `make check test` on Linux with the published Kujo 1.11.0 binary,
 Python 3.10 or newer, Node from `.nvmrc` and local PostgreSQL fixtures.
 The Kujo message tests exercise normalization and policy in both engines.
 The declared Draft 2020-12 wire schema is checked separately using Python

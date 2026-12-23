@@ -11,8 +11,8 @@ whitespace. The [runtime follow-up](evidence/runtime-followup/README.md) resolve
 the imported callback defect and adds DNS, delivery-stage and UTF-8 storage
 regressions. Public production certification is still incomplete.
 
-The local preview targets the published **Kujo 1.10.0** runtime. Install that
-version using the [Kujo installation guide](https://github.com/kujolang/kujo/blob/v1.10.0/INSTALLATION.md).
+The local preview targets the published **Kujo 1.11.0** runtime. Install that
+version using the [Kujo installation guide](https://github.com/kujolang/kujo/blob/v1.11.0/INSTALLATION.md).
 See [verification](docs/VERIFICATION.md) for maintainer checks and runtime
 provenance.
 

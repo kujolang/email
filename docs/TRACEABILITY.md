@@ -1,5 +1,9 @@
 # Requirement traceability
 
+## Kujo 1.11.0 preview verification
+
+The [preview runtime checks](VERIFICATION.md#preview-runtime-and-clean-install) target the published 1.11.0 binary. The manifest minimum remains 1.10.0. CI verifies the Linux x64 archive checksum before running the local test suite.
+
 ## December 2026 security hardening
 
 State privacy, credential lifecycle, SMTP deadlines and concurrent receipt

@@ -2,7 +2,7 @@
 
 ## Public preview runtime
 
-The local preview targets Kujo 1.10.0. The Kujo normalization tests run in
+The local preview targets Kujo 1.11.0. The Kujo normalization tests run in
 both engines. The message submission wire-schema test uses a Draft 2020-12
 validator because the native validator rejects keywords used in the public
 schema, including `maxProperties` and `propertyNames`. The public schema and

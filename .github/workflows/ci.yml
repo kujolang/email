@@ -36,12 +36,12 @@ jobs:
           printf '%s\n' "$RUNNER_TEMP/email-python/bin" "$(pg_config --bindir)" >> "$GITHUB_PATH"
       - name: Install the checksum-pinned native Kujo runtime
         run: |
-          archive=kujo-v1.10.0-linux-x64.tar.gz
+          archive=kujo-v1.11.0-linux-x64.tar.gz
           mkdir "$RUNNER_TEMP/email-kujo"
           cd "$RUNNER_TEMP/email-kujo"
           curl --fail --silent --show-error --location --retry 3 \
-            "https://github.com/kujolang/kujo/releases/download/v1.10.0/$archive" -o "$archive"
-          printf '%s  %s\n' a2ad3ebb599ef860281f3b30fa229586c2131b1cdd3bffba636ae8cb256b967a "$archive" | sha256sum -c -
+            "https://github.com/kujolang/kujo/releases/download/v1.11.0/$archive" -o "$archive"
+          printf '%s  %s\n' f9d517b45cfcfb97248002f9564f69300898079f5d79149c9dd31d06827dd3d4 "$archive" | sha256sum -c -
           tar -xzf "$archive"
           test -x "$PWD/kujo"
           printf '%s\n' "$PWD" >> "$GITHUB_PATH"
@@ -54,7 +54,7 @@ jobs:
           printf 'PGHOST=localhost\n' >> "$GITHUB_ENV"
       - name: Check and test on the published Kujo runtime
         run: |
-          test "$(kujo --version)" = 'kujo 1.10.0'
+          test "$(kujo --version)" = 'kujo 1.11.0'
           make check test KUJO="$(command -v kujo)"
           git diff --exit-code
       - name: Verify a clean Kennel install

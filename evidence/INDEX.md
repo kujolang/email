@@ -1,5 +1,7 @@
 # Evidence index
 
+- [Local receipt retry demonstration](../docs/TRACEABILITY.md#local-receipt-retry-demonstration).
+
 - [Kujo 1.11.0 preview verification](../docs/TRACEABILITY.md#kujo-1110-preview-verification).
 
 - [December 2026 defensive hardening](../docs/audits/repository-hardening-2026-12-09.md).

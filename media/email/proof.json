@@ -1,0 +1,63 @@
+{
+  "args": [
+    "send",
+    "--from",
+    "billing@example.com",
+    "--to",
+    "customer@example.net",
+    "--kind",
+    "transactional",
+    "--subject",
+    "Receipt",
+    "--text",
+    "Thanks for your order",
+    "--idempotency-key",
+    "order-123"
+  ],
+  "first": {
+    "delivery_mode": "local",
+    "evidence_ref": "evidence:event:em_evt_31c3f7d51e914cc406b48662",
+    "internet_delivery": false,
+    "message_id": "em_msg_912e29381ae304c72289d9c3",
+    "one_click_unsubscribe": false,
+    "recipient_count": 1,
+    "recipient_messages": [
+      {
+        "id": "em_msg_912e29381ae304c72289d9c3",
+        "ip_pool_id": null,
+        "provider_group": "other",
+        "recipient": "customer@example.net",
+        "recipient_type": "to",
+        "state": "QUEUED"
+      }
+    ],
+    "scheduled_epoch": 0,
+    "state": "QUEUED",
+    "visible_unsubscribe": false
+  },
+  "retry": {
+    "idempotent_replay": true,
+    "message_id": "em_msg_912e29381ae304c72289d9c3",
+    "recipient_messages": [
+      {
+        "id": "em_msg_912e29381ae304c72289d9c3",
+        "recipient": "customer@example.net",
+        "state": "QUEUED"
+      }
+    ],
+    "state": "ACCEPTED"
+  },
+  "queue": {
+    "direct_fixture_delivery_enabled": false,
+    "execution_states": [],
+    "leases": "durable",
+    "live_delivery_enabled": false,
+    "relay_fixture_delivery_enabled": false,
+    "states": [
+      {
+        "count": 1,
+        "state": "QUEUED"
+      }
+    ]
+  }
+}

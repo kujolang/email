@@ -1,0 +1,36 @@
+1
+00:00:00,080 --> 00:00:03,980
+Retry a receipt without queuing it twice.
+
+2
+00:00:04,080 --> 00:00:07,980
+An agent queues a receipt in Kujo Email.
+
+3
+00:00:08,080 --> 00:00:11,980
+It tags the request with the order number.
+
+4
+00:00:12,080 --> 00:00:15,980
+Imagine the confirmation never arrives.
+
+5
+00:00:16,080 --> 00:00:19,980
+The agent retries with the same key.
+
+6
+00:00:20,080 --> 00:00:23,980
+Kujo Email recognizes the replay.
+
+7
+00:00:24,080 --> 00:00:27,980
+Both requests return the same message ID.
+
+8
+00:00:28,080 --> 00:00:31,980
+Two attempts.
+One receipt in the local queue.
+
+9
+00:00:32,080 --> 00:00:35,980
+Kujo Email.

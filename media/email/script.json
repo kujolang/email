@@ -1,0 +1,58 @@
+{
+  "model_id": "eleven_v4",
+  "voice_id": "eXpIbVcVbLo8ZJQDlDnl",
+  "settings": {
+    "stability": 0.5
+  },
+  "bed_db": 0,
+  "duck_db": 7,
+  "attack_ms": 180,
+  "release_ms": 350,
+  "cues": [
+    {
+      "start": 0.08,
+      "end": 3.98,
+      "text": "Retry a receipt without queuing it twice."
+    },
+    {
+      "start": 4.08,
+      "end": 7.98,
+      "text": "An agent queues a receipt in Kujo Email."
+    },
+    {
+      "start": 8.08,
+      "end": 11.98,
+      "text": "It tags the request with the order number."
+    },
+    {
+      "start": 12.08,
+      "end": 15.98,
+      "text": "Imagine the confirmation never arrives."
+    },
+    {
+      "start": 16.08,
+      "end": 19.98,
+      "text": "The agent retries with the same key."
+    },
+    {
+      "start": 20.08,
+      "end": 23.98,
+      "text": "Kujo Email recognizes the replay."
+    },
+    {
+      "start": 24.08,
+      "end": 27.98,
+      "text": "Both requests return the same message ID."
+    },
+    {
+      "start": 28.08,
+      "end": 31.98,
+      "text": "Two attempts. One receipt in the local queue."
+    },
+    {
+      "start": 32.08,
+      "end": 35.98,
+      "text": "Kujo Email."
+    }
+  ]
+}

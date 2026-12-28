@@ -1,5 +1,9 @@
 # Requirement traceability
 
+## Local receipt retry demonstration
+
+The [Email film and replay](../media/email/README.md) check that two identical local submissions with one order key return the same message ID and leave one queued item. The [recorded fields](../media/email/proof.json) cover local acceptance only.
+
 ## Kujo 1.11.0 preview verification
 
 The [preview runtime checks](VERIFICATION.md#preview-runtime-and-clean-install) target the published 1.11.0 binary. The manifest minimum remains 1.10.0. CI verifies the Linux x64 archive checksum before running the local test suite.

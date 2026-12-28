@@ -1,0 +1,17 @@
+Retry a receipt without queuing it twice.
+
+An agent queues a receipt in Kujo Email.
+
+It tags the request with the order number.
+
+Imagine the confirmation never arrives.
+
+The agent retries with the same key.
+
+Kujo Email recognizes the replay.
+
+Both requests return the same message ID.
+
+Two attempts. One receipt in the local queue.
+
+Kujo Email.

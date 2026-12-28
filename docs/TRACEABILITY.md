@@ -1,5 +1,12 @@
 # Requirement traceability
 
+## Concurrent SQLite startup
+
+`tests/migrations.sh` opens one state directory from concurrent CLI processes
+and checks that live and dangling symlinks and a directory in place of SQLite
+sidecars are rejected before opening the database. Only filesystem inspection
+is repeated. The CLI never replays a mutation to recover from this race.
+
 ## Local receipt retry demonstration
 
 The [Email film and replay](../media/email/README.md) check that two identical local submissions with one order key return the same message ID and leave one queued item. The [recorded fields](../media/email/proof.json) cover local acceptance only.

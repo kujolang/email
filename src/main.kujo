@@ -149,6 +149,27 @@ func state_path_is_symlink(path) {
     }
 }
 
+func check_database_path(path) {
+    // Another SQLite client can create or remove a WAL/SHM file between
+    // probes. Repeat inconsistent observations before opening the database.
+    for attempt in [1,2,3] {
+        mut inspected := false
+        mut linked := false
+        try {
+            linked = path_is_symlink(path)
+            inspected = true
+        } except error {
+            if path_exists(path) == false { return }
+        }
+        if inspected {
+            if linked { throw("EMAIL_STATE_DATABASE_PATH_UNSAFE") }
+            if path_is_file(path) { return }
+            if attempt == 3 && path_exists(path) { throw("EMAIL_STATE_DATABASE_PATH_UNSAFE") }
+        }
+    }
+    throw("EMAIL_STATE_PATH_INSPECTION_FAILED")
+}
+
 func ensure_private_state_directory(state_dir) {
     mut directory := state_dir
     while len(directory) > 1 && ends_with(directory,"/") {
@@ -169,10 +190,7 @@ func ensure_private_state_directory(state_dir) {
         if type(permission) != "dict" || get(permission,"verified",false) != true { throw("EMAIL_STATE_DIRECTORY_PERMISSION_FAILED") }
     }
     for file in ["email.db","email.db-wal","email.db-shm","email.db-journal"] {
-        let path := directory + "/" + file
-        if state_path_is_symlink(path) || (path_is_file(path) == false && path_exists(path)) {
-            throw("EMAIL_STATE_DATABASE_PATH_UNSAFE")
-        }
+        check_database_path(directory + "/" + file)
     }
 }
 

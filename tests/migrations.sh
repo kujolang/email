@@ -33,6 +33,33 @@ fi
 rg -q 'EMAIL_STATE_DIRECTORY_UNSAFE' "${fixture_dir}/shared-state.log"
 test ! -e "${fixture_dir}/shared-state/email.db"
 
+# Concurrent opens create and retire the same WAL and SHM sidecars. Every
+# caller must finish independently, without retrying a failed CLI command.
+for round in 1 2 3; do
+  callers=()
+  for client in 1 2 3 4; do
+    KUJO_EMAIL_STATE_DIR="${legacy_mode_dir}" "${repo_dir}/bin/kujo-email" queue status >/dev/null &
+    callers+=("$!")
+  done
+  for caller in "${callers[@]}"; do wait "${caller}"; done
+done
+
+for sidecar in email.db-wal email.db-shm email.db-journal; do
+  unsafe="${fixture_dir}/unsafe-${sidecar}"
+  mkdir -m 700 "${unsafe}"
+  case "${sidecar}" in
+    email.db-wal) ln -s "${legacy_mode_dir}/email.db" "${unsafe}/${sidecar}" ;;
+    email.db-shm) ln -s "${fixture_dir}/absent" "${unsafe}/${sidecar}" ;;
+    email.db-journal) mkdir "${unsafe}/${sidecar}" ;;
+  esac
+  if KUJO_EMAIL_STATE_DIR="${unsafe}" "${repo_dir}/bin/kujo-email" queue status >"${fixture_dir}/unsafe.log" 2>&1; then
+    echo "Unsafe SQLite sidecar was accepted: ${sidecar}" >&2
+    exit 1
+  fi
+  rg -q 'EMAIL_STATE_DATABASE_PATH_UNSAFE' "${fixture_dir}/unsafe.log"
+  test ! -e "${unsafe}/email.db"
+done
+
 new_state() {
   local name="$1"
   local state="${fixture_dir}/${name}"

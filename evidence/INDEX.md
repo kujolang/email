@@ -1,5 +1,7 @@
 # Evidence index
 
+- [Concurrent SQLite startup and sidecar checks](../docs/TRACEABILITY.md#concurrent-sqlite-startup).
+
 - [Local receipt retry demonstration](../docs/TRACEABILITY.md#local-receipt-retry-demonstration).
 
 - [Kujo 1.11.0 preview verification and full CI workflow](../docs/TRACEABILITY.md#kujo-1110-preview-verification).

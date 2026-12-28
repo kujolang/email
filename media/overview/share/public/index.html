@@ -135,6 +135,7 @@
     <section>
       <h2>Can your agent stop sending?</h2>
       <nav aria-label="Video chapters"></nav>
+      <div role="status" id="status"></div>
       <p id="copy"></p>
       <details>
         <summary>Inspect selected results from the local run</summary>
@@ -239,6 +240,37 @@ bin/kujo-email-mcp --self-check</pre
       nav = document.querySelector("nav");
     const results = fetch("proof.json").then((r) => r.json());
     let current = -1;
+    let localCopy, request = 0;
+    async function jump(seconds) {
+      const id = ++request;
+      const status = document.querySelector("#status");
+      try {
+        if (localCopy || !v.seekable.length ||
+            v.seekable.end(v.seekable.length - 1) < seconds) {
+          status.textContent = "Loading video for chapter playback…";
+          v.pause();
+          localCopy ??= fetch("KujoEmail.mp4?v=mono").then(async r => {
+            if (!r.ok) throw Error("Download failed");
+            const url = URL.createObjectURL(await r.blob());
+            return new Promise((resolve, reject) => {
+              v.addEventListener("loadedmetadata", resolve, { once: true });
+              v.addEventListener("error", reject, { once: true });
+              v.src = url;
+            });
+          });
+          await localCopy;
+        }
+        if (id !== request) return;
+        status.textContent = "";
+        v.currentTime = seconds;
+        sync();
+        await v.play();
+      } catch {
+        if (id !== request) return;
+        localCopy = undefined;
+        status.textContent = "Press play or download the MP4 to watch.";
+      }
+    }
     function sync() {
       const i = chapters.findLastIndex(([s]) => s <= v.currentTime);
       if (i === current || i < 0) return;
@@ -261,11 +293,7 @@ bin/kujo-email-mcp --self-check</pre
     for (const [s, name] of chapters) {
       const b = document.createElement("button");
       b.textContent = name;
-      b.onclick = () => {
-        v.currentTime = s;
-        sync();
-        v.play();
-      };
+      b.onclick = () => jump(s);
       nav.append(b);
     }
     v.addEventListener("timeupdate", sync);

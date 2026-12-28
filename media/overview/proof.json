@@ -1,0 +1,73 @@
+{
+  "setup": {
+    "delivery_mode": "local",
+    "live_delivery": false,
+    "readiness": "DNS_PENDING"
+  },
+  "tools": [
+    "email.send",
+    "email.message.trace",
+    "email.suppression.check",
+    "email.domain.list",
+    "email.domain.health",
+    "email.reputation.get",
+    "email.queue.status",
+    "email.events.query",
+    "email.dns.plan",
+    "email.doctor"
+  ],
+  "receipt": {
+    "state": "QUEUED",
+    "idempotent_replay": true,
+    "queue": [
+      {
+        "count": 1,
+        "state": "QUEUED"
+      }
+    ]
+  },
+  "bounce": {
+    "category": "hard_address",
+    "diagnostic": "smtp; 550 5.1.1 user unknown",
+    "permanent": true,
+    "suppressed": true,
+    "code": "EMAIL_SUPPRESSED_HARD_BOUNCE"
+  },
+  "trace": {
+    "events": [
+      "email.accepted",
+      "email.policy_passed",
+      "email.abuse_checked",
+      "email.queued",
+      "email.bounced",
+      "email.suppressed"
+    ],
+    "body_included": false
+  },
+  "plan": {
+    "state": "THROTTLED",
+    "limits": {
+      "concurrency": 5,
+      "rate_per_hour": 250
+    },
+    "metrics": {
+      "acceptance_ppm": 750000,
+      "attempted": 1000,
+      "complaint_ppm": 0,
+      "deferral_ppm": 200000,
+      "hard_bounce_ppm": 0,
+      "velocity_percent": 100
+    },
+    "reason_codes": [
+      "REPUTATION_DEFERRAL_SPIKE"
+    ]
+  },
+  "doctor": {
+    "production_send_enabled": false,
+    "failed": [
+      "Open-relay negative evidence for example.com",
+      "TLS readiness for example.com",
+      "DNS authentication for example.com"
+    ]
+  }
+}

@@ -1,0 +1,124 @@
+{
+  "model_id": "eleven_v4",
+  "voice_id": "eXpIbVcVbLo8ZJQDlDnl",
+  "settings": {
+    "stability": 0.5
+  },
+  "bed_db": 0,
+  "duck_db": 7,
+  "attack_ms": 180,
+  "release_ms": 350,
+  "cues": [
+    {
+      "start": 0.08,
+      "end": 3.98,
+      "text": "Your agent can send email. Can it stop?"
+    },
+    {
+      "start": 4.08,
+      "end": 7.98,
+      "text": "One hard bounce. Watch what happens next."
+    },
+    {
+      "start": 8.08,
+      "end": 11.98,
+      "text": "This is Kujo Email, built in Kujo."
+    },
+    {
+      "start": 12.08,
+      "end": 15.98,
+      "text": "Start locally with the source and Kujo installed."
+    },
+    {
+      "start": 16.08,
+      "end": 19.98,
+      "text": "One command creates a local mail setup."
+    },
+    {
+      "start": 20.08,
+      "end": 23.98,
+      "text": "Internet delivery stays off while you test."
+    },
+    {
+      "start": 24.08,
+      "end": 27.98,
+      "text": "Agents can discover ten tools through MCP.",
+      "spoken": "Agents can discover ten tools through M C P."
+    },
+    {
+      "start": 28.08,
+      "end": 31.98,
+      "text": "Give each agent only the permissions it needs."
+    },
+    {
+      "start": 32.08,
+      "end": 35.98,
+      "text": "Queue a receipt. Give it an order key."
+    },
+    {
+      "start": 36.08,
+      "end": 39.98,
+      "text": "Retry that request. One message stays queued."
+    },
+    {
+      "start": 40.08,
+      "end": 43.98,
+      "text": "Now we simulate a permanent bounce."
+    },
+    {
+      "start": 44.08,
+      "end": 47.98,
+      "text": "Another send to that address? Blocked."
+    },
+    {
+      "start": 48.08,
+      "end": 51.98,
+      "text": "Trace six events without exposing the message body."
+    },
+    {
+      "start": 52.08,
+      "end": 55.98,
+      "text": "Inbound mail gets sender and signature checks."
+    },
+    {
+      "start": 56.08,
+      "end": 59.98,
+      "text": "Authenticated submissions can run over encrypted connections."
+    },
+    {
+      "start": 60.08,
+      "end": 63.98,
+      "text": "Reputation Guard can slow things down, too."
+    },
+    {
+      "start": 64.08,
+      "end": 67.98,
+      "text": "Two hundred deferrals in our thousand-attempt simulation."
+    },
+    {
+      "start": 68.08,
+      "end": 71.98,
+      "text": "The plan sets concurrency to five."
+    },
+    {
+      "start": 72.08,
+      "end": 75.98,
+      "text": "Going live takes more than a local setup."
+    },
+    {
+      "start": 76.08,
+      "end": 79.98,
+      "text": "Doctor flags missing checks. Production sending stays off."
+    },
+    {
+      "start": 80.08,
+      "end": 83.98,
+      "text": "Try the preview locally. Follow every decision."
+    },
+    {
+      "start": 84.08,
+      "end": 87.98,
+      "text": "Kujo Email."
+    }
+  ]
+}

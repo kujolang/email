@@ -1,0 +1,98 @@
+1
+00:00:00,080 --> 00:00:03,980
+Your agent can send email. Can it stop?
+
+2
+00:00:04,080 --> 00:00:07,980
+One hard bounce. Watch what happens next.
+
+3
+00:00:08,080 --> 00:00:11,980
+This is Kujo Email, built in Kujo.
+
+4
+00:00:12,080 --> 00:00:15,980
+Start locally with the
+source and Kujo installed.
+
+5
+00:00:16,080 --> 00:00:19,980
+One command creates a local mail setup.
+
+6
+00:00:20,080 --> 00:00:23,980
+Internet delivery stays
+off while you test.
+
+7
+00:00:24,080 --> 00:00:27,980
+Agents can discover ten tools through MCP.
+
+8
+00:00:28,080 --> 00:00:31,980
+Give each agent only the
+permissions it needs.
+
+9
+00:00:32,080 --> 00:00:35,980
+Queue a receipt. Give it an order key.
+
+10
+00:00:36,080 --> 00:00:39,980
+Retry that request.
+One message stays queued.
+
+11
+00:00:40,080 --> 00:00:43,980
+Now we simulate a permanent bounce.
+
+12
+00:00:44,080 --> 00:00:47,980
+Another send to that address? Blocked.
+
+13
+00:00:48,080 --> 00:00:51,980
+Trace six events without
+exposing the message body.
+
+14
+00:00:52,080 --> 00:00:55,980
+Inbound mail gets sender
+and signature checks.
+
+15
+00:00:56,080 --> 00:00:59,980
+Authenticated submissions can
+run over encrypted connections.
+
+16
+00:01:00,080 --> 00:01:03,980
+Reputation Guard can
+slow things down, too.
+
+17
+00:01:04,080 --> 00:01:07,980
+Two hundred deferrals in our
+thousand-attempt simulation.
+
+18
+00:01:08,080 --> 00:01:11,980
+The plan sets concurrency to five.
+
+19
+00:01:12,080 --> 00:01:15,980
+Going live takes more than a local setup.
+
+20
+00:01:16,080 --> 00:01:19,980
+Doctor flags missing checks.
+Production sending stays off.
+
+21
+00:01:20,080 --> 00:01:23,980
+Try the preview locally.
+Follow every decision.
+
+22
+00:01:24,080 --> 00:01:27,980
+Kujo Email.

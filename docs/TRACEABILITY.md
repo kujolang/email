@@ -369,3 +369,7 @@ request; lease expiry then retries the same delivery identity and idempotency ke
 and reaches `DELIVERED`. Fourteen unit and 29 integration checks pass. Managed
 signing-key rotation, sustained load and live public destinations remain release
 gates.
+
+## Email overview film
+
+The [local replay](../media/overview/replay.mjs) checks initialization, MCP discovery, idempotency, suppression, trace privacy, simulated throttling and a failing readiness report against [selected results](../media/overview/proof.json). The [chapter guide](../media/overview/README.md) distinguishes CLI evidence from documented security features.

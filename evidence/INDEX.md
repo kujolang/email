@@ -216,3 +216,7 @@ Logical queue lease-expiry recovery plus direct and relay process-kill
 quarantine are tested. Public production SMTP, live DNS/provider deliverability
 and acceptable production-capacity evidence remain explicitly incomplete in
 `docs/PRODUCTION_READINESS.md`.
+
+## Email overview film
+
+[Local demo results](../media/overview/proof.json) and [verification instructions](../media/overview/README.md) cover the campaign film. This fixture provides no live delivery or production capacity evidence.

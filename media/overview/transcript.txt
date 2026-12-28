@@ -1,0 +1,43 @@
+Your agent can send email. Can it stop?
+
+One hard bounce. Watch what happens next.
+
+This is Kujo Email, built in Kujo.
+
+Start locally with the source and Kujo installed.
+
+One command creates a local mail setup.
+
+Internet delivery stays off while you test.
+
+Agents can discover ten tools through MCP.
+
+Give each agent only the permissions it needs.
+
+Queue a receipt. Give it an order key.
+
+Retry that request. One message stays queued.
+
+Now we simulate a permanent bounce.
+
+Another send to that address? Blocked.
+
+Trace six events without exposing the message body.
+
+Inbound mail gets sender and signature checks.
+
+Authenticated submissions can run over encrypted connections.
+
+Reputation Guard can slow things down, too.
+
+Two hundred deferrals in our thousand-attempt simulation.
+
+The plan sets concurrency to five.
+
+Going live takes more than a local setup.
+
+Doctor flags missing checks. Production sending stays off.
+
+Try the preview locally. Follow every decision.
+
+Kujo Email.

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 — Unreleased preview
+## 0.1.0 — 2026-12-28 (developer preview)
 
 - Local email submission and queuing over CLI, HTTPS and SMTP, with a scoped MCP adapter and Python, TypeScript and Kujo SDKs.
 - Canonical Email Doctor diagnostics and reproducible SDK archives.

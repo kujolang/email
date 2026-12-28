@@ -33,7 +33,7 @@ kujo doctor email --json
 ```
 
 Doctor returns exit code 1 for this local setup because the public mail checks
-are unmet. The 0.1.0 preview is unpublished. Maintainers can build and install
+are unmet. Download the [0.1.0 source preview](https://github.com/kujolang/email/releases/tag/v0.1.0) from GitHub. Maintainers can build and install
 a local test artifact using the [clean-install check](docs/VERIFICATION.md).
 
 ## Quickstart

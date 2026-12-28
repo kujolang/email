@@ -28,6 +28,16 @@ checks migration status, MCP self-check, and Doctor discovery. The test tag and
 fixture metadata are local to a temporary clone. The CI workflow has read-only
 repository permissions.
 
+## Full preview verification on Linux
+
+Run **Email preview verification** manually with the **full** option enabled
+on the candidate branch. This uses the same published runtime, disposable
+PostgreSQL and clean Kennel install as push CI. It also fetches pinned Kujo,
+Eval, PackWrite and Spec sources and prepares both native fuzz targets before
+running the full workflow below. The cold build and timed Eval share the same
+Cargo target directory. The runner logs the nightly version and fuzz lockfile
+digest. The standard push check remains a shorter local-preview gate.
+
 ## Cold native-fuzz setup
 
 The product Eval includes two native decompression targets with a 900-second

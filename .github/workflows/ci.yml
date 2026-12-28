@@ -4,18 +4,23 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      full:
+        description: Run product Eval, native fuzz, PackWrite and strict Spec checks
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: email-ci-${{ github.ref }}
+  group: email-ci-${{ github.ref }}-${{ inputs.full || false }}
   cancel-in-progress: true
 
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: ${{ inputs.full && 180 || 60 }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -45,6 +50,28 @@ jobs:
           tar -xzf "$archive"
           test -x "$PWD/kujo"
           printf '%s\n' "$PWD" >> "$GITHUB_PATH"
+      - name: Prepare full verification and warm native fuzz targets
+        if: inputs.full
+        run: |
+          set -euo pipefail
+          fetch_source() {
+            local name="$1" revision="$2"
+            mkdir "../$name"
+            curl -fsSL --retry 3 "https://codeload.github.com/kujolang/$name/tar.gz/$revision" |
+              tar -xz -C "../$name" --strip-components=1
+          }
+          fetch_source kujo 82c79a67849d8b8c1ddf6998df3a64dea2c7aadc
+          fetch_source eval 4e4e93dfcf770dd5c4359b089c660ebd555bfed3
+          fetch_source packwrite db2c3f8c505d768cad6b46f735880bb373502342
+          fetch_source spec 6f4ee1d97b5fe9dde384fdfc619ad83c063ddd87
+          rustup toolchain install nightly --profile minimal
+          cargo +stable install cargo-fuzz --version 0.13.2 --locked
+          rustc +nightly --version
+          export KUJO_ROOT="$(realpath ../kujo)" CARGO_TARGET_DIR="$RUNNER_TEMP/fuzz-target"
+          export CARGO_BUILD_JOBS=2
+          printf 'KUJO_ROOT=%s\nCARGO_TARGET_DIR=%s\nCARGO_BUILD_JOBS=2\n' "$KUJO_ROOT" "$CARGO_TARGET_DIR" >> "$GITHUB_ENV"
+          FUZZ_SECONDS=10 bash tests/native_binary_fuzz.sh
+          sha256sum "$KUJO_ROOT/fuzz/Cargo.lock"
       - name: Start disposable PostgreSQL fixture
         run: |
           sudo systemctl stop postgresql
@@ -55,7 +82,11 @@ jobs:
       - name: Check and test on the published Kujo runtime
         run: |
           test "$(kujo --version)" = 'kujo 1.11.0'
-          make check test KUJO="$(command -v kujo)"
+          if [[ "${{ inputs.full }}" == "true" ]]; then
+            KUJO_BIN="$(command -v kujo)" bash .muzzle/workflows/verify.sh
+          else
+            make check test KUJO="$(command -v kujo)"
+          fi
           git diff --exit-code
       - name: Verify a clean Kennel install
         run: |

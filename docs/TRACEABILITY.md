@@ -6,7 +6,7 @@ The [Email film and replay](../media/email/README.md) check that two identical l
 
 ## Kujo 1.11.0 preview verification
 
-The [preview runtime checks](VERIFICATION.md#preview-runtime-and-clean-install) target the published 1.11.0 binary. The manifest minimum remains 1.10.0. CI verifies the Linux x64 archive checksum before running the local test suite.
+The [preview runtime checks](VERIFICATION.md#preview-runtime-and-clean-install) target the published 1.11.0 binary. The manifest minimum remains 1.10.0. CI verifies the Linux x64 archive checksum before running the local test suite. Manual full verification also exercises product Eval, native fuzzing, PackWrite and strict Spec validation.
 
 ## December 2026 security hardening
 

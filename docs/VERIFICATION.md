@@ -47,12 +47,17 @@ deadline on a constrained development machine. Prepare and verify it separately
 before the complete suite; keep any build failure visible rather than increasing
 the Eval deadline or skipping the case.
 
-After selecting the executable and source snapshot:
+For Kujo 1.11.0 use a fresh, disposable archive of commit
+`82c79a67849d8b8c1ddf6998df3a64dea2c7aadc`. Run the preparation script once
+per archive. It adds a Cargo configuration inside that snapshot so the separate
+fuzz workspace uses the runtime's vendored globset, ignore and walkdir APIs.
+The script refuses a Git checkout or an existing config.toml.
 
 ```bash
 set -e
 export KUJO_BIN=/absolute/path/to/verified/kujo
 export KUJO_ROOT=/absolute/path/to/pinned/kujo-source
+bash tests/prepare_fuzz_snapshot.sh "$KUJO_ROOT"
 export CARGO_TARGET_DIR="$PWD/.muzzle/reports/native-fuzz-target"
 export CARGO_BUILD_JOBS=2
 mkdir -p .muzzle/logs

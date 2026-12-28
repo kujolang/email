@@ -1,5 +1,7 @@
 # Evidence index
 
+- [Kujo 1.11.0 native fuzz workspace preparation](../docs/VERIFICATION.md#cold-native-fuzz-setup).
+
 - [Concurrent SQLite startup and sidecar checks](../docs/TRACEABILITY.md#concurrent-sqlite-startup).
 
 - [Local receipt retry demonstration](../docs/TRACEABILITY.md#local-receipt-retry-demonstration).

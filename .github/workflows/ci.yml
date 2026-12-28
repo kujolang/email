@@ -68,6 +68,7 @@ jobs:
           cargo +stable install cargo-fuzz --version 0.13.2 --locked
           rustc +nightly --version
           export KUJO_ROOT="$(realpath ../kujo)" CARGO_TARGET_DIR="$RUNNER_TEMP/fuzz-target"
+          bash tests/prepare_fuzz_snapshot.sh "$KUJO_ROOT"
           export CARGO_BUILD_JOBS=2
           printf 'KUJO_ROOT=%s\nCARGO_TARGET_DIR=%s\nCARGO_BUILD_JOBS=2\n' "$KUJO_ROOT" "$CARGO_TARGET_DIR" >> "$GITHUB_ENV"
           FUZZ_SECONDS=10 bash tests/native_binary_fuzz.sh

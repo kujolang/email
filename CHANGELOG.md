@@ -4,5 +4,5 @@
 
 - Local email submission and queuing over CLI, HTTPS and SMTP, with a scoped MCP adapter and Python, TypeScript and Kujo SDKs.
 - Canonical Email Doctor diagnostics and reproducible SDK archives.
-- Verification targets Kujo 1.10.0. CI checks runtime behavior and exercises the CLI, MCP adapter and Doctor from a clean Kennel artifact.
+- Preview verification targets Kujo 1.11.0. CI checks runtime behavior and exercises the CLI, MCP adapter and Doctor from a clean Kennel artifact.
 - The preview covers local development and evaluation. Public mail and production operations require the external certification in [Production readiness](docs/PRODUCTION_READINESS.md).
